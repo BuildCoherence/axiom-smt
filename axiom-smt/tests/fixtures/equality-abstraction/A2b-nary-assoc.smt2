@@ -1,0 +1,8 @@
+(set-logic UFNIA)
+(declare-fun f (Int) Int)
+(declare-const a Int)
+(declare-const b Int)
+(declare-const c Int)
+(assert (= (- a b c) 0))
+(assert (not (= (- a (- b c)) 0)))
+(check-sat)

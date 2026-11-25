@@ -1,0 +1,112 @@
+	(not true)	Bool	0	not
+	(and true false)	Bool	0	and
+	(or true false)	Bool	0	or
+	(xor true false)	Bool	0	xor
+	(=> true false)	Bool	0	=>
+	(= (_ bv1 1) (_ bv0 1))	Bool	0	=
+	(distinct (_ bv1 1) (_ bv0 1))	Bool	0	distinct
+	(ite true (_ bv1 1) (_ bv0 1))	BV	1	ite
+	(bvnot (_ bv1 1))	BV	1	bvnot
+	(bvneg (_ bv1 1))	BV	1	bvneg
+	(bvnego (_ bv1 1))	Bool	0	bvnego
+	(bvand (_ bv1 1) (_ bv0 1))	BV	1	bvand
+	(bvor (_ bv1 1) (_ bv0 1))	BV	1	bvor
+	(bvxor (_ bv1 1) (_ bv0 1))	BV	1	bvxor
+	(bvnand (_ bv1 1) (_ bv0 1))	BV	1	bvnand
+	(bvnor (_ bv1 1) (_ bv0 1))	BV	1	bvnor
+	(bvxnor (_ bv1 1) (_ bv0 1))	BV	1	bvxnor
+	(bvadd (_ bv1 1) (_ bv0 1))	BV	1	bvadd
+	(bvsub (_ bv1 1) (_ bv0 1))	BV	1	bvsub
+	(bvmul (_ bv1 1) (_ bv0 1))	BV	1	bvmul
+	(bvudiv (_ bv1 1) (_ bv0 1))	BV	1	bvudiv
+	(bvurem (_ bv1 1) (_ bv0 1))	BV	1	bvurem
+	(bvsdiv (_ bv1 1) (_ bv0 1))	BV	1	bvsdiv
+	(bvsrem (_ bv1 1) (_ bv0 1))	BV	1	bvsrem
+	(bvsmod (_ bv1 1) (_ bv0 1))	BV	1	bvsmod
+	(bvshl (_ bv1 1) (_ bv0 1))	BV	1	bvshl
+	(bvlshr (_ bv1 1) (_ bv0 1))	BV	1	bvlshr
+	(bvashr (_ bv1 1) (_ bv0 1))	BV	1	bvashr
+	(bvcomp (_ bv1 1) (_ bv0 1))	BV	1	bvcomp
+	(bvult (_ bv1 1) (_ bv0 1))	Bool	0	bvult
+	(bvule (_ bv1 1) (_ bv0 1))	Bool	0	bvule
+	(bvugt (_ bv1 1) (_ bv0 1))	Bool	0	bvugt
+	(bvuge (_ bv1 1) (_ bv0 1))	Bool	0	bvuge
+	(bvslt (_ bv1 1) (_ bv0 1))	Bool	0	bvslt
+	(bvsle (_ bv1 1) (_ bv0 1))	Bool	0	bvsle
+	(bvsgt (_ bv1 1) (_ bv0 1))	Bool	0	bvsgt
+	(bvsge (_ bv1 1) (_ bv0 1))	Bool	0	bvsge
+	(bvuaddo (_ bv1 1) (_ bv0 1))	Bool	0	bvuaddo
+	(bvsaddo (_ bv1 1) (_ bv0 1))	Bool	0	bvsaddo
+	(bvusubo (_ bv1 1) (_ bv0 1))	Bool	0	bvusubo
+	(bvssubo (_ bv1 1) (_ bv0 1))	Bool	0	bvssubo
+	(bvumulo (_ bv1 1) (_ bv0 1))	Bool	0	bvumulo
+	(bvsmulo (_ bv1 1) (_ bv0 1))	Bool	0	bvsmulo
+	(bvsdivo (_ bv1 1) (_ bv0 1))	Bool	0	bvsdivo
+	(concat (_ bv1 1) (_ bv0 1))	BV	2	concat
+	((_ extract 0 0) (_ bv1 1))	BV	1	extract
+	((_ repeat 2) (_ bv1 1))	BV	2	repeat
+	((_ zero_extend 2) (_ bv1 1))	BV	3	zero_extend
+	((_ sign_extend 2) (_ bv1 1))	BV	3	sign_extend
+	((_ rotate_left 2) (_ bv1 1))	BV	1	rotate_left
+	((_ rotate_right 2) (_ bv1 1))	BV	1	rotate_right
+	(not true)	Bool	0	not
+	(and true false)	Bool	0	and
+	(or true false)	Bool	0	or
+	(xor true false)	Bool	0	xor
+	(=> true false)	Bool	0	=>
+	(= (_ bv1 100) (_ bv0 100))	Bool	0	=
+	(distinct (_ bv1 100) (_ bv0 100))	Bool	0	distinct
+	(ite true (_ bv1 100) (_ bv0 100))	BV	100	ite
+	(bvnot (_ bv1 100))	BV	100	bvnot
+	(bvneg (_ bv1 100))	BV	100	bvneg
+	(bvnego (_ bv1 100))	Bool	0	bvnego
+	(bvand (_ bv1 100) (_ bv0 100))	BV	100	bvand
+	(bvor (_ bv1 100) (_ bv0 100))	BV	100	bvor
+	(bvxor (_ bv1 100) (_ bv0 100))	BV	100	bvxor
+	(bvnand (_ bv1 100) (_ bv0 100))	BV	100	bvnand
+	(bvnor (_ bv1 100) (_ bv0 100))	BV	100	bvnor
+	(bvxnor (_ bv1 100) (_ bv0 100))	BV	100	bvxnor
+	(bvadd (_ bv1 100) (_ bv0 100))	BV	100	bvadd
+	(bvsub (_ bv1 100) (_ bv0 100))	BV	100	bvsub
+	(bvmul (_ bv1 100) (_ bv0 100))	BV	100	bvmul
+	(bvudiv (_ bv1 100) (_ bv0 100))	BV	100	bvudiv
+	(bvurem (_ bv1 100) (_ bv0 100))	BV	100	bvurem
+	(bvsdiv (_ bv1 100) (_ bv0 100))	BV	100	bvsdiv
+	(bvsrem (_ bv1 100) (_ bv0 100))	BV	100	bvsrem
+	(bvsmod (_ bv1 100) (_ bv0 100))	BV	100	bvsmod
+	(bvshl (_ bv1 100) (_ bv0 100))	BV	100	bvshl
+	(bvlshr (_ bv1 100) (_ bv0 100))	BV	100	bvlshr
+	(bvashr (_ bv1 100) (_ bv0 100))	BV	100	bvashr
+	(bvcomp (_ bv1 100) (_ bv0 100))	BV	1	bvcomp
+	(bvult (_ bv1 100) (_ bv0 100))	Bool	0	bvult
+	(bvule (_ bv1 100) (_ bv0 100))	Bool	0	bvule
+	(bvugt (_ bv1 100) (_ bv0 100))	Bool	0	bvugt
+	(bvuge (_ bv1 100) (_ bv0 100))	Bool	0	bvuge
+	(bvslt (_ bv1 100) (_ bv0 100))	Bool	0	bvslt
+	(bvsle (_ bv1 100) (_ bv0 100))	Bool	0	bvsle
+	(bvsgt (_ bv1 100) (_ bv0 100))	Bool	0	bvsgt
+	(bvsge (_ bv1 100) (_ bv0 100))	Bool	0	bvsge
+	(bvuaddo (_ bv1 100) (_ bv0 100))	Bool	0	bvuaddo
+	(bvsaddo (_ bv1 100) (_ bv0 100))	Bool	0	bvsaddo
+	(bvusubo (_ bv1 100) (_ bv0 100))	Bool	0	bvusubo
+	(bvssubo (_ bv1 100) (_ bv0 100))	Bool	0	bvssubo
+	(bvumulo (_ bv1 100) (_ bv0 100))	Bool	0	bvumulo
+	(bvsmulo (_ bv1 100) (_ bv0 100))	Bool	0	bvsmulo
+	(bvsdivo (_ bv1 100) (_ bv0 100))	Bool	0	bvsdivo
+	(concat (_ bv1 100) (_ bv0 100))	BV	200	concat
+	((_ extract 99 0) (_ bv1 100))	BV	100	extract
+	((_ repeat 2) (_ bv1 100))	BV	200	repeat
+	((_ zero_extend 2) (_ bv1 100))	BV	102	zero_extend
+	((_ sign_extend 2) (_ bv1 100))	BV	102	sign_extend
+	((_ rotate_left 2) (_ bv1 100))	BV	100	rotate_left
+	((_ rotate_right 2) (_ bv1 100))	BV	100	rotate_right
+	(concat #b1 #b0 #b1)	BV	3	concat
+	(bvand #b1 #b0 #b1)	BV	1	bvand
+	(bvor #b1 #b0 #b1)	BV	1	bvor
+	(bvxor #b1 #b0 #b1)	BV	1	bvxor
+	(bvadd #b1 #b0 #b1)	BV	1	bvadd
+	(bvmul #b1 #b0 #b1)	BV	1	bvmul
+	(ite true true false)	Bool	0	ite
+	(let ((x #b0) (y #b1)) (let ((x y) (y x)) (concat x y)))	BV	2	concat
+	(let ((x #b0)) (let ((x #b1)) x))	BV	1	literal
+(define-fun twice ((x (_ BitVec 1))) (_ BitVec 1) (bvxor x x))	(let ((v (twice #b1))) (concat v v))	BV	2	concat

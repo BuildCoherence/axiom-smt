@@ -1,0 +1,8 @@
+n24-single-u1-mixed.o0	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	false
+n24-single-u1-mixed.o1	(=> (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n24-single-u1-mixed.o2	(xor (exists ((x U)) (p0 x)) (forall ((x U)) (p0 x)))	false
+n24-single-u1-mixed.o3	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	false
+n24-single-u1-mixed.o4	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	true
+n24-single-u1-mixed.o5	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	true
+n24-single-u1-mixed.o6	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	false
+n24-single-u1-mixed.o7	(let ((x u0)) (forall ((x U)) (p0 x)))	false

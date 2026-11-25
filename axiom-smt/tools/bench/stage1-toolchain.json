@@ -1,0 +1,21 @@
+{
+  "schema": "axiom-stage1-toolchain-v1",
+  "model_validator_manifest": "full_corpus/model-validator-toolchain.json",
+  "trace_executor": {
+    "source": {
+      "url": "https://github.com/SMT-COMP/trace-executor/archive/6a38c2aeaaf0e53db7fe9342587ddc8b66099573.tar.gz",
+      "revision": "6a38c2aeaaf0e53db7fe9342587ddc8b66099573",
+      "sha256": "39171eb5d6ad0249fac05e9e0d0a47209111ce658615ad392e758c79ee7546cc"
+    },
+    "executable": "smtlib2_trace_executor",
+    "version": {
+      "protocol": "source-revision"
+    },
+    "protocol": {
+      "argv": ["{solver}", "{trace}"],
+      "success_exit": 0,
+      "wrong_status_exit": 2,
+      "child_stderr_observable": false
+    }
+  }
+}

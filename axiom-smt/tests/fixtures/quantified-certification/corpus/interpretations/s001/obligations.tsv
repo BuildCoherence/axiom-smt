@@ -1,0 +1,8 @@
+s001.o0	(exists ((x U)) (= (f0 x) u0))	true
+s001.o1	(forall ((x U)) (=> (= x u0) (p0 x)))	false
+s001.o2	(forall ((x U)) (p0 x))	false
+s001.o3	(exists ((x U)) (p0 x))	true
+s001.o4	(forall ((x U) (y U)) (p1 x y))	false
+s001.o5	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	false
+s001.o6	(forall ((b Bool)) (=> b (p0 u0)))	false
+s001.o7	(forall ((x U) (y V)) (=> (= x u0) (p2 y)))	false

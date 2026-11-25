@@ -1,0 +1,8 @@
+n37-single-u3-cycle.o0	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	false
+n37-single-u3-cycle.o1	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	true
+n37-single-u3-cycle.o2	(let ((x u0)) (forall ((x U)) (p0 x)))	false
+n37-single-u3-cycle.o3	(forall ((x U)) (let ((x u0)) (p0 x)))	true
+n37-single-u3-cycle.o4	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n37-single-u3-cycle.o5	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	false
+n37-single-u3-cycle.o6	(exists ((x U)) (= (g0 x (f0 x)) u0))	true
+n37-single-u3-cycle.o7	(exists ((x U)) (= (f0 x) u0))	true

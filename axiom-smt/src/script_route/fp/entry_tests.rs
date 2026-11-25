@@ -1,0 +1,127 @@
+use super::*;
+use crate::query::CancellationToken;
+use crate::reader::{ReadOutcome, SExprReader};
+
+pub(super) fn driver(source: &str) -> Driver {
+    let mut reader = SExprReader::new("FP check");
+    reader.feed(source.as_bytes()).unwrap();
+    reader.finish();
+    let mut driver = Driver::default();
+    let control = CheckControl::new(&CheckLimits::default());
+    while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
+        let syntax = Syntax::from_tree(&form);
+        driver.command(syntax.root(), &control).unwrap();
+    }
+    driver
+}
+
+#[test]
+fn fp_backend_refutation_is_withheld_before_model_access() {
+    let mut driver = driver("(assert (fp.eq (_ NaN 3 3) (_ NaN 3 3)))");
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    assert_eq!(
+        driver.decide(&control).err().unwrap(),
+        "FP search has no SAT candidate; FP UNSAT is unavailable"
+    );
+    assert_eq!(driver.check(control).unwrap(), Decision::Unknown);
+}
+
+#[test]
+fn fp_literal_false_requires_live_check_control() {
+    let mut driver = driver("(assert false)");
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let control = Rc::new(CheckControl::new(&CheckLimits {
+        timeout: None,
+        cancellation: Some(cancellation),
+    }));
+    assert_eq!(driver.check(control).unwrap(), Decision::Unknown);
+}
+
+#[test]
+fn fp_an_expanded_false_does_not_replace_a_shadowed_literal() {
+    let mut driver = driver("(assert (! false :named p))(declare-const false Bool)(assert false)");
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    assert!(!driver.false_refutation(&control).unwrap());
+    assert_ne!(driver.check(control).unwrap(), Decision::Unsat);
+}
+
+#[test]
+fn fp_false_selector_refuses_an_empty_command() {
+    let mut driver = driver("()(assert false)");
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    assert!(driver.false_refutation(&control).is_err());
+    assert_eq!(driver.check(control).unwrap(), Decision::Unknown);
+}
+
+#[test]
+fn fp_printed_model_refuses_wrong_integer_conversion_remainders_and_nary_results() {
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    for (expression, expected, wrong) in [
+        (
+            "((_ fp.to_sbv 8) RTZ ((_ to_fp 8 24) #xbf800000))",
+            "#xff",
+            "#x00",
+        ),
+        ("(bvsrem #xf9 #x02)", "#xff", "#xfe"),
+        ("(bvsmod #x07 #xfe)", "#xff", "#x01"),
+        ("(bvadd #x01 #x02 #x03)", "#x06", "#x07"),
+    ] {
+        let script = format!("(declare-const r (_ BitVec 8))(assert (= r {expression}))");
+        for (value, decision) in [(expected, Decision::Sat), (wrong, Decision::Unknown)] {
+            let mut driver = driver(&script);
+            PRINTED_MODEL.with(|fault| {
+                *fault.borrow_mut() = Some(format!("((define-fun r () (_ BitVec 8) {value}))"))
+            });
+            assert_eq!(
+                driver.check(control.clone()).unwrap(),
+                decision,
+                "{expression}: {value}"
+            );
+            assert!(PRINTED_MODEL.with(|fault| fault.borrow().is_none()));
+        }
+    }
+}
+
+#[test]
+fn fp_nan_payloads_never_authorize_integer_conversion_sat() {
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let conversion = "(assert (distinct ((_ fp.to_sbv 32) RTZ x) ((_ fp.to_sbv 32) RTZ y)))";
+    let declarations = "(declare-const x Float16)(declare-const y Float16)";
+    let mut original = driver(&format!(
+        "{declarations}(assert (fp.isNaN x))(assert (fp.isNaN y)){conversion}"
+    ));
+    assert_eq!(original.check(control.clone()).unwrap(), Decision::Unknown);
+    let mut candidate = driver(&format!("{declarations}(assert (or (fp.isNaN x) (fp.eq x ((_ to_fp 5 11) #x3c00))))(assert (or (fp.isNaN y) (fp.eq y ((_ to_fp 5 11) #x4000)))){conversion}"));
+    PRINTED_MODEL.with(|fault| *fault.borrow_mut() = Some("((define-fun x () Float16 (fp #b0 #b11111 #b0000000001))(define-fun y () Float16 (fp #b0 #b11111 #b0000000010)))".into()));
+    assert_eq!(candidate.check(control).unwrap(), Decision::Unknown);
+    assert!(PRINTED_MODEL.with(|fault| fault.borrow().is_none()));
+}
+
+#[test]
+fn fp_exceptional_integer_get_value_and_popped_scope() {
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let mut driver = driver("(declare-const x Float32)(assert (fp.eq x (_ +zero 8 24)))");
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Sat);
+    let mut reader = SExprReader::new("FP values");
+    reader.feed(b"((_ fp.to_sbv 8) RTZ (_ NaN 8 24))").unwrap();
+    reader.finish();
+    let ReadOutcome::Item(form) = reader.next_form().unwrap() else {
+        panic!("missing value")
+    };
+    let syntax = Syntax::from_tree(&form);
+    assert!(driver.values(&[syntax.root()], &control).is_err());
+    driver.push(Some(1)).unwrap().unwrap();
+    let mut reader = SExprReader::new("FP scope");
+    reader
+        .feed(b"(assert (= ((_ fp.to_sbv 8) RTZ (_ NaN 8 24)) #x00))")
+        .unwrap();
+    reader.finish();
+    while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
+        let syntax = Syntax::from_tree(&form);
+        driver.command(syntax.root(), &control).unwrap();
+    }
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Unknown);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control).unwrap(), Decision::Sat);
+}

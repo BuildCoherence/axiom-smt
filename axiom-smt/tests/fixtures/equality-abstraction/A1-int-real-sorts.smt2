@@ -1,0 +1,5 @@
+(set-logic AUFLIRA)
+(declare-fun f (Int) Int)
+(assert (forall ((x Int)) (or (<= x 0) (<= 1 x))))
+(assert (exists ((y Real)) (not (or (<= y 0) (<= 1 y)))))
+(check-sat)

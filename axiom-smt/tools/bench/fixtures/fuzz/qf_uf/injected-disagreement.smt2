@@ -1,0 +1,6 @@
+(set-logic QF_UF)
+(declare-const a Bool)
+(assert true)
+(assert (= a a))
+(check-sat)
+(exit)

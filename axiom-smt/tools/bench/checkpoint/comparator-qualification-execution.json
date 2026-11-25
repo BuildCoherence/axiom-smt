@@ -1,0 +1,1295 @@
+{
+  "adapter_sha256": "d413890a4db55c7f55a66fc7ab0b2325beb779d62d586f53d73625c6195362ed",
+  "all_accepted": true,
+  "bench_run_sha256": "33c827a8bb64c73e93b6d12316724491ae03efd1627eee9ad28df985206ca510",
+  "bench_shim_sha256": "beb793a3da57abdaef4bf3c84b034b9c9a20a9202a9873404ea7796ee7735cf1",
+  "closure": {
+    "opensmt": {
+      "dynamic_dependencies": [],
+      "elf_interpreter": null,
+      "readelf_dynamic": "There is no dynamic section in this file.",
+      "reader": "/nix/store/rfp8lhk4dl9syfn64rwb3h3c73426p08-binutils-2.44/bin/readelf",
+      "reader_sha256": "25f7d1b3481bc347e43827897ee281bd58a5ae9c843927a8ca62a43a64bbd1f8"
+    },
+    "yices2": {
+      "dynamic_dependencies": [],
+      "elf_interpreter": null,
+      "readelf_dynamic": "There is no dynamic section in this file.",
+      "reader": "/nix/store/rfp8lhk4dl9syfn64rwb3h3c73426p08-binutils-2.44/bin/readelf",
+      "reader_sha256": "25f7d1b3481bc347e43827897ee281bd58a5ae9c843927a8ca62a43a64bbd1f8"
+    }
+  },
+  "observations": {
+    "opensmt": {
+      "malformed": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/malformed.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-malformed",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-malformed",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-malformed"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "malformed",
+          "run_id": "opensmt-malformed",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-malformed",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-malformed/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-malformed/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:42.841734+00:00",
+          "ended_at": "2026-09-28T04:28:43.097303+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "protocol_error",
+            "logical_result": null,
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.013608s",
+                "unit": "s",
+                "value": 0.013608
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5603328B",
+                "unit": "B",
+                "value": 5603328
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.014865132048726082s",
+                "unit": "s",
+                "value": 0.014865132048726082
+              }
+            },
+            "parse_errors": [
+              "malformed or contradictory solver answer"
+            ],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.013608s",
+              "memory": "5603328B",
+              "pressure-cpu-some": "0.000002s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "1",
+              "starttime": "2026-09-27T23:28:42.965744-05:00",
+              "walltime": "0.014865132048726082s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "mixed",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 1,
+            "valid_completed_run": false
+          },
+          "probe_label": "malformed",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "opensmt-malformed",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/malformed.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-malformed",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-malformed"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_64pcaHkWaJs.scope",
+              "pids": [],
+              "populated": false,
+              "present": false
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_64pcaHkWaJs.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:43.097118+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_64pcaHkWaJs.scope",
+            "process_group_id": 2700867,
+            "runexec_pid": 2700867,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:42.888361+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:42,964 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-malformed/request.json\n2026-09-27 23:28:42,964 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-malformed/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:42.965744-05:00\nreturnvalue=1\nwalltime=0.014865132048726082s\ncputime=0.013608s\nmemory=5603328B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0.000002s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "(error \"Unknown symbol `unknown_symbol '\")\n(error \"assertion returns an unknown sort\")\nsat\n"
+      },
+      "sat": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "nominal",
+          "run_id": "opensmt-sat",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:42.346375+00:00",
+          "ended_at": "2026-09-28T04:28:42.588286+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "completed",
+            "logical_result": "sat",
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.014835s",
+                "unit": "s",
+                "value": 0.014835
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5627904B",
+                "unit": "B",
+                "value": 5627904
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.0156259723007679s",
+                "unit": "s",
+                "value": 0.0156259723007679
+              }
+            },
+            "parse_errors": [],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.014835s",
+              "memory": "5627904B",
+              "pressure-cpu-some": "0.000004s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "0",
+              "starttime": "2026-09-27T23:28:42.460415-05:00",
+              "walltime": "0.0156259723007679s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "status",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 0,
+            "valid_completed_run": true
+          },
+          "probe_label": "nominal",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "opensmt-sat",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_Xb9l7wTRpY8.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_Xb9l7wTRpY8.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:42.588173+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_Xb9l7wTRpY8.scope",
+            "process_group_id": 2700857,
+            "runexec_pid": 2700857,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:42.389447+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:42,459 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat/request.json\n2026-09-27 23:28:42,459 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:42.460415-05:00\nreturnvalue=0\nwalltime=0.0156259723007679s\ncputime=0.014835s\nmemory=5627904B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0.000004s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "sat\n"
+      },
+      "sat-model": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat-model.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat-model",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat-model",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat-model"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "nominal",
+          "run_id": "opensmt-sat-model",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat-model",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat-model/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat-model/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:43.098018+00:00",
+          "ended_at": "2026-09-28T04:28:43.340892+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "protocol_error",
+            "logical_result": null,
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.012701s",
+                "unit": "s",
+                "value": 0.012701
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5402624B",
+                "unit": "B",
+                "value": 5402624
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.013604618608951569s",
+                "unit": "s",
+                "value": 0.013604618608951569
+              }
+            },
+            "parse_errors": [
+              "malformed or contradictory solver answer"
+            ],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.012701s",
+              "memory": "5402624B",
+              "pressure-cpu-some": "0.000002s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "0",
+              "starttime": "2026-09-27T23:28:43.215095-05:00",
+              "walltime": "0.013604618608951569s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "malformed",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 0,
+            "valid_completed_run": false
+          },
+          "probe_label": "nominal",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "opensmt-sat-model",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat-model.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat-model",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-sat-model"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_PLDlnB3sBhk.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_PLDlnB3sBhk.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:43.340783+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_PLDlnB3sBhk.scope",
+            "process_group_id": 2700873,
+            "runexec_pid": 2700873,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:43.144123+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:43,214 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat-model/request.json\n2026-09-27 23:28:43,214 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-sat-model/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:43.215095-05:00\nreturnvalue=0\nwalltime=0.013604618608951569s\ncputime=0.012701s\nmemory=5402624B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0.000002s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "sat\n(\n  (define-fun a () U\n    (as @2 U))\n  (define-fun p () Bool\n    true)\n  (define-fun f ((x0 U)) U\n    (ite (= (as @2 U) x0) (as @2 U) (as @d2 U)))\n)\n"
+      },
+      "unsat": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/unsat.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-unsat",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-unsat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-unsat"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "nominal",
+          "run_id": "opensmt-unsat",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-unsat",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-unsat/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-unsat/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:42.589149+00:00",
+          "ended_at": "2026-09-28T04:28:42.841131+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "completed",
+            "logical_result": "unsat",
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.013746s",
+                "unit": "s",
+                "value": 0.013746
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5517312B",
+                "unit": "B",
+                "value": 5517312
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.014625998213887215s",
+                "unit": "s",
+                "value": 0.014625998213887215
+              }
+            },
+            "parse_errors": [],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.013746s",
+              "memory": "5517312B",
+              "pressure-cpu-some": "0s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "0",
+              "starttime": "2026-09-27T23:28:42.708668-05:00",
+              "walltime": "0.014625998213887215s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "status",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 0,
+            "valid_completed_run": true
+          },
+          "probe_label": "nominal",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "opensmt-unsat",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/opensmt",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/unsat.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-unsat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/opensmt-unsat"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_TAPMIR89ziw.scope",
+              "pids": [],
+              "populated": false,
+              "present": false
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_TAPMIR89ziw.scope",
+              "pids": [],
+              "populated": false,
+              "present": false
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:42.841026+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_TAPMIR89ziw.scope",
+            "process_group_id": 2700862,
+            "runexec_pid": 2700862,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:42.634942+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:42,707 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-unsat/request.json\n2026-09-27 23:28:42,707 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/opensmt-unsat/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:42.708668-05:00\nreturnvalue=0\nwalltime=0.014625998213887215s\ncputime=0.013746s\nmemory=5517312B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "unsat\n"
+      }
+    },
+    "yices2": {
+      "malformed": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/malformed.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-malformed",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-malformed",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-malformed"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "malformed",
+          "run_id": "yices2-malformed",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-malformed",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-malformed/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-malformed/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:41.852251+00:00",
+          "ended_at": "2026-09-28T04:28:42.096061+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "protocol_error",
+            "logical_result": null,
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.012685s",
+                "unit": "s",
+                "value": 0.012685
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5402624B",
+                "unit": "B",
+                "value": 5402624
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.013353468850255013s",
+                "unit": "s",
+                "value": 0.013353468850255013
+              }
+            },
+            "parse_errors": [
+              "malformed or contradictory solver answer"
+            ],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.012685s",
+              "memory": "5402624B",
+              "pressure-cpu-some": "0.000002s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "0",
+              "starttime": "2026-09-27T23:28:41.970300-05:00",
+              "walltime": "0.013353468850255013s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "error",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 0,
+            "valid_completed_run": false
+          },
+          "probe_label": "malformed",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "yices2-malformed",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/malformed.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-malformed",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-malformed"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_-kZ_F1qwMq8.scope",
+              "pids": [],
+              "populated": false,
+              "present": false
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_-kZ_F1qwMq8.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:42.095862+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_-kZ_F1qwMq8.scope",
+            "process_group_id": 2700837,
+            "runexec_pid": 2700837,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:41.899115+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:41,969 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-malformed/request.json\n2026-09-27 23:28:41,969 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-malformed/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:41.970300-05:00\nreturnvalue=0\nwalltime=0.013353468850255013s\ncputime=0.012685s\nmemory=5402624B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0.000002s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "(error \"at line 2, column 9: undefined term: unknown_symbol\")\n"
+      },
+      "sat": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "nominal",
+          "run_id": "yices2-sat",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:41.352602+00:00",
+          "ended_at": "2026-09-28T04:28:41.606600+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "completed",
+            "logical_result": "sat",
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.014227s",
+                "unit": "s",
+                "value": 0.014227
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5709824B",
+                "unit": "B",
+                "value": 5709824
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.01486523263156414s",
+                "unit": "s",
+                "value": 0.01486523263156414
+              }
+            },
+            "parse_errors": [],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.014227s",
+              "memory": "5709824B",
+              "pressure-cpu-some": "0.000002s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "0",
+              "starttime": "2026-09-27T23:28:41.476857-05:00",
+              "walltime": "0.01486523263156414s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "status",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 0,
+            "valid_completed_run": true
+          },
+          "probe_label": "nominal",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "yices2-sat",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_syLTefTGDYM.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_syLTefTGDYM.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:41.606402+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_syLTefTGDYM.scope",
+            "process_group_id": 2700788,
+            "runexec_pid": 2700788,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:41.403876+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:41,475 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat/request.json\n2026-09-27 23:28:41,476 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:41.476857-05:00\nreturnvalue=0\nwalltime=0.01486523263156414s\ncputime=0.014227s\nmemory=5709824B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0.000002s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "sat\n"
+      },
+      "sat-model": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat-model.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat-model",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat-model",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat-model"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "nominal",
+          "run_id": "yices2-sat-model",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat-model",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat-model/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat-model/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:42.096782+00:00",
+          "ended_at": "2026-09-28T04:28:42.345356+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "protocol_error",
+            "logical_result": null,
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.01405s",
+                "unit": "s",
+                "value": 0.01405
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5664768B",
+                "unit": "B",
+                "value": 5664768
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.014892512932419777s",
+                "unit": "s",
+                "value": 0.014892512932419777
+              }
+            },
+            "parse_errors": [
+              "malformed or contradictory solver answer"
+            ],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.01405s",
+              "memory": "5664768B",
+              "pressure-cpu-some": "0.000004s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "0",
+              "starttime": "2026-09-27T23:28:42.218171-05:00",
+              "walltime": "0.014892512932419777s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "malformed",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 0,
+            "valid_completed_run": false
+          },
+          "probe_label": "nominal",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "yices2-sat-model",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/sat-model.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat-model",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-sat-model"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_mSpDC5h94_E.scope",
+              "pids": [],
+              "populated": false,
+              "present": false
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_mSpDC5h94_E.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:42.345184+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_mSpDC5h94_E.scope",
+            "process_group_id": 2700852,
+            "runexec_pid": 2700852,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:42.145827+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:42,216 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat-model/request.json\n2026-09-27 23:28:42,217 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-sat-model/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:42.218171-05:00\nreturnvalue=0\nwalltime=0.014892512932419777s\ncputime=0.01405s\nmemory=5664768B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0.000004s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "sat\n((define-fun a () U (as @const_1 U))\n (define-fun f ((x!0 U)) U (as @const_1 U))\n (define-fun p () Bool true))\n"
+      },
+      "unsat": {
+        "accepted": true,
+        "request": {
+          "argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/unsat.smt2"
+          ],
+          "cleanup_seconds": 2,
+          "cpu_seconds": 12,
+          "cwd": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-unsat",
+          "env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-unsat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-unsat"
+          },
+          "memory_bytes": 256000000,
+          "output_dir": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs",
+          "physical_cores": [
+            0,
+            1,
+            2,
+            3
+          ],
+          "probe_label": "nominal",
+          "run_id": "yices2-unsat",
+          "supervisor_deadline_seconds": 3,
+          "wall_seconds": 3
+        },
+        "result": {
+          "adapter_revision_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+          "command": [
+            "/nix/store/g9j1acjf93mhbqn4hf6xg9acwykc7hnm-util-linux-2.41.3-bin/bin/taskset",
+            "--cpu-list",
+            "0,1,2,3",
+            "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+            "--no-container",
+            "--input",
+            "/dev/null",
+            "--memlimit",
+            "256000000B",
+            "--timelimit",
+            "12s",
+            "--walltimelimit",
+            "3s",
+            "--dir",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-unsat",
+            "--output",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-unsat/tool.output",
+            "--",
+            "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3",
+            "axiom-smt/tools/bench/exec_solver.py",
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-unsat/request.json"
+          ],
+          "created_at": "2026-09-28T04:28:41.607824+00:00",
+          "ended_at": "2026-09-28T04:28:41.851006+00:00",
+          "outcome": {
+            "accounting_valid": true,
+            "execution_status": "completed",
+            "logical_result": "unsat",
+            "metrics": {
+              "cpu": {
+                "available": true,
+                "raw": "0.013633s",
+                "unit": "s",
+                "value": 0.013633
+              },
+              "peak_memory": {
+                "available": true,
+                "raw": "5574656B",
+                "unit": "B",
+                "value": 5574656
+              },
+              "wall": {
+                "available": true,
+                "raw": "0.01429053582251072s",
+                "unit": "s",
+                "value": 0.01429053582251072
+              }
+            },
+            "parse_errors": [],
+            "runner_fields": {
+              "blkio-read": "0B",
+              "blkio-write": "0B",
+              "cputime": "0.013633s",
+              "memory": "5574656B",
+              "pressure-cpu-some": "0.000005s",
+              "pressure-io-some": "0s",
+              "pressure-memory-some": "0s",
+              "returnvalue": "0",
+              "starttime": "2026-09-27T23:28:41.724375-05:00",
+              "walltime": "0.01429053582251072s"
+            },
+            "runner_returncode": 0,
+            "solver_response_kind": "status",
+            "termination_reason": null,
+            "tool_exitsignal": null,
+            "tool_output_header_valid": true,
+            "tool_returnvalue": 0,
+            "valid_completed_run": true
+          },
+          "probe_label": "nominal",
+          "raw_artifacts": {
+            "runner_stderr": "runner.stderr",
+            "runner_stdout": "runner.stdout",
+            "tool_stdout_stderr_combined": "tool.output"
+          },
+          "run_id": "yices2-unsat",
+          "solver_argv": [
+            "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/bin/yices2",
+            "axiom-smt/tools/bench/checkpoint/comparator_fixtures/unsat.smt2"
+          ],
+          "solver_env": {
+            "HOME": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-unsat",
+            "LANG": "C",
+            "LC_ALL": "C",
+            "TMPDIR": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/work/yices2-unsat"
+          },
+          "solver_env_policy": "replace inherited environment",
+          "supervisor": {
+            "cgroup_after_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_BgGWbkj3R1o.scope",
+              "pids": [],
+              "populated": false,
+              "present": false
+            },
+            "cgroup_before_cleanup": {
+              "path": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_BgGWbkj3R1o.scope",
+              "pids": [],
+              "populated": false,
+              "present": true
+            },
+            "cgroup_identity_source": "solver shim",
+            "cleanup_errors": [],
+            "cleanup_failed": false,
+            "cleanup_intervened": false,
+            "ended_at": "2026-09-28T04:28:41.850819+00:00",
+            "interrupted": null,
+            "owned_cgroup": "/sys/fs/cgroup/user.slice/user-1004.slice/user@1004.service/benchexec.slice/benchexec_BgGWbkj3R1o.scope",
+            "process_group_id": 2700832,
+            "runexec_pid": 2700832,
+            "runner_returncode": 0,
+            "started_at": "2026-09-28T04:28:41.653490+00:00",
+            "supervisor_deadline_hit": false,
+            "supervisor_error": null,
+            "survivor_process_group": null
+          },
+          "tool_versions": {
+            "benchexec": "runexec 3.27",
+            "solver": null,
+            "solver_source": "unavailable"
+          }
+        },
+        "runner_stderr": "2026-09-27 23:28:41,723 - INFO - Starting command /nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3 axiom-smt/tools/bench/exec_solver.py ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-unsat/request.json\n2026-09-27 23:28:41,723 - INFO - Writing output to ${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007/runs/yices2-unsat/tool.output\n",
+        "runner_stdout": "starttime=2026-09-27T23:28:41.724375-05:00\nreturnvalue=0\nwalltime=0.01429053582251072s\ncputime=0.013633s\nmemory=5574656B\nblkio-read=0B\nblkio-write=0B\npressure-cpu-some=0.000005s\npressure-io-some=0s\npressure-memory-some=0s\n",
+        "solver_output": "unsat\n"
+      }
+    }
+  },
+  "packet_sha256": "589b480c5cb8e3642aa4055c0e09121db707bd4d541b7f02a4e0484313fa674c",
+  "root": "${AXIOM_SMT_STATE}/toolchains/comparator-qualification-run-007",
+  "schema": "axiom-qf-uf-comparator-qualification-execution-v1"
+}

@@ -1,0 +1,1 @@
+(declare-sort U0 0)(declare-sort U1 0)(declare-const a1 U0)(declare-const b6 U1)(declare-fun f14 (U0) Bool)(declare-fun f17 (U1 Bool) U1)(declare-fun f19 (U1) Bool)(assert (= b6 (f17 b6 (= true (f19 b6)))))(assert (f19 (ite (f14 a1) b6 (f17 b6 true))))(check-sat)

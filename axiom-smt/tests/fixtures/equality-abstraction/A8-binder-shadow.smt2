@@ -1,0 +1,7 @@
+(set-logic UFNIA)
+(declare-fun f (Int) Int)
+(declare-const x Int)
+(assert (= (f x) 1))
+(assert (exists ((x Int)) (not (= (f x) 1))))
+(assert (let ((x 2)) (not (= (f x) 1))))
+(check-sat)

@@ -1,0 +1,257 @@
+use super::*;
+use crate::query::{CheckLimits, Logic, SessionConfig};
+use crate::session::Session;
+use crate::term::Term;
+
+struct Rebuild<'a> {
+    snapshot: &'a QuerySnapshot,
+    interpretation: &'a Interpretation,
+    control: &'a CheckControl,
+    session: Session,
+    environment: Vec<Sort>,
+    nodes: usize,
+    budget: usize,
+}
+
+impl Rebuild<'_> {
+    fn mapped_sort(&mut self, original: Sort) -> Result<Sort, Failure> {
+        match sort(self.snapshot, original)? {
+            BvSort::Boolean => Ok(self.session.bool_sort()),
+            BvSort::BitVec { width } => self
+                .session
+                .bit_vector_sort(width)
+                .map_err(|_| Failure::Invalid),
+        }
+    }
+
+    fn value(&mut self, value: &Value) -> Result<Term, Failure> {
+        match value {
+            Value::Bool(value) => self.session.bool_const(*value),
+            Value::Word(word) => {
+                let integer = match word {
+                    Word::Narrow { bits, .. } => rug::Integer::from(*bits),
+                    Word::Wide { value, .. } => value.clone(),
+                };
+                Word::try_from_int(word.width(), integer.clone()).map_err(|_| Failure::Invalid)?;
+                self.session
+                    .bit_vector_literal(&integer.to_string(), word.width())
+            }
+        }
+        .map_err(|_| Failure::Invalid)
+    }
+
+    fn formula(&mut self, root: OriginalFormulaRef, depth: usize) -> Result<Term, Failure> {
+        self.control.poll().map_err(Failure::Stopped)?;
+        if depth > MAX_DEPTH || self.nodes >= self.budget {
+            return Err(Failure::Budget);
+        }
+        self.nodes += 1;
+        let (kind, result, children, binders) = match root {
+            OriginalFormulaRef::Ground(term) => {
+                let node = self.snapshot.term(term).ok_or(Failure::Invalid)?;
+                (
+                    OriginalKind::Ground(node.operator),
+                    node.sort,
+                    node.arguments
+                        .iter()
+                        .copied()
+                        .map(OriginalFormulaRef::Ground)
+                        .collect::<Vec<_>>(),
+                    Vec::new(),
+                )
+            }
+            OriginalFormulaRef::Syntax(id) => {
+                let view = self.snapshot.original_view().map_err(Failure::Originals)?;
+                let node = view.node(id).map_err(Failure::Originals)?;
+                (
+                    node.kind,
+                    node.sort,
+                    node.arguments
+                        .iter()
+                        .copied()
+                        .map(OriginalFormulaRef::Syntax)
+                        .collect(),
+                    node.binders.to_vec(),
+                )
+            }
+        };
+        let expected = self.mapped_sort(result)?;
+        let term = match kind {
+            OriginalKind::Bound(index) => {
+                let position = self
+                    .environment
+                    .len()
+                    .checked_sub(index as usize + 1)
+                    .ok_or(Failure::Invalid)?;
+                if self.environment[position] != result
+                    || !children.is_empty()
+                    || !binders.is_empty()
+                {
+                    return Err(Failure::Invalid);
+                }
+                self.session
+                    .bound_variable(index, expected)
+                    .map_err(|_| Failure::Invalid)?
+            }
+            OriginalKind::Forall | OriginalKind::Exists => {
+                let &[body] = children.as_slice() else {
+                    return Err(Failure::Invalid);
+                };
+                if expected != self.session.bool_sort() || binders.is_empty() {
+                    return Err(Failure::Invalid);
+                }
+                let original_len = self.environment.len();
+                self.environment.extend_from_slice(&binders);
+                let mut body = self.formula(body, depth + 1)?;
+                self.environment.truncate(original_len);
+                for binder in binders.into_iter().rev() {
+                    let binder = self.mapped_sort(binder)?;
+                    body = if kind == OriginalKind::Forall {
+                        self.session.forall(binder, body)
+                    } else {
+                        self.session.exists(binder, body)
+                    }
+                    .map_err(|_| Failure::Invalid)?;
+                }
+                body
+            }
+            OriginalKind::Ground(Operator::Apply(declaration)) => {
+                let signature = self
+                    .snapshot
+                    .declaration(declaration)
+                    .ok_or(Failure::Invalid)?;
+                if !children.is_empty()
+                    || !signature.arguments.is_empty()
+                    || signature.result != result
+                {
+                    return Err(Failure::Invalid);
+                }
+                let value = self
+                    .interpretation
+                    .constants
+                    .get(&declaration)
+                    .ok_or(Failure::Invalid)?;
+                self.value(value)?
+            }
+            OriginalKind::Ground(operator) => {
+                if !binders.is_empty() {
+                    return Err(Failure::Invalid);
+                }
+                let arguments = children
+                    .into_iter()
+                    .map(|child| self.formula(child, depth + 1))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if let Operator::BitVector(operation) = operator {
+                    let descriptor = self
+                        .snapshot
+                        .bit_vector_descriptor(operation)
+                        .ok_or(Failure::Invalid)?;
+                    if descriptor.result != result || descriptor.arguments.len() != arguments.len()
+                    {
+                        return Err(Failure::Invalid);
+                    }
+                    for (&declared, &argument) in descriptor.arguments.iter().zip(&arguments) {
+                        let expected = self.mapped_sort(declared)?;
+                        if self
+                            .session
+                            .term_sort(argument)
+                            .map_err(|_| Failure::Invalid)?
+                            != expected
+                        {
+                            return Err(Failure::Invalid);
+                        }
+                    }
+                    self.session
+                        .copy_bit_vector_operation(self.snapshot, operation, &arguments)
+                } else {
+                    self.session.construct(operator, &arguments)
+                }
+                .map_err(|_| Failure::Invalid)?
+            }
+        };
+        if self.session.term_sort(term).map_err(|_| Failure::Invalid)? != expected {
+            return Err(Failure::Invalid);
+        }
+        Ok(term)
+    }
+}
+
+pub(crate) fn validate(
+    snapshot: &QuerySnapshot,
+    interpretation: &Interpretation,
+    control: &CheckControl,
+    node_budget: usize,
+) -> Result<Evaluation, Failure> {
+    if !matches!(snapshot.config().logic, Logic::Bv | Logic::QfBv)
+        || !interpretation.arrays.is_empty()
+        || !interpretation.functions.is_empty()
+    {
+        return Err(Failure::Unsupported);
+    }
+    checked_interpretation(snapshot, interpretation)?;
+    for (_, signature) in snapshot.live_declarations() {
+        if !signature.arguments.is_empty() {
+            return Err(Failure::Unsupported);
+        }
+        sort(snapshot, signature.result)?;
+    }
+    let originals = snapshot.original_view().map_err(Failure::Originals)?;
+    let roots: Vec<_> = originals
+        .assertions()
+        .map(|assertion| assertion.root)
+        .chain(originals.assumptions().map(|assumption| assumption.root))
+        .collect();
+    let mut rebuild = Rebuild {
+        snapshot,
+        interpretation,
+        control,
+        session: Session::try_with_config(SessionConfig {
+            logic: Logic::Bv,
+            ..Default::default()
+        })
+        .map_err(|_| Failure::Unsupported)?,
+        environment: Vec::new(),
+        nodes: 0,
+        budget: node_budget,
+    };
+    let mut terms = roots
+        .iter()
+        .map(|&root| rebuild.formula(root, 0))
+        .collect::<Result<Vec<_>, _>>()?;
+    let conjunction = match terms.len() {
+        0 => rebuild.session.bool_const(true),
+        1 => Ok(terms.pop().ok_or(Failure::Invalid)?),
+        _ => rebuild.session.construct(Operator::And, &terms),
+    }
+    .map_err(|_| Failure::Invalid)?;
+    let negation = rebuild
+        .session
+        .construct(Operator::Not, &[conjunction])
+        .map_err(|_| Failure::Invalid)?;
+    rebuild
+        .session
+        .assert(negation, None)
+        .map_err(|_| Failure::Invalid)?;
+    let private = rebuild
+        .session
+        .prepare_query(&[], CheckLimits::default())
+        .map_err(|_| Failure::Invalid)?;
+    // Refutation-only search cannot recursively ask this model validator for SAT.
+    let Some(receipt) = crate::engine::quantified::bit_vector::refute(&private, control) else {
+        control.poll().map_err(Failure::Stopped)?;
+        return Err(Failure::Budget);
+    };
+    if !receipt.has_bv_receipt() || !receipt.refutes(&private) {
+        return Err(Failure::Invalid);
+    }
+    snapshot.original_view().map_err(Failure::Originals)?;
+    control.poll().map_err(Failure::Stopped)?;
+    Ok(Evaluation {
+        roots: vec![true; roots.len()],
+        assignments: 0,
+    })
+}
+
+#[cfg(test)]
+#[path = "../bit_vector_symbolic_tests.rs"]
+mod tests;

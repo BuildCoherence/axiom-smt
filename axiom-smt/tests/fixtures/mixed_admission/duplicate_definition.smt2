@@ -1,0 +1,6 @@
+(set-option :print-success false)
+(set-logic QF_UFBVLIA)
+(define-fun _2 () Bool true)
+(define-fun _2 () Bool false)
+(assert _2)
+(check-sat)

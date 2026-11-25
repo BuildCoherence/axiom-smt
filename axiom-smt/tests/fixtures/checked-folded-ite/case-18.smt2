@@ -1,0 +1,7 @@
+(declare-sort U0 0)
+(declare-const a1 U0)
+(declare-const a3 U0)
+(declare-const p9 Bool)
+(assert (= a1 a3))
+(assert (= (ite p9 a1 a3) (ite false a1 a1)))
+(check-sat)

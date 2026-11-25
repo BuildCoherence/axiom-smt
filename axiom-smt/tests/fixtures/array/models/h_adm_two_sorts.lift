@@ -1,0 +1,10 @@
+const	a	@__Ary0_0	Array
+const	b	@__Ary1_0	Array
+const	e1	@Elem_0	Elem
+const	e2	@Elem_1	Elem
+const	i	@Idx_0	Idx
+const	j	@Idx2_0	Idx2
+row	a	@Idx_0	@Elem_0
+row	b	@Idx2_0	@Elem_1
+default	__Ary0	@Elem_0
+default	__Ary1	@Elem_1

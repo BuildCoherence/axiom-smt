@@ -1,0 +1,8 @@
+n22-single-u1-const.o0	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	true
+n22-single-u1-const.o1	(forall ((b Bool)) (=> b (p0 u0)))	true
+n22-single-u1-const.o2	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n22-single-u1-const.o3	(exists ((y U)) (forall ((x U)) (p1 x y)))	true
+n22-single-u1-const.o4	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	true
+n22-single-u1-const.o5	(exists ((x U)) (forall ((y U)) (exists ((z U)) (or (= x z) (not (= y z))))))	true
+n22-single-u1-const.o6	(forall ((x U)) (forall ((x U)) (=> (= x (f0 x)) (p0 x))))	true
+n22-single-u1-const.o7	(exists ((x U)) (forall ((x U)) (p1 x x)))	true

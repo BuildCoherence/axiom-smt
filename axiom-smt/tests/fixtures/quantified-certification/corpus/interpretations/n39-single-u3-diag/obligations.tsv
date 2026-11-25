@@ -1,0 +1,8 @@
+n39-single-u3-diag.o0	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n39-single-u3-diag.o1	(exists ((y U)) (forall ((x U)) (p1 x y)))	false
+n39-single-u3-diag.o2	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	false
+n39-single-u3-diag.o3	(exists ((x U)) (forall ((y U)) (exists ((z U)) (or (= x z) (not (= y z))))))	true
+n39-single-u3-diag.o4	(forall ((x U)) (forall ((x U)) (=> (= x (f0 x)) (p0 x))))	true
+n39-single-u3-diag.o5	(exists ((x U)) (forall ((x U)) (p1 x x)))	true
+n39-single-u3-diag.o6	(exists ((c0 U)) (p0 c0))	true
+n39-single-u3-diag.o7	(forall ((c0 U)) (=> (p0 c0) (p0 (f0 c0))))	false

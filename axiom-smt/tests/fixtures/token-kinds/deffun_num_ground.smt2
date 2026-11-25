@@ -1,0 +1,8 @@
+(set-option :print-success false)
+(set-logic LIA)
+(declare-fun x () Int)
+(define-fun f ((|1| Int)) Bool (= x 1))
+(assert (= x 5))
+(assert (f 5))
+(check-sat)
+(exit)

@@ -1,0 +1,298 @@
+{
+  "arith-incremental": {
+    "count": 11,
+    "url": "https://smt-comp.github.io/2026/results/arith-incremental/"
+  },
+  "arith-single-query": {
+    "count": 1255,
+    "url": "https://smt-comp.github.io/2026/results/arith-single-query/"
+  },
+  "arith-unsat-core": {
+    "count": 389,
+    "url": "https://smt-comp.github.io/2026/results/arith-unsat-core/"
+  },
+  "bitvec-incremental": {
+    "count": 18,
+    "url": "https://smt-comp.github.io/2026/results/bitvec-incremental/"
+  },
+  "bitvec-single-query": {
+    "count": 608,
+    "url": "https://smt-comp.github.io/2026/results/bitvec-single-query/"
+  },
+  "bitvec-unsat-core": {
+    "count": 300,
+    "url": "https://smt-comp.github.io/2026/results/bitvec-unsat-core/"
+  },
+  "equality-incremental": {
+    "count": 806,
+    "url": "https://smt-comp.github.io/2026/results/equality-incremental/"
+  },
+  "equality-single-query": {
+    "count": 1684,
+    "url": "https://smt-comp.github.io/2026/results/equality-single-query/"
+  },
+  "equality-unsat-core": {
+    "count": 1336,
+    "url": "https://smt-comp.github.io/2026/results/equality-unsat-core/"
+  },
+  "equality_lineararith-incremental": {
+    "count": 611,
+    "url": "https://smt-comp.github.io/2026/results/equality_lineararith-incremental/"
+  },
+  "equality_lineararith-single-query": {
+    "count": 6438,
+    "url": "https://smt-comp.github.io/2026/results/equality_lineararith-single-query/"
+  },
+  "equality_lineararith-unsat-core": {
+    "count": 7467,
+    "url": "https://smt-comp.github.io/2026/results/equality_lineararith-unsat-core/"
+  },
+  "equality_machinearith-incremental": {
+    "count": 4,
+    "url": "https://smt-comp.github.io/2026/results/equality_machinearith-incremental/"
+  },
+  "equality_machinearith-single-query": {
+    "count": 5179,
+    "url": "https://smt-comp.github.io/2026/results/equality_machinearith-single-query/"
+  },
+  "equality_machinearith-unsat-core": {
+    "count": 2781,
+    "url": "https://smt-comp.github.io/2026/results/equality_machinearith-unsat-core/"
+  },
+  "equality_nonlineararith-incremental": {
+    "count": 1117,
+    "url": "https://smt-comp.github.io/2026/results/equality_nonlineararith-incremental/"
+  },
+  "equality_nonlineararith-single-query": {
+    "count": 4152,
+    "url": "https://smt-comp.github.io/2026/results/equality_nonlineararith-single-query/"
+  },
+  "equality_nonlineararith-unsat-core": {
+    "count": 3208,
+    "url": "https://smt-comp.github.io/2026/results/equality_nonlineararith-unsat-core/"
+  },
+  "fparith-incremental": {
+    "count": 10,
+    "url": "https://smt-comp.github.io/2026/results/fparith-incremental/"
+  },
+  "fparith-single-query": {
+    "count": 1178,
+    "url": "https://smt-comp.github.io/2026/results/fparith-single-query/"
+  },
+  "fparith-unsat-core": {
+    "count": 22,
+    "url": "https://smt-comp.github.io/2026/results/fparith-unsat-core/"
+  },
+  "qf_adt_bitvec-model-validation": {
+    "count": 1513,
+    "url": "https://smt-comp.github.io/2026/results/qf_adt_bitvec-model-validation/"
+  },
+  "qf_adt_linarith-model-validation": {
+    "count": 798,
+    "url": "https://smt-comp.github.io/2026/results/qf_adt_linarith-model-validation/"
+  },
+  "qf_bitvec-incremental": {
+    "count": 661,
+    "url": "https://smt-comp.github.io/2026/results/qf_bitvec-incremental/"
+  },
+  "qf_bitvec-model-validation": {
+    "count": 1909,
+    "url": "https://smt-comp.github.io/2026/results/qf_bitvec-model-validation/"
+  },
+  "qf_bitvec-parallel": {
+    "count": 52,
+    "url": "https://smt-comp.github.io/2026/results/qf_bitvec-parallel/"
+  },
+  "qf_bitvec-single-query": {
+    "count": 2540,
+    "url": "https://smt-comp.github.io/2026/results/qf_bitvec-single-query/"
+  },
+  "qf_bitvec-unsat-core": {
+    "count": 989,
+    "url": "https://smt-comp.github.io/2026/results/qf_bitvec-unsat-core/"
+  },
+  "qf_datatypes-model-validation": {
+    "count": 871,
+    "url": "https://smt-comp.github.io/2026/results/qf_datatypes-model-validation/"
+  },
+  "qf_datatypes-single-query": {
+    "count": 544,
+    "url": "https://smt-comp.github.io/2026/results/qf_datatypes-single-query/"
+  },
+  "qf_datatypes-unsat-core": {
+    "count": 400,
+    "url": "https://smt-comp.github.io/2026/results/qf_datatypes-unsat-core/"
+  },
+  "qf_equality-incremental": {
+    "count": 577,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality-incremental/"
+  },
+  "qf_equality-model-validation": {
+    "count": 714,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality-model-validation/"
+  },
+  "qf_equality-single-query": {
+    "count": 1404,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality-single-query/"
+  },
+  "qf_equality-unsat-core": {
+    "count": 1014,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality-unsat-core/"
+  },
+  "qf_equality_bitvec-incremental": {
+    "count": 1191,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_bitvec-incremental/"
+  },
+  "qf_equality_bitvec-model-validation": {
+    "count": 437,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_bitvec-model-validation/"
+  },
+  "qf_equality_bitvec-single-query": {
+    "count": 2617,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_bitvec-single-query/"
+  },
+  "qf_equality_bitvec-unsat-core": {
+    "count": 1253,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_bitvec-unsat-core/"
+  },
+  "qf_equality_bitvec_arith-incremental": {
+    "count": 1027,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_bitvec_arith-incremental/"
+  },
+  "qf_equality_lineararith-incremental": {
+    "count": 1207,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_lineararith-incremental/"
+  },
+  "qf_equality_lineararith-model-validation": {
+    "count": 891,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_lineararith-model-validation/"
+  },
+  "qf_equality_lineararith-parallel": {
+    "count": 77,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_lineararith-parallel/"
+  },
+  "qf_equality_lineararith-single-query": {
+    "count": 1874,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_lineararith-single-query/"
+  },
+  "qf_equality_lineararith-unsat-core": {
+    "count": 598,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_lineararith-unsat-core/"
+  },
+  "qf_equality_nonlineararith-incremental": {
+    "count": 507,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_nonlineararith-incremental/"
+  },
+  "qf_equality_nonlineararith-model-validation": {
+    "count": 506,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_nonlineararith-model-validation/"
+  },
+  "qf_equality_nonlineararith-single-query": {
+    "count": 631,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_nonlineararith-single-query/"
+  },
+  "qf_equality_nonlineararith-unsat-core": {
+    "count": 294,
+    "url": "https://smt-comp.github.io/2026/results/qf_equality_nonlineararith-unsat-core/"
+  },
+  "qf_fparith-incremental": {
+    "count": 2780,
+    "url": "https://smt-comp.github.io/2026/results/qf_fparith-incremental/"
+  },
+  "qf_fparith-model-validation": {
+    "count": 6249,
+    "url": "https://smt-comp.github.io/2026/results/qf_fparith-model-validation/"
+  },
+  "qf_fparith-single-query": {
+    "count": 1476,
+    "url": "https://smt-comp.github.io/2026/results/qf_fparith-single-query/"
+  },
+  "qf_fparith-unsat-core": {
+    "count": 3976,
+    "url": "https://smt-comp.github.io/2026/results/qf_fparith-unsat-core/"
+  },
+  "qf_linearintarith-incremental": {
+    "count": 69,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearintarith-incremental/"
+  },
+  "qf_linearintarith-model-validation": {
+    "count": 1770,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearintarith-model-validation/"
+  },
+  "qf_linearintarith-parallel": {
+    "count": 103,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearintarith-parallel/"
+  },
+  "qf_linearintarith-single-query": {
+    "count": 1965,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearintarith-single-query/"
+  },
+  "qf_linearintarith-unsat-core": {
+    "count": 693,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearintarith-unsat-core/"
+  },
+  "qf_linearrealarith-incremental": {
+    "count": 10,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearrealarith-incremental/"
+  },
+  "qf_linearrealarith-model-validation": {
+    "count": 599,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearrealarith-model-validation/"
+  },
+  "qf_linearrealarith-parallel": {
+    "count": 68,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearrealarith-parallel/"
+  },
+  "qf_linearrealarith-single-query": {
+    "count": 766,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearrealarith-single-query/"
+  },
+  "qf_linearrealarith-unsat-core": {
+    "count": 204,
+    "url": "https://smt-comp.github.io/2026/results/qf_linearrealarith-unsat-core/"
+  },
+  "qf_nonlinearintarith-incremental": {
+    "count": 119,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearintarith-incremental/"
+  },
+  "qf_nonlinearintarith-model-validation": {
+    "count": 1901,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearintarith-model-validation/"
+  },
+  "qf_nonlinearintarith-parallel": {
+    "count": 50,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearintarith-parallel/"
+  },
+  "qf_nonlinearintarith-single-query": {
+    "count": 2857,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearintarith-single-query/"
+  },
+  "qf_nonlinearintarith-unsat-core": {
+    "count": 839,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearintarith-unsat-core/"
+  },
+  "qf_nonlinearrealarith-model-validation": {
+    "count": 936,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearrealarith-model-validation/"
+  },
+  "qf_nonlinearrealarith-parallel": {
+    "count": 50,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearrealarith-parallel/"
+  },
+  "qf_nonlinearrealarith-single-query": {
+    "count": 1020,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearrealarith-single-query/"
+  },
+  "qf_nonlinearrealarith-unsat-core": {
+    "count": 300,
+    "url": "https://smt-comp.github.io/2026/results/qf_nonlinearrealarith-unsat-core/"
+  },
+  "qf_strings-single-query": {
+    "count": 7633,
+    "url": "https://smt-comp.github.io/2026/results/qf_strings-single-query/"
+  },
+  "qf_strings-unsat-core": {
+    "count": 1665,
+    "url": "https://smt-comp.github.io/2026/results/qf_strings-unsat-core/"
+  }
+}

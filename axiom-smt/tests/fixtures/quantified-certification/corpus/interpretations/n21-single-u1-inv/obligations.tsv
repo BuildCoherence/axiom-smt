@@ -1,0 +1,8 @@
+n21-single-u1-inv.o0	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n21-single-u1-inv.o1	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	true
+n21-single-u1-inv.o2	(exists ((x U)) (= (g0 x (f0 x)) u0))	true
+n21-single-u1-inv.o3	(exists ((x U)) (= (f0 x) u0))	true
+n21-single-u1-inv.o4	(forall ((x U)) (=> (= x u0) (p0 x)))	true
+n21-single-u1-inv.o5	(forall ((x U)) (p0 x))	true
+n21-single-u1-inv.o6	(exists ((x U)) (p0 x))	true
+n21-single-u1-inv.o7	(forall ((x U) (y U)) (p1 x y))	true

@@ -1,0 +1,7 @@
+(declare-sort U0 0)
+(declare-const a1 U0)
+(declare-const p4 Bool)
+(declare-fun f5 (U0 Bool) U0)
+(assert (or true (= (f5 a1 p4) a1)))
+(assert (= a1 (f5 (ite true a1 a1) false)))
+(check-sat)

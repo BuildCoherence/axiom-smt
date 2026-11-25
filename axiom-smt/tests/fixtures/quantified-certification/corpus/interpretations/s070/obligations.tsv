@@ -1,0 +1,8 @@
+s070.o0	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	false
+s070.o1	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	false
+s070.o2	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	true
+s070.o3	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	true
+s070.o4	(let ((x u0)) (forall ((x U)) (p0 x)))	false
+s070.o5	(forall ((x U)) (let ((x u0)) (p0 x)))	true
+s070.o6	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+s070.o7	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	false

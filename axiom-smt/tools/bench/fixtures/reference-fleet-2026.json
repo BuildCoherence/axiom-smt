@@ -1,0 +1,70 @@
+{
+  "cvc5": {
+    "format": "smt2",
+    "binary_sha256": "4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8",
+    "arguments": [
+      "-L",
+      "smt2.6",
+      "--no-incremental",
+      "--no-type-checking",
+      "--no-interactive",
+      "--fp-exp",
+      "--use-portfolio",
+      "{input}"
+    ],
+    "source": "SMT-COMP 2026 cvc5 submission, retained M08 binary pin",
+    "role": "breadth",
+    "local_tracks": ["SingleQuery"],
+    "published_solvers": {
+      "SingleQuery": "cvc5",
+      "Incremental": "cvc5",
+      "ModelValidation": "cvc5",
+      "UnsatCore": "cvc5"
+    }
+  },
+  "z3": {
+    "format": "smt2",
+    "binary_sha256": "4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb",
+    "arguments": ["-smt2", "{input}"],
+    "source": "SMT-COMP 2026 z3-BooledASS-base submission, retained M08 binary pin",
+    "role": "breadth",
+    "local_tracks": ["SingleQuery"],
+    "published_solvers": {
+      "SingleQuery": "z3-BooledASS-base",
+      "ModelValidation": "z3-BooledASS-base",
+      "UnsatCore": "z3-BooledASS-base"
+    }
+  },
+  "opensmt": {
+    "format": "smt2",
+    "binary_sha256": "c9ae1acec6c8fe6194653d0e5de17eb1ded172391c1d776e2c0a0e9c526d048b",
+    "arguments": ["{input}"],
+    "source": "https://zenodo.org/records/20624422/files/opensmt-x64-linux-static.tar.bz2?download=1 sha256:f63e84c110afc31be7de9933a5918aeb4b1c5c0da6c334aa4b6b8dafc3733e0a",
+    "role": "arithmetic_specialist",
+    "local_tracks": ["SingleQuery"],
+    "published_solvers": {
+      "SingleQuery": "OpenSMT",
+      "Incremental": "OpenSMT",
+      "ModelValidation": "OpenSMT",
+      "UnsatCore": "OpenSMT"
+    }
+  },
+  "cadical": {
+    "format": "cnf",
+    "binary_sha256": "0370e956ecca153322b427c04aa44df9196cfc1e7d8abfd687acd92485a9df16",
+    "arguments": ["{input}"],
+    "source": "nixpkgs cadical 2.2.0",
+    "role": "x1_sat_engine",
+    "local_tracks": ["X1"],
+    "published_solvers": {}
+  },
+  "kissat": {
+    "format": "cnf",
+    "binary_sha256": "c99b50ac8a3098cbd75bea513223aff3de7927c62b2480f22c19bd77af3ae645",
+    "arguments": ["{input}"],
+    "source": "nixpkgs kissat 4.0.4",
+    "role": "x1_sat_engine",
+    "local_tracks": ["X1"],
+    "published_solvers": {}
+  }
+}

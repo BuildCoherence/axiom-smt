@@ -1,0 +1,54 @@
+{
+  "adapter_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+  "affinity_shim_sha256": "f1c50accdd9d903f66710183a2339e56cb44fc8205a22f7611f4dd83fd94997e",
+  "driver_sha256": "ee08f0b488418636936d5b326150acdf9f567644186fbdf895237d122b83da68",
+  "effective_argv_transform": {
+    "prefix": [
+      "python interpreter",
+      "${AXIOM_SMT_STATE}/jobs/m01-TiQS8rkR/m04_affinity_exec.py",
+      "<run-id comparator-affinity.json>",
+      "0,1,2,3"
+    ],
+    "suffix": "exact original argv"
+  },
+  "kind": "QF_UF reference execution addendum; no timed result",
+  "launch_authorization": "none; actual reference campaign remains bead .6.12 after .6.11",
+  "limits": {
+    "batch_elapsed_seconds": 7200,
+    "cores": [0, 1, 2, 3],
+    "minimum_remaining_to_launch_seconds": 35,
+    "no_retries": true,
+    "per_request_cpu_seconds": 80,
+    "per_request_memory_bytes": 30000000000,
+    "per_request_wall_seconds": 20,
+    "repetitions": 2,
+    "strictly_sequential": true
+  },
+  "old_outer_supervisor": {
+    "bytes": 9840,
+    "path": "${AXIOM_SMT_STATE}/jobs/m01-TiQS8rkR/m06_execute_one.py",
+    "sha256": "d074920c122de7111521e8e81a25ae0cc87035ce10a35298da63f64a74c13378"
+  },
+  "original_request_policy": "selection.json unchanged; effective request recorded separately",
+  "outer_deadline_origin": "adapter Popen monotonic; startup included",
+  "outer_seconds": 30,
+  "runtime_pins": {
+    "python": {
+      "bytes": 15776,
+      "path": "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3.13",
+      "sha256": "fc18af6e6298aac067e958f7480043001e81172770f6592245103836848c7b99"
+    },
+    "runexec": {
+      "bytes": 1322,
+      "path": "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+      "sha256": "fcf63382416530823628b461cb5c8743156a3040561a5c4c8a12a144ecc0c7f0"
+    },
+    "runexec_version": "runexec 3.27",
+    "taskset": {
+      "bytes": 85200,
+      "path": "/nix/store/7bl4d6ijc99qksdwy4kjmpm6pcqpw117-util-linux-2.41.4-bin/bin/taskset",
+      "sha256": "0bc4fb294aa1004402040cd3f23604a2dff0628bc7f49fb280d46b288f218187"
+    }
+  },
+  "selection_sha256": "5d36b3cfcd0cea0f080eddd4844ea0d886bface91136c14f62f930005aa613b2"
+}

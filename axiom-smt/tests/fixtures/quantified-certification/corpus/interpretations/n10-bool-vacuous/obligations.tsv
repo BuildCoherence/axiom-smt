@@ -1,0 +1,8 @@
+n10-bool-vacuous.o0	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n10-bool-vacuous.o1	(exists ((y U)) (forall ((x U)) (p1 x y)))	true
+n10-bool-vacuous.o2	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	false
+n10-bool-vacuous.o3	(exists ((x U)) (forall ((y U)) (exists ((z U)) (or (= x z) (not (= y z))))))	true
+n10-bool-vacuous.o4	(forall ((x U)) (forall ((x U)) (=> (= x (f0 x)) (p0 x))))	false
+n10-bool-vacuous.o5	(exists ((x U)) (forall ((x U)) (p1 x x)))	true
+n10-bool-vacuous.o6	(exists ((c0 U)) (p0 c0))	true
+n10-bool-vacuous.o7	(forall ((c0 U)) (=> (p0 c0) (p0 (f0 c0))))	true

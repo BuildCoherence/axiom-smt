@@ -1,0 +1,6 @@
+(set-info :status sat)
+(set-logic UF)
+(declare-sort U 0)
+(declare-fun P (U) Bool)
+(assert (exists ((x U)) (P x)))
+(check-sat)

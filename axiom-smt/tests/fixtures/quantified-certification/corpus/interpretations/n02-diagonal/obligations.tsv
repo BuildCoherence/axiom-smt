@@ -1,0 +1,8 @@
+n02-diagonal.o0	(exists ((y U)) (forall ((x U)) (p1 x y)))	false
+n02-diagonal.o1	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	false
+n02-diagonal.o2	(exists ((x U)) (forall ((y U)) (exists ((z U)) (or (= x z) (not (= y z))))))	true
+n02-diagonal.o3	(forall ((x U)) (forall ((x U)) (=> (= x (f0 x)) (p0 x))))	true
+n02-diagonal.o4	(exists ((x U)) (forall ((x U)) (p1 x x)))	true
+n02-diagonal.o5	(exists ((c0 U)) (p0 c0))	true
+n02-diagonal.o6	(forall ((c0 U)) (=> (p0 c0) (p0 (f0 c0))))	true
+n02-diagonal.o7	(forall ((x U)) (p0 u0))	true

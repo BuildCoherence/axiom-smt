@@ -1,0 +1,12 @@
+(set-logic QF_UF)
+(set-info :status unsat)
+(set-info :source |Expected status: cvc5 SMT-COMP 2026 pinned reference plus hand derivation.
+Hand derivation: Under assumption p5, m9(a1)=a2. Thus (= a2 (m9 a1)) is true, leaving f8(true,a1) != f8(true,a1).|)
+(declare-sort U0 0)
+(declare-const a1 U0)
+(declare-const a2 U0)
+(declare-const p5 Bool)
+(declare-fun f8 (Bool U0) Bool)
+(define-fun m9 ((x0 U0)) U0 (ite p5 a2 a1))
+(assert (not (= (f8 (= a2 (m9 a1)) a1) (f8 true a1))))
+(check-sat-assuming (p5))

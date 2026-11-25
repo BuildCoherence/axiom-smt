@@ -1,0 +1,6 @@
+# cvc5 sha256 4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8 options --finite-model-find
+# z3 sha256 4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb options -in
+file	sha256	expected_status	cvc5	z3
+public-assumption-sat.smt2	1110353631c95d59c4da0b6ab6b2499c3369783d19adb3518c838c11a02d1b76	sat	sat	sat
+public-assumption-unsat.smt2	6c0686ef164d99c7cf73dd4c8a750d39be4dfa838e160e47c291ed09ad693114	unsat	unsat	unsat
+public-let-under-binders-unsat.smt2	b68feb72aa2f907f3ca5bd5a8e2cef78875a72a43c523ad63e15d25b6c72ea08	unsat	unsat	unsat

@@ -1,0 +1,7 @@
+(set-logic UFDTLIA)
+(declare-datatype L ((nil) (cons (hd Int) (tl L))))
+(declare-const l L)
+(assert (match l (((cons h t) (= h 3)) (x false))))
+(assert ((_ is cons) l))
+(assert (= (hd l) 3))
+(check-sat)

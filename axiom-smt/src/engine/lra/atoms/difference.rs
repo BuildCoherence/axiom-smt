@@ -1,0 +1,493 @@
+use std::cell::Cell;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+use std::rc::Rc;
+
+use crate::check_control::{CheckControl, StopReason};
+use crate::exact::ExactRational;
+
+use super::super::delta::{rational, Delta};
+use super::super::tableau::{Conflict, Side};
+use super::table::{AtomTable, Bound};
+
+const CONTROL_POLL_INTERVAL: usize = 1024;
+
+#[derive(Debug)]
+pub(crate) struct DifferenceBudget {
+    remaining: Cell<usize>,
+    exhausted: Cell<bool>,
+}
+
+impl DifferenceBudget {
+    fn new(limit: usize) -> Self {
+        Self {
+            remaining: Cell::new(limit),
+            exhausted: Cell::new(false),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn exhausted(&self) -> bool {
+        self.exhausted.get()
+    }
+
+    fn poll(&self, control: &CheckControl) -> Result<(), Stop> {
+        let remaining = self.remaining.get();
+        if remaining.is_multiple_of(CONTROL_POLL_INTERVAL) {
+            control.poll()?;
+        }
+        match remaining.checked_sub(1) {
+            Some(remaining) => {
+                self.remaining.set(remaining);
+                Ok(())
+            }
+            None => {
+                control.poll()?;
+                self.exhausted.set(true);
+                Err(Stop::Budget)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Stop {
+    Control(StopReason),
+    Budget,
+}
+
+impl From<StopReason> for Stop {
+    fn from(reason: StopReason) -> Self {
+        Self::Control(reason)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Mark {
+    trail: usize,
+    inserted: usize,
+    undo: usize,
+    propagated: usize,
+}
+
+#[derive(Clone, Debug)]
+struct Edge {
+    from: usize,
+    to: usize,
+    weight: Delta,
+    tag: u32,
+    previous: Option<usize>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Graph {
+    edges: Vec<Edge>,
+    outgoing: Vec<Vec<usize>>,
+    incoming: Vec<Vec<usize>>,
+    propagated: usize,
+    #[cfg(not(feature = "certify"))]
+    targets: path_propagation::Targets,
+    #[cfg(all(test, not(feature = "certify")))]
+    path_searches: Cell<usize>,
+    potential: Vec<Delta>,
+    repairs: Vec<Vec<(usize, Delta)>>,
+    applied: usize,
+    strongest: BTreeMap<(usize, usize), usize>,
+    budget: Rc<DifferenceBudget>,
+}
+
+impl Graph {
+    pub(super) fn new(variables: u32) -> Self {
+        let nodes = usize::try_from(variables).expect("graph variable capacity") + 1;
+        Self {
+            edges: Vec::new(),
+            outgoing: vec![Vec::new(); nodes],
+            incoming: vec![Vec::new(); nodes],
+            propagated: 0,
+            #[cfg(not(feature = "certify"))]
+            targets: path_propagation::Targets::default(),
+            #[cfg(all(test, not(feature = "certify")))]
+            path_searches: Cell::new(0),
+            potential: vec![Delta::zero(); nodes],
+            repairs: Vec::new(),
+            applied: 0,
+            strongest: BTreeMap::new(),
+            budget: Rc::new(DifferenceBudget::new(usize::MAX)),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn limit_work(&mut self, limit: usize) -> Rc<DifferenceBudget> {
+        assert!(self.edges.is_empty());
+        self.budget = Rc::new(DifferenceBudget::new(limit));
+        self.budget.clone()
+    }
+
+    pub(super) fn mark(&self) -> Mark {
+        Mark {
+            trail: self.edges.len(),
+            inserted: self.applied,
+            undo: self.repairs.len(),
+            propagated: self.propagated,
+        }
+    }
+
+    fn weight(bound: &Bound) -> Delta {
+        let value = match bound.side {
+            Side::Lower => bound.value.neg(),
+            Side::Upper => bound.value.clone(),
+        };
+        Delta::bound(value, false, bound.strict)
+    }
+
+    fn accepts_bound(bound: &Bound, nodes: usize) -> bool {
+        !(bound.terms.is_empty()
+            || bound.terms.iter().any(|(variable, _)| {
+                usize::try_from(*variable).map_or(true, |variable| variable >= nodes - 1)
+            })
+            || bound.terms.len() > 2
+            || bound.terms[0].1 != rational(1)
+            || bound
+                .terms
+                .get(1)
+                .is_some_and(|(_, coefficient)| *coefficient != rational(-1)))
+    }
+
+    pub(super) fn assert(&mut self, bound: &Bound) -> bool {
+        if !Self::accepts_bound(bound, self.potential.len()) {
+            return false;
+        }
+        let zero = self.potential.len() - 1;
+        let positive = usize::try_from(bound.terms[0].0).expect("checked graph variable");
+        let negative = bound.terms.get(1).map_or(zero, |term| {
+            usize::try_from(term.0).expect("checked graph variable")
+        });
+        let (from, to) = match bound.side {
+            Side::Upper => (negative, positive),
+            Side::Lower => (positive, negative),
+        };
+        let weight = Self::weight(bound);
+        let previous = self.strongest.get(&(from, to)).copied();
+        if previous.is_none_or(|index| weight < self.edges[index].weight) {
+            self.strongest.insert((from, to), self.edges.len());
+        }
+        self.edges.push(Edge {
+            from,
+            to,
+            weight,
+            tag: bound.tag,
+            previous,
+        });
+        true
+    }
+
+    pub(super) fn backtrack(&mut self, mark: Mark) {
+        let length = mark.trail;
+        self.propagated = mark.propagated;
+        let inserted = mark.inserted.min(length);
+        while self.applied > inserted {
+            self.applied -= 1;
+            let edge = &self.edges[self.applied];
+            assert_eq!(self.outgoing[edge.from].pop(), Some(self.applied));
+            assert_eq!(self.incoming[edge.to].pop(), Some(self.applied));
+            for (node, old) in self.repairs.pop().expect("applied edge has a repair") {
+                self.potential[node] = old;
+            }
+        }
+        assert_eq!(self.repairs.len(), mark.undo.min(inserted));
+        while self.edges.len() > length {
+            let index = self.edges.len() - 1;
+            let edge = self.edges.pop().expect("edge above mark");
+            let key = (edge.from, edge.to);
+            if self.strongest.get(&key) == Some(&index) {
+                if let Some(previous) = edge.previous {
+                    self.strongest.insert(key, previous);
+                } else {
+                    self.strongest.remove(&key);
+                }
+            }
+        }
+    }
+
+    pub(super) fn check(
+        &mut self,
+        control: &CheckControl,
+        table: &AtomTable,
+    ) -> Result<Option<Conflict>, Stop> {
+        control.poll()?;
+        let result = self.check_body(control, table);
+        control.poll()?;
+        result
+    }
+
+    fn check_body(
+        &mut self,
+        control: &CheckControl,
+        table: &AtomTable,
+    ) -> Result<Option<Conflict>, Stop> {
+        while self.applied < self.edges.len() {
+            self.budget.poll(control)?;
+            if let Some(conflict) = self.insert(control, table)? {
+                return Ok(Some(conflict));
+            }
+        }
+        Ok(None)
+    }
+
+    fn insert(
+        &mut self,
+        control: &CheckControl,
+        table: &AtomTable,
+    ) -> Result<Option<Conflict>, Stop> {
+        let edge = &self.edges[self.applied];
+        let cost = edge
+            .weight
+            .add(&self.potential[edge.from])
+            .sub(&self.potential[edge.to]);
+        let mut changes = Vec::new();
+        if cost < Delta::zero() {
+            let limit = Delta::zero().sub(&cost);
+            let mut distance = vec![None; self.potential.len()];
+            let mut parent = vec![None; self.potential.len()];
+            let mut queue = BinaryHeap::new();
+            distance[edge.to] = Some(Delta::zero());
+            queue.push(Reverse((Delta::zero(), edge.to)));
+            while let Some(Reverse((value, node))) = queue.pop() {
+                self.budget.poll(control)?;
+                if distance[node].as_ref() != Some(&value) {
+                    continue;
+                }
+                if node == edge.from {
+                    return self.cycle(&parent, control, table).map(Some);
+                }
+                for &index in &self.outgoing[node] {
+                    self.budget.poll(control)?;
+                    let old = &self.edges[index];
+                    let reduced = old
+                        .weight
+                        .add(&self.potential[old.from])
+                        .sub(&self.potential[old.to]);
+                    debug_assert!(reduced >= Delta::zero());
+                    let next = value.add(&reduced);
+                    if next < limit
+                        && distance[old.to]
+                            .as_ref()
+                            .is_none_or(|current| next < *current)
+                    {
+                        distance[old.to] = Some(next.clone());
+                        parent[old.to] = Some(index);
+                        queue.push(Reverse((next, old.to)));
+                    }
+                }
+            }
+            for (node, distance) in distance.into_iter().enumerate() {
+                self.budget.poll(control)?;
+                if let Some(distance) = distance {
+                    changes.push((
+                        node,
+                        self.potential[node].clone(),
+                        self.potential[node].add(&cost).add(&distance),
+                    ));
+                }
+            }
+        }
+        if !changes.is_empty() {
+            control.poll()?;
+        }
+        // No potential changes until the whole repair has completed under the caller's control.
+        let mut undo = Vec::with_capacity(changes.len());
+        for (node, old, new) in changes {
+            self.potential[node] = new;
+            undo.push((node, old));
+        }
+        self.outgoing[edge.from].push(self.applied);
+        self.incoming[edge.to].push(self.applied);
+        self.repairs.push(undo);
+        self.applied += 1;
+        Ok(None)
+    }
+
+    fn cycle(
+        &self,
+        parent: &[Option<usize>],
+        control: &CheckControl,
+        table: &AtomTable,
+    ) -> Result<Conflict, Stop> {
+        let edge = &self.edges[self.applied];
+        let mut tags = Vec::new();
+        let strongest = &self.edges[self.strongest[&(edge.from, edge.to)]];
+        tags.push(strongest.tag);
+        let mut total = Self::weight(table.bound(strongest.tag).expect("registered edge bound"));
+        let mut node = edge.from;
+        while node != edge.to {
+            self.budget.poll(control)?;
+            let old = &self.edges[parent[node].expect("reached node has a predecessor")];
+            let strongest = &self.edges[self.strongest[&(old.from, old.to)]];
+            total = total.add(&Self::weight(
+                table.bound(strongest.tag).expect("registered edge bound"),
+            ));
+            tags.push(strongest.tag);
+            node = old.from;
+        }
+        assert!(total < Delta::zero(), "recovered cycle is negative");
+        merge_premises(&tags, control).map_err(Stop::Control)
+    }
+
+    pub(super) fn model(&self, control: &CheckControl) -> Result<Vec<ExactRational>, Stop> {
+        control.poll()?;
+        let result = self.model_body(control);
+        control.poll()?;
+        result
+    }
+
+    fn model_body(&self, control: &CheckControl) -> Result<Vec<ExactRational>, Stop> {
+        assert_eq!(self.applied, self.edges.len());
+        let mut epsilon = rational(1);
+        for edge in &self.edges {
+            self.budget.poll(control)?;
+            let gap = edge
+                .weight
+                .sub(&self.potential[edge.to].sub(&self.potential[edge.from]));
+            debug_assert!(gap >= Delta::zero());
+            if gap.real > rational(0) && gap.infinitesimal < rational(0) {
+                let candidate = gap
+                    .real
+                    .div(&gap.infinitesimal.neg().mul(&rational(2)))
+                    .expect("positive infinitesimal divisor");
+                epsilon = epsilon.min(candidate);
+            }
+        }
+        let zero = self
+            .potential
+            .last()
+            .expect("graph has zero")
+            .concrete(&epsilon);
+        self.potential[..self.potential.len() - 1]
+            .iter()
+            .map(|value| {
+                self.budget.poll(control)?;
+                Ok(value.concrete(&epsilon).sub(&zero))
+            })
+            .collect()
+    }
+}
+
+pub(super) fn merge_premises(tags: &[u32], control: &CheckControl) -> Result<Conflict, StopReason> {
+    control.poll()?;
+    let mut premises = BTreeMap::new();
+    for (index, &tag) in tags.iter().enumerate() {
+        if index.is_multiple_of(CONTROL_POLL_INTERVAL) {
+            control.poll()?;
+        }
+        let weight = premises.entry(tag).or_insert_with(|| rational(0));
+        *weight = weight.add(&rational(1));
+    }
+    let conflict = Conflict {
+        premises: premises.into_iter().collect(),
+    };
+    control.poll()?;
+    Ok(conflict)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Literal;
+    use super::*;
+
+    #[test]
+    fn difference_polling_batches_control_checks_but_counts_every_operation() {
+        let calls = Rc::new(Cell::new(0));
+        let clock = calls.clone();
+        let control = CheckControl::with_test_clock(
+            &crate::query::CheckLimits {
+                timeout: Some(std::time::Duration::from_secs(1)),
+                ..Default::default()
+            },
+            move || {
+                clock.set(clock.get() + 1);
+                std::time::Duration::ZERO
+            },
+        );
+        let budget = DifferenceBudget::new(usize::MAX);
+        for _ in 0..CONTROL_POLL_INTERVAL - 1 {
+            budget.poll(&control).unwrap();
+        }
+        assert_eq!(calls.get(), 0);
+        budget.poll(&control).unwrap();
+        assert_eq!(calls.get(), 1);
+        assert_eq!(budget.remaining.get(), usize::MAX - CONTROL_POLL_INTERVAL);
+        let budget = DifferenceBudget::new(3);
+        for _ in 0..3 {
+            budget.poll(&control).unwrap();
+        }
+        assert!(matches!(budget.poll(&control), Err(Stop::Budget)));
+        assert!(budget.exhausted());
+    }
+
+    #[test]
+    fn difference_polling_observes_cancellation_within_one_batch() {
+        let token = crate::query::CancellationToken::new();
+        let control = CheckControl::new(&crate::query::CheckLimits {
+            cancellation: Some(token.clone()),
+            ..Default::default()
+        });
+        control.poll().unwrap();
+        let budget = DifferenceBudget::new(usize::MAX);
+        token.cancel();
+        for _ in 0..CONTROL_POLL_INTERVAL - 1 {
+            budget.poll(&control).unwrap();
+        }
+        assert!(matches!(
+            budget.poll(&control),
+            Err(Stop::Control(StopReason::Cancelled))
+        ));
+    }
+
+    #[test]
+    fn difference_empty_check_polls_before_returning_feasible() {
+        let calls = Rc::new(Cell::new(0));
+        let clock = calls.clone();
+        let control = CheckControl::with_test_clock(
+            &crate::query::CheckLimits {
+                timeout: Some(std::time::Duration::from_secs(1)),
+                ..Default::default()
+            },
+            move || {
+                clock.set(clock.get() + 1);
+                if clock.get() == 1 {
+                    std::time::Duration::ZERO
+                } else {
+                    std::time::Duration::from_secs(2)
+                }
+            },
+        );
+        let mut graph = Graph::new(0);
+        let table = AtomTable::new(0).unwrap();
+        assert!(matches!(
+            graph.check(&control, &table),
+            Err(Stop::Control(StopReason::TimedOut))
+        ));
+    }
+
+    #[test]
+    fn difference_edges_refuse_non_difference_forms_and_unknown_variables() {
+        let mut graph = Graph::new(2);
+        let mut bound = Bound {
+            tag: 0,
+            literal: Literal(0),
+            variable: Some(2),
+            terms: vec![(0, rational(1)), (1, rational(1))],
+            side: Side::Upper,
+            value: rational(0),
+            strict: false,
+        };
+        assert!(!graph.assert(&bound));
+        bound.terms = vec![(2, rational(1))];
+        assert!(!graph.assert(&bound));
+        assert_eq!(graph.mark().trail, 0);
+    }
+}
+
+#[cfg(not(feature = "certify"))]
+#[path = "path_propagation.rs"]
+mod path_propagation;

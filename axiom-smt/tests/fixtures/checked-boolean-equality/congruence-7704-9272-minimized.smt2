@@ -1,0 +1,8 @@
+(declare-sort U1 0)
+(declare-const p10 Bool)
+(declare-const p12 Bool)
+(declare-fun f13 (Bool) U1)
+(declare-fun f14 (Bool) Bool)
+(assert (not (= (f13 true) (f13 (= (and p12 p10) true)))))
+(assert (not (= (f14 false) (f14 (and p12 p10)))))
+(check-sat)

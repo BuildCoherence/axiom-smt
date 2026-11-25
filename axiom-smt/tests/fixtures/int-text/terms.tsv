@@ -1,0 +1,2000 @@
+0	QF_LIA	(+ 0 1)	(+ 0 1)	numeral
+1	QF_LIA	(+ (- 24128) 2)	(+ (- 24128) 2)	unary
+2	QF_LIA	(+ (- 10 3 2) 3)	(+ (- 10 3 2) 3)	subtraction
+3	QF_LIA	(+ (+ x 678105770150606522594513280724907891252) 4)	(+ (+ x 678105770150606522594513280724907891252) 4)	addition
+4	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 5)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 5)	parallel-let
+5	QF_LIA	(xor (=> false true false) (= x 6))	(xor (=> false true false) (= x 6))	implication
+6	QF_LIA	(xor (distinct 0 1 0) (= x 7))	(xor (distinct 0 1 0) (= x 7))	distinct
+7	QF_LIA	(xor (< 0 1 2 0) (= x 8))	(xor (< 0 1 2 0) (= x 8))	chain
+8	QF_LIA	(xor (<= (- x y) 60290579133601708488375844016476211994) (= x 9))	(xor (<= (- x y) 60290579133601708488375844016476211994) (= x 9))	difference
+9	QF_LIA	(xor (= x y z) (= x 10))	(xor (= x y z) (= x 10))	equality
+10	QF_LIA	(xor (xor b c d) (= x 11))	(xor (xor b c d) (= x 11))	xor
+11	QF_LIA	(+ (ite b x y) 12)	(+ (ite b x y) 12)	ite
+12	QF_LIA	(+ (h 10 2) 13)	(+ (h 10 2) 13)	ground-definition
+13	QF_LIA	(+ (h x y) 14)	(+ (h x y) 14)	definition
+14	QF_LIA	(+ (as x Int) 15)	(+ (as x Int) 15)	qualified
+15	QF_LIA	(xor (! (= x 0) :named term_name) (= x 16))	(xor (! (= x 0) :named term_name) (= x 16))	annotation
+16	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 17)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 17)	capture
+17	QF_LIA	(+ |quoted name| 18)	(+ |quoted name| 18)	quoted
+18	QF_LIA	(xor (and b c d) (= x 19))	(xor (and b c d) (= x 19))	and
+19	QF_LIA	(xor (or b c d) (= x 20))	(xor (or b c d) (= x 20))	or
+20	QF_LIA	(xor (not b) (= x 21))	(xor (not b) (= x 21))	not
+21	QF_LIA	(xor (>= x 7412) (= x 22))	(xor (>= x 7412) (= x 22))	bound
+22	QF_LIA	(xor (= (- x y) 0) (= x 23))	(xor (= (- x y) 0) (= x 23))	difference-equality
+23	QF_LIA	(+ (+ k 4) 24)	(+ (+ k 4) 24)	constant-definition
+24	QF_LIA	(+ (* 12 x) 25)	(+ (* 12 x) 25)	product
+25	QF_LIA	(+ (div (- 7) 3) 26)	(+ (div (- 7) 3) 26)	div-ground
+26	QF_LIA	(+ (div x (- 3)) 27)	(+ (div x (- 3)) 27)	div
+27	QF_LIA	(+ (div 20 2 3) 28)	(+ (div 20 2 3) 28)	div-nary
+28	QF_LIA	(+ (mod (- 7) (- 3)) 29)	(+ (mod (- 7) (- 3)) 29)	mod-ground
+29	QF_LIA	(+ (mod x 3) 30)	(+ (mod x 3) 30)	mod
+30	QF_LIA	(+ (abs (- 4)) 31)	(+ (abs (- 4)) 31)	abs
+31	QF_LIA	(+ (abs x) 32)	(+ (abs x) 32)	abs-variable
+32	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 7030756761344586265)) (= x 33))	(xor (= (mod (+ x 7030756761344586265) 18446744073709551617) 0) (= x 33))	translated-divisibility
+33	QF_LIA	(+ (m 3 x) 34)	(+ (m 3 x) 34)	macro-specialization
+34	QF_LIA	(+ (m 3 7) 35)	(+ (m 3 7) 35)	ground-product-definition
+35	QF_LIA	(+ (ddiv x 3) 36)	(+ (ddiv x 3) 36)	macro-divisor
+36	QF_LIA	(+ 7869 37)	(+ 7869 37)	numeral
+37	QF_LIA	(+ (- 8547460439987190661) 38)	(+ (- 8547460439987190661) 38)	unary
+38	QF_LIA	(+ (- 10 3 2) 39)	(+ (- 10 3 2) 39)	subtraction
+39	QF_LIA	(+ (+ x 13130539677585246641801631462908754237715113630240054881042851045560049154467890979125169857886568676310481205026063377959680958533577662934152615322456459) 40)	(+ (+ x 13130539677585246641801631462908754237715113630240054881042851045560049154467890979125169857886568676310481205026063377959680958533577662934152615322456459) 40)	addition
+40	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 41)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 41)	parallel-let
+41	QF_LIA	(xor (=> false true false) (= x 42))	(xor (=> false true false) (= x 42))	implication
+42	QF_LIA	(xor (distinct 0 1 0) (= x 43))	(xor (distinct 0 1 0) (= x 43))	distinct
+43	QF_LIA	(xor (< 0 1 2 0) (= x 44))	(xor (< 0 1 2 0) (= x 44))	chain
+44	QF_LIA	(xor (<= (- x y) 4977380759256459907724018902856597110299162660001045439887145688479846545012069875157325936279182892871310923451135218014884214553198137153003434076598563) (= x 45))	(xor (<= (- x y) 4977380759256459907724018902856597110299162660001045439887145688479846545012069875157325936279182892871310923451135218014884214553198137153003434076598563) (= x 45))	difference
+45	QF_LIA	(xor (= x y z) (= x 46))	(xor (= x y z) (= x 46))	equality
+46	QF_LIA	(xor (xor b c d) (= x 47))	(xor (xor b c d) (= x 47))	xor
+47	QF_LIA	(+ (ite b x y) 48)	(+ (ite b x y) 48)	ite
+48	QF_LIA	(+ (h 10 2) 49)	(+ (h 10 2) 49)	ground-definition
+49	QF_LIA	(+ (h x y) 50)	(+ (h x y) 50)	definition
+50	QF_LIA	(+ (as x Int) 51)	(+ (as x Int) 51)	qualified
+51	QF_LIA	(xor (! (= x 48922) :named term_name) (= x 52))	(xor (! (= x 48922) :named term_name) (= x 52))	annotation
+52	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 53)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 53)	capture
+53	QF_LIA	(+ |quoted name| 54)	(+ |quoted name| 54)	quoted
+54	QF_LIA	(xor (and b c d) (= x 55))	(xor (and b c d) (= x 55))	and
+55	QF_LIA	(xor (or b c d) (= x 56))	(xor (or b c d) (= x 56))	or
+56	QF_LIA	(xor (not b) (= x 57))	(xor (not b) (= x 57))	not
+57	QF_LIA	(xor (>= x 7564048804334526654) (= x 58))	(xor (>= x 7564048804334526654) (= x 58))	bound
+58	QF_LIA	(xor (= (- x y) 0) (= x 59))	(xor (= (- x y) 0) (= x 59))	difference-equality
+59	QF_LIA	(+ (+ k 4) 60)	(+ (+ k 4) 60)	constant-definition
+60	QF_LIA	(+ (* 12 x) 61)	(+ (* 12 x) 61)	product
+61	QF_LIA	(+ (div (- 7) 3) 62)	(+ (div (- 7) 3) 62)	div-ground
+62	QF_LIA	(+ (div x (- 3)) 63)	(+ (div x (- 3)) 63)	div
+63	QF_LIA	(+ (div 20 2 3) 64)	(+ (div 20 2 3) 64)	div-nary
+64	QF_LIA	(+ (mod (- 7) (- 3)) 65)	(+ (mod (- 7) (- 3)) 65)	mod-ground
+65	QF_LIA	(+ (mod x 3) 66)	(+ (mod x 3) 66)	mod
+66	QF_LIA	(+ (abs (- 63111)) 67)	(+ (abs (- 63111)) 67)	abs
+67	QF_LIA	(+ (abs x) 68)	(+ (abs x) 68)	abs-variable
+68	QF_LIA	(xor ((_ divisible 12) (+ x 557413727498935056476423819666205257556)) (= x 69))	(xor (= (mod (+ x 557413727498935056476423819666205257556) 12) 0) (= x 69))	translated-divisibility
+69	QF_LIA	(+ (m 3 x) 70)	(+ (m 3 x) 70)	macro-specialization
+70	QF_LIA	(+ (m 3 7) 71)	(+ (m 3 7) 71)	ground-product-definition
+71	QF_LIA	(+ (ddiv x 3) 72)	(+ (ddiv x 3) 72)	macro-divisor
+72	QF_LIA	(+ 10715042741594417828 73)	(+ 10715042741594417828 73)	numeral
+73	QF_LIA	(+ (- 438156094562142946535546049531789327634) 74)	(+ (- 438156094562142946535546049531789327634) 74)	unary
+74	QF_LIA	(+ (- 10 3 2) 75)	(+ (- 10 3 2) 75)	subtraction
+75	QF_LIA	(+ (+ x 13) 76)	(+ (+ x 13) 76)	addition
+76	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 77)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 77)	parallel-let
+77	QF_LIA	(xor (=> false true false) (= x 78))	(xor (=> false true false) (= x 78))	implication
+78	QF_LIA	(xor (distinct 0 1 0) (= x 79))	(xor (distinct 0 1 0) (= x 79))	distinct
+79	QF_LIA	(xor (< 0 1 2 0) (= x 80))	(xor (< 0 1 2 0) (= x 80))	chain
+80	QF_LIA	(xor (<= (- x y) 1) (= x 81))	(xor (<= (- x y) 1) (= x 81))	difference
+81	QF_LIA	(xor (= x y z) (= x 82))	(xor (= x y z) (= x 82))	equality
+82	QF_LIA	(xor (xor b c d) (= x 83))	(xor (xor b c d) (= x 83))	xor
+83	QF_LIA	(+ (ite b x y) 84)	(+ (ite b x y) 84)	ite
+84	QF_LIA	(+ (h 10 2) 85)	(+ (h 10 2) 85)	ground-definition
+85	QF_LIA	(+ (h x y) 86)	(+ (h x y) 86)	definition
+86	QF_LIA	(+ (as x Int) 87)	(+ (as x Int) 87)	qualified
+87	QF_LIA	(xor (! (= x 6804226711995549938) :named term_name) (= x 88))	(xor (! (= x 6804226711995549938) :named term_name) (= x 88))	annotation
+88	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 89)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 89)	capture
+89	QF_LIA	(+ |quoted name| 90)	(+ |quoted name| 90)	quoted
+90	QF_LIA	(xor (and b c d) (= x 91))	(xor (and b c d) (= x 91))	and
+91	QF_LIA	(xor (or b c d) (= x 92))	(xor (or b c d) (= x 92))	or
+92	QF_LIA	(xor (not b) (= x 93))	(xor (not b) (= x 93))	not
+93	QF_LIA	(xor (>= x 187927009703219371445721420099067335034) (= x 94))	(xor (>= x 187927009703219371445721420099067335034) (= x 94))	bound
+94	QF_LIA	(xor (= (- x y) 0) (= x 95))	(xor (= (- x y) 0) (= x 95))	difference-equality
+95	QF_LIA	(+ (+ k 4) 96)	(+ (+ k 4) 96)	constant-definition
+96	QF_LIA	(+ (* (- 7) x) 97)	(+ (* (- 7) x) 97)	product
+97	QF_LIA	(+ (div (- 7) 3) 98)	(+ (div (- 7) 3) 98)	div-ground
+98	QF_LIA	(+ (div x (- 3)) 99)	(+ (div x (- 3)) 99)	div
+99	QF_LIA	(+ (div 20 2 3) 100)	(+ (div 20 2 3) 100)	div-nary
+100	QF_LIA	(+ (mod (- 7) (- 3)) 101)	(+ (mod (- 7) (- 3)) 101)	mod-ground
+101	QF_LIA	(+ (mod x 3) 102)	(+ (mod x 3) 102)	mod
+102	QF_LIA	(+ (abs (- 13883386312727435436)) 103)	(+ (abs (- 13883386312727435436)) 103)	abs
+103	QF_LIA	(+ (abs x) 104)	(+ (abs x) 104)	abs-variable
+104	QF_LIA	(xor ((_ divisible 9) (+ x 6454490625241368746642917937536045244896394716334993159931530919086624446715411412813762067195994227300281734513763178744324887690638788952754787316348958)) (= x 105))	(xor (= (mod (+ x 6454490625241368746642917937536045244896394716334993159931530919086624446715411412813762067195994227300281734513763178744324887690638788952754787316348958) 9) 0) (= x 105))	translated-divisibility
+105	QF_LIA	(+ (m 3 x) 106)	(+ (m 3 x) 106)	macro-specialization
+106	QF_LIA	(+ (m 3 7) 107)	(+ (m 3 7) 107)	ground-product-definition
+107	QF_LIA	(+ (ddiv x 3) 108)	(+ (ddiv x 3) 108)	macro-divisor
+108	QF_LIA	(+ 373820072044095336625851404952936277849 109)	(+ 373820072044095336625851404952936277849 109)	numeral
+109	QF_LIA	(+ (- 4889630782238007972158192781456067232806818533634603595880503115698999660932495589817469617675164547329162192944478632009122011350463452443465029805445726) 110)	(+ (- 4889630782238007972158192781456067232806818533634603595880503115698999660932495589817469617675164547329162192944478632009122011350463452443465029805445726) 110)	unary
+110	QF_LIA	(+ (- 10 3 2) 111)	(+ (- 10 3 2) 111)	subtraction
+111	QF_LIA	(+ (+ x 11963) 112)	(+ (+ x 11963) 112)	addition
+112	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 113)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 113)	parallel-let
+113	QF_LIA	(xor (=> false true false) (= x 114))	(xor (=> false true false) (= x 114))	implication
+114	QF_LIA	(xor (distinct 0 1 0) (= x 115))	(xor (distinct 0 1 0) (= x 115))	distinct
+115	QF_LIA	(xor (< 0 1 2 0) (= x 116))	(xor (< 0 1 2 0) (= x 116))	chain
+116	QF_LIA	(xor (<= (- x y) 9473) (= x 117))	(xor (<= (- x y) 9473) (= x 117))	difference
+117	QF_LIA	(xor (= x y z) (= x 118))	(xor (= x y z) (= x 118))	equality
+118	QF_LIA	(xor (xor b c d) (= x 119))	(xor (xor b c d) (= x 119))	xor
+119	QF_LIA	(+ (ite b x y) 120)	(+ (ite b x y) 120)	ite
+120	QF_LIA	(+ (h 10 2) 121)	(+ (h 10 2) 121)	ground-definition
+121	QF_LIA	(+ (h x y) 122)	(+ (h x y) 122)	definition
+122	QF_LIA	(+ (as x Int) 123)	(+ (as x Int) 123)	qualified
+123	QF_LIA	(xor (! (= x 392921508848175339169954811322224950269) :named term_name) (= x 124))	(xor (! (= x 392921508848175339169954811322224950269) :named term_name) (= x 124))	annotation
+124	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 125)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 125)	capture
+125	QF_LIA	(+ |quoted name| 126)	(+ |quoted name| 126)	quoted
+126	QF_LIA	(xor (and b c d) (= x 127))	(xor (and b c d) (= x 127))	and
+127	QF_LIA	(xor (or b c d) (= x 128))	(xor (or b c d) (= x 128))	or
+128	QF_LIA	(xor (not b) (= x 129))	(xor (not b) (= x 129))	not
+129	QF_LIA	(xor (>= x 9063881072092794223423541306110837558761927439468619323581162428060137573030602549094237360834650253470046890566760717145884007503960213595523720481670053) (= x 130))	(xor (>= x 9063881072092794223423541306110837558761927439468619323581162428060137573030602549094237360834650253470046890566760717145884007503960213595523720481670053) (= x 130))	bound
+130	QF_LIA	(xor (= (- x y) 0) (= x 131))	(xor (= (- x y) 0) (= x 131))	difference-equality
+131	QF_LIA	(+ (+ k 4) 132)	(+ (+ k 4) 132)	constant-definition
+132	QF_LIA	(+ (* (- 1) x) 133)	(+ (* (- 1) x) 133)	product
+133	QF_LIA	(+ (div (- 7) 3) 134)	(+ (div (- 7) 3) 134)	div-ground
+134	QF_LIA	(+ (div x (- 3)) 135)	(+ (div x (- 3)) 135)	div
+135	QF_LIA	(+ (div 20 2 3) 136)	(+ (div 20 2 3) 136)	div-nary
+136	QF_LIA	(+ (mod (- 7) (- 3)) 137)	(+ (mod (- 7) (- 3)) 137)	mod-ground
+137	QF_LIA	(+ (mod x 3) 138)	(+ (mod x 3) 138)	mod
+138	QF_LIA	(+ (abs (- 471789255255619845705651471179452057139)) 139)	(+ (abs (- 471789255255619845705651471179452057139)) 139)	abs
+139	QF_LIA	(+ (abs x) 140)	(+ (abs x) 140)	abs-variable
+140	QF_LIA	(xor ((_ divisible 15) (+ x 14)) (= x 141))	(xor (= (mod (+ x 14) 15) 0) (= x 141))	translated-divisibility
+141	QF_LIA	(+ (m 3 x) 142)	(+ (m 3 x) 142)	macro-specialization
+142	QF_LIA	(+ (m 3 7) 143)	(+ (m 3 7) 143)	ground-product-definition
+143	QF_LIA	(+ (ddiv x 3) 144)	(+ (ddiv x 3) 144)	macro-divisor
+144	QF_LIA	(+ 8488302480080432961013408313019656560979114538457100581485191784560772700184086939274127680755165887532654001112516802494617965197525852389207041023119089 145)	(+ 8488302480080432961013408313019656560979114538457100581485191784560772700184086939274127680755165887532654001112516802494617965197525852389207041023119089 145)	numeral
+145	QF_LIA	(+ (- 4) 146)	(+ (- 4) 146)	unary
+146	QF_LIA	(+ (- 10 3 2) 147)	(+ (- 10 3 2) 147)	subtraction
+147	QF_LIA	(+ (+ x 6219370348138881589) 148)	(+ (+ x 6219370348138881589) 148)	addition
+148	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 149)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 149)	parallel-let
+149	QF_LIA	(xor (=> false true false) (= x 150))	(xor (=> false true false) (= x 150))	implication
+150	QF_LIA	(xor (distinct 0 1 0) (= x 151))	(xor (distinct 0 1 0) (= x 151))	distinct
+151	QF_LIA	(xor (< 0 1 2 0) (= x 152))	(xor (< 0 1 2 0) (= x 152))	chain
+152	QF_LIA	(xor (<= (- x y) 13687739758499740898) (= x 153))	(xor (<= (- x y) 13687739758499740898) (= x 153))	difference
+153	QF_LIA	(xor (= x y z) (= x 154))	(xor (= x y z) (= x 154))	equality
+154	QF_LIA	(xor (xor b c d) (= x 155))	(xor (xor b c d) (= x 155))	xor
+155	QF_LIA	(+ (ite b x y) 156)	(+ (ite b x y) 156)	ite
+156	QF_LIA	(+ (h 10 2) 157)	(+ (h 10 2) 157)	ground-definition
+157	QF_LIA	(+ (h x y) 158)	(+ (h x y) 158)	definition
+158	QF_LIA	(+ (as x Int) 159)	(+ (as x Int) 159)	qualified
+159	QF_LIA	(xor (! (= x 12804344260254567508645724964228421084360465121731953449535609050673571316914503689759963843536724512408732950704109037977692577621658710808582790838130592) :named term_name) (= x 160))	(xor (! (= x 12804344260254567508645724964228421084360465121731953449535609050673571316914503689759963843536724512408732950704109037977692577621658710808582790838130592) :named term_name) (= x 160))	annotation
+160	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 161)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 161)	capture
+161	QF_LIA	(+ |quoted name| 162)	(+ |quoted name| 162)	quoted
+162	QF_LIA	(xor (and b c d) (= x 163))	(xor (and b c d) (= x 163))	and
+163	QF_LIA	(xor (or b c d) (= x 164))	(xor (or b c d) (= x 164))	or
+164	QF_LIA	(xor (not b) (= x 165))	(xor (not b) (= x 165))	not
+165	QF_LIA	(xor (>= x 4) (= x 166))	(xor (>= x 4) (= x 166))	bound
+166	QF_LIA	(xor (= (- x y) 0) (= x 167))	(xor (= (- x y) 0) (= x 167))	difference-equality
+167	QF_LIA	(+ (+ k 4) 168)	(+ (+ k 4) 168)	constant-definition
+168	QF_LIA	(+ (* 14 x) 169)	(+ (* 14 x) 169)	product
+169	QF_LIA	(+ (div (- 7) 3) 170)	(+ (div (- 7) 3) 170)	div-ground
+170	QF_LIA	(+ (div x (- 3)) 171)	(+ (div x (- 3)) 171)	div
+171	QF_LIA	(+ (div 20 2 3) 172)	(+ (div 20 2 3) 172)	div-nary
+172	QF_LIA	(+ (mod (- 7) (- 3)) 173)	(+ (mod (- 7) (- 3)) 173)	mod-ground
+173	QF_LIA	(+ (mod x 3) 174)	(+ (mod x 3) 174)	mod
+174	QF_LIA	(+ (abs (- 1407172974451822979915930359102906256469558254469575759801539173102184307924520073780811159894356872934128277119078929253366402929257543288031209128567954)) 175)	(+ (abs (- 1407172974451822979915930359102906256469558254469575759801539173102184307924520073780811159894356872934128277119078929253366402929257543288031209128567954)) 175)	abs
+175	QF_LIA	(+ (abs x) 176)	(+ (abs x) 176)	abs-variable
+176	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 29464)) (= x 177))	(xor (= (mod (+ x 29464) 18446744073709551617) 0) (= x 177))	translated-divisibility
+177	QF_LIA	(+ (m 3 x) 178)	(+ (m 3 x) 178)	macro-specialization
+178	QF_LIA	(+ (m 3 7) 179)	(+ (m 3 7) 179)	ground-product-definition
+179	QF_LIA	(+ (ddiv x 3) 180)	(+ (ddiv x 3) 180)	macro-divisor
+180	QF_LIA	(+ 9 181)	(+ 9 181)	numeral
+181	QF_LIA	(+ (- 709) 182)	(+ (- 709) 182)	unary
+182	QF_LIA	(+ (- 10 3 2) 183)	(+ (- 10 3 2) 183)	subtraction
+183	QF_LIA	(+ (+ x 549710418410040031946366955315882716014) 184)	(+ (+ x 549710418410040031946366955315882716014) 184)	addition
+184	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 185)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 185)	parallel-let
+185	QF_LIA	(xor (=> false true false) (= x 186))	(xor (=> false true false) (= x 186))	implication
+186	QF_LIA	(xor (distinct 0 1 0) (= x 187))	(xor (distinct 0 1 0) (= x 187))	distinct
+187	QF_LIA	(xor (< 0 1 2 0) (= x 188))	(xor (< 0 1 2 0) (= x 188))	chain
+188	QF_LIA	(xor (<= (- x y) 261675731843032015235349198050539007338) (= x 189))	(xor (<= (- x y) 261675731843032015235349198050539007338) (= x 189))	difference
+189	QF_LIA	(xor (= x y z) (= x 190))	(xor (= x y z) (= x 190))	equality
+190	QF_LIA	(xor (xor b c d) (= x 191))	(xor (xor b c d) (= x 191))	xor
+191	QF_LIA	(+ (ite b x y) 192)	(+ (ite b x y) 192)	ite
+192	QF_LIA	(+ (h 10 2) 193)	(+ (h 10 2) 193)	ground-definition
+193	QF_LIA	(+ (h x y) 194)	(+ (h x y) 194)	definition
+194	QF_LIA	(+ (as x Int) 195)	(+ (as x Int) 195)	qualified
+195	QF_LIA	(xor (! (= x 15) :named term_name) (= x 196))	(xor (! (= x 15) :named term_name) (= x 196))	annotation
+196	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 197)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 197)	capture
+197	QF_LIA	(+ |quoted name| 198)	(+ |quoted name| 198)	quoted
+198	QF_LIA	(xor (and b c d) (= x 199))	(xor (and b c d) (= x 199))	and
+199	QF_LIA	(xor (or b c d) (= x 200))	(xor (or b c d) (= x 200))	or
+200	QF_LIA	(xor (not b) (= x 201))	(xor (not b) (= x 201))	not
+201	QF_LIA	(xor (>= x 4909) (= x 202))	(xor (>= x 4909) (= x 202))	bound
+202	QF_LIA	(xor (= (- x y) 0) (= x 203))	(xor (= (- x y) 0) (= x 203))	difference-equality
+203	QF_LIA	(+ (+ k 4) 204)	(+ (+ k 4) 204)	constant-definition
+204	QF_LIA	(+ (* 14 x) 205)	(+ (* 14 x) 205)	product
+205	QF_LIA	(+ (div (- 7) 3) 206)	(+ (div (- 7) 3) 206)	div-ground
+206	QF_LIA	(+ (div x (- 3)) 207)	(+ (div x (- 3)) 207)	div
+207	QF_LIA	(+ (div 20 2 3) 208)	(+ (div 20 2 3) 208)	div-nary
+208	QF_LIA	(+ (mod (- 7) (- 3)) 209)	(+ (mod (- 7) (- 3)) 209)	mod-ground
+209	QF_LIA	(+ (mod x 3) 210)	(+ (mod x 3) 210)	mod
+210	QF_LIA	(+ (abs (- 9)) 211)	(+ (abs (- 9)) 211)	abs
+211	QF_LIA	(+ (abs x) 212)	(+ (abs x) 212)	abs-variable
+212	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 15521519140455814149)) (= x 213))	(xor (= (mod (+ x 15521519140455814149) 18446744073709551617) 0) (= x 213))	translated-divisibility
+213	QF_LIA	(+ (m 3 x) 214)	(+ (m 3 x) 214)	macro-specialization
+214	QF_LIA	(+ (m 3 7) 215)	(+ (m 3 7) 215)	ground-product-definition
+215	QF_LIA	(+ (ddiv x 3) 216)	(+ (ddiv x 3) 216)	macro-divisor
+216	QF_LIA	(+ 41111 217)	(+ 41111 217)	numeral
+217	QF_LIA	(+ (- 1689796208823258650) 218)	(+ (- 1689796208823258650) 218)	unary
+218	QF_LIA	(+ (- 10 3 2) 219)	(+ (- 10 3 2) 219)	subtraction
+219	QF_LIA	(+ (+ x 7326052458965397575130223465015739797904959780355619676277129567445477298930986314290655032555169870251046180468723101186612822433638924703268917975084810) 220)	(+ (+ x 7326052458965397575130223465015739797904959780355619676277129567445477298930986314290655032555169870251046180468723101186612822433638924703268917975084810) 220)	addition
+220	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 221)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 221)	parallel-let
+221	QF_LIA	(xor (=> false true false) (= x 222))	(xor (=> false true false) (= x 222))	implication
+222	QF_LIA	(xor (distinct 0 1 0) (= x 223))	(xor (distinct 0 1 0) (= x 223))	distinct
+223	QF_LIA	(xor (< 0 1 2 0) (= x 224))	(xor (< 0 1 2 0) (= x 224))	chain
+224	QF_LIA	(xor (<= (- x y) 5457571000239235307389902994007621456203370347958029216530493578621812143056007024831758609155770334557308209584308462468378385180544471685466933211395423) (= x 225))	(xor (<= (- x y) 5457571000239235307389902994007621456203370347958029216530493578621812143056007024831758609155770334557308209584308462468378385180544471685466933211395423) (= x 225))	difference
+225	QF_LIA	(xor (= x y z) (= x 226))	(xor (= x y z) (= x 226))	equality
+226	QF_LIA	(xor (xor b c d) (= x 227))	(xor (xor b c d) (= x 227))	xor
+227	QF_LIA	(+ (ite b x y) 228)	(+ (ite b x y) 228)	ite
+228	QF_LIA	(+ (h 10 2) 229)	(+ (h 10 2) 229)	ground-definition
+229	QF_LIA	(+ (h x y) 230)	(+ (h x y) 230)	definition
+230	QF_LIA	(+ (as x Int) 231)	(+ (as x Int) 231)	qualified
+231	QF_LIA	(xor (! (= x 21521) :named term_name) (= x 232))	(xor (! (= x 21521) :named term_name) (= x 232))	annotation
+232	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 233)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 233)	capture
+233	QF_LIA	(+ |quoted name| 234)	(+ |quoted name| 234)	quoted
+234	QF_LIA	(xor (and b c d) (= x 235))	(xor (and b c d) (= x 235))	and
+235	QF_LIA	(xor (or b c d) (= x 236))	(xor (or b c d) (= x 236))	or
+236	QF_LIA	(xor (not b) (= x 237))	(xor (not b) (= x 237))	not
+237	QF_LIA	(xor (>= x 7072887930873863038) (= x 238))	(xor (>= x 7072887930873863038) (= x 238))	bound
+238	QF_LIA	(xor (= (- x y) 0) (= x 239))	(xor (= (- x y) 0) (= x 239))	difference-equality
+239	QF_LIA	(+ (+ k 4) 240)	(+ (+ k 4) 240)	constant-definition
+240	QF_LIA	(+ (* 1 x) 241)	(+ (* 1 x) 241)	product
+241	QF_LIA	(+ (div (- 7) 3) 242)	(+ (div (- 7) 3) 242)	div-ground
+242	QF_LIA	(+ (div x (- 3)) 243)	(+ (div x (- 3)) 243)	div
+243	QF_LIA	(+ (div 20 2 3) 244)	(+ (div 20 2 3) 244)	div-nary
+244	QF_LIA	(+ (mod (- 7) (- 3)) 245)	(+ (mod (- 7) (- 3)) 245)	mod-ground
+245	QF_LIA	(+ (mod x 3) 246)	(+ (mod x 3) 246)	mod
+246	QF_LIA	(+ (abs (- 26877)) 247)	(+ (abs (- 26877)) 247)	abs
+247	QF_LIA	(+ (abs x) 248)	(+ (abs x) 248)	abs-variable
+248	QF_LIA	(xor ((_ divisible 7) (+ x 640005367301996631130611609248034941844)) (= x 249))	(xor (= (mod (+ x 640005367301996631130611609248034941844) 7) 0) (= x 249))	translated-divisibility
+249	QF_LIA	(+ (m 3 x) 250)	(+ (m 3 x) 250)	macro-specialization
+250	QF_LIA	(+ (m 3 7) 251)	(+ (m 3 7) 251)	ground-product-definition
+251	QF_LIA	(+ (ddiv x 3) 252)	(+ (ddiv x 3) 252)	macro-divisor
+252	QF_LIA	(+ 14889776372708657044 253)	(+ 14889776372708657044 253)	numeral
+253	QF_LIA	(+ (- 444962856882293109659194769570809795396) 254)	(+ (- 444962856882293109659194769570809795396) 254)	unary
+254	QF_LIA	(+ (- 10 3 2) 255)	(+ (- 10 3 2) 255)	subtraction
+255	QF_LIA	(+ (+ x 0) 256)	(+ (+ x 0) 256)	addition
+256	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 257)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 257)	parallel-let
+257	QF_LIA	(xor (=> false true false) (= x 258))	(xor (=> false true false) (= x 258))	implication
+258	QF_LIA	(xor (distinct 0 1 0) (= x 259))	(xor (distinct 0 1 0) (= x 259))	distinct
+259	QF_LIA	(xor (< 0 1 2 0) (= x 260))	(xor (< 0 1 2 0) (= x 260))	chain
+260	QF_LIA	(xor (<= (- x y) 2) (= x 261))	(xor (<= (- x y) 2) (= x 261))	difference
+261	QF_LIA	(xor (= x y z) (= x 262))	(xor (= x y z) (= x 262))	equality
+262	QF_LIA	(xor (xor b c d) (= x 263))	(xor (xor b c d) (= x 263))	xor
+263	QF_LIA	(+ (ite b x y) 264)	(+ (ite b x y) 264)	ite
+264	QF_LIA	(+ (h 10 2) 265)	(+ (h 10 2) 265)	ground-definition
+265	QF_LIA	(+ (h x y) 266)	(+ (h x y) 266)	definition
+266	QF_LIA	(+ (as x Int) 267)	(+ (as x Int) 267)	qualified
+267	QF_LIA	(xor (! (= x 18005041991216403858) :named term_name) (= x 268))	(xor (! (= x 18005041991216403858) :named term_name) (= x 268))	annotation
+268	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 269)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 269)	capture
+269	QF_LIA	(+ |quoted name| 270)	(+ |quoted name| 270)	quoted
+270	QF_LIA	(xor (and b c d) (= x 271))	(xor (and b c d) (= x 271))	and
+271	QF_LIA	(xor (or b c d) (= x 272))	(xor (or b c d) (= x 272))	or
+272	QF_LIA	(xor (not b) (= x 273))	(xor (not b) (= x 273))	not
+273	QF_LIA	(xor (>= x 599848036095167417432021334473930150218) (= x 274))	(xor (>= x 599848036095167417432021334473930150218) (= x 274))	bound
+274	QF_LIA	(xor (= (- x y) 0) (= x 275))	(xor (= (- x y) 0) (= x 275))	difference-equality
+275	QF_LIA	(+ (+ k 4) 276)	(+ (+ k 4) 276)	constant-definition
+276	QF_LIA	(+ (* (- 4) x) 277)	(+ (* (- 4) x) 277)	product
+277	QF_LIA	(+ (div (- 7) 3) 278)	(+ (div (- 7) 3) 278)	div-ground
+278	QF_LIA	(+ (div x (- 3)) 279)	(+ (div x (- 3)) 279)	div
+279	QF_LIA	(+ (div 20 2 3) 280)	(+ (div 20 2 3) 280)	div-nary
+280	QF_LIA	(+ (mod (- 7) (- 3)) 281)	(+ (mod (- 7) (- 3)) 281)	mod-ground
+281	QF_LIA	(+ (mod x 3) 282)	(+ (mod x 3) 282)	mod
+282	QF_LIA	(+ (abs (- 11028238323685759647)) 283)	(+ (abs (- 11028238323685759647)) 283)	abs
+283	QF_LIA	(+ (abs x) 284)	(+ (abs x) 284)	abs-variable
+284	QF_LIA	(xor ((_ divisible 6) (+ x 6672736137355025246256191480364703882627791303083019314940586692683857533525826364658111018557193427763175601276447115292020454604874652267086829374613395)) (= x 285))	(xor (= (mod (+ x 6672736137355025246256191480364703882627791303083019314940586692683857533525826364658111018557193427763175601276447115292020454604874652267086829374613395) 6) 0) (= x 285))	translated-divisibility
+285	QF_LIA	(+ (m 3 x) 286)	(+ (m 3 x) 286)	macro-specialization
+286	QF_LIA	(+ (m 3 7) 287)	(+ (m 3 7) 287)	ground-product-definition
+287	QF_LIA	(+ (ddiv x 3) 288)	(+ (ddiv x 3) 288)	macro-divisor
+288	QF_LIA	(+ 393605438349004318544023897424160052428 289)	(+ 393605438349004318544023897424160052428 289)	numeral
+289	QF_LIA	(+ (- 4035481896964012624710057321531714924504560520157381436694859786996849484923257788906159566736282041451042511472349672358092496358402469507789218218929304) 290)	(+ (- 4035481896964012624710057321531714924504560520157381436694859786996849484923257788906159566736282041451042511472349672358092496358402469507789218218929304) 290)	unary
+290	QF_LIA	(+ (- 10 3 2) 291)	(+ (- 10 3 2) 291)	subtraction
+291	QF_LIA	(+ (+ x 55332) 292)	(+ (+ x 55332) 292)	addition
+292	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 293)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 293)	parallel-let
+293	QF_LIA	(xor (=> false true false) (= x 294))	(xor (=> false true false) (= x 294))	implication
+294	QF_LIA	(xor (distinct 0 1 0) (= x 295))	(xor (distinct 0 1 0) (= x 295))	distinct
+295	QF_LIA	(xor (< 0 1 2 0) (= x 296))	(xor (< 0 1 2 0) (= x 296))	chain
+296	QF_LIA	(xor (<= (- x y) 55595) (= x 297))	(xor (<= (- x y) 55595) (= x 297))	difference
+297	QF_LIA	(xor (= x y z) (= x 298))	(xor (= x y z) (= x 298))	equality
+298	QF_LIA	(xor (xor b c d) (= x 299))	(xor (xor b c d) (= x 299))	xor
+299	QF_LIA	(+ (ite b x y) 300)	(+ (ite b x y) 300)	ite
+300	QF_LIA	(+ (h 10 2) 301)	(+ (h 10 2) 301)	ground-definition
+301	QF_LIA	(+ (h x y) 302)	(+ (h x y) 302)	definition
+302	QF_LIA	(+ (as x Int) 303)	(+ (as x Int) 303)	qualified
+303	QF_LIA	(xor (! (= x 106929399953465844492705500946917279668) :named term_name) (= x 304))	(xor (! (= x 106929399953465844492705500946917279668) :named term_name) (= x 304))	annotation
+304	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 305)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 305)	capture
+305	QF_LIA	(+ |quoted name| 306)	(+ |quoted name| 306)	quoted
+306	QF_LIA	(xor (and b c d) (= x 307))	(xor (and b c d) (= x 307))	and
+307	QF_LIA	(xor (or b c d) (= x 308))	(xor (or b c d) (= x 308))	or
+308	QF_LIA	(xor (not b) (= x 309))	(xor (not b) (= x 309))	not
+309	QF_LIA	(xor (>= x 510531386731229497272746021453408251580947286436200813365828241704404671571964172313025272314226611813083189921389486829113107178146071861837109029578944) (= x 310))	(xor (>= x 510531386731229497272746021453408251580947286436200813365828241704404671571964172313025272314226611813083189921389486829113107178146071861837109029578944) (= x 310))	bound
+310	QF_LIA	(xor (= (- x y) 0) (= x 311))	(xor (= (- x y) 0) (= x 311))	difference-equality
+311	QF_LIA	(+ (+ k 4) 312)	(+ (+ k 4) 312)	constant-definition
+312	QF_LIA	(+ (* (- 15) x) 313)	(+ (* (- 15) x) 313)	product
+313	QF_LIA	(+ (div (- 7) 3) 314)	(+ (div (- 7) 3) 314)	div-ground
+314	QF_LIA	(+ (div x (- 3)) 315)	(+ (div x (- 3)) 315)	div
+315	QF_LIA	(+ (div 20 2 3) 316)	(+ (div 20 2 3) 316)	div-nary
+316	QF_LIA	(+ (mod (- 7) (- 3)) 317)	(+ (mod (- 7) (- 3)) 317)	mod-ground
+317	QF_LIA	(+ (mod x 3) 318)	(+ (mod x 3) 318)	mod
+318	QF_LIA	(+ (abs (- 361704437622308230224941897180736964806)) 319)	(+ (abs (- 361704437622308230224941897180736964806)) 319)	abs
+319	QF_LIA	(+ (abs x) 320)	(+ (abs x) 320)	abs-variable
+320	QF_LIA	(xor ((_ divisible 9) (+ x 13)) (= x 321))	(xor (= (mod (+ x 13) 9) 0) (= x 321))	translated-divisibility
+321	QF_LIA	(+ (m 3 x) 322)	(+ (m 3 x) 322)	macro-specialization
+322	QF_LIA	(+ (m 3 7) 323)	(+ (m 3 7) 323)	ground-product-definition
+323	QF_LIA	(+ (ddiv x 3) 324)	(+ (ddiv x 3) 324)	macro-divisor
+324	QF_LIA	(+ 2453323290567371647035291362738392360452223541472248212933367050673892455591300214501207291990502843638710734080432936675429130062038193729352913465669978 325)	(+ 2453323290567371647035291362738392360452223541472248212933367050673892455591300214501207291990502843638710734080432936675429130062038193729352913465669978 325)	numeral
+325	QF_LIA	(+ (- 3) 326)	(+ (- 3) 326)	unary
+326	QF_LIA	(+ (- 10 3 2) 327)	(+ (- 10 3 2) 327)	subtraction
+327	QF_LIA	(+ (+ x 5426819918151436627) 328)	(+ (+ x 5426819918151436627) 328)	addition
+328	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 329)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 329)	parallel-let
+329	QF_LIA	(xor (=> false true false) (= x 330))	(xor (=> false true false) (= x 330))	implication
+330	QF_LIA	(xor (distinct 0 1 0) (= x 331))	(xor (distinct 0 1 0) (= x 331))	distinct
+331	QF_LIA	(xor (< 0 1 2 0) (= x 332))	(xor (< 0 1 2 0) (= x 332))	chain
+332	QF_LIA	(xor (<= (- x y) 2441519920995323473) (= x 333))	(xor (<= (- x y) 2441519920995323473) (= x 333))	difference
+333	QF_LIA	(xor (= x y z) (= x 334))	(xor (= x y z) (= x 334))	equality
+334	QF_LIA	(xor (xor b c d) (= x 335))	(xor (xor b c d) (= x 335))	xor
+335	QF_LIA	(+ (ite b x y) 336)	(+ (ite b x y) 336)	ite
+336	QF_LIA	(+ (h 10 2) 337)	(+ (h 10 2) 337)	ground-definition
+337	QF_LIA	(+ (h x y) 338)	(+ (h x y) 338)	definition
+338	QF_LIA	(+ (as x Int) 339)	(+ (as x Int) 339)	qualified
+339	QF_LIA	(xor (! (= x 8738518804455760171536660068680894690315914202514052636233581449488348306578095382460876520199247049106852126765312997156409288596540923621488274117521991) :named term_name) (= x 340))	(xor (! (= x 8738518804455760171536660068680894690315914202514052636233581449488348306578095382460876520199247049106852126765312997156409288596540923621488274117521991) :named term_name) (= x 340))	annotation
+340	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 341)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 341)	capture
+341	QF_LIA	(+ |quoted name| 342)	(+ |quoted name| 342)	quoted
+342	QF_LIA	(xor (and b c d) (= x 343))	(xor (and b c d) (= x 343))	and
+343	QF_LIA	(xor (or b c d) (= x 344))	(xor (or b c d) (= x 344))	or
+344	QF_LIA	(xor (not b) (= x 345))	(xor (not b) (= x 345))	not
+345	QF_LIA	(xor (>= x 3) (= x 346))	(xor (>= x 3) (= x 346))	bound
+346	QF_LIA	(xor (= (- x y) 0) (= x 347))	(xor (= (- x y) 0) (= x 347))	difference-equality
+347	QF_LIA	(+ (+ k 4) 348)	(+ (+ k 4) 348)	constant-definition
+348	QF_LIA	(+ (* 14 x) 349)	(+ (* 14 x) 349)	product
+349	QF_LIA	(+ (div (- 7) 3) 350)	(+ (div (- 7) 3) 350)	div-ground
+350	QF_LIA	(+ (div x (- 3)) 351)	(+ (div x (- 3)) 351)	div
+351	QF_LIA	(+ (div 20 2 3) 352)	(+ (div 20 2 3) 352)	div-nary
+352	QF_LIA	(+ (mod (- 7) (- 3)) 353)	(+ (mod (- 7) (- 3)) 353)	mod-ground
+353	QF_LIA	(+ (mod x 3) 354)	(+ (mod x 3) 354)	mod
+354	QF_LIA	(+ (abs (- 2692717006942262345336283138916194375264324895876473259388733736755582403539026545434676298416434276190534271510939127745145934789498651791606087490678347)) 355)	(+ (abs (- 2692717006942262345336283138916194375264324895876473259388733736755582403539026545434676298416434276190534271510939127745145934789498651791606087490678347)) 355)	abs
+355	QF_LIA	(+ (abs x) 356)	(+ (abs x) 356)	abs-variable
+356	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 46897)) (= x 357))	(xor (= (mod (+ x 46897) 18446744073709551617) 0) (= x 357))	translated-divisibility
+357	QF_LIA	(+ (m 3 x) 358)	(+ (m 3 x) 358)	macro-specialization
+358	QF_LIA	(+ (m 3 7) 359)	(+ (m 3 7) 359)	ground-product-definition
+359	QF_LIA	(+ (ddiv x 3) 360)	(+ (ddiv x 3) 360)	macro-divisor
+360	QF_LIA	(+ 15 361)	(+ 15 361)	numeral
+361	QF_LIA	(+ (- 16451) 362)	(+ (- 16451) 362)	unary
+362	QF_LIA	(+ (- 10 3 2) 363)	(+ (- 10 3 2) 363)	subtraction
+363	QF_LIA	(+ (+ x 133827739060721818613920372342741656191) 364)	(+ (+ x 133827739060721818613920372342741656191) 364)	addition
+364	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 365)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 365)	parallel-let
+365	QF_LIA	(xor (=> false true false) (= x 366))	(xor (=> false true false) (= x 366))	implication
+366	QF_LIA	(xor (distinct 0 1 0) (= x 367))	(xor (distinct 0 1 0) (= x 367))	distinct
+367	QF_LIA	(xor (< 0 1 2 0) (= x 368))	(xor (< 0 1 2 0) (= x 368))	chain
+368	QF_LIA	(xor (<= (- x y) 572970737423541612339108080075820979566) (= x 369))	(xor (<= (- x y) 572970737423541612339108080075820979566) (= x 369))	difference
+369	QF_LIA	(xor (= x y z) (= x 370))	(xor (= x y z) (= x 370))	equality
+370	QF_LIA	(xor (xor b c d) (= x 371))	(xor (xor b c d) (= x 371))	xor
+371	QF_LIA	(+ (ite b x y) 372)	(+ (ite b x y) 372)	ite
+372	QF_LIA	(+ (h 10 2) 373)	(+ (h 10 2) 373)	ground-definition
+373	QF_LIA	(+ (h x y) 374)	(+ (h x y) 374)	definition
+374	QF_LIA	(+ (as x Int) 375)	(+ (as x Int) 375)	qualified
+375	QF_LIA	(xor (! (= x 7) :named term_name) (= x 376))	(xor (! (= x 7) :named term_name) (= x 376))	annotation
+376	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 377)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 377)	capture
+377	QF_LIA	(+ |quoted name| 378)	(+ |quoted name| 378)	quoted
+378	QF_LIA	(xor (and b c d) (= x 379))	(xor (and b c d) (= x 379))	and
+379	QF_LIA	(xor (or b c d) (= x 380))	(xor (or b c d) (= x 380))	or
+380	QF_LIA	(xor (not b) (= x 381))	(xor (not b) (= x 381))	not
+381	QF_LIA	(xor (>= x 22516) (= x 382))	(xor (>= x 22516) (= x 382))	bound
+382	QF_LIA	(xor (= (- x y) 0) (= x 383))	(xor (= (- x y) 0) (= x 383))	difference-equality
+383	QF_LIA	(+ (+ k 4) 384)	(+ (+ k 4) 384)	constant-definition
+384	QF_LIA	(+ (* 2 x) 385)	(+ (* 2 x) 385)	product
+385	QF_LIA	(+ (div (- 7) 3) 386)	(+ (div (- 7) 3) 386)	div-ground
+386	QF_LIA	(+ (div x (- 3)) 387)	(+ (div x (- 3)) 387)	div
+387	QF_LIA	(+ (div 20 2 3) 388)	(+ (div 20 2 3) 388)	div-nary
+388	QF_LIA	(+ (mod (- 7) (- 3)) 389)	(+ (mod (- 7) (- 3)) 389)	mod-ground
+389	QF_LIA	(+ (mod x 3) 390)	(+ (mod x 3) 390)	mod
+390	QF_LIA	(+ (abs (- 4)) 391)	(+ (abs (- 4)) 391)	abs
+391	QF_LIA	(+ (abs x) 392)	(+ (abs x) 392)	abs-variable
+392	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 3651748999598225480)) (= x 393))	(xor (= (mod (+ x 3651748999598225480) 18446744073709551617) 0) (= x 393))	translated-divisibility
+393	QF_LIA	(+ (m 3 x) 394)	(+ (m 3 x) 394)	macro-specialization
+394	QF_LIA	(+ (m 3 7) 395)	(+ (m 3 7) 395)	ground-product-definition
+395	QF_LIA	(+ (ddiv x 3) 396)	(+ (ddiv x 3) 396)	macro-divisor
+396	QF_LIA	(+ 5646 397)	(+ 5646 397)	numeral
+397	QF_LIA	(+ (- 3954876062602738103) 398)	(+ (- 3954876062602738103) 398)	unary
+398	QF_LIA	(+ (- 10 3 2) 399)	(+ (- 10 3 2) 399)	subtraction
+399	QF_LIA	(+ (+ x 6939197211633217913077449270512403772137972687372393196822450523787287200766199899321025794777091447804580504156649739779608034899304637763116088490405271) 400)	(+ (+ x 6939197211633217913077449270512403772137972687372393196822450523787287200766199899321025794777091447804580504156649739779608034899304637763116088490405271) 400)	addition
+400	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 401)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 401)	parallel-let
+401	QF_LIA	(xor (=> false true false) (= x 402))	(xor (=> false true false) (= x 402))	implication
+402	QF_LIA	(xor (distinct 0 1 0) (= x 403))	(xor (distinct 0 1 0) (= x 403))	distinct
+403	QF_LIA	(xor (< 0 1 2 0) (= x 404))	(xor (< 0 1 2 0) (= x 404))	chain
+404	QF_LIA	(xor (<= (- x y) 9159376713874913056278579961381882182625666919468750352846717897432223908203041434026455368177478841686407348148047733392423655713691874205974118359271662) (= x 405))	(xor (<= (- x y) 9159376713874913056278579961381882182625666919468750352846717897432223908203041434026455368177478841686407348148047733392423655713691874205974118359271662) (= x 405))	difference
+405	QF_LIA	(xor (= x y z) (= x 406))	(xor (= x y z) (= x 406))	equality
+406	QF_LIA	(xor (xor b c d) (= x 407))	(xor (xor b c d) (= x 407))	xor
+407	QF_LIA	(+ (ite b x y) 408)	(+ (ite b x y) 408)	ite
+408	QF_LIA	(+ (h 10 2) 409)	(+ (h 10 2) 409)	ground-definition
+409	QF_LIA	(+ (h x y) 410)	(+ (h x y) 410)	definition
+410	QF_LIA	(+ (as x Int) 411)	(+ (as x Int) 411)	qualified
+411	QF_LIA	(xor (! (= x 51937) :named term_name) (= x 412))	(xor (! (= x 51937) :named term_name) (= x 412))	annotation
+412	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 413)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 413)	capture
+413	QF_LIA	(+ |quoted name| 414)	(+ |quoted name| 414)	quoted
+414	QF_LIA	(xor (and b c d) (= x 415))	(xor (and b c d) (= x 415))	and
+415	QF_LIA	(xor (or b c d) (= x 416))	(xor (or b c d) (= x 416))	or
+416	QF_LIA	(xor (not b) (= x 417))	(xor (not b) (= x 417))	not
+417	QF_LIA	(xor (>= x 7652803651003307932) (= x 418))	(xor (>= x 7652803651003307932) (= x 418))	bound
+418	QF_LIA	(xor (= (- x y) 0) (= x 419))	(xor (= (- x y) 0) (= x 419))	difference-equality
+419	QF_LIA	(+ (+ k 4) 420)	(+ (+ k 4) 420)	constant-definition
+420	QF_LIA	(+ (* 13 x) 421)	(+ (* 13 x) 421)	product
+421	QF_LIA	(+ (div (- 7) 3) 422)	(+ (div (- 7) 3) 422)	div-ground
+422	QF_LIA	(+ (div x (- 3)) 423)	(+ (div x (- 3)) 423)	div
+423	QF_LIA	(+ (div 20 2 3) 424)	(+ (div 20 2 3) 424)	div-nary
+424	QF_LIA	(+ (mod (- 7) (- 3)) 425)	(+ (mod (- 7) (- 3)) 425)	mod-ground
+425	QF_LIA	(+ (mod x 3) 426)	(+ (mod x 3) 426)	mod
+426	QF_LIA	(+ (abs (- 53838)) 427)	(+ (abs (- 53838)) 427)	abs
+427	QF_LIA	(+ (abs x) 428)	(+ (abs x) 428)	abs-variable
+428	QF_LIA	(xor ((_ divisible 14) (+ x 57632246397070831634114462574759736759)) (= x 429))	(xor (= (mod (+ x 57632246397070831634114462574759736759) 14) 0) (= x 429))	translated-divisibility
+429	QF_LIA	(+ (m 3 x) 430)	(+ (m 3 x) 430)	macro-specialization
+430	QF_LIA	(+ (m 3 7) 431)	(+ (m 3 7) 431)	ground-product-definition
+431	QF_LIA	(+ (ddiv x 3) 432)	(+ (ddiv x 3) 432)	macro-divisor
+432	QF_LIA	(+ 13858890354111760849 433)	(+ 13858890354111760849 433)	numeral
+433	QF_LIA	(+ (- 404958341350703717387292382447141224114) 434)	(+ (- 404958341350703717387292382447141224114) 434)	unary
+434	QF_LIA	(+ (- 10 3 2) 435)	(+ (- 10 3 2) 435)	subtraction
+435	QF_LIA	(+ (+ x 15) 436)	(+ (+ x 15) 436)	addition
+436	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 437)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 437)	parallel-let
+437	QF_LIA	(xor (=> false true false) (= x 438))	(xor (=> false true false) (= x 438))	implication
+438	QF_LIA	(xor (distinct 0 1 0) (= x 439))	(xor (distinct 0 1 0) (= x 439))	distinct
+439	QF_LIA	(xor (< 0 1 2 0) (= x 440))	(xor (< 0 1 2 0) (= x 440))	chain
+440	QF_LIA	(xor (<= (- x y) 4) (= x 441))	(xor (<= (- x y) 4) (= x 441))	difference
+441	QF_LIA	(xor (= x y z) (= x 442))	(xor (= x y z) (= x 442))	equality
+442	QF_LIA	(xor (xor b c d) (= x 443))	(xor (xor b c d) (= x 443))	xor
+443	QF_LIA	(+ (ite b x y) 444)	(+ (ite b x y) 444)	ite
+444	QF_LIA	(+ (h 10 2) 445)	(+ (h 10 2) 445)	ground-definition
+445	QF_LIA	(+ (h x y) 446)	(+ (h x y) 446)	definition
+446	QF_LIA	(+ (as x Int) 447)	(+ (as x Int) 447)	qualified
+447	QF_LIA	(xor (! (= x 15469096845674412705) :named term_name) (= x 448))	(xor (! (= x 15469096845674412705) :named term_name) (= x 448))	annotation
+448	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 449)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 449)	capture
+449	QF_LIA	(+ |quoted name| 450)	(+ |quoted name| 450)	quoted
+450	QF_LIA	(xor (and b c d) (= x 451))	(xor (and b c d) (= x 451))	and
+451	QF_LIA	(xor (or b c d) (= x 452))	(xor (or b c d) (= x 452))	or
+452	QF_LIA	(xor (not b) (= x 453))	(xor (not b) (= x 453))	not
+453	QF_LIA	(xor (>= x 450866074291804613328718930984485283540) (= x 454))	(xor (>= x 450866074291804613328718930984485283540) (= x 454))	bound
+454	QF_LIA	(xor (= (- x y) 0) (= x 455))	(xor (= (- x y) 0) (= x 455))	difference-equality
+455	QF_LIA	(+ (+ k 4) 456)	(+ (+ k 4) 456)	constant-definition
+456	QF_LIA	(+ (* (- 14) x) 457)	(+ (* (- 14) x) 457)	product
+457	QF_LIA	(+ (div (- 7) 3) 458)	(+ (div (- 7) 3) 458)	div-ground
+458	QF_LIA	(+ (div x (- 3)) 459)	(+ (div x (- 3)) 459)	div
+459	QF_LIA	(+ (div 20 2 3) 460)	(+ (div 20 2 3) 460)	div-nary
+460	QF_LIA	(+ (mod (- 7) (- 3)) 461)	(+ (mod (- 7) (- 3)) 461)	mod-ground
+461	QF_LIA	(+ (mod x 3) 462)	(+ (mod x 3) 462)	mod
+462	QF_LIA	(+ (abs (- 2520588767937977416)) 463)	(+ (abs (- 2520588767937977416)) 463)	abs
+463	QF_LIA	(+ (abs x) 464)	(+ (abs x) 464)	abs-variable
+464	QF_LIA	(xor ((_ divisible 11) (+ x 12831768536806404267939312766815392675740556493358219243461082171935233194551304690244222842071816160926017679618947633352594378155434339068563029589751087)) (= x 465))	(xor (= (mod (+ x 12831768536806404267939312766815392675740556493358219243461082171935233194551304690244222842071816160926017679618947633352594378155434339068563029589751087) 11) 0) (= x 465))	translated-divisibility
+465	QF_LIA	(+ (m 3 x) 466)	(+ (m 3 x) 466)	macro-specialization
+466	QF_LIA	(+ (m 3 7) 467)	(+ (m 3 7) 467)	ground-product-definition
+467	QF_LIA	(+ (ddiv x 3) 468)	(+ (ddiv x 3) 468)	macro-divisor
+468	QF_LIA	(+ 399667001917019441125437647725430050006 469)	(+ 399667001917019441125437647725430050006 469)	numeral
+469	QF_LIA	(+ (- 10581952289299355686999126614964880101898125979730266604773655196940053716884825401953801134307841065604869925977739801084399840428051033054503352922493342) 470)	(+ (- 10581952289299355686999126614964880101898125979730266604773655196940053716884825401953801134307841065604869925977739801084399840428051033054503352922493342) 470)	unary
+470	QF_LIA	(+ (- 10 3 2) 471)	(+ (- 10 3 2) 471)	subtraction
+471	QF_LIA	(+ (+ x 55004) 472)	(+ (+ x 55004) 472)	addition
+472	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 473)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 473)	parallel-let
+473	QF_LIA	(xor (=> false true false) (= x 474))	(xor (=> false true false) (= x 474))	implication
+474	QF_LIA	(xor (distinct 0 1 0) (= x 475))	(xor (distinct 0 1 0) (= x 475))	distinct
+475	QF_LIA	(xor (< 0 1 2 0) (= x 476))	(xor (< 0 1 2 0) (= x 476))	chain
+476	QF_LIA	(xor (<= (- x y) 20888) (= x 477))	(xor (<= (- x y) 20888) (= x 477))	difference
+477	QF_LIA	(xor (= x y z) (= x 478))	(xor (= x y z) (= x 478))	equality
+478	QF_LIA	(xor (xor b c d) (= x 479))	(xor (xor b c d) (= x 479))	xor
+479	QF_LIA	(+ (ite b x y) 480)	(+ (ite b x y) 480)	ite
+480	QF_LIA	(+ (h 10 2) 481)	(+ (h 10 2) 481)	ground-definition
+481	QF_LIA	(+ (h x y) 482)	(+ (h x y) 482)	definition
+482	QF_LIA	(+ (as x Int) 483)	(+ (as x Int) 483)	qualified
+483	QF_LIA	(xor (! (= x 136096871325378786157347126006180418049) :named term_name) (= x 484))	(xor (! (= x 136096871325378786157347126006180418049) :named term_name) (= x 484))	annotation
+484	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 485)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 485)	capture
+485	QF_LIA	(+ |quoted name| 486)	(+ |quoted name| 486)	quoted
+486	QF_LIA	(xor (and b c d) (= x 487))	(xor (and b c d) (= x 487))	and
+487	QF_LIA	(xor (or b c d) (= x 488))	(xor (or b c d) (= x 488))	or
+488	QF_LIA	(xor (not b) (= x 489))	(xor (not b) (= x 489))	not
+489	QF_LIA	(xor (>= x 1650078099404098124493294724148823213667542348080666649628722660475211368191645228005822193119154726807753501002669802710712269964021314538433454253479533) (= x 490))	(xor (>= x 1650078099404098124493294724148823213667542348080666649628722660475211368191645228005822193119154726807753501002669802710712269964021314538433454253479533) (= x 490))	bound
+490	QF_LIA	(xor (= (- x y) 0) (= x 491))	(xor (= (- x y) 0) (= x 491))	difference-equality
+491	QF_LIA	(+ (+ k 4) 492)	(+ (+ k 4) 492)	constant-definition
+492	QF_LIA	(+ (* (- 1) x) 493)	(+ (* (- 1) x) 493)	product
+493	QF_LIA	(+ (div (- 7) 3) 494)	(+ (div (- 7) 3) 494)	div-ground
+494	QF_LIA	(+ (div x (- 3)) 495)	(+ (div x (- 3)) 495)	div
+495	QF_LIA	(+ (div 20 2 3) 496)	(+ (div 20 2 3) 496)	div-nary
+496	QF_LIA	(+ (mod (- 7) (- 3)) 497)	(+ (mod (- 7) (- 3)) 497)	mod-ground
+497	QF_LIA	(+ (mod x 3) 498)	(+ (mod x 3) 498)	mod
+498	QF_LIA	(+ (abs (- 646081215211118807201780370010246801429)) 499)	(+ (abs (- 646081215211118807201780370010246801429)) 499)	abs
+499	QF_LIA	(+ (abs x) 500)	(+ (abs x) 500)	abs-variable
+500	QF_LIA	(xor ((_ divisible 15) (+ x 7)) (= x 501))	(xor (= (mod (+ x 7) 15) 0) (= x 501))	translated-divisibility
+501	QF_LIA	(+ (m 3 x) 502)	(+ (m 3 x) 502)	macro-specialization
+502	QF_LIA	(+ (m 3 7) 503)	(+ (m 3 7) 503)	ground-product-definition
+503	QF_LIA	(+ (ddiv x 3) 504)	(+ (ddiv x 3) 504)	macro-divisor
+504	QF_LIA	(+ 7669734529142741729526823444367637222148738563115412123114038793832956976776050119920156408829619959154992060960297655251780704802654845525094647917105378 505)	(+ 7669734529142741729526823444367637222148738563115412123114038793832956976776050119920156408829619959154992060960297655251780704802654845525094647917105378 505)	numeral
+505	QF_LIA	(+ (- 6) 506)	(+ (- 6) 506)	unary
+506	QF_LIA	(+ (- 10 3 2) 507)	(+ (- 10 3 2) 507)	subtraction
+507	QF_LIA	(+ (+ x 2401640700821580208) 508)	(+ (+ x 2401640700821580208) 508)	addition
+508	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 509)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 509)	parallel-let
+509	QF_LIA	(xor (=> false true false) (= x 510))	(xor (=> false true false) (= x 510))	implication
+510	QF_LIA	(xor (distinct 0 1 0) (= x 511))	(xor (distinct 0 1 0) (= x 511))	distinct
+511	QF_LIA	(xor (< 0 1 2 0) (= x 512))	(xor (< 0 1 2 0) (= x 512))	chain
+512	QF_LIA	(xor (<= (- x y) 3173074326734408111) (= x 513))	(xor (<= (- x y) 3173074326734408111) (= x 513))	difference
+513	QF_LIA	(xor (= x y z) (= x 514))	(xor (= x y z) (= x 514))	equality
+514	QF_LIA	(xor (xor b c d) (= x 515))	(xor (xor b c d) (= x 515))	xor
+515	QF_LIA	(+ (ite b x y) 516)	(+ (ite b x y) 516)	ite
+516	QF_LIA	(+ (h 10 2) 517)	(+ (h 10 2) 517)	ground-definition
+517	QF_LIA	(+ (h x y) 518)	(+ (h x y) 518)	definition
+518	QF_LIA	(+ (as x Int) 519)	(+ (as x Int) 519)	qualified
+519	QF_LIA	(xor (! (= x 12926216221548750645170854848848774369475252652039194977521686697056463698550089401744585137807293688651041622011782711266826390214722207417069881942695129) :named term_name) (= x 520))	(xor (! (= x 12926216221548750645170854848848774369475252652039194977521686697056463698550089401744585137807293688651041622011782711266826390214722207417069881942695129) :named term_name) (= x 520))	annotation
+520	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 521)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 521)	capture
+521	QF_LIA	(+ |quoted name| 522)	(+ |quoted name| 522)	quoted
+522	QF_LIA	(xor (and b c d) (= x 523))	(xor (and b c d) (= x 523))	and
+523	QF_LIA	(xor (or b c d) (= x 524))	(xor (or b c d) (= x 524))	or
+524	QF_LIA	(xor (not b) (= x 525))	(xor (not b) (= x 525))	not
+525	QF_LIA	(xor (>= x 4) (= x 526))	(xor (>= x 4) (= x 526))	bound
+526	QF_LIA	(xor (= (- x y) 0) (= x 527))	(xor (= (- x y) 0) (= x 527))	difference-equality
+527	QF_LIA	(+ (+ k 4) 528)	(+ (+ k 4) 528)	constant-definition
+528	QF_LIA	(+ (* 4 x) 529)	(+ (* 4 x) 529)	product
+529	QF_LIA	(+ (div (- 7) 3) 530)	(+ (div (- 7) 3) 530)	div-ground
+530	QF_LIA	(+ (div x (- 3)) 531)	(+ (div x (- 3)) 531)	div
+531	QF_LIA	(+ (div 20 2 3) 532)	(+ (div 20 2 3) 532)	div-nary
+532	QF_LIA	(+ (mod (- 7) (- 3)) 533)	(+ (mod (- 7) (- 3)) 533)	mod-ground
+533	QF_LIA	(+ (mod x 3) 534)	(+ (mod x 3) 534)	mod
+534	QF_LIA	(+ (abs (- 12699361232775134446396112476204571908142927768142768204288763735316040868458250332669982023095909674737416905471344173781869269810454985825764047258448478)) 535)	(+ (abs (- 12699361232775134446396112476204571908142927768142768204288763735316040868458250332669982023095909674737416905471344173781869269810454985825764047258448478)) 535)	abs
+535	QF_LIA	(+ (abs x) 536)	(+ (abs x) 536)	abs-variable
+536	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 26277)) (= x 537))	(xor (= (mod (+ x 26277) 18446744073709551617) 0) (= x 537))	translated-divisibility
+537	QF_LIA	(+ (m 3 x) 538)	(+ (m 3 x) 538)	macro-specialization
+538	QF_LIA	(+ (m 3 7) 539)	(+ (m 3 7) 539)	ground-product-definition
+539	QF_LIA	(+ (ddiv x 3) 540)	(+ (ddiv x 3) 540)	macro-divisor
+540	QF_LIA	(+ 14 541)	(+ 14 541)	numeral
+541	QF_LIA	(+ (- 51609) 542)	(+ (- 51609) 542)	unary
+542	QF_LIA	(+ (- 10 3 2) 543)	(+ (- 10 3 2) 543)	subtraction
+543	QF_LIA	(+ (+ x 313122894003542564455811438953960884339) 544)	(+ (+ x 313122894003542564455811438953960884339) 544)	addition
+544	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 545)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 545)	parallel-let
+545	QF_LIA	(xor (=> false true false) (= x 546))	(xor (=> false true false) (= x 546))	implication
+546	QF_LIA	(xor (distinct 0 1 0) (= x 547))	(xor (distinct 0 1 0) (= x 547))	distinct
+547	QF_LIA	(xor (< 0 1 2 0) (= x 548))	(xor (< 0 1 2 0) (= x 548))	chain
+548	QF_LIA	(xor (<= (- x y) 630651917064498814258648533206165029505) (= x 549))	(xor (<= (- x y) 630651917064498814258648533206165029505) (= x 549))	difference
+549	QF_LIA	(xor (= x y z) (= x 550))	(xor (= x y z) (= x 550))	equality
+550	QF_LIA	(xor (xor b c d) (= x 551))	(xor (xor b c d) (= x 551))	xor
+551	QF_LIA	(+ (ite b x y) 552)	(+ (ite b x y) 552)	ite
+552	QF_LIA	(+ (h 10 2) 553)	(+ (h 10 2) 553)	ground-definition
+553	QF_LIA	(+ (h x y) 554)	(+ (h x y) 554)	definition
+554	QF_LIA	(+ (as x Int) 555)	(+ (as x Int) 555)	qualified
+555	QF_LIA	(xor (! (= x 7) :named term_name) (= x 556))	(xor (! (= x 7) :named term_name) (= x 556))	annotation
+556	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 557)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 557)	capture
+557	QF_LIA	(+ |quoted name| 558)	(+ |quoted name| 558)	quoted
+558	QF_LIA	(xor (and b c d) (= x 559))	(xor (and b c d) (= x 559))	and
+559	QF_LIA	(xor (or b c d) (= x 560))	(xor (or b c d) (= x 560))	or
+560	QF_LIA	(xor (not b) (= x 561))	(xor (not b) (= x 561))	not
+561	QF_LIA	(xor (>= x 28841) (= x 562))	(xor (>= x 28841) (= x 562))	bound
+562	QF_LIA	(xor (= (- x y) 0) (= x 563))	(xor (= (- x y) 0) (= x 563))	difference-equality
+563	QF_LIA	(+ (+ k 4) 564)	(+ (+ k 4) 564)	constant-definition
+564	QF_LIA	(+ (* 13 x) 565)	(+ (* 13 x) 565)	product
+565	QF_LIA	(+ (div (- 7) 3) 566)	(+ (div (- 7) 3) 566)	div-ground
+566	QF_LIA	(+ (div x (- 3)) 567)	(+ (div x (- 3)) 567)	div
+567	QF_LIA	(+ (div 20 2 3) 568)	(+ (div 20 2 3) 568)	div-nary
+568	QF_LIA	(+ (mod (- 7) (- 3)) 569)	(+ (mod (- 7) (- 3)) 569)	mod-ground
+569	QF_LIA	(+ (mod x 3) 570)	(+ (mod x 3) 570)	mod
+570	QF_LIA	(+ (abs (- 14)) 571)	(+ (abs (- 14)) 571)	abs
+571	QF_LIA	(+ (abs x) 572)	(+ (abs x) 572)	abs-variable
+572	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 16251144404188589824)) (= x 573))	(xor (= (mod (+ x 16251144404188589824) 18446744073709551617) 0) (= x 573))	translated-divisibility
+573	QF_LIA	(+ (m 3 x) 574)	(+ (m 3 x) 574)	macro-specialization
+574	QF_LIA	(+ (m 3 7) 575)	(+ (m 3 7) 575)	ground-product-definition
+575	QF_LIA	(+ (ddiv x 3) 576)	(+ (ddiv x 3) 576)	macro-divisor
+576	QF_LIA	(+ 46407 577)	(+ 46407 577)	numeral
+577	QF_LIA	(+ (- 6412968044125085267) 578)	(+ (- 6412968044125085267) 578)	unary
+578	QF_LIA	(+ (- 10 3 2) 579)	(+ (- 10 3 2) 579)	subtraction
+579	QF_LIA	(+ (+ x 10961372348417450618560186235276292730859737127163756044838785111463297290371648235290899523477358729530106627803309486578828749976890777241073555585675652) 580)	(+ (+ x 10961372348417450618560186235276292730859737127163756044838785111463297290371648235290899523477358729530106627803309486578828749976890777241073555585675652) 580)	addition
+580	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 581)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 581)	parallel-let
+581	QF_LIA	(xor (=> false true false) (= x 582))	(xor (=> false true false) (= x 582))	implication
+582	QF_LIA	(xor (distinct 0 1 0) (= x 583))	(xor (distinct 0 1 0) (= x 583))	distinct
+583	QF_LIA	(xor (< 0 1 2 0) (= x 584))	(xor (< 0 1 2 0) (= x 584))	chain
+584	QF_LIA	(xor (<= (- x y) 635826401045673473231114592014445649088678089842213395858716933042179285345571552582679886162428269022542027809594354207079756576206821445960867671250211) (= x 585))	(xor (<= (- x y) 635826401045673473231114592014445649088678089842213395858716933042179285345571552582679886162428269022542027809594354207079756576206821445960867671250211) (= x 585))	difference
+585	QF_LIA	(xor (= x y z) (= x 586))	(xor (= x y z) (= x 586))	equality
+586	QF_LIA	(xor (xor b c d) (= x 587))	(xor (xor b c d) (= x 587))	xor
+587	QF_LIA	(+ (ite b x y) 588)	(+ (ite b x y) 588)	ite
+588	QF_LIA	(+ (h 10 2) 589)	(+ (h 10 2) 589)	ground-definition
+589	QF_LIA	(+ (h x y) 590)	(+ (h x y) 590)	definition
+590	QF_LIA	(+ (as x Int) 591)	(+ (as x Int) 591)	qualified
+591	QF_LIA	(xor (! (= x 14113) :named term_name) (= x 592))	(xor (! (= x 14113) :named term_name) (= x 592))	annotation
+592	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 593)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 593)	capture
+593	QF_LIA	(+ |quoted name| 594)	(+ |quoted name| 594)	quoted
+594	QF_LIA	(xor (and b c d) (= x 595))	(xor (and b c d) (= x 595))	and
+595	QF_LIA	(xor (or b c d) (= x 596))	(xor (or b c d) (= x 596))	or
+596	QF_LIA	(xor (not b) (= x 597))	(xor (not b) (= x 597))	not
+597	QF_LIA	(xor (>= x 15847173275288449025) (= x 598))	(xor (>= x 15847173275288449025) (= x 598))	bound
+598	QF_LIA	(xor (= (- x y) 0) (= x 599))	(xor (= (- x y) 0) (= x 599))	difference-equality
+599	QF_LIA	(+ (+ k 4) 600)	(+ (+ k 4) 600)	constant-definition
+600	QF_LIA	(+ (* 14 x) 601)	(+ (* 14 x) 601)	product
+601	QF_LIA	(+ (div (- 7) 3) 602)	(+ (div (- 7) 3) 602)	div-ground
+602	QF_LIA	(+ (div x (- 3)) 603)	(+ (div x (- 3)) 603)	div
+603	QF_LIA	(+ (div 20 2 3) 604)	(+ (div 20 2 3) 604)	div-nary
+604	QF_LIA	(+ (mod (- 7) (- 3)) 605)	(+ (mod (- 7) (- 3)) 605)	mod-ground
+605	QF_LIA	(+ (mod x 3) 606)	(+ (mod x 3) 606)	mod
+606	QF_LIA	(+ (abs (- 915)) 607)	(+ (abs (- 915)) 607)	abs
+607	QF_LIA	(+ (abs x) 608)	(+ (abs x) 608)	abs-variable
+608	QF_LIA	(xor ((_ divisible 15) (+ x 194827266689908642067682994676715764828)) (= x 609))	(xor (= (mod (+ x 194827266689908642067682994676715764828) 15) 0) (= x 609))	translated-divisibility
+609	QF_LIA	(+ (m 3 x) 610)	(+ (m 3 x) 610)	macro-specialization
+610	QF_LIA	(+ (m 3 7) 611)	(+ (m 3 7) 611)	ground-product-definition
+611	QF_LIA	(+ (ddiv x 3) 612)	(+ (ddiv x 3) 612)	macro-divisor
+612	QF_LIA	(+ 18197125083462292022 613)	(+ 18197125083462292022 613)	numeral
+613	QF_LIA	(+ (- 120777459513546697467647461846345925416) 614)	(+ (- 120777459513546697467647461846345925416) 614)	unary
+614	QF_LIA	(+ (- 10 3 2) 615)	(+ (- 10 3 2) 615)	subtraction
+615	QF_LIA	(+ (+ x 13) 616)	(+ (+ x 13) 616)	addition
+616	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 617)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 617)	parallel-let
+617	QF_LIA	(xor (=> false true false) (= x 618))	(xor (=> false true false) (= x 618))	implication
+618	QF_LIA	(xor (distinct 0 1 0) (= x 619))	(xor (distinct 0 1 0) (= x 619))	distinct
+619	QF_LIA	(xor (< 0 1 2 0) (= x 620))	(xor (< 0 1 2 0) (= x 620))	chain
+620	QF_LIA	(xor (<= (- x y) 0) (= x 621))	(xor (<= (- x y) 0) (= x 621))	difference
+621	QF_LIA	(xor (= x y z) (= x 622))	(xor (= x y z) (= x 622))	equality
+622	QF_LIA	(xor (xor b c d) (= x 623))	(xor (xor b c d) (= x 623))	xor
+623	QF_LIA	(+ (ite b x y) 624)	(+ (ite b x y) 624)	ite
+624	QF_LIA	(+ (h 10 2) 625)	(+ (h 10 2) 625)	ground-definition
+625	QF_LIA	(+ (h x y) 626)	(+ (h x y) 626)	definition
+626	QF_LIA	(+ (as x Int) 627)	(+ (as x Int) 627)	qualified
+627	QF_LIA	(xor (! (= x 7824371593824371159) :named term_name) (= x 628))	(xor (! (= x 7824371593824371159) :named term_name) (= x 628))	annotation
+628	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 629)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 629)	capture
+629	QF_LIA	(+ |quoted name| 630)	(+ |quoted name| 630)	quoted
+630	QF_LIA	(xor (and b c d) (= x 631))	(xor (and b c d) (= x 631))	and
+631	QF_LIA	(xor (or b c d) (= x 632))	(xor (or b c d) (= x 632))	or
+632	QF_LIA	(xor (not b) (= x 633))	(xor (not b) (= x 633))	not
+633	QF_LIA	(xor (>= x 534092324209742044440549873113429644431) (= x 634))	(xor (>= x 534092324209742044440549873113429644431) (= x 634))	bound
+634	QF_LIA	(xor (= (- x y) 0) (= x 635))	(xor (= (- x y) 0) (= x 635))	difference-equality
+635	QF_LIA	(+ (+ k 4) 636)	(+ (+ k 4) 636)	constant-definition
+636	QF_LIA	(+ (* (- 3) x) 637)	(+ (* (- 3) x) 637)	product
+637	QF_LIA	(+ (div (- 7) 3) 638)	(+ (div (- 7) 3) 638)	div-ground
+638	QF_LIA	(+ (div x (- 3)) 639)	(+ (div x (- 3)) 639)	div
+639	QF_LIA	(+ (div 20 2 3) 640)	(+ (div 20 2 3) 640)	div-nary
+640	QF_LIA	(+ (mod (- 7) (- 3)) 641)	(+ (mod (- 7) (- 3)) 641)	mod-ground
+641	QF_LIA	(+ (mod x 3) 642)	(+ (mod x 3) 642)	mod
+642	QF_LIA	(+ (abs (- 17173283827938095695)) 643)	(+ (abs (- 17173283827938095695)) 643)	abs
+643	QF_LIA	(+ (abs x) 644)	(+ (abs x) 644)	abs-variable
+644	QF_LIA	(xor ((_ divisible 15) (+ x 3385635555461113137973031024566709600638041286308017540611343127326330589624974936065384588472227998965762020448833499305338851581863233389460426571781702)) (= x 645))	(xor (= (mod (+ x 3385635555461113137973031024566709600638041286308017540611343127326330589624974936065384588472227998965762020448833499305338851581863233389460426571781702) 15) 0) (= x 645))	translated-divisibility
+645	QF_LIA	(+ (m 3 x) 646)	(+ (m 3 x) 646)	macro-specialization
+646	QF_LIA	(+ (m 3 7) 647)	(+ (m 3 7) 647)	ground-product-definition
+647	QF_LIA	(+ (ddiv x 3) 648)	(+ (ddiv x 3) 648)	macro-divisor
+648	QF_LIA	(+ 660639985518556502350086194567380558409 649)	(+ 660639985518556502350086194567380558409 649)	numeral
+649	QF_LIA	(+ (- 4330602409155820466243961490533859202239587887253437015690347467668924463570126129409205798308492295921954737725483641233455034832913597450610299257093276) 650)	(+ (- 4330602409155820466243961490533859202239587887253437015690347467668924463570126129409205798308492295921954737725483641233455034832913597450610299257093276) 650)	unary
+650	QF_LIA	(+ (- 10 3 2) 651)	(+ (- 10 3 2) 651)	subtraction
+651	QF_LIA	(+ (+ x 49242) 652)	(+ (+ x 49242) 652)	addition
+652	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 653)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 653)	parallel-let
+653	QF_LIA	(xor (=> false true false) (= x 654))	(xor (=> false true false) (= x 654))	implication
+654	QF_LIA	(xor (distinct 0 1 0) (= x 655))	(xor (distinct 0 1 0) (= x 655))	distinct
+655	QF_LIA	(xor (< 0 1 2 0) (= x 656))	(xor (< 0 1 2 0) (= x 656))	chain
+656	QF_LIA	(xor (<= (- x y) 62908) (= x 657))	(xor (<= (- x y) 62908) (= x 657))	difference
+657	QF_LIA	(xor (= x y z) (= x 658))	(xor (= x y z) (= x 658))	equality
+658	QF_LIA	(xor (xor b c d) (= x 659))	(xor (xor b c d) (= x 659))	xor
+659	QF_LIA	(+ (ite b x y) 660)	(+ (ite b x y) 660)	ite
+660	QF_LIA	(+ (h 10 2) 661)	(+ (h 10 2) 661)	ground-definition
+661	QF_LIA	(+ (h x y) 662)	(+ (h x y) 662)	definition
+662	QF_LIA	(+ (as x Int) 663)	(+ (as x Int) 663)	qualified
+663	QF_LIA	(xor (! (= x 134205004080734600300716900884961481025) :named term_name) (= x 664))	(xor (! (= x 134205004080734600300716900884961481025) :named term_name) (= x 664))	annotation
+664	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 665)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 665)	capture
+665	QF_LIA	(+ |quoted name| 666)	(+ |quoted name| 666)	quoted
+666	QF_LIA	(xor (and b c d) (= x 667))	(xor (and b c d) (= x 667))	and
+667	QF_LIA	(xor (or b c d) (= x 668))	(xor (or b c d) (= x 668))	or
+668	QF_LIA	(xor (not b) (= x 669))	(xor (not b) (= x 669))	not
+669	QF_LIA	(xor (>= x 1759092208384289300133607567899929797800136427431659561685290286076119007714476187070977121588445133297294515621075034990640312332170560314409103010793571) (= x 670))	(xor (>= x 1759092208384289300133607567899929797800136427431659561685290286076119007714476187070977121588445133297294515621075034990640312332170560314409103010793571) (= x 670))	bound
+670	QF_LIA	(xor (= (- x y) 0) (= x 671))	(xor (= (- x y) 0) (= x 671))	difference-equality
+671	QF_LIA	(+ (+ k 4) 672)	(+ (+ k 4) 672)	constant-definition
+672	QF_LIA	(+ (* (- 6) x) 673)	(+ (* (- 6) x) 673)	product
+673	QF_LIA	(+ (div (- 7) 3) 674)	(+ (div (- 7) 3) 674)	div-ground
+674	QF_LIA	(+ (div x (- 3)) 675)	(+ (div x (- 3)) 675)	div
+675	QF_LIA	(+ (div 20 2 3) 676)	(+ (div 20 2 3) 676)	div-nary
+676	QF_LIA	(+ (mod (- 7) (- 3)) 677)	(+ (mod (- 7) (- 3)) 677)	mod-ground
+677	QF_LIA	(+ (mod x 3) 678)	(+ (mod x 3) 678)	mod
+678	QF_LIA	(+ (abs (- 412419568909412696817192969758480817845)) 679)	(+ (abs (- 412419568909412696817192969758480817845)) 679)	abs
+679	QF_LIA	(+ (abs x) 680)	(+ (abs x) 680)	abs-variable
+680	QF_LIA	(xor ((_ divisible 1) (+ x 15)) (= x 681))	(xor (= (mod (+ x 15) 1) 0) (= x 681))	translated-divisibility
+681	QF_LIA	(+ (m 3 x) 682)	(+ (m 3 x) 682)	macro-specialization
+682	QF_LIA	(+ (m 3 7) 683)	(+ (m 3 7) 683)	ground-product-definition
+683	QF_LIA	(+ (ddiv x 3) 684)	(+ (ddiv x 3) 684)	macro-divisor
+684	QF_LIA	(+ 12793215119529307114042937594378601758417647751724676323958866930954641236733870631820433485180697348956607005374824987906921779248041473442808360724538721 685)	(+ 12793215119529307114042937594378601758417647751724676323958866930954641236733870631820433485180697348956607005374824987906921779248041473442808360724538721 685)	numeral
+685	QF_LIA	(+ (- 6) 686)	(+ (- 6) 686)	unary
+686	QF_LIA	(+ (- 10 3 2) 687)	(+ (- 10 3 2) 687)	subtraction
+687	QF_LIA	(+ (+ x 11474216002626530002) 688)	(+ (+ x 11474216002626530002) 688)	addition
+688	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 689)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 689)	parallel-let
+689	QF_LIA	(xor (=> false true false) (= x 690))	(xor (=> false true false) (= x 690))	implication
+690	QF_LIA	(xor (distinct 0 1 0) (= x 691))	(xor (distinct 0 1 0) (= x 691))	distinct
+691	QF_LIA	(xor (< 0 1 2 0) (= x 692))	(xor (< 0 1 2 0) (= x 692))	chain
+692	QF_LIA	(xor (<= (- x y) 5369751184638738149) (= x 693))	(xor (<= (- x y) 5369751184638738149) (= x 693))	difference
+693	QF_LIA	(xor (= x y z) (= x 694))	(xor (= x y z) (= x 694))	equality
+694	QF_LIA	(xor (xor b c d) (= x 695))	(xor (xor b c d) (= x 695))	xor
+695	QF_LIA	(+ (ite b x y) 696)	(+ (ite b x y) 696)	ite
+696	QF_LIA	(+ (h 10 2) 697)	(+ (h 10 2) 697)	ground-definition
+697	QF_LIA	(+ (h x y) 698)	(+ (h x y) 698)	definition
+698	QF_LIA	(+ (as x Int) 699)	(+ (as x Int) 699)	qualified
+699	QF_LIA	(xor (! (= x 8942309977643178952071827170127888508644196241622903356365893122081750361989565816980562975505008596589420559228212380370214152622799709723836835718586147) :named term_name) (= x 700))	(xor (! (= x 8942309977643178952071827170127888508644196241622903356365893122081750361989565816980562975505008596589420559228212380370214152622799709723836835718586147) :named term_name) (= x 700))	annotation
+700	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 701)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 701)	capture
+701	QF_LIA	(+ |quoted name| 702)	(+ |quoted name| 702)	quoted
+702	QF_LIA	(xor (and b c d) (= x 703))	(xor (and b c d) (= x 703))	and
+703	QF_LIA	(xor (or b c d) (= x 704))	(xor (or b c d) (= x 704))	or
+704	QF_LIA	(xor (not b) (= x 705))	(xor (not b) (= x 705))	not
+705	QF_LIA	(xor (>= x 6) (= x 706))	(xor (>= x 6) (= x 706))	bound
+706	QF_LIA	(xor (= (- x y) 0) (= x 707))	(xor (= (- x y) 0) (= x 707))	difference-equality
+707	QF_LIA	(+ (+ k 4) 708)	(+ (+ k 4) 708)	constant-definition
+708	QF_LIA	(+ (* 14 x) 709)	(+ (* 14 x) 709)	product
+709	QF_LIA	(+ (div (- 7) 3) 710)	(+ (div (- 7) 3) 710)	div-ground
+710	QF_LIA	(+ (div x (- 3)) 711)	(+ (div x (- 3)) 711)	div
+711	QF_LIA	(+ (div 20 2 3) 712)	(+ (div 20 2 3) 712)	div-nary
+712	QF_LIA	(+ (mod (- 7) (- 3)) 713)	(+ (mod (- 7) (- 3)) 713)	mod-ground
+713	QF_LIA	(+ (mod x 3) 714)	(+ (mod x 3) 714)	mod
+714	QF_LIA	(+ (abs (- 5857059578091218966628581815907342058575400266803817397554517808499213969449284833416802580349061435932662404400184225851748865463184258407754728118676999)) 715)	(+ (abs (- 5857059578091218966628581815907342058575400266803817397554517808499213969449284833416802580349061435932662404400184225851748865463184258407754728118676999)) 715)	abs
+715	QF_LIA	(+ (abs x) 716)	(+ (abs x) 716)	abs-variable
+716	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 13160)) (= x 717))	(xor (= (mod (+ x 13160) 18446744073709551617) 0) (= x 717))	translated-divisibility
+717	QF_LIA	(+ (m 3 x) 718)	(+ (m 3 x) 718)	macro-specialization
+718	QF_LIA	(+ (m 3 7) 719)	(+ (m 3 7) 719)	ground-product-definition
+719	QF_LIA	(+ (ddiv x 3) 720)	(+ (ddiv x 3) 720)	macro-divisor
+720	QF_LIA	(+ 11 721)	(+ 11 721)	numeral
+721	QF_LIA	(+ (- 34231) 722)	(+ (- 34231) 722)	unary
+722	QF_LIA	(+ (- 10 3 2) 723)	(+ (- 10 3 2) 723)	subtraction
+723	QF_LIA	(+ (+ x 455334097279452461710334217393555755868) 724)	(+ (+ x 455334097279452461710334217393555755868) 724)	addition
+724	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 725)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 725)	parallel-let
+725	QF_LIA	(xor (=> false true false) (= x 726))	(xor (=> false true false) (= x 726))	implication
+726	QF_LIA	(xor (distinct 0 1 0) (= x 727))	(xor (distinct 0 1 0) (= x 727))	distinct
+727	QF_LIA	(xor (< 0 1 2 0) (= x 728))	(xor (< 0 1 2 0) (= x 728))	chain
+728	QF_LIA	(xor (<= (- x y) 621566378158179812116260259871214743443) (= x 729))	(xor (<= (- x y) 621566378158179812116260259871214743443) (= x 729))	difference
+729	QF_LIA	(xor (= x y z) (= x 730))	(xor (= x y z) (= x 730))	equality
+730	QF_LIA	(xor (xor b c d) (= x 731))	(xor (xor b c d) (= x 731))	xor
+731	QF_LIA	(+ (ite b x y) 732)	(+ (ite b x y) 732)	ite
+732	QF_LIA	(+ (h 10 2) 733)	(+ (h 10 2) 733)	ground-definition
+733	QF_LIA	(+ (h x y) 734)	(+ (h x y) 734)	definition
+734	QF_LIA	(+ (as x Int) 735)	(+ (as x Int) 735)	qualified
+735	QF_LIA	(xor (! (= x 8) :named term_name) (= x 736))	(xor (! (= x 8) :named term_name) (= x 736))	annotation
+736	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 737)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 737)	capture
+737	QF_LIA	(+ |quoted name| 738)	(+ |quoted name| 738)	quoted
+738	QF_LIA	(xor (and b c d) (= x 739))	(xor (and b c d) (= x 739))	and
+739	QF_LIA	(xor (or b c d) (= x 740))	(xor (or b c d) (= x 740))	or
+740	QF_LIA	(xor (not b) (= x 741))	(xor (not b) (= x 741))	not
+741	QF_LIA	(xor (>= x 17271) (= x 742))	(xor (>= x 17271) (= x 742))	bound
+742	QF_LIA	(xor (= (- x y) 0) (= x 743))	(xor (= (- x y) 0) (= x 743))	difference-equality
+743	QF_LIA	(+ (+ k 4) 744)	(+ (+ k 4) 744)	constant-definition
+744	QF_LIA	(+ (* 7 x) 745)	(+ (* 7 x) 745)	product
+745	QF_LIA	(+ (div (- 7) 3) 746)	(+ (div (- 7) 3) 746)	div-ground
+746	QF_LIA	(+ (div x (- 3)) 747)	(+ (div x (- 3)) 747)	div
+747	QF_LIA	(+ (div 20 2 3) 748)	(+ (div 20 2 3) 748)	div-nary
+748	QF_LIA	(+ (mod (- 7) (- 3)) 749)	(+ (mod (- 7) (- 3)) 749)	mod-ground
+749	QF_LIA	(+ (mod x 3) 750)	(+ (mod x 3) 750)	mod
+750	QF_LIA	(+ (abs (- 14)) 751)	(+ (abs (- 14)) 751)	abs
+751	QF_LIA	(+ (abs x) 752)	(+ (abs x) 752)	abs-variable
+752	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 133837114804429765)) (= x 753))	(xor (= (mod (+ x 133837114804429765) 18446744073709551617) 0) (= x 753))	translated-divisibility
+753	QF_LIA	(+ (m 3 x) 754)	(+ (m 3 x) 754)	macro-specialization
+754	QF_LIA	(+ (m 3 7) 755)	(+ (m 3 7) 755)	ground-product-definition
+755	QF_LIA	(+ (ddiv x 3) 756)	(+ (ddiv x 3) 756)	macro-divisor
+756	QF_LIA	(+ 13635 757)	(+ 13635 757)	numeral
+757	QF_LIA	(+ (- 14336500122116287114) 758)	(+ (- 14336500122116287114) 758)	unary
+758	QF_LIA	(+ (- 10 3 2) 759)	(+ (- 10 3 2) 759)	subtraction
+759	QF_LIA	(+ (+ x 2772128112352490885484676739829279264037299739063724789555192395717286623909526738070201843706168704311756666984681113056211060201218095502029008123435188) 760)	(+ (+ x 2772128112352490885484676739829279264037299739063724789555192395717286623909526738070201843706168704311756666984681113056211060201218095502029008123435188) 760)	addition
+760	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 761)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 761)	parallel-let
+761	QF_LIA	(xor (=> false true false) (= x 762))	(xor (=> false true false) (= x 762))	implication
+762	QF_LIA	(xor (distinct 0 1 0) (= x 763))	(xor (distinct 0 1 0) (= x 763))	distinct
+763	QF_LIA	(xor (< 0 1 2 0) (= x 764))	(xor (< 0 1 2 0) (= x 764))	chain
+764	QF_LIA	(xor (<= (- x y) 1101685988495478326634647900398585341772343892018501599659063124960335937565651477522313493801549360482705464663735955598152692451703230518589730740065057) (= x 765))	(xor (<= (- x y) 1101685988495478326634647900398585341772343892018501599659063124960335937565651477522313493801549360482705464663735955598152692451703230518589730740065057) (= x 765))	difference
+765	QF_LIA	(xor (= x y z) (= x 766))	(xor (= x y z) (= x 766))	equality
+766	QF_LIA	(xor (xor b c d) (= x 767))	(xor (xor b c d) (= x 767))	xor
+767	QF_LIA	(+ (ite b x y) 768)	(+ (ite b x y) 768)	ite
+768	QF_LIA	(+ (h 10 2) 769)	(+ (h 10 2) 769)	ground-definition
+769	QF_LIA	(+ (h x y) 770)	(+ (h x y) 770)	definition
+770	QF_LIA	(+ (as x Int) 771)	(+ (as x Int) 771)	qualified
+771	QF_LIA	(xor (! (= x 41250) :named term_name) (= x 772))	(xor (! (= x 41250) :named term_name) (= x 772))	annotation
+772	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 773)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 773)	capture
+773	QF_LIA	(+ |quoted name| 774)	(+ |quoted name| 774)	quoted
+774	QF_LIA	(xor (and b c d) (= x 775))	(xor (and b c d) (= x 775))	and
+775	QF_LIA	(xor (or b c d) (= x 776))	(xor (or b c d) (= x 776))	or
+776	QF_LIA	(xor (not b) (= x 777))	(xor (not b) (= x 777))	not
+777	QF_LIA	(xor (>= x 16530923654657440642) (= x 778))	(xor (>= x 16530923654657440642) (= x 778))	bound
+778	QF_LIA	(xor (= (- x y) 0) (= x 779))	(xor (= (- x y) 0) (= x 779))	difference-equality
+779	QF_LIA	(+ (+ k 4) 780)	(+ (+ k 4) 780)	constant-definition
+780	QF_LIA	(+ (* 8 x) 781)	(+ (* 8 x) 781)	product
+781	QF_LIA	(+ (div (- 7) 3) 782)	(+ (div (- 7) 3) 782)	div-ground
+782	QF_LIA	(+ (div x (- 3)) 783)	(+ (div x (- 3)) 783)	div
+783	QF_LIA	(+ (div 20 2 3) 784)	(+ (div 20 2 3) 784)	div-nary
+784	QF_LIA	(+ (mod (- 7) (- 3)) 785)	(+ (mod (- 7) (- 3)) 785)	mod-ground
+785	QF_LIA	(+ (mod x 3) 786)	(+ (mod x 3) 786)	mod
+786	QF_LIA	(+ (abs (- 8098)) 787)	(+ (abs (- 8098)) 787)	abs
+787	QF_LIA	(+ (abs x) 788)	(+ (abs x) 788)	abs-variable
+788	QF_LIA	(xor ((_ divisible 8) (+ x 624410817701811822020857782885444573935)) (= x 789))	(xor (= (mod (+ x 624410817701811822020857782885444573935) 8) 0) (= x 789))	translated-divisibility
+789	QF_LIA	(+ (m 3 x) 790)	(+ (m 3 x) 790)	macro-specialization
+790	QF_LIA	(+ (m 3 7) 791)	(+ (m 3 7) 791)	ground-product-definition
+791	QF_LIA	(+ (ddiv x 3) 792)	(+ (ddiv x 3) 792)	macro-divisor
+792	QF_LIA	(+ 12638572847049732804 793)	(+ 12638572847049732804 793)	numeral
+793	QF_LIA	(+ (- 84901904536175227763782034528922333563) 794)	(+ (- 84901904536175227763782034528922333563) 794)	unary
+794	QF_LIA	(+ (- 10 3 2) 795)	(+ (- 10 3 2) 795)	subtraction
+795	QF_LIA	(+ (+ x 5) 796)	(+ (+ x 5) 796)	addition
+796	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 797)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 797)	parallel-let
+797	QF_LIA	(xor (=> false true false) (= x 798))	(xor (=> false true false) (= x 798))	implication
+798	QF_LIA	(xor (distinct 0 1 0) (= x 799))	(xor (distinct 0 1 0) (= x 799))	distinct
+799	QF_LIA	(xor (< 0 1 2 0) (= x 800))	(xor (< 0 1 2 0) (= x 800))	chain
+800	QF_LIA	(xor (<= (- x y) 0) (= x 801))	(xor (<= (- x y) 0) (= x 801))	difference
+801	QF_LIA	(xor (= x y z) (= x 802))	(xor (= x y z) (= x 802))	equality
+802	QF_LIA	(xor (xor b c d) (= x 803))	(xor (xor b c d) (= x 803))	xor
+803	QF_LIA	(+ (ite b x y) 804)	(+ (ite b x y) 804)	ite
+804	QF_LIA	(+ (h 10 2) 805)	(+ (h 10 2) 805)	ground-definition
+805	QF_LIA	(+ (h x y) 806)	(+ (h x y) 806)	definition
+806	QF_LIA	(+ (as x Int) 807)	(+ (as x Int) 807)	qualified
+807	QF_LIA	(xor (! (= x 3673036966585106833) :named term_name) (= x 808))	(xor (! (= x 3673036966585106833) :named term_name) (= x 808))	annotation
+808	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 809)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 809)	capture
+809	QF_LIA	(+ |quoted name| 810)	(+ |quoted name| 810)	quoted
+810	QF_LIA	(xor (and b c d) (= x 811))	(xor (and b c d) (= x 811))	and
+811	QF_LIA	(xor (or b c d) (= x 812))	(xor (or b c d) (= x 812))	or
+812	QF_LIA	(xor (not b) (= x 813))	(xor (not b) (= x 813))	not
+813	QF_LIA	(xor (>= x 377641072748278195346638536322887024339) (= x 814))	(xor (>= x 377641072748278195346638536322887024339) (= x 814))	bound
+814	QF_LIA	(xor (= (- x y) 0) (= x 815))	(xor (= (- x y) 0) (= x 815))	difference-equality
+815	QF_LIA	(+ (+ k 4) 816)	(+ (+ k 4) 816)	constant-definition
+816	QF_LIA	(+ (* (- 12) x) 817)	(+ (* (- 12) x) 817)	product
+817	QF_LIA	(+ (div (- 7) 3) 818)	(+ (div (- 7) 3) 818)	div-ground
+818	QF_LIA	(+ (div x (- 3)) 819)	(+ (div x (- 3)) 819)	div
+819	QF_LIA	(+ (div 20 2 3) 820)	(+ (div 20 2 3) 820)	div-nary
+820	QF_LIA	(+ (mod (- 7) (- 3)) 821)	(+ (mod (- 7) (- 3)) 821)	mod-ground
+821	QF_LIA	(+ (mod x 3) 822)	(+ (mod x 3) 822)	mod
+822	QF_LIA	(+ (abs (- 3813596257447350094)) 823)	(+ (abs (- 3813596257447350094)) 823)	abs
+823	QF_LIA	(+ (abs x) 824)	(+ (abs x) 824)	abs-variable
+824	QF_LIA	(xor ((_ divisible 9) (+ x 1600830779932347018638853699190538344702929011651227423523842333813209894700120741191954235125395805907782882545274819377917558958460385253002483791094804)) (= x 825))	(xor (= (mod (+ x 1600830779932347018638853699190538344702929011651227423523842333813209894700120741191954235125395805907782882545274819377917558958460385253002483791094804) 9) 0) (= x 825))	translated-divisibility
+825	QF_LIA	(+ (m 3 x) 826)	(+ (m 3 x) 826)	macro-specialization
+826	QF_LIA	(+ (m 3 7) 827)	(+ (m 3 7) 827)	ground-product-definition
+827	QF_LIA	(+ (ddiv x 3) 828)	(+ (ddiv x 3) 828)	macro-divisor
+828	QF_LIA	(+ 418074228071193902981164112382415903642 829)	(+ 418074228071193902981164112382415903642 829)	numeral
+829	QF_LIA	(+ (- 1654748007297696169662251385469745549016655858110971533906286676300146212218471929761983269992450911362904060502510091427875191193869942224329666176008566) 830)	(+ (- 1654748007297696169662251385469745549016655858110971533906286676300146212218471929761983269992450911362904060502510091427875191193869942224329666176008566) 830)	unary
+830	QF_LIA	(+ (- 10 3 2) 831)	(+ (- 10 3 2) 831)	subtraction
+831	QF_LIA	(+ (+ x 39036) 832)	(+ (+ x 39036) 832)	addition
+832	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 833)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 833)	parallel-let
+833	QF_LIA	(xor (=> false true false) (= x 834))	(xor (=> false true false) (= x 834))	implication
+834	QF_LIA	(xor (distinct 0 1 0) (= x 835))	(xor (distinct 0 1 0) (= x 835))	distinct
+835	QF_LIA	(xor (< 0 1 2 0) (= x 836))	(xor (< 0 1 2 0) (= x 836))	chain
+836	QF_LIA	(xor (<= (- x y) 363) (= x 837))	(xor (<= (- x y) 363) (= x 837))	difference
+837	QF_LIA	(xor (= x y z) (= x 838))	(xor (= x y z) (= x 838))	equality
+838	QF_LIA	(xor (xor b c d) (= x 839))	(xor (xor b c d) (= x 839))	xor
+839	QF_LIA	(+ (ite b x y) 840)	(+ (ite b x y) 840)	ite
+840	QF_LIA	(+ (h 10 2) 841)	(+ (h 10 2) 841)	ground-definition
+841	QF_LIA	(+ (h x y) 842)	(+ (h x y) 842)	definition
+842	QF_LIA	(+ (as x Int) 843)	(+ (as x Int) 843)	qualified
+843	QF_LIA	(xor (! (= x 267625569819621916159809158421474377829) :named term_name) (= x 844))	(xor (! (= x 267625569819621916159809158421474377829) :named term_name) (= x 844))	annotation
+844	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 845)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 845)	capture
+845	QF_LIA	(+ |quoted name| 846)	(+ |quoted name| 846)	quoted
+846	QF_LIA	(xor (and b c d) (= x 847))	(xor (and b c d) (= x 847))	and
+847	QF_LIA	(xor (or b c d) (= x 848))	(xor (or b c d) (= x 848))	or
+848	QF_LIA	(xor (not b) (= x 849))	(xor (not b) (= x 849))	not
+849	QF_LIA	(xor (>= x 2190502047789251955281414423416948941497584104269212472243355676416745086309247517662713595182412284269511131729130104491655817349582949063877242895994524) (= x 850))	(xor (>= x 2190502047789251955281414423416948941497584104269212472243355676416745086309247517662713595182412284269511131729130104491655817349582949063877242895994524) (= x 850))	bound
+850	QF_LIA	(xor (= (- x y) 0) (= x 851))	(xor (= (- x y) 0) (= x 851))	difference-equality
+851	QF_LIA	(+ (+ k 4) 852)	(+ (+ k 4) 852)	constant-definition
+852	QF_LIA	(+ (* (- 4) x) 853)	(+ (* (- 4) x) 853)	product
+853	QF_LIA	(+ (div (- 7) 3) 854)	(+ (div (- 7) 3) 854)	div-ground
+854	QF_LIA	(+ (div x (- 3)) 855)	(+ (div x (- 3)) 855)	div
+855	QF_LIA	(+ (div 20 2 3) 856)	(+ (div 20 2 3) 856)	div-nary
+856	QF_LIA	(+ (mod (- 7) (- 3)) 857)	(+ (mod (- 7) (- 3)) 857)	mod-ground
+857	QF_LIA	(+ (mod x 3) 858)	(+ (mod x 3) 858)	mod
+858	QF_LIA	(+ (abs (- 349928646881032091350974033452480970803)) 859)	(+ (abs (- 349928646881032091350974033452480970803)) 859)	abs
+859	QF_LIA	(+ (abs x) 860)	(+ (abs x) 860)	abs-variable
+860	QF_LIA	(xor ((_ divisible 3) (+ x 7)) (= x 861))	(xor (= (mod (+ x 7) 3) 0) (= x 861))	translated-divisibility
+861	QF_LIA	(+ (m 3 x) 862)	(+ (m 3 x) 862)	macro-specialization
+862	QF_LIA	(+ (m 3 7) 863)	(+ (m 3 7) 863)	ground-product-definition
+863	QF_LIA	(+ (ddiv x 3) 864)	(+ (ddiv x 3) 864)	macro-divisor
+864	QF_LIA	(+ 4056713305383318167886767298913127386156164530879661819864653065482051472866629713336815022256673601290163699177722549163555023280479200935101095280667478 865)	(+ 4056713305383318167886767298913127386156164530879661819864653065482051472866629713336815022256673601290163699177722549163555023280479200935101095280667478 865)	numeral
+865	QF_LIA	(+ (- 8) 866)	(+ (- 8) 866)	unary
+866	QF_LIA	(+ (- 10 3 2) 867)	(+ (- 10 3 2) 867)	subtraction
+867	QF_LIA	(+ (+ x 10604037583350104014) 868)	(+ (+ x 10604037583350104014) 868)	addition
+868	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 869)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 869)	parallel-let
+869	QF_LIA	(xor (=> false true false) (= x 870))	(xor (=> false true false) (= x 870))	implication
+870	QF_LIA	(xor (distinct 0 1 0) (= x 871))	(xor (distinct 0 1 0) (= x 871))	distinct
+871	QF_LIA	(xor (< 0 1 2 0) (= x 872))	(xor (< 0 1 2 0) (= x 872))	chain
+872	QF_LIA	(xor (<= (- x y) 31197446495999177) (= x 873))	(xor (<= (- x y) 31197446495999177) (= x 873))	difference
+873	QF_LIA	(xor (= x y z) (= x 874))	(xor (= x y z) (= x 874))	equality
+874	QF_LIA	(xor (xor b c d) (= x 875))	(xor (xor b c d) (= x 875))	xor
+875	QF_LIA	(+ (ite b x y) 876)	(+ (ite b x y) 876)	ite
+876	QF_LIA	(+ (h 10 2) 877)	(+ (h 10 2) 877)	ground-definition
+877	QF_LIA	(+ (h x y) 878)	(+ (h x y) 878)	definition
+878	QF_LIA	(+ (as x Int) 879)	(+ (as x Int) 879)	qualified
+879	QF_LIA	(xor (! (= x 10152410415380755698469316229699135342407934741202424062568326679964826176987522953597799967845079300832777880638402106652433576655491301038828039333239042) :named term_name) (= x 880))	(xor (! (= x 10152410415380755698469316229699135342407934741202424062568326679964826176987522953597799967845079300832777880638402106652433576655491301038828039333239042) :named term_name) (= x 880))	annotation
+880	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 881)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 881)	capture
+881	QF_LIA	(+ |quoted name| 882)	(+ |quoted name| 882)	quoted
+882	QF_LIA	(xor (and b c d) (= x 883))	(xor (and b c d) (= x 883))	and
+883	QF_LIA	(xor (or b c d) (= x 884))	(xor (or b c d) (= x 884))	or
+884	QF_LIA	(xor (not b) (= x 885))	(xor (not b) (= x 885))	not
+885	QF_LIA	(xor (>= x 7) (= x 886))	(xor (>= x 7) (= x 886))	bound
+886	QF_LIA	(xor (= (- x y) 0) (= x 887))	(xor (= (- x y) 0) (= x 887))	difference-equality
+887	QF_LIA	(+ (+ k 4) 888)	(+ (+ k 4) 888)	constant-definition
+888	QF_LIA	(+ (* 5 x) 889)	(+ (* 5 x) 889)	product
+889	QF_LIA	(+ (div (- 7) 3) 890)	(+ (div (- 7) 3) 890)	div-ground
+890	QF_LIA	(+ (div x (- 3)) 891)	(+ (div x (- 3)) 891)	div
+891	QF_LIA	(+ (div 20 2 3) 892)	(+ (div 20 2 3) 892)	div-nary
+892	QF_LIA	(+ (mod (- 7) (- 3)) 893)	(+ (mod (- 7) (- 3)) 893)	mod-ground
+893	QF_LIA	(+ (mod x 3) 894)	(+ (mod x 3) 894)	mod
+894	QF_LIA	(+ (abs (- 8752227141528360425966338368682715803467243054160037464115715859528950952565541880561091670152328651325271225239747500486662716521998400372651170713966695)) 895)	(+ (abs (- 8752227141528360425966338368682715803467243054160037464115715859528950952565541880561091670152328651325271225239747500486662716521998400372651170713966695)) 895)	abs
+895	QF_LIA	(+ (abs x) 896)	(+ (abs x) 896)	abs-variable
+896	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 48215)) (= x 897))	(xor (= (mod (+ x 48215) 18446744073709551617) 0) (= x 897))	translated-divisibility
+897	QF_LIA	(+ (m 3 x) 898)	(+ (m 3 x) 898)	macro-specialization
+898	QF_LIA	(+ (m 3 7) 899)	(+ (m 3 7) 899)	ground-product-definition
+899	QF_LIA	(+ (ddiv x 3) 900)	(+ (ddiv x 3) 900)	macro-divisor
+900	QF_LIA	(+ 15 901)	(+ 15 901)	numeral
+901	QF_LIA	(+ (- 20891) 902)	(+ (- 20891) 902)	unary
+902	QF_LIA	(+ (- 10 3 2) 903)	(+ (- 10 3 2) 903)	subtraction
+903	QF_LIA	(+ (+ x 26710278436563076897267541995033855580) 904)	(+ (+ x 26710278436563076897267541995033855580) 904)	addition
+904	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 905)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 905)	parallel-let
+905	QF_LIA	(xor (=> false true false) (= x 906))	(xor (=> false true false) (= x 906))	implication
+906	QF_LIA	(xor (distinct 0 1 0) (= x 907))	(xor (distinct 0 1 0) (= x 907))	distinct
+907	QF_LIA	(xor (< 0 1 2 0) (= x 908))	(xor (< 0 1 2 0) (= x 908))	chain
+908	QF_LIA	(xor (<= (- x y) 324701993473478961176893260434060160121) (= x 909))	(xor (<= (- x y) 324701993473478961176893260434060160121) (= x 909))	difference
+909	QF_LIA	(xor (= x y z) (= x 910))	(xor (= x y z) (= x 910))	equality
+910	QF_LIA	(xor (xor b c d) (= x 911))	(xor (xor b c d) (= x 911))	xor
+911	QF_LIA	(+ (ite b x y) 912)	(+ (ite b x y) 912)	ite
+912	QF_LIA	(+ (h 10 2) 913)	(+ (h 10 2) 913)	ground-definition
+913	QF_LIA	(+ (h x y) 914)	(+ (h x y) 914)	definition
+914	QF_LIA	(+ (as x Int) 915)	(+ (as x Int) 915)	qualified
+915	QF_LIA	(xor (! (= x 7) :named term_name) (= x 916))	(xor (! (= x 7) :named term_name) (= x 916))	annotation
+916	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 917)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 917)	capture
+917	QF_LIA	(+ |quoted name| 918)	(+ |quoted name| 918)	quoted
+918	QF_LIA	(xor (and b c d) (= x 919))	(xor (and b c d) (= x 919))	and
+919	QF_LIA	(xor (or b c d) (= x 920))	(xor (or b c d) (= x 920))	or
+920	QF_LIA	(xor (not b) (= x 921))	(xor (not b) (= x 921))	not
+921	QF_LIA	(xor (>= x 37981) (= x 922))	(xor (>= x 37981) (= x 922))	bound
+922	QF_LIA	(xor (= (- x y) 0) (= x 923))	(xor (= (- x y) 0) (= x 923))	difference-equality
+923	QF_LIA	(+ (+ k 4) 924)	(+ (+ k 4) 924)	constant-definition
+924	QF_LIA	(+ (* 10 x) 925)	(+ (* 10 x) 925)	product
+925	QF_LIA	(+ (div (- 7) 3) 926)	(+ (div (- 7) 3) 926)	div-ground
+926	QF_LIA	(+ (div x (- 3)) 927)	(+ (div x (- 3)) 927)	div
+927	QF_LIA	(+ (div 20 2 3) 928)	(+ (div 20 2 3) 928)	div-nary
+928	QF_LIA	(+ (mod (- 7) (- 3)) 929)	(+ (mod (- 7) (- 3)) 929)	mod-ground
+929	QF_LIA	(+ (mod x 3) 930)	(+ (mod x 3) 930)	mod
+930	QF_LIA	(+ (abs (- 3)) 931)	(+ (abs (- 3)) 931)	abs
+931	QF_LIA	(+ (abs x) 932)	(+ (abs x) 932)	abs-variable
+932	QF_LIA	(xor ((_ divisible 18446744073709551617) (+ x 16166396748943124080)) (= x 933))	(xor (= (mod (+ x 16166396748943124080) 18446744073709551617) 0) (= x 933))	translated-divisibility
+933	QF_LIA	(+ (m 3 x) 934)	(+ (m 3 x) 934)	macro-specialization
+934	QF_LIA	(+ (m 3 7) 935)	(+ (m 3 7) 935)	ground-product-definition
+935	QF_LIA	(+ (ddiv x 3) 936)	(+ (ddiv x 3) 936)	macro-divisor
+936	QF_LIA	(+ 38037 937)	(+ 38037 937)	numeral
+937	QF_LIA	(+ (- 18400617309371062902) 938)	(+ (- 18400617309371062902) 938)	unary
+938	QF_LIA	(+ (- 10 3 2) 939)	(+ (- 10 3 2) 939)	subtraction
+939	QF_LIA	(+ (+ x 5106319096191263534603397580796940900215838083859509718796546260732638830483883110198187929600781881931522495757277781296037231775831784681361822663285456) 940)	(+ (+ x 5106319096191263534603397580796940900215838083859509718796546260732638830483883110198187929600781881931522495757277781296037231775831784681361822663285456) 940)	addition
+940	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 941)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 941)	parallel-let
+941	QF_LIA	(xor (=> false true false) (= x 942))	(xor (=> false true false) (= x 942))	implication
+942	QF_LIA	(xor (distinct 0 1 0) (= x 943))	(xor (distinct 0 1 0) (= x 943))	distinct
+943	QF_LIA	(xor (< 0 1 2 0) (= x 944))	(xor (< 0 1 2 0) (= x 944))	chain
+944	QF_LIA	(xor (<= (- x y) 10956233087523312588752815888467423085502006261032904257099262352326533199958916475571764480849233778470505520729434647146083795485001293978189184509321759) (= x 945))	(xor (<= (- x y) 10956233087523312588752815888467423085502006261032904257099262352326533199958916475571764480849233778470505520729434647146083795485001293978189184509321759) (= x 945))	difference
+945	QF_LIA	(xor (= x y z) (= x 946))	(xor (= x y z) (= x 946))	equality
+946	QF_LIA	(xor (xor b c d) (= x 947))	(xor (xor b c d) (= x 947))	xor
+947	QF_LIA	(+ (ite b x y) 948)	(+ (ite b x y) 948)	ite
+948	QF_LIA	(+ (h 10 2) 949)	(+ (h 10 2) 949)	ground-definition
+949	QF_LIA	(+ (h x y) 950)	(+ (h x y) 950)	definition
+950	QF_LIA	(+ (as x Int) 951)	(+ (as x Int) 951)	qualified
+951	QF_LIA	(xor (! (= x 41279) :named term_name) (= x 952))	(xor (! (= x 41279) :named term_name) (= x 952))	annotation
+952	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 953)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 953)	capture
+953	QF_LIA	(+ |quoted name| 954)	(+ |quoted name| 954)	quoted
+954	QF_LIA	(xor (and b c d) (= x 955))	(xor (and b c d) (= x 955))	and
+955	QF_LIA	(xor (or b c d) (= x 956))	(xor (or b c d) (= x 956))	or
+956	QF_LIA	(xor (not b) (= x 957))	(xor (not b) (= x 957))	not
+957	QF_LIA	(xor (>= x 11860120120139806822) (= x 958))	(xor (>= x 11860120120139806822) (= x 958))	bound
+958	QF_LIA	(xor (= (- x y) 0) (= x 959))	(xor (= (- x y) 0) (= x 959))	difference-equality
+959	QF_LIA	(+ (+ k 4) 960)	(+ (+ k 4) 960)	constant-definition
+960	QF_LIA	(+ (* 12 x) 961)	(+ (* 12 x) 961)	product
+961	QF_LIA	(+ (div (- 7) 3) 962)	(+ (div (- 7) 3) 962)	div-ground
+962	QF_LIA	(+ (div x (- 3)) 963)	(+ (div x (- 3)) 963)	div
+963	QF_LIA	(+ (div 20 2 3) 964)	(+ (div 20 2 3) 964)	div-nary
+964	QF_LIA	(+ (mod (- 7) (- 3)) 965)	(+ (mod (- 7) (- 3)) 965)	mod-ground
+965	QF_LIA	(+ (mod x 3) 966)	(+ (mod x 3) 966)	mod
+966	QF_LIA	(+ (abs (- 19000)) 967)	(+ (abs (- 19000)) 967)	abs
+967	QF_LIA	(+ (abs x) 968)	(+ (abs x) 968)	abs-variable
+968	QF_LIA	(xor ((_ divisible 2) (+ x 82681929779940947194764565773295040117)) (= x 969))	(xor (= (mod (+ x 82681929779940947194764565773295040117) 2) 0) (= x 969))	translated-divisibility
+969	QF_LIA	(+ (m 3 x) 970)	(+ (m 3 x) 970)	macro-specialization
+970	QF_LIA	(+ (m 3 7) 971)	(+ (m 3 7) 971)	ground-product-definition
+971	QF_LIA	(+ (ddiv x 3) 972)	(+ (ddiv x 3) 972)	macro-divisor
+972	QF_LIA	(+ 6942586420484728062 973)	(+ 6942586420484728062 973)	numeral
+973	QF_LIA	(+ (- 518882785455263022782564585978526051834) 974)	(+ (- 518882785455263022782564585978526051834) 974)	unary
+974	QF_LIA	(+ (- 10 3 2) 975)	(+ (- 10 3 2) 975)	subtraction
+975	QF_LIA	(+ (+ x 6) 976)	(+ (+ x 6) 976)	addition
+976	QF_LIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 977)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 977)	parallel-let
+977	QF_LIA	(xor (=> false true false) (= x 978))	(xor (=> false true false) (= x 978))	implication
+978	QF_LIA	(xor (distinct 0 1 0) (= x 979))	(xor (distinct 0 1 0) (= x 979))	distinct
+979	QF_LIA	(xor (< 0 1 2 0) (= x 980))	(xor (< 0 1 2 0) (= x 980))	chain
+980	QF_LIA	(xor (<= (- x y) 13) (= x 981))	(xor (<= (- x y) 13) (= x 981))	difference
+981	QF_LIA	(xor (= x y z) (= x 982))	(xor (= x y z) (= x 982))	equality
+982	QF_LIA	(xor (xor b c d) (= x 983))	(xor (xor b c d) (= x 983))	xor
+983	QF_LIA	(+ (ite b x y) 984)	(+ (ite b x y) 984)	ite
+984	QF_LIA	(+ (h 10 2) 985)	(+ (h 10 2) 985)	ground-definition
+985	QF_LIA	(+ (h x y) 986)	(+ (h x y) 986)	definition
+986	QF_LIA	(+ (as x Int) 987)	(+ (as x Int) 987)	qualified
+987	QF_LIA	(xor (! (= x 15834664750130804389) :named term_name) (= x 988))	(xor (! (= x 15834664750130804389) :named term_name) (= x 988))	annotation
+988	QF_LIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 989)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 989)	capture
+989	QF_LIA	(+ |quoted name| 990)	(+ |quoted name| 990)	quoted
+990	QF_LIA	(xor (and b c d) (= x 991))	(xor (and b c d) (= x 991))	and
+991	QF_LIA	(xor (or b c d) (= x 992))	(xor (or b c d) (= x 992))	or
+992	QF_LIA	(xor (not b) (= x 993))	(xor (not b) (= x 993))	not
+993	QF_LIA	(xor (>= x 28933577111725836113308146982504538500) (= x 994))	(xor (>= x 28933577111725836113308146982504538500) (= x 994))	bound
+994	QF_LIA	(xor (= (- x y) 0) (= x 995))	(xor (= (- x y) 0) (= x 995))	difference-equality
+995	QF_LIA	(+ (+ k 4) 996)	(+ (+ k 4) 996)	constant-definition
+996	QF_LIA	(+ (* (- 7) x) 997)	(+ (* (- 7) x) 997)	product
+997	QF_LIA	(+ (div (- 7) 3) 998)	(+ (div (- 7) 3) 998)	div-ground
+998	QF_LIA	(+ (div x (- 3)) 999)	(+ (div x (- 3)) 999)	div
+999	QF_LIA	(+ (div 20 2 3) 1000)	(+ (div 20 2 3) 1000)	div-nary
+1000	QF_UFLIA	(+ 14 1001)	(+ 14 1001)	numeral
+1001	QF_UFLIA	(+ (- 53781) 1002)	(+ (- 53781) 1002)	unary
+1002	QF_UFLIA	(+ (- 10 3 2) 1003)	(+ (- 10 3 2) 1003)	subtraction
+1003	QF_UFLIA	(+ (+ x 45775446529254237690535660434968798334) 1004)	(+ (+ x 45775446529254237690535660434968798334) 1004)	addition
+1004	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1005)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1005)	parallel-let
+1005	QF_UFLIA	(xor (=> false true false) (= x 1006))	(xor (=> false true false) (= x 1006))	implication
+1006	QF_UFLIA	(xor (distinct 0 1 0) (= x 1007))	(xor (distinct 0 1 0) (= x 1007))	distinct
+1007	QF_UFLIA	(xor (< 0 1 2 0) (= x 1008))	(xor (< 0 1 2 0) (= x 1008))	chain
+1008	QF_UFLIA	(xor (<= (- x y) 122752486675598840382351752163730887244) (= x 1009))	(xor (<= (- x y) 122752486675598840382351752163730887244) (= x 1009))	difference
+1009	QF_UFLIA	(xor (= x y z) (= x 1010))	(xor (= x y z) (= x 1010))	equality
+1010	QF_UFLIA	(xor (xor b c d) (= x 1011))	(xor (xor b c d) (= x 1011))	xor
+1011	QF_UFLIA	(+ (ite b x y) 1012)	(+ (ite b x y) 1012)	ite
+1012	QF_UFLIA	(+ (h 10 2) 1013)	(+ (h 10 2) 1013)	ground-definition
+1013	QF_UFLIA	(+ (h x y) 1014)	(+ (h x y) 1014)	definition
+1014	QF_UFLIA	(+ (as x Int) 1015)	(+ (as x Int) 1015)	qualified
+1015	QF_UFLIA	(xor (! (= x 9) :named term_name) (= x 1016))	(xor (! (= x 9) :named term_name) (= x 1016))	annotation
+1016	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1017)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1017)	capture
+1017	QF_UFLIA	(+ |quoted name| 1018)	(+ |quoted name| 1018)	quoted
+1018	QF_UFLIA	(xor (and b c d) (= x 1019))	(xor (and b c d) (= x 1019))	and
+1019	QF_UFLIA	(xor (or b c d) (= x 1020))	(xor (or b c d) (= x 1020))	or
+1020	QF_UFLIA	(xor (not b) (= x 1021))	(xor (not b) (= x 1021))	not
+1021	QF_UFLIA	(xor (>= x 48066) (= x 1022))	(xor (>= x 48066) (= x 1022))	bound
+1022	QF_UFLIA	(xor (= (- x y) 0) (= x 1023))	(xor (= (- x y) 0) (= x 1023))	difference-equality
+1023	QF_UFLIA	(+ (+ k 4) 1024)	(+ (+ k 4) 1024)	constant-definition
+1024	QF_UFLIA	(+ (* 11 x) 1025)	(+ (* 11 x) 1025)	product
+1025	QF_UFLIA	(+ (div (- 7) 3) 1026)	(+ (div (- 7) 3) 1026)	div-ground
+1026	QF_UFLIA	(+ (div x (- 3)) 1027)	(+ (div x (- 3)) 1027)	div
+1027	QF_UFLIA	(+ (div 20 2 3) 1028)	(+ (div 20 2 3) 1028)	div-nary
+1028	QF_UFLIA	(+ (mod (- 7) (- 3)) 1029)	(+ (mod (- 7) (- 3)) 1029)	mod-ground
+1029	QF_UFLIA	(+ (mod x 3) 1030)	(+ (mod x 3) 1030)	mod
+1030	QF_UFLIA	(+ (abs (- 2)) 1031)	(+ (abs (- 2)) 1031)	abs
+1031	QF_UFLIA	(+ (abs x) 1032)	(+ (abs x) 1032)	abs-variable
+1032	QF_UFLIA	(xor ((_ divisible 18446744073709551617) (+ x 12426664561835115150)) (= x 1033))	(xor (= (mod (+ x 12426664561835115150) 18446744073709551617) 0) (= x 1033))	translated-divisibility
+1033	QF_UFLIA	(+ (m 3 x) 1034)	(+ (m 3 x) 1034)	macro-specialization
+1034	QF_UFLIA	(+ (m 3 7) 1035)	(+ (m 3 7) 1035)	ground-product-definition
+1035	QF_UFLIA	(+ (ddiv x 3) 1036)	(+ (ddiv x 3) 1036)	macro-divisor
+1036	QF_UFLIA	(+ (f x) 1037)	(+ (f x) 1037)	uf
+1037	QF_UFLIA	(xor (= (f x) (f y)) (= x 1038))	(xor (= (f x) (f y)) (= x 1038))	uf-equality
+1038	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1039))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1039))	uf-difference
+1039	QF_UFLIA	(xor (u b x) (= x 1040))	(xor (u b x) (= x 1040))	uf-boolean
+1040	QF_UFLIA	(xor (distinct p q) (= x 1041))	(xor (distinct p q) (= x 1041))	sort-equality
+1041	QF_UFLIA	(ite (= x 1042) (ite b p q) p)	(ite (= x 1042) (ite b p q) p)	sort-ite
+1042	QF_UFLIA	(+ 6955562833335960928 1043)	(+ 6955562833335960928 1043)	numeral
+1043	QF_UFLIA	(+ (- 58559511026434393327499931101310780245) 1044)	(+ (- 58559511026434393327499931101310780245) 1044)	unary
+1044	QF_UFLIA	(+ (- 10 3 2) 1045)	(+ (- 10 3 2) 1045)	subtraction
+1045	QF_UFLIA	(+ (+ x 14) 1046)	(+ (+ x 14) 1046)	addition
+1046	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1047)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1047)	parallel-let
+1047	QF_UFLIA	(xor (=> false true false) (= x 1048))	(xor (=> false true false) (= x 1048))	implication
+1048	QF_UFLIA	(xor (distinct 0 1 0) (= x 1049))	(xor (distinct 0 1 0) (= x 1049))	distinct
+1049	QF_UFLIA	(xor (< 0 1 2 0) (= x 1050))	(xor (< 0 1 2 0) (= x 1050))	chain
+1050	QF_UFLIA	(xor (<= (- x y) 9) (= x 1051))	(xor (<= (- x y) 9) (= x 1051))	difference
+1051	QF_UFLIA	(xor (= x y z) (= x 1052))	(xor (= x y z) (= x 1052))	equality
+1052	QF_UFLIA	(xor (xor b c d) (= x 1053))	(xor (xor b c d) (= x 1053))	xor
+1053	QF_UFLIA	(+ (ite b x y) 1054)	(+ (ite b x y) 1054)	ite
+1054	QF_UFLIA	(+ (h 10 2) 1055)	(+ (h 10 2) 1055)	ground-definition
+1055	QF_UFLIA	(+ (h x y) 1056)	(+ (h x y) 1056)	definition
+1056	QF_UFLIA	(+ (as x Int) 1057)	(+ (as x Int) 1057)	qualified
+1057	QF_UFLIA	(xor (! (= x 1520877097061419323) :named term_name) (= x 1058))	(xor (! (= x 1520877097061419323) :named term_name) (= x 1058))	annotation
+1058	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1059)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1059)	capture
+1059	QF_UFLIA	(+ |quoted name| 1060)	(+ |quoted name| 1060)	quoted
+1060	QF_UFLIA	(xor (and b c d) (= x 1061))	(xor (and b c d) (= x 1061))	and
+1061	QF_UFLIA	(xor (or b c d) (= x 1062))	(xor (or b c d) (= x 1062))	or
+1062	QF_UFLIA	(xor (not b) (= x 1063))	(xor (not b) (= x 1063))	not
+1063	QF_UFLIA	(xor (>= x 91651069647002181454394706887960469392) (= x 1064))	(xor (>= x 91651069647002181454394706887960469392) (= x 1064))	bound
+1064	QF_UFLIA	(xor (= (- x y) 0) (= x 1065))	(xor (= (- x y) 0) (= x 1065))	difference-equality
+1065	QF_UFLIA	(+ (+ k 4) 1066)	(+ (+ k 4) 1066)	constant-definition
+1066	QF_UFLIA	(+ (* 5 x) 1067)	(+ (* 5 x) 1067)	product
+1067	QF_UFLIA	(+ (div (- 7) 3) 1068)	(+ (div (- 7) 3) 1068)	div-ground
+1068	QF_UFLIA	(+ (div x (- 3)) 1069)	(+ (div x (- 3)) 1069)	div
+1069	QF_UFLIA	(+ (div 20 2 3) 1070)	(+ (div 20 2 3) 1070)	div-nary
+1070	QF_UFLIA	(+ (mod (- 7) (- 3)) 1071)	(+ (mod (- 7) (- 3)) 1071)	mod-ground
+1071	QF_UFLIA	(+ (mod x 3) 1072)	(+ (mod x 3) 1072)	mod
+1072	QF_UFLIA	(+ (abs (- 15218070486320440689)) 1073)	(+ (abs (- 15218070486320440689)) 1073)	abs
+1073	QF_UFLIA	(+ (abs x) 1074)	(+ (abs x) 1074)	abs-variable
+1074	QF_UFLIA	(xor ((_ divisible 18446744073709551617) (+ x 2232986288722864847956703799173400148911957461368483696945665292641113215767806882046001593820041113858949367196587261311836328920924127891535681692328867)) (= x 1075))	(xor (= (mod (+ x 2232986288722864847956703799173400148911957461368483696945665292641113215767806882046001593820041113858949367196587261311836328920924127891535681692328867) 18446744073709551617) 0) (= x 1075))	translated-divisibility
+1075	QF_UFLIA	(+ (m 3 x) 1076)	(+ (m 3 x) 1076)	macro-specialization
+1076	QF_UFLIA	(+ (m 3 7) 1077)	(+ (m 3 7) 1077)	ground-product-definition
+1077	QF_UFLIA	(+ (ddiv x 3) 1078)	(+ (ddiv x 3) 1078)	macro-divisor
+1078	QF_UFLIA	(+ (f x) 1079)	(+ (f x) 1079)	uf
+1079	QF_UFLIA	(xor (= (f x) (f y)) (= x 1080))	(xor (= (f x) (f y)) (= x 1080))	uf-equality
+1080	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1081))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1081))	uf-difference
+1081	QF_UFLIA	(xor (u b x) (= x 1082))	(xor (u b x) (= x 1082))	uf-boolean
+1082	QF_UFLIA	(xor (distinct p q) (= x 1083))	(xor (distinct p q) (= x 1083))	sort-equality
+1083	QF_UFLIA	(ite (= x 1084) (ite b p q) p)	(ite (= x 1084) (ite b p q) p)	sort-ite
+1084	QF_UFLIA	(+ 5807779812787901818012992242416514019635592059790680136995337763570351732808537234675775994496089532496748048545653048093428974515263854459161287587769139 1085)	(+ 5807779812787901818012992242416514019635592059790680136995337763570351732808537234675775994496089532496748048545653048093428974515263854459161287587769139 1085)	numeral
+1085	QF_UFLIA	(+ (- 15) 1086)	(+ (- 15) 1086)	unary
+1086	QF_UFLIA	(+ (- 10 3 2) 1087)	(+ (- 10 3 2) 1087)	subtraction
+1087	QF_UFLIA	(+ (+ x 1159426123345410342) 1088)	(+ (+ x 1159426123345410342) 1088)	addition
+1088	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1089)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1089)	parallel-let
+1089	QF_UFLIA	(xor (=> false true false) (= x 1090))	(xor (=> false true false) (= x 1090))	implication
+1090	QF_UFLIA	(xor (distinct 0 1 0) (= x 1091))	(xor (distinct 0 1 0) (= x 1091))	distinct
+1091	QF_UFLIA	(xor (< 0 1 2 0) (= x 1092))	(xor (< 0 1 2 0) (= x 1092))	chain
+1092	QF_UFLIA	(xor (<= (- x y) 2966577176158997752) (= x 1093))	(xor (<= (- x y) 2966577176158997752) (= x 1093))	difference
+1093	QF_UFLIA	(xor (= x y z) (= x 1094))	(xor (= x y z) (= x 1094))	equality
+1094	QF_UFLIA	(xor (xor b c d) (= x 1095))	(xor (xor b c d) (= x 1095))	xor
+1095	QF_UFLIA	(+ (ite b x y) 1096)	(+ (ite b x y) 1096)	ite
+1096	QF_UFLIA	(+ (h 10 2) 1097)	(+ (h 10 2) 1097)	ground-definition
+1097	QF_UFLIA	(+ (h x y) 1098)	(+ (h x y) 1098)	definition
+1098	QF_UFLIA	(+ (as x Int) 1099)	(+ (as x Int) 1099)	qualified
+1099	QF_UFLIA	(xor (! (= x 199549463439258883988453135580297649970001835757680250356274921683621678397081441676028124745107992811684670222903549659008260670431044504704264509076332) :named term_name) (= x 1100))	(xor (! (= x 199549463439258883988453135580297649970001835757680250356274921683621678397081441676028124745107992811684670222903549659008260670431044504704264509076332) :named term_name) (= x 1100))	annotation
+1100	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1101)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1101)	capture
+1101	QF_UFLIA	(+ |quoted name| 1102)	(+ |quoted name| 1102)	quoted
+1102	QF_UFLIA	(xor (and b c d) (= x 1103))	(xor (and b c d) (= x 1103))	and
+1103	QF_UFLIA	(xor (or b c d) (= x 1104))	(xor (or b c d) (= x 1104))	or
+1104	QF_UFLIA	(xor (not b) (= x 1105))	(xor (not b) (= x 1105))	not
+1105	QF_UFLIA	(xor (>= x 15) (= x 1106))	(xor (>= x 15) (= x 1106))	bound
+1106	QF_UFLIA	(xor (= (- x y) 0) (= x 1107))	(xor (= (- x y) 0) (= x 1107))	difference-equality
+1107	QF_UFLIA	(+ (+ k 4) 1108)	(+ (+ k 4) 1108)	constant-definition
+1108	QF_UFLIA	(+ (* 3 x) 1109)	(+ (* 3 x) 1109)	product
+1109	QF_UFLIA	(+ (div (- 7) 3) 1110)	(+ (div (- 7) 3) 1110)	div-ground
+1110	QF_UFLIA	(+ (div x (- 3)) 1111)	(+ (div x (- 3)) 1111)	div
+1111	QF_UFLIA	(+ (div 20 2 3) 1112)	(+ (div 20 2 3) 1112)	div-nary
+1112	QF_UFLIA	(+ (mod (- 7) (- 3)) 1113)	(+ (mod (- 7) (- 3)) 1113)	mod-ground
+1113	QF_UFLIA	(+ (mod x 3) 1114)	(+ (mod x 3) 1114)	mod
+1114	QF_UFLIA	(+ (abs (- 11513594225386753763475149601202480334670528406642891456968667729651300638180351536219040330408424277264944896778121639857831069269363202580754045290956012)) 1115)	(+ (abs (- 11513594225386753763475149601202480334670528406642891456968667729651300638180351536219040330408424277264944896778121639857831069269363202580754045290956012)) 1115)	abs
+1115	QF_UFLIA	(+ (abs x) 1116)	(+ (abs x) 1116)	abs-variable
+1116	QF_UFLIA	(xor ((_ divisible 18446744073709551617) (+ x 56768)) (= x 1117))	(xor (= (mod (+ x 56768) 18446744073709551617) 0) (= x 1117))	translated-divisibility
+1117	QF_UFLIA	(+ (m 3 x) 1118)	(+ (m 3 x) 1118)	macro-specialization
+1118	QF_UFLIA	(+ (m 3 7) 1119)	(+ (m 3 7) 1119)	ground-product-definition
+1119	QF_UFLIA	(+ (ddiv x 3) 1120)	(+ (ddiv x 3) 1120)	macro-divisor
+1120	QF_UFLIA	(+ (f x) 1121)	(+ (f x) 1121)	uf
+1121	QF_UFLIA	(xor (= (f x) (f y)) (= x 1122))	(xor (= (f x) (f y)) (= x 1122))	uf-equality
+1122	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1123))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1123))	uf-difference
+1123	QF_UFLIA	(xor (u b x) (= x 1124))	(xor (u b x) (= x 1124))	uf-boolean
+1124	QF_UFLIA	(xor (distinct p q) (= x 1125))	(xor (distinct p q) (= x 1125))	sort-equality
+1125	QF_UFLIA	(ite (= x 1126) (ite b p q) p)	(ite (= x 1126) (ite b p q) p)	sort-ite
+1126	QF_UFLIA	(+ 58963 1127)	(+ 58963 1127)	numeral
+1127	QF_UFLIA	(+ (- 9082259533696298761) 1128)	(+ (- 9082259533696298761) 1128)	unary
+1128	QF_UFLIA	(+ (- 10 3 2) 1129)	(+ (- 10 3 2) 1129)	subtraction
+1129	QF_UFLIA	(+ (+ x 3688809142676949909366828973331789148356894682535528959267804655675687054338372551458672094203387165606773442472909302221813780773201919436377461498675825) 1130)	(+ (+ x 3688809142676949909366828973331789148356894682535528959267804655675687054338372551458672094203387165606773442472909302221813780773201919436377461498675825) 1130)	addition
+1130	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1131)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1131)	parallel-let
+1131	QF_UFLIA	(xor (=> false true false) (= x 1132))	(xor (=> false true false) (= x 1132))	implication
+1132	QF_UFLIA	(xor (distinct 0 1 0) (= x 1133))	(xor (distinct 0 1 0) (= x 1133))	distinct
+1133	QF_UFLIA	(xor (< 0 1 2 0) (= x 1134))	(xor (< 0 1 2 0) (= x 1134))	chain
+1134	QF_UFLIA	(xor (<= (- x y) 287521236917028436163781770016938989543586546145160508527300316919405962828433995168335482059412796641707031931589098863147137519135731909423671248540848) (= x 1135))	(xor (<= (- x y) 287521236917028436163781770016938989543586546145160508527300316919405962828433995168335482059412796641707031931589098863147137519135731909423671248540848) (= x 1135))	difference
+1135	QF_UFLIA	(xor (= x y z) (= x 1136))	(xor (= x y z) (= x 1136))	equality
+1136	QF_UFLIA	(xor (xor b c d) (= x 1137))	(xor (xor b c d) (= x 1137))	xor
+1137	QF_UFLIA	(+ (ite b x y) 1138)	(+ (ite b x y) 1138)	ite
+1138	QF_UFLIA	(+ (h 10 2) 1139)	(+ (h 10 2) 1139)	ground-definition
+1139	QF_UFLIA	(+ (h x y) 1140)	(+ (h x y) 1140)	definition
+1140	QF_UFLIA	(+ (as x Int) 1141)	(+ (as x Int) 1141)	qualified
+1141	QF_UFLIA	(xor (! (= x 58320) :named term_name) (= x 1142))	(xor (! (= x 58320) :named term_name) (= x 1142))	annotation
+1142	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1143)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1143)	capture
+1143	QF_UFLIA	(+ |quoted name| 1144)	(+ |quoted name| 1144)	quoted
+1144	QF_UFLIA	(xor (and b c d) (= x 1145))	(xor (and b c d) (= x 1145))	and
+1145	QF_UFLIA	(xor (or b c d) (= x 1146))	(xor (or b c d) (= x 1146))	or
+1146	QF_UFLIA	(xor (not b) (= x 1147))	(xor (not b) (= x 1147))	not
+1147	QF_UFLIA	(xor (>= x 17732913868921698858) (= x 1148))	(xor (>= x 17732913868921698858) (= x 1148))	bound
+1148	QF_UFLIA	(xor (= (- x y) 0) (= x 1149))	(xor (= (- x y) 0) (= x 1149))	difference-equality
+1149	QF_UFLIA	(+ (+ k 4) 1150)	(+ (+ k 4) 1150)	constant-definition
+1150	QF_UFLIA	(+ (* (- 9) x) 1151)	(+ (* (- 9) x) 1151)	product
+1151	QF_UFLIA	(+ (div (- 7) 3) 1152)	(+ (div (- 7) 3) 1152)	div-ground
+1152	QF_UFLIA	(+ (div x (- 3)) 1153)	(+ (div x (- 3)) 1153)	div
+1153	QF_UFLIA	(+ (div 20 2 3) 1154)	(+ (div 20 2 3) 1154)	div-nary
+1154	QF_UFLIA	(+ (mod (- 7) (- 3)) 1155)	(+ (mod (- 7) (- 3)) 1155)	mod-ground
+1155	QF_UFLIA	(+ (mod x 3) 1156)	(+ (mod x 3) 1156)	mod
+1156	QF_UFLIA	(+ (abs (- 55405)) 1157)	(+ (abs (- 55405)) 1157)	abs
+1157	QF_UFLIA	(+ (abs x) 1158)	(+ (abs x) 1158)	abs-variable
+1158	QF_UFLIA	(xor ((_ divisible 18446744073709551617) (+ x 276051308133998178210886985400436144979)) (= x 1159))	(xor (= (mod (+ x 276051308133998178210886985400436144979) 18446744073709551617) 0) (= x 1159))	translated-divisibility
+1159	QF_UFLIA	(+ (m 3 x) 1160)	(+ (m 3 x) 1160)	macro-specialization
+1160	QF_UFLIA	(+ (m 3 7) 1161)	(+ (m 3 7) 1161)	ground-product-definition
+1161	QF_UFLIA	(+ (ddiv x 3) 1162)	(+ (ddiv x 3) 1162)	macro-divisor
+1162	QF_UFLIA	(+ (f x) 1163)	(+ (f x) 1163)	uf
+1163	QF_UFLIA	(xor (= (f x) (f y)) (= x 1164))	(xor (= (f x) (f y)) (= x 1164))	uf-equality
+1164	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1165))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1165))	uf-difference
+1165	QF_UFLIA	(xor (u b x) (= x 1166))	(xor (u b x) (= x 1166))	uf-boolean
+1166	QF_UFLIA	(xor (distinct p q) (= x 1167))	(xor (distinct p q) (= x 1167))	sort-equality
+1167	QF_UFLIA	(ite (= x 1168) (ite b p q) p)	(ite (= x 1168) (ite b p q) p)	sort-ite
+1168	QF_UFLIA	(+ 27688647130852565017804965262400321830 1169)	(+ 27688647130852565017804965262400321830 1169)	numeral
+1169	QF_UFLIA	(+ (- 1638546728215073160181946881627885864495668837483551334984854711878660491264477750514264829294273077549795469395416602528101577292304412178600453540423344) 1170)	(+ (- 1638546728215073160181946881627885864495668837483551334984854711878660491264477750514264829294273077549795469395416602528101577292304412178600453540423344) 1170)	unary
+1170	QF_UFLIA	(+ (- 10 3 2) 1171)	(+ (- 10 3 2) 1171)	subtraction
+1171	QF_UFLIA	(+ (+ x 43011) 1172)	(+ (+ x 43011) 1172)	addition
+1172	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1173)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1173)	parallel-let
+1173	QF_UFLIA	(xor (=> false true false) (= x 1174))	(xor (=> false true false) (= x 1174))	implication
+1174	QF_UFLIA	(xor (distinct 0 1 0) (= x 1175))	(xor (distinct 0 1 0) (= x 1175))	distinct
+1175	QF_UFLIA	(xor (< 0 1 2 0) (= x 1176))	(xor (< 0 1 2 0) (= x 1176))	chain
+1176	QF_UFLIA	(xor (<= (- x y) 15068) (= x 1177))	(xor (<= (- x y) 15068) (= x 1177))	difference
+1177	QF_UFLIA	(xor (= x y z) (= x 1178))	(xor (= x y z) (= x 1178))	equality
+1178	QF_UFLIA	(xor (xor b c d) (= x 1179))	(xor (xor b c d) (= x 1179))	xor
+1179	QF_UFLIA	(+ (ite b x y) 1180)	(+ (ite b x y) 1180)	ite
+1180	QF_UFLIA	(+ (h 10 2) 1181)	(+ (h 10 2) 1181)	ground-definition
+1181	QF_UFLIA	(+ (h x y) 1182)	(+ (h x y) 1182)	definition
+1182	QF_UFLIA	(+ (as x Int) 1183)	(+ (as x Int) 1183)	qualified
+1183	QF_UFLIA	(xor (! (= x 535392456388369406429723260320505325209) :named term_name) (= x 1184))	(xor (! (= x 535392456388369406429723260320505325209) :named term_name) (= x 1184))	annotation
+1184	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1185)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1185)	capture
+1185	QF_UFLIA	(+ |quoted name| 1186)	(+ |quoted name| 1186)	quoted
+1186	QF_UFLIA	(xor (and b c d) (= x 1187))	(xor (and b c d) (= x 1187))	and
+1187	QF_UFLIA	(xor (or b c d) (= x 1188))	(xor (or b c d) (= x 1188))	or
+1188	QF_UFLIA	(xor (not b) (= x 1189))	(xor (not b) (= x 1189))	not
+1189	QF_UFLIA	(xor (>= x 1327318794018864077082212927300077169212406699480877797904443566878374377296368372532958174198756859852320150196178665795110696270511358250950408304138131) (= x 1190))	(xor (>= x 1327318794018864077082212927300077169212406699480877797904443566878374377296368372532958174198756859852320150196178665795110696270511358250950408304138131) (= x 1190))	bound
+1190	QF_UFLIA	(xor (= (- x y) 0) (= x 1191))	(xor (= (- x y) 0) (= x 1191))	difference-equality
+1191	QF_UFLIA	(+ (+ k 4) 1192)	(+ (+ k 4) 1192)	constant-definition
+1192	QF_UFLIA	(+ (* (- 13) x) 1193)	(+ (* (- 13) x) 1193)	product
+1193	QF_UFLIA	(+ (div (- 7) 3) 1194)	(+ (div (- 7) 3) 1194)	div-ground
+1194	QF_UFLIA	(+ (div x (- 3)) 1195)	(+ (div x (- 3)) 1195)	div
+1195	QF_UFLIA	(+ (div 20 2 3) 1196)	(+ (div 20 2 3) 1196)	div-nary
+1196	QF_UFLIA	(+ (mod (- 7) (- 3)) 1197)	(+ (mod (- 7) (- 3)) 1197)	mod-ground
+1197	QF_UFLIA	(+ (mod x 3) 1198)	(+ (mod x 3) 1198)	mod
+1198	QF_UFLIA	(+ (abs (- 344235413197434371283237622972741537949)) 1199)	(+ (abs (- 344235413197434371283237622972741537949)) 1199)	abs
+1199	QF_UFLIA	(+ (abs x) 1200)	(+ (abs x) 1200)	abs-variable
+1200	QF_UFLIA	(xor ((_ divisible 12) (+ x 8)) (= x 1201))	(xor (= (mod (+ x 8) 12) 0) (= x 1201))	translated-divisibility
+1201	QF_UFLIA	(+ (m 3 x) 1202)	(+ (m 3 x) 1202)	macro-specialization
+1202	QF_UFLIA	(+ (m 3 7) 1203)	(+ (m 3 7) 1203)	ground-product-definition
+1203	QF_UFLIA	(+ (ddiv x 3) 1204)	(+ (ddiv x 3) 1204)	macro-divisor
+1204	QF_UFLIA	(+ (f x) 1205)	(+ (f x) 1205)	uf
+1205	QF_UFLIA	(xor (= (f x) (f y)) (= x 1206))	(xor (= (f x) (f y)) (= x 1206))	uf-equality
+1206	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1207))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1207))	uf-difference
+1207	QF_UFLIA	(xor (u b x) (= x 1208))	(xor (u b x) (= x 1208))	uf-boolean
+1208	QF_UFLIA	(xor (distinct p q) (= x 1209))	(xor (distinct p q) (= x 1209))	sort-equality
+1209	QF_UFLIA	(ite (= x 1210) (ite b p q) p)	(ite (= x 1210) (ite b p q) p)	sort-ite
+1210	QF_UFLIA	(+ 14 1211)	(+ 14 1211)	numeral
+1211	QF_UFLIA	(+ (- 59923) 1212)	(+ (- 59923) 1212)	unary
+1212	QF_UFLIA	(+ (- 10 3 2) 1213)	(+ (- 10 3 2) 1213)	subtraction
+1213	QF_UFLIA	(+ (+ x 135403740725089814720577108165914550524) 1214)	(+ (+ x 135403740725089814720577108165914550524) 1214)	addition
+1214	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1215)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1215)	parallel-let
+1215	QF_UFLIA	(xor (=> false true false) (= x 1216))	(xor (=> false true false) (= x 1216))	implication
+1216	QF_UFLIA	(xor (distinct 0 1 0) (= x 1217))	(xor (distinct 0 1 0) (= x 1217))	distinct
+1217	QF_UFLIA	(xor (< 0 1 2 0) (= x 1218))	(xor (< 0 1 2 0) (= x 1218))	chain
+1218	QF_UFLIA	(xor (<= (- x y) 320168393353880802330721299515222628096) (= x 1219))	(xor (<= (- x y) 320168393353880802330721299515222628096) (= x 1219))	difference
+1219	QF_UFLIA	(xor (= x y z) (= x 1220))	(xor (= x y z) (= x 1220))	equality
+1220	QF_UFLIA	(xor (xor b c d) (= x 1221))	(xor (xor b c d) (= x 1221))	xor
+1221	QF_UFLIA	(+ (ite b x y) 1222)	(+ (ite b x y) 1222)	ite
+1222	QF_UFLIA	(+ (h 10 2) 1223)	(+ (h 10 2) 1223)	ground-definition
+1223	QF_UFLIA	(+ (h x y) 1224)	(+ (h x y) 1224)	definition
+1224	QF_UFLIA	(+ (as x Int) 1225)	(+ (as x Int) 1225)	qualified
+1225	QF_UFLIA	(xor (! (= x 1) :named term_name) (= x 1226))	(xor (! (= x 1) :named term_name) (= x 1226))	annotation
+1226	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1227)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1227)	capture
+1227	QF_UFLIA	(+ |quoted name| 1228)	(+ |quoted name| 1228)	quoted
+1228	QF_UFLIA	(xor (and b c d) (= x 1229))	(xor (and b c d) (= x 1229))	and
+1229	QF_UFLIA	(xor (or b c d) (= x 1230))	(xor (or b c d) (= x 1230))	or
+1230	QF_UFLIA	(xor (not b) (= x 1231))	(xor (not b) (= x 1231))	not
+1231	QF_UFLIA	(xor (>= x 5557) (= x 1232))	(xor (>= x 5557) (= x 1232))	bound
+1232	QF_UFLIA	(xor (= (- x y) 0) (= x 1233))	(xor (= (- x y) 0) (= x 1233))	difference-equality
+1233	QF_UFLIA	(+ (+ k 4) 1234)	(+ (+ k 4) 1234)	constant-definition
+1234	QF_UFLIA	(+ (* (- 9) x) 1235)	(+ (* (- 9) x) 1235)	product
+1235	QF_UFLIA	(+ (div (- 7) 3) 1236)	(+ (div (- 7) 3) 1236)	div-ground
+1236	QF_UFLIA	(+ (div x (- 3)) 1237)	(+ (div x (- 3)) 1237)	div
+1237	QF_UFLIA	(+ (div 20 2 3) 1238)	(+ (div 20 2 3) 1238)	div-nary
+1238	QF_UFLIA	(+ (mod (- 7) (- 3)) 1239)	(+ (mod (- 7) (- 3)) 1239)	mod-ground
+1239	QF_UFLIA	(+ (mod x 3) 1240)	(+ (mod x 3) 1240)	mod
+1240	QF_UFLIA	(+ (abs (- 0)) 1241)	(+ (abs (- 0)) 1241)	abs
+1241	QF_UFLIA	(+ (abs x) 1242)	(+ (abs x) 1242)	abs-variable
+1242	QF_UFLIA	(xor ((_ divisible 13) (+ x 4683777948702487069)) (= x 1243))	(xor (= (mod (+ x 4683777948702487069) 13) 0) (= x 1243))	translated-divisibility
+1243	QF_UFLIA	(+ (m 3 x) 1244)	(+ (m 3 x) 1244)	macro-specialization
+1244	QF_UFLIA	(+ (m 3 7) 1245)	(+ (m 3 7) 1245)	ground-product-definition
+1245	QF_UFLIA	(+ (ddiv x 3) 1246)	(+ (ddiv x 3) 1246)	macro-divisor
+1246	QF_UFLIA	(+ (f x) 1247)	(+ (f x) 1247)	uf
+1247	QF_UFLIA	(xor (= (f x) (f y)) (= x 1248))	(xor (= (f x) (f y)) (= x 1248))	uf-equality
+1248	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1249))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1249))	uf-difference
+1249	QF_UFLIA	(xor (u b x) (= x 1250))	(xor (u b x) (= x 1250))	uf-boolean
+1250	QF_UFLIA	(xor (distinct p q) (= x 1251))	(xor (distinct p q) (= x 1251))	sort-equality
+1251	QF_UFLIA	(ite (= x 1252) (ite b p q) p)	(ite (= x 1252) (ite b p q) p)	sort-ite
+1252	QF_UFLIA	(+ 14282107977688342998 1253)	(+ 14282107977688342998 1253)	numeral
+1253	QF_UFLIA	(+ (- 98247525927169312736067723292389922752) 1254)	(+ (- 98247525927169312736067723292389922752) 1254)	unary
+1254	QF_UFLIA	(+ (- 10 3 2) 1255)	(+ (- 10 3 2) 1255)	subtraction
+1255	QF_UFLIA	(+ (+ x 3) 1256)	(+ (+ x 3) 1256)	addition
+1256	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1257)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1257)	parallel-let
+1257	QF_UFLIA	(xor (=> false true false) (= x 1258))	(xor (=> false true false) (= x 1258))	implication
+1258	QF_UFLIA	(xor (distinct 0 1 0) (= x 1259))	(xor (distinct 0 1 0) (= x 1259))	distinct
+1259	QF_UFLIA	(xor (< 0 1 2 0) (= x 1260))	(xor (< 0 1 2 0) (= x 1260))	chain
+1260	QF_UFLIA	(xor (<= (- x y) 14) (= x 1261))	(xor (<= (- x y) 14) (= x 1261))	difference
+1261	QF_UFLIA	(xor (= x y z) (= x 1262))	(xor (= x y z) (= x 1262))	equality
+1262	QF_UFLIA	(xor (xor b c d) (= x 1263))	(xor (xor b c d) (= x 1263))	xor
+1263	QF_UFLIA	(+ (ite b x y) 1264)	(+ (ite b x y) 1264)	ite
+1264	QF_UFLIA	(+ (h 10 2) 1265)	(+ (h 10 2) 1265)	ground-definition
+1265	QF_UFLIA	(+ (h x y) 1266)	(+ (h x y) 1266)	definition
+1266	QF_UFLIA	(+ (as x Int) 1267)	(+ (as x Int) 1267)	qualified
+1267	QF_UFLIA	(xor (! (= x 901110459346630592) :named term_name) (= x 1268))	(xor (! (= x 901110459346630592) :named term_name) (= x 1268))	annotation
+1268	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1269)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1269)	capture
+1269	QF_UFLIA	(+ |quoted name| 1270)	(+ |quoted name| 1270)	quoted
+1270	QF_UFLIA	(xor (and b c d) (= x 1271))	(xor (and b c d) (= x 1271))	and
+1271	QF_UFLIA	(xor (or b c d) (= x 1272))	(xor (or b c d) (= x 1272))	or
+1272	QF_UFLIA	(xor (not b) (= x 1273))	(xor (not b) (= x 1273))	not
+1273	QF_UFLIA	(xor (>= x 293813085779829876398599848820497023700) (= x 1274))	(xor (>= x 293813085779829876398599848820497023700) (= x 1274))	bound
+1274	QF_UFLIA	(xor (= (- x y) 0) (= x 1275))	(xor (= (- x y) 0) (= x 1275))	difference-equality
+1275	QF_UFLIA	(+ (+ k 4) 1276)	(+ (+ k 4) 1276)	constant-definition
+1276	QF_UFLIA	(+ (* (- 10) x) 1277)	(+ (* (- 10) x) 1277)	product
+1277	QF_UFLIA	(+ (div (- 7) 3) 1278)	(+ (div (- 7) 3) 1278)	div-ground
+1278	QF_UFLIA	(+ (div x (- 3)) 1279)	(+ (div x (- 3)) 1279)	div
+1279	QF_UFLIA	(+ (div 20 2 3) 1280)	(+ (div 20 2 3) 1280)	div-nary
+1280	QF_UFLIA	(+ (mod (- 7) (- 3)) 1281)	(+ (mod (- 7) (- 3)) 1281)	mod-ground
+1281	QF_UFLIA	(+ (mod x 3) 1282)	(+ (mod x 3) 1282)	mod
+1282	QF_UFLIA	(+ (abs (- 12355175987342267331)) 1283)	(+ (abs (- 12355175987342267331)) 1283)	abs
+1283	QF_UFLIA	(+ (abs x) 1284)	(+ (abs x) 1284)	abs-variable
+1284	QF_UFLIA	(xor ((_ divisible 12) (+ x 8161786873695007889918088251235760662263789782489269955705501528079897867884713871520760678433858696779459575615468113228882696531518182601583237376456167)) (= x 1285))	(xor (= (mod (+ x 8161786873695007889918088251235760662263789782489269955705501528079897867884713871520760678433858696779459575615468113228882696531518182601583237376456167) 12) 0) (= x 1285))	translated-divisibility
+1285	QF_UFLIA	(+ (m 3 x) 1286)	(+ (m 3 x) 1286)	macro-specialization
+1286	QF_UFLIA	(+ (m 3 7) 1287)	(+ (m 3 7) 1287)	ground-product-definition
+1287	QF_UFLIA	(+ (ddiv x 3) 1288)	(+ (ddiv x 3) 1288)	macro-divisor
+1288	QF_UFLIA	(+ (f x) 1289)	(+ (f x) 1289)	uf
+1289	QF_UFLIA	(xor (= (f x) (f y)) (= x 1290))	(xor (= (f x) (f y)) (= x 1290))	uf-equality
+1290	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1291))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1291))	uf-difference
+1291	QF_UFLIA	(xor (u b x) (= x 1292))	(xor (u b x) (= x 1292))	uf-boolean
+1292	QF_UFLIA	(xor (distinct p q) (= x 1293))	(xor (distinct p q) (= x 1293))	sort-equality
+1293	QF_UFLIA	(ite (= x 1294) (ite b p q) p)	(ite (= x 1294) (ite b p q) p)	sort-ite
+1294	QF_UFLIA	(+ 2077320034696931104894232176161357263083639479700526185694098786933201615227992395973688860809205198332966140143496788573694593209981541066252844641223633 1295)	(+ 2077320034696931104894232176161357263083639479700526185694098786933201615227992395973688860809205198332966140143496788573694593209981541066252844641223633 1295)	numeral
+1295	QF_UFLIA	(+ (- 10) 1296)	(+ (- 10) 1296)	unary
+1296	QF_UFLIA	(+ (- 10 3 2) 1297)	(+ (- 10 3 2) 1297)	subtraction
+1297	QF_UFLIA	(+ (+ x 5296894337124523906) 1298)	(+ (+ x 5296894337124523906) 1298)	addition
+1298	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1299)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1299)	parallel-let
+1299	QF_UFLIA	(xor (=> false true false) (= x 1300))	(xor (=> false true false) (= x 1300))	implication
+1300	QF_UFLIA	(xor (distinct 0 1 0) (= x 1301))	(xor (distinct 0 1 0) (= x 1301))	distinct
+1301	QF_UFLIA	(xor (< 0 1 2 0) (= x 1302))	(xor (< 0 1 2 0) (= x 1302))	chain
+1302	QF_UFLIA	(xor (<= (- x y) 14142548686204658349) (= x 1303))	(xor (<= (- x y) 14142548686204658349) (= x 1303))	difference
+1303	QF_UFLIA	(xor (= x y z) (= x 1304))	(xor (= x y z) (= x 1304))	equality
+1304	QF_UFLIA	(xor (xor b c d) (= x 1305))	(xor (xor b c d) (= x 1305))	xor
+1305	QF_UFLIA	(+ (ite b x y) 1306)	(+ (ite b x y) 1306)	ite
+1306	QF_UFLIA	(+ (h 10 2) 1307)	(+ (h 10 2) 1307)	ground-definition
+1307	QF_UFLIA	(+ (h x y) 1308)	(+ (h x y) 1308)	definition
+1308	QF_UFLIA	(+ (as x Int) 1309)	(+ (as x Int) 1309)	qualified
+1309	QF_UFLIA	(xor (! (= x 7398432848042238170348915576143728057532476383709320722485996451644159571435729296658766312037977159811609476494571765959772830938859772321300940914389912) :named term_name) (= x 1310))	(xor (! (= x 7398432848042238170348915576143728057532476383709320722485996451644159571435729296658766312037977159811609476494571765959772830938859772321300940914389912) :named term_name) (= x 1310))	annotation
+1310	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1311)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1311)	capture
+1311	QF_UFLIA	(+ |quoted name| 1312)	(+ |quoted name| 1312)	quoted
+1312	QF_UFLIA	(xor (and b c d) (= x 1313))	(xor (and b c d) (= x 1313))	and
+1313	QF_UFLIA	(xor (or b c d) (= x 1314))	(xor (or b c d) (= x 1314))	or
+1314	QF_UFLIA	(xor (not b) (= x 1315))	(xor (not b) (= x 1315))	not
+1315	QF_UFLIA	(xor (>= x 2) (= x 1316))	(xor (>= x 2) (= x 1316))	bound
+1316	QF_UFLIA	(xor (= (- x y) 0) (= x 1317))	(xor (= (- x y) 0) (= x 1317))	difference-equality
+1317	QF_UFLIA	(+ (+ k 4) 1318)	(+ (+ k 4) 1318)	constant-definition
+1318	QF_UFLIA	(+ (* (- 13) x) 1319)	(+ (* (- 13) x) 1319)	product
+1319	QF_UFLIA	(+ (div (- 7) 3) 1320)	(+ (div (- 7) 3) 1320)	div-ground
+1320	QF_UFLIA	(+ (div x (- 3)) 1321)	(+ (div x (- 3)) 1321)	div
+1321	QF_UFLIA	(+ (div 20 2 3) 1322)	(+ (div 20 2 3) 1322)	div-nary
+1322	QF_UFLIA	(+ (mod (- 7) (- 3)) 1323)	(+ (mod (- 7) (- 3)) 1323)	mod-ground
+1323	QF_UFLIA	(+ (mod x 3) 1324)	(+ (mod x 3) 1324)	mod
+1324	QF_UFLIA	(+ (abs (- 6895073828329144650407805163495946917949826871434951446411411314857852015419996467632460423387005843622451103713130595153900687264059031007313611454124776)) 1325)	(+ (abs (- 6895073828329144650407805163495946917949826871434951446411411314857852015419996467632460423387005843622451103713130595153900687264059031007313611454124776)) 1325)	abs
+1325	QF_UFLIA	(+ (abs x) 1326)	(+ (abs x) 1326)	abs-variable
+1326	QF_UFLIA	(xor ((_ divisible 3) (+ x 13911)) (= x 1327))	(xor (= (mod (+ x 13911) 3) 0) (= x 1327))	translated-divisibility
+1327	QF_UFLIA	(+ (m 3 x) 1328)	(+ (m 3 x) 1328)	macro-specialization
+1328	QF_UFLIA	(+ (m 3 7) 1329)	(+ (m 3 7) 1329)	ground-product-definition
+1329	QF_UFLIA	(+ (ddiv x 3) 1330)	(+ (ddiv x 3) 1330)	macro-divisor
+1330	QF_UFLIA	(+ (f x) 1331)	(+ (f x) 1331)	uf
+1331	QF_UFLIA	(xor (= (f x) (f y)) (= x 1332))	(xor (= (f x) (f y)) (= x 1332))	uf-equality
+1332	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1333))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1333))	uf-difference
+1333	QF_UFLIA	(xor (u b x) (= x 1334))	(xor (u b x) (= x 1334))	uf-boolean
+1334	QF_UFLIA	(xor (distinct p q) (= x 1335))	(xor (distinct p q) (= x 1335))	sort-equality
+1335	QF_UFLIA	(ite (= x 1336) (ite b p q) p)	(ite (= x 1336) (ite b p q) p)	sort-ite
+1336	QF_UFLIA	(+ 41440 1337)	(+ 41440 1337)	numeral
+1337	QF_UFLIA	(+ (- 2820557569270410090) 1338)	(+ (- 2820557569270410090) 1338)	unary
+1338	QF_UFLIA	(+ (- 10 3 2) 1339)	(+ (- 10 3 2) 1339)	subtraction
+1339	QF_UFLIA	(+ (+ x 11487325869291057084411046381143655514424735420379189104004799598886594867469866630512503119373468918404725683033165975121539985944180818161826418583010866) 1340)	(+ (+ x 11487325869291057084411046381143655514424735420379189104004799598886594867469866630512503119373468918404725683033165975121539985944180818161826418583010866) 1340)	addition
+1340	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1341)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1341)	parallel-let
+1341	QF_UFLIA	(xor (=> false true false) (= x 1342))	(xor (=> false true false) (= x 1342))	implication
+1342	QF_UFLIA	(xor (distinct 0 1 0) (= x 1343))	(xor (distinct 0 1 0) (= x 1343))	distinct
+1343	QF_UFLIA	(xor (< 0 1 2 0) (= x 1344))	(xor (< 0 1 2 0) (= x 1344))	chain
+1344	QF_UFLIA	(xor (<= (- x y) 4287349936714988289144375231095650833475773731808481750726738451161366138161103936121842998366202311294799222568463198793237976445592982938183646570813535) (= x 1345))	(xor (<= (- x y) 4287349936714988289144375231095650833475773731808481750726738451161366138161103936121842998366202311294799222568463198793237976445592982938183646570813535) (= x 1345))	difference
+1345	QF_UFLIA	(xor (= x y z) (= x 1346))	(xor (= x y z) (= x 1346))	equality
+1346	QF_UFLIA	(xor (xor b c d) (= x 1347))	(xor (xor b c d) (= x 1347))	xor
+1347	QF_UFLIA	(+ (ite b x y) 1348)	(+ (ite b x y) 1348)	ite
+1348	QF_UFLIA	(+ (h 10 2) 1349)	(+ (h 10 2) 1349)	ground-definition
+1349	QF_UFLIA	(+ (h x y) 1350)	(+ (h x y) 1350)	definition
+1350	QF_UFLIA	(+ (as x Int) 1351)	(+ (as x Int) 1351)	qualified
+1351	QF_UFLIA	(xor (! (= x 36582) :named term_name) (= x 1352))	(xor (! (= x 36582) :named term_name) (= x 1352))	annotation
+1352	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1353)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1353)	capture
+1353	QF_UFLIA	(+ |quoted name| 1354)	(+ |quoted name| 1354)	quoted
+1354	QF_UFLIA	(xor (and b c d) (= x 1355))	(xor (and b c d) (= x 1355))	and
+1355	QF_UFLIA	(xor (or b c d) (= x 1356))	(xor (or b c d) (= x 1356))	or
+1356	QF_UFLIA	(xor (not b) (= x 1357))	(xor (not b) (= x 1357))	not
+1357	QF_UFLIA	(xor (>= x 16299378367526525717) (= x 1358))	(xor (>= x 16299378367526525717) (= x 1358))	bound
+1358	QF_UFLIA	(xor (= (- x y) 0) (= x 1359))	(xor (= (- x y) 0) (= x 1359))	difference-equality
+1359	QF_UFLIA	(+ (+ k 4) 1360)	(+ (+ k 4) 1360)	constant-definition
+1360	QF_UFLIA	(+ (* 7 x) 1361)	(+ (* 7 x) 1361)	product
+1361	QF_UFLIA	(+ (div (- 7) 3) 1362)	(+ (div (- 7) 3) 1362)	div-ground
+1362	QF_UFLIA	(+ (div x (- 3)) 1363)	(+ (div x (- 3)) 1363)	div
+1363	QF_UFLIA	(+ (div 20 2 3) 1364)	(+ (div 20 2 3) 1364)	div-nary
+1364	QF_UFLIA	(+ (mod (- 7) (- 3)) 1365)	(+ (mod (- 7) (- 3)) 1365)	mod-ground
+1365	QF_UFLIA	(+ (mod x 3) 1366)	(+ (mod x 3) 1366)	mod
+1366	QF_UFLIA	(+ (abs (- 61985)) 1367)	(+ (abs (- 61985)) 1367)	abs
+1367	QF_UFLIA	(+ (abs x) 1368)	(+ (abs x) 1368)	abs-variable
+1368	QF_UFLIA	(xor ((_ divisible 8) (+ x 459466528421020380349770700481317606419)) (= x 1369))	(xor (= (mod (+ x 459466528421020380349770700481317606419) 8) 0) (= x 1369))	translated-divisibility
+1369	QF_UFLIA	(+ (m 3 x) 1370)	(+ (m 3 x) 1370)	macro-specialization
+1370	QF_UFLIA	(+ (m 3 7) 1371)	(+ (m 3 7) 1371)	ground-product-definition
+1371	QF_UFLIA	(+ (ddiv x 3) 1372)	(+ (ddiv x 3) 1372)	macro-divisor
+1372	QF_UFLIA	(+ (f x) 1373)	(+ (f x) 1373)	uf
+1373	QF_UFLIA	(xor (= (f x) (f y)) (= x 1374))	(xor (= (f x) (f y)) (= x 1374))	uf-equality
+1374	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1375))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1375))	uf-difference
+1375	QF_UFLIA	(xor (u b x) (= x 1376))	(xor (u b x) (= x 1376))	uf-boolean
+1376	QF_UFLIA	(xor (distinct p q) (= x 1377))	(xor (distinct p q) (= x 1377))	sort-equality
+1377	QF_UFLIA	(ite (= x 1378) (ite b p q) p)	(ite (= x 1378) (ite b p q) p)	sort-ite
+1378	QF_UFLIA	(+ 476723666797458156912748562590939853904 1379)	(+ 476723666797458156912748562590939853904 1379)	numeral
+1379	QF_UFLIA	(+ (- 12373401888735482719423137044969376884613292014257067536796722036766044610426606979239949659453540148420757948069417585884258938833621963448496043930322454) 1380)	(+ (- 12373401888735482719423137044969376884613292014257067536796722036766044610426606979239949659453540148420757948069417585884258938833621963448496043930322454) 1380)	unary
+1380	QF_UFLIA	(+ (- 10 3 2) 1381)	(+ (- 10 3 2) 1381)	subtraction
+1381	QF_UFLIA	(+ (+ x 23871) 1382)	(+ (+ x 23871) 1382)	addition
+1382	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1383)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1383)	parallel-let
+1383	QF_UFLIA	(xor (=> false true false) (= x 1384))	(xor (=> false true false) (= x 1384))	implication
+1384	QF_UFLIA	(xor (distinct 0 1 0) (= x 1385))	(xor (distinct 0 1 0) (= x 1385))	distinct
+1385	QF_UFLIA	(xor (< 0 1 2 0) (= x 1386))	(xor (< 0 1 2 0) (= x 1386))	chain
+1386	QF_UFLIA	(xor (<= (- x y) 44716) (= x 1387))	(xor (<= (- x y) 44716) (= x 1387))	difference
+1387	QF_UFLIA	(xor (= x y z) (= x 1388))	(xor (= x y z) (= x 1388))	equality
+1388	QF_UFLIA	(xor (xor b c d) (= x 1389))	(xor (xor b c d) (= x 1389))	xor
+1389	QF_UFLIA	(+ (ite b x y) 1390)	(+ (ite b x y) 1390)	ite
+1390	QF_UFLIA	(+ (h 10 2) 1391)	(+ (h 10 2) 1391)	ground-definition
+1391	QF_UFLIA	(+ (h x y) 1392)	(+ (h x y) 1392)	definition
+1392	QF_UFLIA	(+ (as x Int) 1393)	(+ (as x Int) 1393)	qualified
+1393	QF_UFLIA	(xor (! (= x 369270433387251198067812101531736424663) :named term_name) (= x 1394))	(xor (! (= x 369270433387251198067812101531736424663) :named term_name) (= x 1394))	annotation
+1394	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1395)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1395)	capture
+1395	QF_UFLIA	(+ |quoted name| 1396)	(+ |quoted name| 1396)	quoted
+1396	QF_UFLIA	(xor (and b c d) (= x 1397))	(xor (and b c d) (= x 1397))	and
+1397	QF_UFLIA	(xor (or b c d) (= x 1398))	(xor (or b c d) (= x 1398))	or
+1398	QF_UFLIA	(xor (not b) (= x 1399))	(xor (not b) (= x 1399))	not
+1399	QF_UFLIA	(xor (>= x 5889065271073945359988721976835422794545849870849069325032537612971325943108468023752694770573339998489555859624357788401676197793971350930489245094029055) (= x 1400))	(xor (>= x 5889065271073945359988721976835422794545849870849069325032537612971325943108468023752694770573339998489555859624357788401676197793971350930489245094029055) (= x 1400))	bound
+1400	QF_UFLIA	(xor (= (- x y) 0) (= x 1401))	(xor (= (- x y) 0) (= x 1401))	difference-equality
+1401	QF_UFLIA	(+ (+ k 4) 1402)	(+ (+ k 4) 1402)	constant-definition
+1402	QF_UFLIA	(+ (* 9 x) 1403)	(+ (* 9 x) 1403)	product
+1403	QF_UFLIA	(+ (div (- 7) 3) 1404)	(+ (div (- 7) 3) 1404)	div-ground
+1404	QF_UFLIA	(+ (div x (- 3)) 1405)	(+ (div x (- 3)) 1405)	div
+1405	QF_UFLIA	(+ (div 20 2 3) 1406)	(+ (div 20 2 3) 1406)	div-nary
+1406	QF_UFLIA	(+ (mod (- 7) (- 3)) 1407)	(+ (mod (- 7) (- 3)) 1407)	mod-ground
+1407	QF_UFLIA	(+ (mod x 3) 1408)	(+ (mod x 3) 1408)	mod
+1408	QF_UFLIA	(+ (abs (- 152063917238712328194391635810400551960)) 1409)	(+ (abs (- 152063917238712328194391635810400551960)) 1409)	abs
+1409	QF_UFLIA	(+ (abs x) 1410)	(+ (abs x) 1410)	abs-variable
+1410	QF_UFLIA	(xor ((_ divisible 18446744073709551617) (+ x 3)) (= x 1411))	(xor (= (mod (+ x 3) 18446744073709551617) 0) (= x 1411))	translated-divisibility
+1411	QF_UFLIA	(+ (m 3 x) 1412)	(+ (m 3 x) 1412)	macro-specialization
+1412	QF_UFLIA	(+ (m 3 7) 1413)	(+ (m 3 7) 1413)	ground-product-definition
+1413	QF_UFLIA	(+ (ddiv x 3) 1414)	(+ (ddiv x 3) 1414)	macro-divisor
+1414	QF_UFLIA	(+ (f x) 1415)	(+ (f x) 1415)	uf
+1415	QF_UFLIA	(xor (= (f x) (f y)) (= x 1416))	(xor (= (f x) (f y)) (= x 1416))	uf-equality
+1416	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1417))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1417))	uf-difference
+1417	QF_UFLIA	(xor (u b x) (= x 1418))	(xor (u b x) (= x 1418))	uf-boolean
+1418	QF_UFLIA	(xor (distinct p q) (= x 1419))	(xor (distinct p q) (= x 1419))	sort-equality
+1419	QF_UFLIA	(ite (= x 1420) (ite b p q) p)	(ite (= x 1420) (ite b p q) p)	sort-ite
+1420	QF_UFLIA	(+ 6 1421)	(+ 6 1421)	numeral
+1421	QF_UFLIA	(+ (- 33983) 1422)	(+ (- 33983) 1422)	unary
+1422	QF_UFLIA	(+ (- 10 3 2) 1423)	(+ (- 10 3 2) 1423)	subtraction
+1423	QF_UFLIA	(+ (+ x 48509167118640529456477384365444730297) 1424)	(+ (+ x 48509167118640529456477384365444730297) 1424)	addition
+1424	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1425)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1425)	parallel-let
+1425	QF_UFLIA	(xor (=> false true false) (= x 1426))	(xor (=> false true false) (= x 1426))	implication
+1426	QF_UFLIA	(xor (distinct 0 1 0) (= x 1427))	(xor (distinct 0 1 0) (= x 1427))	distinct
+1427	QF_UFLIA	(xor (< 0 1 2 0) (= x 1428))	(xor (< 0 1 2 0) (= x 1428))	chain
+1428	QF_UFLIA	(xor (<= (- x y) 334167478237977034816328679340565758450) (= x 1429))	(xor (<= (- x y) 334167478237977034816328679340565758450) (= x 1429))	difference
+1429	QF_UFLIA	(xor (= x y z) (= x 1430))	(xor (= x y z) (= x 1430))	equality
+1430	QF_UFLIA	(xor (xor b c d) (= x 1431))	(xor (xor b c d) (= x 1431))	xor
+1431	QF_UFLIA	(+ (ite b x y) 1432)	(+ (ite b x y) 1432)	ite
+1432	QF_UFLIA	(+ (h 10 2) 1433)	(+ (h 10 2) 1433)	ground-definition
+1433	QF_UFLIA	(+ (h x y) 1434)	(+ (h x y) 1434)	definition
+1434	QF_UFLIA	(+ (as x Int) 1435)	(+ (as x Int) 1435)	qualified
+1435	QF_UFLIA	(xor (! (= x 8) :named term_name) (= x 1436))	(xor (! (= x 8) :named term_name) (= x 1436))	annotation
+1436	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1437)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1437)	capture
+1437	QF_UFLIA	(+ |quoted name| 1438)	(+ |quoted name| 1438)	quoted
+1438	QF_UFLIA	(xor (and b c d) (= x 1439))	(xor (and b c d) (= x 1439))	and
+1439	QF_UFLIA	(xor (or b c d) (= x 1440))	(xor (or b c d) (= x 1440))	or
+1440	QF_UFLIA	(xor (not b) (= x 1441))	(xor (not b) (= x 1441))	not
+1441	QF_UFLIA	(xor (>= x 38080) (= x 1442))	(xor (>= x 38080) (= x 1442))	bound
+1442	QF_UFLIA	(xor (= (- x y) 0) (= x 1443))	(xor (= (- x y) 0) (= x 1443))	difference-equality
+1443	QF_UFLIA	(+ (+ k 4) 1444)	(+ (+ k 4) 1444)	constant-definition
+1444	QF_UFLIA	(+ (* 10 x) 1445)	(+ (* 10 x) 1445)	product
+1445	QF_UFLIA	(+ (div (- 7) 3) 1446)	(+ (div (- 7) 3) 1446)	div-ground
+1446	QF_UFLIA	(+ (div x (- 3)) 1447)	(+ (div x (- 3)) 1447)	div
+1447	QF_UFLIA	(+ (div 20 2 3) 1448)	(+ (div 20 2 3) 1448)	div-nary
+1448	QF_UFLIA	(+ (mod (- 7) (- 3)) 1449)	(+ (mod (- 7) (- 3)) 1449)	mod-ground
+1449	QF_UFLIA	(+ (mod x 3) 1450)	(+ (mod x 3) 1450)	mod
+1450	QF_UFLIA	(+ (abs (- 13)) 1451)	(+ (abs (- 13)) 1451)	abs
+1451	QF_UFLIA	(+ (abs x) 1452)	(+ (abs x) 1452)	abs-variable
+1452	QF_UFLIA	(xor ((_ divisible 18446744073709551617) (+ x 1839219352763623333)) (= x 1453))	(xor (= (mod (+ x 1839219352763623333) 18446744073709551617) 0) (= x 1453))	translated-divisibility
+1453	QF_UFLIA	(+ (m 3 x) 1454)	(+ (m 3 x) 1454)	macro-specialization
+1454	QF_UFLIA	(+ (m 3 7) 1455)	(+ (m 3 7) 1455)	ground-product-definition
+1455	QF_UFLIA	(+ (ddiv x 3) 1456)	(+ (ddiv x 3) 1456)	macro-divisor
+1456	QF_UFLIA	(+ (f x) 1457)	(+ (f x) 1457)	uf
+1457	QF_UFLIA	(xor (= (f x) (f y)) (= x 1458))	(xor (= (f x) (f y)) (= x 1458))	uf-equality
+1458	QF_UFLIA	(xor (<= (- (f x) (ite b y z)) 3) (= x 1459))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1459))	uf-difference
+1459	QF_UFLIA	(xor (u b x) (= x 1460))	(xor (u b x) (= x 1460))	uf-boolean
+1460	QF_UFLIA	(xor (distinct p q) (= x 1461))	(xor (distinct p q) (= x 1461))	sort-equality
+1461	QF_UFLIA	(ite (= x 1462) (ite b p q) p)	(ite (= x 1462) (ite b p q) p)	sort-ite
+1462	QF_UFLIA	(+ 9715745054089950400 1463)	(+ 9715745054089950400 1463)	numeral
+1463	QF_UFLIA	(+ (- 100591138853676224871406527577892209725) 1464)	(+ (- 100591138853676224871406527577892209725) 1464)	unary
+1464	QF_UFLIA	(+ (- 10 3 2) 1465)	(+ (- 10 3 2) 1465)	subtraction
+1465	QF_UFLIA	(+ (+ x 5) 1466)	(+ (+ x 5) 1466)	addition
+1466	QF_UFLIA	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1467)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1467)	parallel-let
+1467	QF_UFLIA	(xor (=> false true false) (= x 1468))	(xor (=> false true false) (= x 1468))	implication
+1468	QF_UFLIA	(xor (distinct 0 1 0) (= x 1469))	(xor (distinct 0 1 0) (= x 1469))	distinct
+1469	QF_UFLIA	(xor (< 0 1 2 0) (= x 1470))	(xor (< 0 1 2 0) (= x 1470))	chain
+1470	QF_UFLIA	(xor (<= (- x y) 7) (= x 1471))	(xor (<= (- x y) 7) (= x 1471))	difference
+1471	QF_UFLIA	(xor (= x y z) (= x 1472))	(xor (= x y z) (= x 1472))	equality
+1472	QF_UFLIA	(xor (xor b c d) (= x 1473))	(xor (xor b c d) (= x 1473))	xor
+1473	QF_UFLIA	(+ (ite b x y) 1474)	(+ (ite b x y) 1474)	ite
+1474	QF_UFLIA	(+ (h 10 2) 1475)	(+ (h 10 2) 1475)	ground-definition
+1475	QF_UFLIA	(+ (h x y) 1476)	(+ (h x y) 1476)	definition
+1476	QF_UFLIA	(+ (as x Int) 1477)	(+ (as x Int) 1477)	qualified
+1477	QF_UFLIA	(xor (! (= x 13353971594580096070) :named term_name) (= x 1478))	(xor (! (= x 13353971594580096070) :named term_name) (= x 1478))	annotation
+1478	QF_UFLIA	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1479)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1479)	capture
+1479	QF_UFLIA	(+ |quoted name| 1480)	(+ |quoted name| 1480)	quoted
+1480	QF_UFLIA	(xor (and b c d) (= x 1481))	(xor (and b c d) (= x 1481))	and
+1481	QF_UFLIA	(xor (or b c d) (= x 1482))	(xor (or b c d) (= x 1482))	or
+1482	QF_UFLIA	(xor (not b) (= x 1483))	(xor (not b) (= x 1483))	not
+1483	QF_UFLIA	(xor (>= x 119668739328290513373519904682406503576) (= x 1484))	(xor (>= x 119668739328290513373519904682406503576) (= x 1484))	bound
+1484	QF_UFLIA	(xor (= (- x y) 0) (= x 1485))	(xor (= (- x y) 0) (= x 1485))	difference-equality
+1485	QF_UFLIA	(+ (+ k 4) 1486)	(+ (+ k 4) 1486)	constant-definition
+1486	QF_UFLIA	(+ (* 4 x) 1487)	(+ (* 4 x) 1487)	product
+1487	QF_UFLIA	(+ (div (- 7) 3) 1488)	(+ (div (- 7) 3) 1488)	div-ground
+1488	QF_UFLIA	(+ (div x (- 3)) 1489)	(+ (div x (- 3)) 1489)	div
+1489	QF_UFLIA	(+ (div 20 2 3) 1490)	(+ (div 20 2 3) 1490)	div-nary
+1490	QF_UFLIA	(+ (mod (- 7) (- 3)) 1491)	(+ (mod (- 7) (- 3)) 1491)	mod-ground
+1491	QF_UFLIA	(+ (mod x 3) 1492)	(+ (mod x 3) 1492)	mod
+1492	QF_UFLIA	(+ (abs (- 3812041752233890648)) 1493)	(+ (abs (- 3812041752233890648)) 1493)	abs
+1493	QF_UFLIA	(+ (abs x) 1494)	(+ (abs x) 1494)	abs-variable
+1494	QF_UFLIA	(xor ((_ divisible 18446744073709551617) (+ x 5851520927775017645203793782036275869524081043405762578010227803484335041335592329697866020503641128617606652719343778725039720778914155641023585484680225)) (= x 1495))	(xor (= (mod (+ x 5851520927775017645203793782036275869524081043405762578010227803484335041335592329697866020503641128617606652719343778725039720778914155641023585484680225) 18446744073709551617) 0) (= x 1495))	translated-divisibility
+1495	QF_UFLIA	(+ (m 3 x) 1496)	(+ (m 3 x) 1496)	macro-specialization
+1496	QF_UFLIA	(+ (m 3 7) 1497)	(+ (m 3 7) 1497)	ground-product-definition
+1497	QF_UFLIA	(+ (ddiv x 3) 1498)	(+ (ddiv x 3) 1498)	macro-divisor
+1498	QF_UFLIA	(+ (f x) 1499)	(+ (f x) 1499)	uf
+1499	QF_UFLIA	(xor (= (f x) (f y)) (= x 1500))	(xor (= (f x) (f y)) (= x 1500))	uf-equality
+1500	QF_IDL	(+ 15 1501)	(+ 15 1501)	numeral
+1501	QF_IDL	(+ (- 41335) 1502)	(+ (- 41335) 1502)	unary
+1502	QF_IDL	(+ (- 10 3 2) 1503)	(+ (- 10 3 2) 1503)	subtraction
+1503	QF_IDL	(+ (+ x 28740218947398120554426314075317705955) 1504)	(+ (+ x 28740218947398120554426314075317705955) 1504)	addition
+1504	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1505)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1505)	parallel-let
+1505	QF_IDL	(xor (=> false true false) (= x 1506))	(xor (=> false true false) (= x 1506))	implication
+1506	QF_IDL	(xor (distinct 0 1 0) (= x 1507))	(xor (distinct 0 1 0) (= x 1507))	distinct
+1507	QF_IDL	(xor (< 0 1 2 0) (= x 1508))	(xor (< 0 1 2 0) (= x 1508))	chain
+1508	QF_IDL	(xor (<= (- x y) 347344581033088858632825388103152085732) (= x 1509))	(xor (<= (- x y) 347344581033088858632825388103152085732) (= x 1509))	difference
+1509	QF_IDL	(xor (= x y z) (= x 1510))	(xor (= x y z) (= x 1510))	equality
+1510	QF_IDL	(xor (xor b c d) (= x 1511))	(xor (xor b c d) (= x 1511))	xor
+1511	QF_IDL	(+ (ite b x y) 1512)	(+ (ite b x y) 1512)	ite
+1512	QF_IDL	(+ (h 10 2) 1513)	(+ (h 10 2) 1513)	ground-definition
+1513	QF_IDL	(+ (h x y) 1514)	(+ (h x y) 1514)	definition
+1514	QF_IDL	(+ (as x Int) 1515)	(+ (as x Int) 1515)	qualified
+1515	QF_IDL	(xor (! (= x 4) :named term_name) (= x 1516))	(xor (! (= x 4) :named term_name) (= x 1516))	annotation
+1516	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1517)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1517)	capture
+1517	QF_IDL	(+ |quoted name| 1518)	(+ |quoted name| 1518)	quoted
+1518	QF_IDL	(xor (and b c d) (= x 1519))	(xor (and b c d) (= x 1519))	and
+1519	QF_IDL	(xor (or b c d) (= x 1520))	(xor (or b c d) (= x 1520))	or
+1520	QF_IDL	(xor (not b) (= x 1521))	(xor (not b) (= x 1521))	not
+1521	QF_IDL	(xor (>= x 27067) (= x 1522))	(xor (>= x 27067) (= x 1522))	bound
+1522	QF_IDL	(xor (= (- x y) 0) (= x 1523))	(xor (= (- x y) 0) (= x 1523))	difference-equality
+1523	QF_IDL	(+ (+ k 4) 1524)	(+ (+ k 4) 1524)	constant-definition
+1524	QF_IDL	(+ 2203874406389558192424001687322382930220336691866524015231493124556343979381021583819584315141170808909362612881096492822001847188355478117467437412608739 1525)	(+ 2203874406389558192424001687322382930220336691866524015231493124556343979381021583819584315141170808909362612881096492822001847188355478117467437412608739 1525)	numeral
+1525	QF_IDL	(+ (- 12) 1526)	(+ (- 12) 1526)	unary
+1526	QF_IDL	(+ (- 10 3 2) 1527)	(+ (- 10 3 2) 1527)	subtraction
+1527	QF_IDL	(+ (+ x 18216018660447942593) 1528)	(+ (+ x 18216018660447942593) 1528)	addition
+1528	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1529)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1529)	parallel-let
+1529	QF_IDL	(xor (=> false true false) (= x 1530))	(xor (=> false true false) (= x 1530))	implication
+1530	QF_IDL	(xor (distinct 0 1 0) (= x 1531))	(xor (distinct 0 1 0) (= x 1531))	distinct
+1531	QF_IDL	(xor (< 0 1 2 0) (= x 1532))	(xor (< 0 1 2 0) (= x 1532))	chain
+1532	QF_IDL	(xor (<= (- x y) 412751903144918682) (= x 1533))	(xor (<= (- x y) 412751903144918682) (= x 1533))	difference
+1533	QF_IDL	(xor (= x y z) (= x 1534))	(xor (= x y z) (= x 1534))	equality
+1534	QF_IDL	(xor (xor b c d) (= x 1535))	(xor (xor b c d) (= x 1535))	xor
+1535	QF_IDL	(+ (ite b x y) 1536)	(+ (ite b x y) 1536)	ite
+1536	QF_IDL	(+ (h 10 2) 1537)	(+ (h 10 2) 1537)	ground-definition
+1537	QF_IDL	(+ (h x y) 1538)	(+ (h x y) 1538)	definition
+1538	QF_IDL	(+ (as x Int) 1539)	(+ (as x Int) 1539)	qualified
+1539	QF_IDL	(xor (! (= x 12442965882693714274953187303309798732253119390321587231930013815045168274616909520622847541811736131641184956325728010139182337949638273113560293092724634) :named term_name) (= x 1540))	(xor (! (= x 12442965882693714274953187303309798732253119390321587231930013815045168274616909520622847541811736131641184956325728010139182337949638273113560293092724634) :named term_name) (= x 1540))	annotation
+1540	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1541)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1541)	capture
+1541	QF_IDL	(+ |quoted name| 1542)	(+ |quoted name| 1542)	quoted
+1542	QF_IDL	(xor (and b c d) (= x 1543))	(xor (and b c d) (= x 1543))	and
+1543	QF_IDL	(xor (or b c d) (= x 1544))	(xor (or b c d) (= x 1544))	or
+1544	QF_IDL	(xor (not b) (= x 1545))	(xor (not b) (= x 1545))	not
+1545	QF_IDL	(xor (>= x 2) (= x 1546))	(xor (>= x 2) (= x 1546))	bound
+1546	QF_IDL	(xor (= (- x y) 0) (= x 1547))	(xor (= (- x y) 0) (= x 1547))	difference-equality
+1547	QF_IDL	(+ (+ k 4) 1548)	(+ (+ k 4) 1548)	constant-definition
+1548	QF_IDL	(+ 114493962400806329517044671639613016856 1549)	(+ 114493962400806329517044671639613016856 1549)	numeral
+1549	QF_IDL	(+ (- 3594644625184530497596644042356242068005820489596136048291773152056007200731214573764829484066276330357870563434886217730960897973455570905436649200327638) 1550)	(+ (- 3594644625184530497596644042356242068005820489596136048291773152056007200731214573764829484066276330357870563434886217730960897973455570905436649200327638) 1550)	unary
+1550	QF_IDL	(+ (- 10 3 2) 1551)	(+ (- 10 3 2) 1551)	subtraction
+1551	QF_IDL	(+ (+ x 65006) 1552)	(+ (+ x 65006) 1552)	addition
+1552	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1553)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1553)	parallel-let
+1553	QF_IDL	(xor (=> false true false) (= x 1554))	(xor (=> false true false) (= x 1554))	implication
+1554	QF_IDL	(xor (distinct 0 1 0) (= x 1555))	(xor (distinct 0 1 0) (= x 1555))	distinct
+1555	QF_IDL	(xor (< 0 1 2 0) (= x 1556))	(xor (< 0 1 2 0) (= x 1556))	chain
+1556	QF_IDL	(xor (<= (- x y) 56739) (= x 1557))	(xor (<= (- x y) 56739) (= x 1557))	difference
+1557	QF_IDL	(xor (= x y z) (= x 1558))	(xor (= x y z) (= x 1558))	equality
+1558	QF_IDL	(xor (xor b c d) (= x 1559))	(xor (xor b c d) (= x 1559))	xor
+1559	QF_IDL	(+ (ite b x y) 1560)	(+ (ite b x y) 1560)	ite
+1560	QF_IDL	(+ (h 10 2) 1561)	(+ (h 10 2) 1561)	ground-definition
+1561	QF_IDL	(+ (h x y) 1562)	(+ (h x y) 1562)	definition
+1562	QF_IDL	(+ (as x Int) 1563)	(+ (as x Int) 1563)	qualified
+1563	QF_IDL	(xor (! (= x 317082906277894073848563956373930880666) :named term_name) (= x 1564))	(xor (! (= x 317082906277894073848563956373930880666) :named term_name) (= x 1564))	annotation
+1564	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1565)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1565)	capture
+1565	QF_IDL	(+ |quoted name| 1566)	(+ |quoted name| 1566)	quoted
+1566	QF_IDL	(xor (and b c d) (= x 1567))	(xor (and b c d) (= x 1567))	and
+1567	QF_IDL	(xor (or b c d) (= x 1568))	(xor (or b c d) (= x 1568))	or
+1568	QF_IDL	(xor (not b) (= x 1569))	(xor (not b) (= x 1569))	not
+1569	QF_IDL	(xor (>= x 9167985312260703667050892429826383693440052728926333691869967332107509860366031939392293039335518137262495863166558461144343561103973594895149972182249335) (= x 1570))	(xor (>= x 9167985312260703667050892429826383693440052728926333691869967332107509860366031939392293039335518137262495863166558461144343561103973594895149972182249335) (= x 1570))	bound
+1570	QF_IDL	(xor (= (- x y) 0) (= x 1571))	(xor (= (- x y) 0) (= x 1571))	difference-equality
+1571	QF_IDL	(+ (+ k 4) 1572)	(+ (+ k 4) 1572)	constant-definition
+1572	QF_IDL	(+ 11872611097439249940 1573)	(+ 11872611097439249940 1573)	numeral
+1573	QF_IDL	(+ (- 9654110320257291131692312589486386722) 1574)	(+ (- 9654110320257291131692312589486386722) 1574)	unary
+1574	QF_IDL	(+ (- 10 3 2) 1575)	(+ (- 10 3 2) 1575)	subtraction
+1575	QF_IDL	(+ (+ x 11) 1576)	(+ (+ x 11) 1576)	addition
+1576	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1577)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1577)	parallel-let
+1577	QF_IDL	(xor (=> false true false) (= x 1578))	(xor (=> false true false) (= x 1578))	implication
+1578	QF_IDL	(xor (distinct 0 1 0) (= x 1579))	(xor (distinct 0 1 0) (= x 1579))	distinct
+1579	QF_IDL	(xor (< 0 1 2 0) (= x 1580))	(xor (< 0 1 2 0) (= x 1580))	chain
+1580	QF_IDL	(xor (<= (- x y) 3) (= x 1581))	(xor (<= (- x y) 3) (= x 1581))	difference
+1581	QF_IDL	(xor (= x y z) (= x 1582))	(xor (= x y z) (= x 1582))	equality
+1582	QF_IDL	(xor (xor b c d) (= x 1583))	(xor (xor b c d) (= x 1583))	xor
+1583	QF_IDL	(+ (ite b x y) 1584)	(+ (ite b x y) 1584)	ite
+1584	QF_IDL	(+ (h 10 2) 1585)	(+ (h 10 2) 1585)	ground-definition
+1585	QF_IDL	(+ (h x y) 1586)	(+ (h x y) 1586)	definition
+1586	QF_IDL	(+ (as x Int) 1587)	(+ (as x Int) 1587)	qualified
+1587	QF_IDL	(xor (! (= x 5414632681625316411) :named term_name) (= x 1588))	(xor (! (= x 5414632681625316411) :named term_name) (= x 1588))	annotation
+1588	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1589)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1589)	capture
+1589	QF_IDL	(+ |quoted name| 1590)	(+ |quoted name| 1590)	quoted
+1590	QF_IDL	(xor (and b c d) (= x 1591))	(xor (and b c d) (= x 1591))	and
+1591	QF_IDL	(xor (or b c d) (= x 1592))	(xor (or b c d) (= x 1592))	or
+1592	QF_IDL	(xor (not b) (= x 1593))	(xor (not b) (= x 1593))	not
+1593	QF_IDL	(xor (>= x 369907872705666993064536955954767574419) (= x 1594))	(xor (>= x 369907872705666993064536955954767574419) (= x 1594))	bound
+1594	QF_IDL	(xor (= (- x y) 0) (= x 1595))	(xor (= (- x y) 0) (= x 1595))	difference-equality
+1595	QF_IDL	(+ (+ k 4) 1596)	(+ (+ k 4) 1596)	constant-definition
+1596	QF_IDL	(+ 63871 1597)	(+ 63871 1597)	numeral
+1597	QF_IDL	(+ (- 3978192447671610281) 1598)	(+ (- 3978192447671610281) 1598)	unary
+1598	QF_IDL	(+ (- 10 3 2) 1599)	(+ (- 10 3 2) 1599)	subtraction
+1599	QF_IDL	(+ (+ x 10044977651946082891141170662282116263111785998122244126447244701904494070919891802831079663012482317963511623080870239917445140348547242184597325578897466) 1600)	(+ (+ x 10044977651946082891141170662282116263111785998122244126447244701904494070919891802831079663012482317963511623080870239917445140348547242184597325578897466) 1600)	addition
+1600	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1601)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1601)	parallel-let
+1601	QF_IDL	(xor (=> false true false) (= x 1602))	(xor (=> false true false) (= x 1602))	implication
+1602	QF_IDL	(xor (distinct 0 1 0) (= x 1603))	(xor (distinct 0 1 0) (= x 1603))	distinct
+1603	QF_IDL	(xor (< 0 1 2 0) (= x 1604))	(xor (< 0 1 2 0) (= x 1604))	chain
+1604	QF_IDL	(xor (<= (- x y) 11712949599448445497463576517425327757601458253950384985882529452063859175600767493982744713802712158560854057516326852767446272053100642851571798658198564) (= x 1605))	(xor (<= (- x y) 11712949599448445497463576517425327757601458253950384985882529452063859175600767493982744713802712158560854057516326852767446272053100642851571798658198564) (= x 1605))	difference
+1605	QF_IDL	(xor (= x y z) (= x 1606))	(xor (= x y z) (= x 1606))	equality
+1606	QF_IDL	(xor (xor b c d) (= x 1607))	(xor (xor b c d) (= x 1607))	xor
+1607	QF_IDL	(+ (ite b x y) 1608)	(+ (ite b x y) 1608)	ite
+1608	QF_IDL	(+ (h 10 2) 1609)	(+ (h 10 2) 1609)	ground-definition
+1609	QF_IDL	(+ (h x y) 1610)	(+ (h x y) 1610)	definition
+1610	QF_IDL	(+ (as x Int) 1611)	(+ (as x Int) 1611)	qualified
+1611	QF_IDL	(xor (! (= x 3826) :named term_name) (= x 1612))	(xor (! (= x 3826) :named term_name) (= x 1612))	annotation
+1612	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1613)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1613)	capture
+1613	QF_IDL	(+ |quoted name| 1614)	(+ |quoted name| 1614)	quoted
+1614	QF_IDL	(xor (and b c d) (= x 1615))	(xor (and b c d) (= x 1615))	and
+1615	QF_IDL	(xor (or b c d) (= x 1616))	(xor (or b c d) (= x 1616))	or
+1616	QF_IDL	(xor (not b) (= x 1617))	(xor (not b) (= x 1617))	not
+1617	QF_IDL	(xor (>= x 10611415128267999129) (= x 1618))	(xor (>= x 10611415128267999129) (= x 1618))	bound
+1618	QF_IDL	(xor (= (- x y) 0) (= x 1619))	(xor (= (- x y) 0) (= x 1619))	difference-equality
+1619	QF_IDL	(+ (+ k 4) 1620)	(+ (+ k 4) 1620)	constant-definition
+1620	QF_IDL	(+ 2 1621)	(+ 2 1621)	numeral
+1621	QF_IDL	(+ (- 59521) 1622)	(+ (- 59521) 1622)	unary
+1622	QF_IDL	(+ (- 10 3 2) 1623)	(+ (- 10 3 2) 1623)	subtraction
+1623	QF_IDL	(+ (+ x 324543066130282143309134377553140935639) 1624)	(+ (+ x 324543066130282143309134377553140935639) 1624)	addition
+1624	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1625)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1625)	parallel-let
+1625	QF_IDL	(xor (=> false true false) (= x 1626))	(xor (=> false true false) (= x 1626))	implication
+1626	QF_IDL	(xor (distinct 0 1 0) (= x 1627))	(xor (distinct 0 1 0) (= x 1627))	distinct
+1627	QF_IDL	(xor (< 0 1 2 0) (= x 1628))	(xor (< 0 1 2 0) (= x 1628))	chain
+1628	QF_IDL	(xor (<= (- x y) 226640744549046184507965186322770908001) (= x 1629))	(xor (<= (- x y) 226640744549046184507965186322770908001) (= x 1629))	difference
+1629	QF_IDL	(xor (= x y z) (= x 1630))	(xor (= x y z) (= x 1630))	equality
+1630	QF_IDL	(xor (xor b c d) (= x 1631))	(xor (xor b c d) (= x 1631))	xor
+1631	QF_IDL	(+ (ite b x y) 1632)	(+ (ite b x y) 1632)	ite
+1632	QF_IDL	(+ (h 10 2) 1633)	(+ (h 10 2) 1633)	ground-definition
+1633	QF_IDL	(+ (h x y) 1634)	(+ (h x y) 1634)	definition
+1634	QF_IDL	(+ (as x Int) 1635)	(+ (as x Int) 1635)	qualified
+1635	QF_IDL	(xor (! (= x 2) :named term_name) (= x 1636))	(xor (! (= x 2) :named term_name) (= x 1636))	annotation
+1636	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1637)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1637)	capture
+1637	QF_IDL	(+ |quoted name| 1638)	(+ |quoted name| 1638)	quoted
+1638	QF_IDL	(xor (and b c d) (= x 1639))	(xor (and b c d) (= x 1639))	and
+1639	QF_IDL	(xor (or b c d) (= x 1640))	(xor (or b c d) (= x 1640))	or
+1640	QF_IDL	(xor (not b) (= x 1641))	(xor (not b) (= x 1641))	not
+1641	QF_IDL	(xor (>= x 6201) (= x 1642))	(xor (>= x 6201) (= x 1642))	bound
+1642	QF_IDL	(xor (= (- x y) 0) (= x 1643))	(xor (= (- x y) 0) (= x 1643))	difference-equality
+1643	QF_IDL	(+ (+ k 4) 1644)	(+ (+ k 4) 1644)	constant-definition
+1644	QF_IDL	(+ 5627732134209241321873488059065637683310771378920424847924340513488088099295121100548042058694064565324369998057113095132090640925187192435102285141713220 1645)	(+ 5627732134209241321873488059065637683310771378920424847924340513488088099295121100548042058694064565324369998057113095132090640925187192435102285141713220 1645)	numeral
+1645	QF_IDL	(+ (- 12) 1646)	(+ (- 12) 1646)	unary
+1646	QF_IDL	(+ (- 10 3 2) 1647)	(+ (- 10 3 2) 1647)	subtraction
+1647	QF_IDL	(+ (+ x 2946747007488241795) 1648)	(+ (+ x 2946747007488241795) 1648)	addition
+1648	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1649)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1649)	parallel-let
+1649	QF_IDL	(xor (=> false true false) (= x 1650))	(xor (=> false true false) (= x 1650))	implication
+1650	QF_IDL	(xor (distinct 0 1 0) (= x 1651))	(xor (distinct 0 1 0) (= x 1651))	distinct
+1651	QF_IDL	(xor (< 0 1 2 0) (= x 1652))	(xor (< 0 1 2 0) (= x 1652))	chain
+1652	QF_IDL	(xor (<= (- x y) 14625000092225018223) (= x 1653))	(xor (<= (- x y) 14625000092225018223) (= x 1653))	difference
+1653	QF_IDL	(xor (= x y z) (= x 1654))	(xor (= x y z) (= x 1654))	equality
+1654	QF_IDL	(xor (xor b c d) (= x 1655))	(xor (xor b c d) (= x 1655))	xor
+1655	QF_IDL	(+ (ite b x y) 1656)	(+ (ite b x y) 1656)	ite
+1656	QF_IDL	(+ (h 10 2) 1657)	(+ (h 10 2) 1657)	ground-definition
+1657	QF_IDL	(+ (h x y) 1658)	(+ (h x y) 1658)	definition
+1658	QF_IDL	(+ (as x Int) 1659)	(+ (as x Int) 1659)	qualified
+1659	QF_IDL	(xor (! (= x 12744144430658830634659055311823065015592730638950492285193352677237015511252707961279013875886606790574431579892260494997253571351725721462875945595760310) :named term_name) (= x 1660))	(xor (! (= x 12744144430658830634659055311823065015592730638950492285193352677237015511252707961279013875886606790574431579892260494997253571351725721462875945595760310) :named term_name) (= x 1660))	annotation
+1660	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1661)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1661)	capture
+1661	QF_IDL	(+ |quoted name| 1662)	(+ |quoted name| 1662)	quoted
+1662	QF_IDL	(xor (and b c d) (= x 1663))	(xor (and b c d) (= x 1663))	and
+1663	QF_IDL	(xor (or b c d) (= x 1664))	(xor (or b c d) (= x 1664))	or
+1664	QF_IDL	(xor (not b) (= x 1665))	(xor (not b) (= x 1665))	not
+1665	QF_IDL	(xor (>= x 11) (= x 1666))	(xor (>= x 11) (= x 1666))	bound
+1666	QF_IDL	(xor (= (- x y) 0) (= x 1667))	(xor (= (- x y) 0) (= x 1667))	difference-equality
+1667	QF_IDL	(+ (+ k 4) 1668)	(+ (+ k 4) 1668)	constant-definition
+1668	QF_IDL	(+ 32086006474167278869665640738617865747 1669)	(+ 32086006474167278869665640738617865747 1669)	numeral
+1669	QF_IDL	(+ (- 9331853160618736103308939923201434598929440607276910452384554284529243661387069085878089700249394905719480189708960179116498893718426805786206651031501366) 1670)	(+ (- 9331853160618736103308939923201434598929440607276910452384554284529243661387069085878089700249394905719480189708960179116498893718426805786206651031501366) 1670)	unary
+1670	QF_IDL	(+ (- 10 3 2) 1671)	(+ (- 10 3 2) 1671)	subtraction
+1671	QF_IDL	(+ (+ x 10854) 1672)	(+ (+ x 10854) 1672)	addition
+1672	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1673)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1673)	parallel-let
+1673	QF_IDL	(xor (=> false true false) (= x 1674))	(xor (=> false true false) (= x 1674))	implication
+1674	QF_IDL	(xor (distinct 0 1 0) (= x 1675))	(xor (distinct 0 1 0) (= x 1675))	distinct
+1675	QF_IDL	(xor (< 0 1 2 0) (= x 1676))	(xor (< 0 1 2 0) (= x 1676))	chain
+1676	QF_IDL	(xor (<= (- x y) 34169) (= x 1677))	(xor (<= (- x y) 34169) (= x 1677))	difference
+1677	QF_IDL	(xor (= x y z) (= x 1678))	(xor (= x y z) (= x 1678))	equality
+1678	QF_IDL	(xor (xor b c d) (= x 1679))	(xor (xor b c d) (= x 1679))	xor
+1679	QF_IDL	(+ (ite b x y) 1680)	(+ (ite b x y) 1680)	ite
+1680	QF_IDL	(+ (h 10 2) 1681)	(+ (h 10 2) 1681)	ground-definition
+1681	QF_IDL	(+ (h x y) 1682)	(+ (h x y) 1682)	definition
+1682	QF_IDL	(+ (as x Int) 1683)	(+ (as x Int) 1683)	qualified
+1683	QF_IDL	(xor (! (= x 369506549185969374272929270617461407748) :named term_name) (= x 1684))	(xor (! (= x 369506549185969374272929270617461407748) :named term_name) (= x 1684))	annotation
+1684	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1685)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1685)	capture
+1685	QF_IDL	(+ |quoted name| 1686)	(+ |quoted name| 1686)	quoted
+1686	QF_IDL	(xor (and b c d) (= x 1687))	(xor (and b c d) (= x 1687))	and
+1687	QF_IDL	(xor (or b c d) (= x 1688))	(xor (or b c d) (= x 1688))	or
+1688	QF_IDL	(xor (not b) (= x 1689))	(xor (not b) (= x 1689))	not
+1689	QF_IDL	(xor (>= x 338918986956245681510625085210656850085426859908739770567651783793349729353136074225270742619368854337224637945143787766896877640836040848453958713665498) (= x 1690))	(xor (>= x 338918986956245681510625085210656850085426859908739770567651783793349729353136074225270742619368854337224637945143787766896877640836040848453958713665498) (= x 1690))	bound
+1690	QF_IDL	(xor (= (- x y) 0) (= x 1691))	(xor (= (- x y) 0) (= x 1691))	difference-equality
+1691	QF_IDL	(+ (+ k 4) 1692)	(+ (+ k 4) 1692)	constant-definition
+1692	QF_IDL	(+ 18470682432973328 1693)	(+ 18470682432973328 1693)	numeral
+1693	QF_IDL	(+ (- 396350324656586456913577708791694615589) 1694)	(+ (- 396350324656586456913577708791694615589) 1694)	unary
+1694	QF_IDL	(+ (- 10 3 2) 1695)	(+ (- 10 3 2) 1695)	subtraction
+1695	QF_IDL	(+ (+ x 3) 1696)	(+ (+ x 3) 1696)	addition
+1696	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1697)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1697)	parallel-let
+1697	QF_IDL	(xor (=> false true false) (= x 1698))	(xor (=> false true false) (= x 1698))	implication
+1698	QF_IDL	(xor (distinct 0 1 0) (= x 1699))	(xor (distinct 0 1 0) (= x 1699))	distinct
+1699	QF_IDL	(xor (< 0 1 2 0) (= x 1700))	(xor (< 0 1 2 0) (= x 1700))	chain
+1700	QF_IDL	(xor (<= (- x y) 1) (= x 1701))	(xor (<= (- x y) 1) (= x 1701))	difference
+1701	QF_IDL	(xor (= x y z) (= x 1702))	(xor (= x y z) (= x 1702))	equality
+1702	QF_IDL	(xor (xor b c d) (= x 1703))	(xor (xor b c d) (= x 1703))	xor
+1703	QF_IDL	(+ (ite b x y) 1704)	(+ (ite b x y) 1704)	ite
+1704	QF_IDL	(+ (h 10 2) 1705)	(+ (h 10 2) 1705)	ground-definition
+1705	QF_IDL	(+ (h x y) 1706)	(+ (h x y) 1706)	definition
+1706	QF_IDL	(+ (as x Int) 1707)	(+ (as x Int) 1707)	qualified
+1707	QF_IDL	(xor (! (= x 13695681470958245569) :named term_name) (= x 1708))	(xor (! (= x 13695681470958245569) :named term_name) (= x 1708))	annotation
+1708	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1709)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1709)	capture
+1709	QF_IDL	(+ |quoted name| 1710)	(+ |quoted name| 1710)	quoted
+1710	QF_IDL	(xor (and b c d) (= x 1711))	(xor (and b c d) (= x 1711))	and
+1711	QF_IDL	(xor (or b c d) (= x 1712))	(xor (or b c d) (= x 1712))	or
+1712	QF_IDL	(xor (not b) (= x 1713))	(xor (not b) (= x 1713))	not
+1713	QF_IDL	(xor (>= x 204603836117000413850301183445114054770) (= x 1714))	(xor (>= x 204603836117000413850301183445114054770) (= x 1714))	bound
+1714	QF_IDL	(xor (= (- x y) 0) (= x 1715))	(xor (= (- x y) 0) (= x 1715))	difference-equality
+1715	QF_IDL	(+ (+ k 4) 1716)	(+ (+ k 4) 1716)	constant-definition
+1716	QF_IDL	(+ 27027 1717)	(+ 27027 1717)	numeral
+1717	QF_IDL	(+ (- 15901741039779175169) 1718)	(+ (- 15901741039779175169) 1718)	unary
+1718	QF_IDL	(+ (- 10 3 2) 1719)	(+ (- 10 3 2) 1719)	subtraction
+1719	QF_IDL	(+ (+ x 11848582381040583259068532602312800521099940782020064976968452599330973233577460063434178069062279300501582464290922183596025857285313260300816081666939047) 1720)	(+ (+ x 11848582381040583259068532602312800521099940782020064976968452599330973233577460063434178069062279300501582464290922183596025857285313260300816081666939047) 1720)	addition
+1720	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1721)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1721)	parallel-let
+1721	QF_IDL	(xor (=> false true false) (= x 1722))	(xor (=> false true false) (= x 1722))	implication
+1722	QF_IDL	(xor (distinct 0 1 0) (= x 1723))	(xor (distinct 0 1 0) (= x 1723))	distinct
+1723	QF_IDL	(xor (< 0 1 2 0) (= x 1724))	(xor (< 0 1 2 0) (= x 1724))	chain
+1724	QF_IDL	(xor (<= (- x y) 1334400259052891206509130785894362973472359828573912136457844587833267762665556088743689168730350183070013405869644836476650558908649092943471997097090937) (= x 1725))	(xor (<= (- x y) 1334400259052891206509130785894362973472359828573912136457844587833267762665556088743689168730350183070013405869644836476650558908649092943471997097090937) (= x 1725))	difference
+1725	QF_IDL	(xor (= x y z) (= x 1726))	(xor (= x y z) (= x 1726))	equality
+1726	QF_IDL	(xor (xor b c d) (= x 1727))	(xor (xor b c d) (= x 1727))	xor
+1727	QF_IDL	(+ (ite b x y) 1728)	(+ (ite b x y) 1728)	ite
+1728	QF_IDL	(+ (h 10 2) 1729)	(+ (h 10 2) 1729)	ground-definition
+1729	QF_IDL	(+ (h x y) 1730)	(+ (h x y) 1730)	definition
+1730	QF_IDL	(+ (as x Int) 1731)	(+ (as x Int) 1731)	qualified
+1731	QF_IDL	(xor (! (= x 17578) :named term_name) (= x 1732))	(xor (! (= x 17578) :named term_name) (= x 1732))	annotation
+1732	QF_IDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1733)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1733)	capture
+1733	QF_IDL	(+ |quoted name| 1734)	(+ |quoted name| 1734)	quoted
+1734	QF_IDL	(xor (and b c d) (= x 1735))	(xor (and b c d) (= x 1735))	and
+1735	QF_IDL	(xor (or b c d) (= x 1736))	(xor (or b c d) (= x 1736))	or
+1736	QF_IDL	(xor (not b) (= x 1737))	(xor (not b) (= x 1737))	not
+1737	QF_IDL	(xor (>= x 32082057971100303) (= x 1738))	(xor (>= x 32082057971100303) (= x 1738))	bound
+1738	QF_IDL	(xor (= (- x y) 0) (= x 1739))	(xor (= (- x y) 0) (= x 1739))	difference-equality
+1739	QF_IDL	(+ (+ k 4) 1740)	(+ (+ k 4) 1740)	constant-definition
+1740	QF_IDL	(+ 0 1741)	(+ 0 1741)	numeral
+1741	QF_IDL	(+ (- 41125) 1742)	(+ (- 41125) 1742)	unary
+1742	QF_IDL	(+ (- 10 3 2) 1743)	(+ (- 10 3 2) 1743)	subtraction
+1743	QF_IDL	(+ (+ x 673197208634261167515651505519115176363) 1744)	(+ (+ x 673197208634261167515651505519115176363) 1744)	addition
+1744	QF_IDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1745)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1745)	parallel-let
+1745	QF_IDL	(xor (=> false true false) (= x 1746))	(xor (=> false true false) (= x 1746))	implication
+1746	QF_IDL	(xor (distinct 0 1 0) (= x 1747))	(xor (distinct 0 1 0) (= x 1747))	distinct
+1747	QF_IDL	(xor (< 0 1 2 0) (= x 1748))	(xor (< 0 1 2 0) (= x 1748))	chain
+1748	QF_IDL	(xor (<= (- x y) 508294112647008870576655478571768464799) (= x 1749))	(xor (<= (- x y) 508294112647008870576655478571768464799) (= x 1749))	difference
+1749	QF_IDL	(xor (= x y z) (= x 1750))	(xor (= x y z) (= x 1750))	equality
+1750	QF_UFIDL	(+ 2 1751)	(+ 2 1751)	numeral
+1751	QF_UFIDL	(+ (- 42767) 1752)	(+ (- 42767) 1752)	unary
+1752	QF_UFIDL	(+ (- 10 3 2) 1753)	(+ (- 10 3 2) 1753)	subtraction
+1753	QF_UFIDL	(+ (+ x 659327428820326014785217654102701265225) 1754)	(+ (+ x 659327428820326014785217654102701265225) 1754)	addition
+1754	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1755)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1755)	parallel-let
+1755	QF_UFIDL	(xor (=> false true false) (= x 1756))	(xor (=> false true false) (= x 1756))	implication
+1756	QF_UFIDL	(xor (distinct 0 1 0) (= x 1757))	(xor (distinct 0 1 0) (= x 1757))	distinct
+1757	QF_UFIDL	(xor (< 0 1 2 0) (= x 1758))	(xor (< 0 1 2 0) (= x 1758))	chain
+1758	QF_UFIDL	(xor (<= (- x y) 620603783141031620027703787316488626774) (= x 1759))	(xor (<= (- x y) 620603783141031620027703787316488626774) (= x 1759))	difference
+1759	QF_UFIDL	(xor (= x y z) (= x 1760))	(xor (= x y z) (= x 1760))	equality
+1760	QF_UFIDL	(xor (xor b c d) (= x 1761))	(xor (xor b c d) (= x 1761))	xor
+1761	QF_UFIDL	(+ (ite b x y) 1762)	(+ (ite b x y) 1762)	ite
+1762	QF_UFIDL	(+ (h 10 2) 1763)	(+ (h 10 2) 1763)	ground-definition
+1763	QF_UFIDL	(+ (h x y) 1764)	(+ (h x y) 1764)	definition
+1764	QF_UFIDL	(+ (as x Int) 1765)	(+ (as x Int) 1765)	qualified
+1765	QF_UFIDL	(xor (! (= x 10) :named term_name) (= x 1766))	(xor (! (= x 10) :named term_name) (= x 1766))	annotation
+1766	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1767)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1767)	capture
+1767	QF_UFIDL	(+ |quoted name| 1768)	(+ |quoted name| 1768)	quoted
+1768	QF_UFIDL	(xor (and b c d) (= x 1769))	(xor (and b c d) (= x 1769))	and
+1769	QF_UFIDL	(xor (or b c d) (= x 1770))	(xor (or b c d) (= x 1770))	or
+1770	QF_UFIDL	(xor (not b) (= x 1771))	(xor (not b) (= x 1771))	not
+1771	QF_UFIDL	(xor (>= x 27158) (= x 1772))	(xor (>= x 27158) (= x 1772))	bound
+1772	QF_UFIDL	(xor (= (- x y) 0) (= x 1773))	(xor (= (- x y) 0) (= x 1773))	difference-equality
+1773	QF_UFIDL	(+ (+ k 4) 1774)	(+ (+ k 4) 1774)	constant-definition
+1774	QF_UFIDL	(+ (f x) 1775)	(+ (f x) 1775)	uf
+1775	QF_UFIDL	(xor (= (f x) (f y)) (= x 1776))	(xor (= (f x) (f y)) (= x 1776))	uf-equality
+1776	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1777))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1777))	uf-difference
+1777	QF_UFIDL	(xor (u b x) (= x 1778))	(xor (u b x) (= x 1778))	uf-boolean
+1778	QF_UFIDL	(xor (distinct p q) (= x 1779))	(xor (distinct p q) (= x 1779))	sort-equality
+1779	QF_UFIDL	(ite (= x 1780) (ite b p q) p)	(ite (= x 1780) (ite b p q) p)	sort-ite
+1780	QF_UFIDL	(+ 13 1781)	(+ 13 1781)	numeral
+1781	QF_UFIDL	(+ (- 28305) 1782)	(+ (- 28305) 1782)	unary
+1782	QF_UFIDL	(+ (- 10 3 2) 1783)	(+ (- 10 3 2) 1783)	subtraction
+1783	QF_UFIDL	(+ (+ x 470257630796866538598057541969095024708) 1784)	(+ (+ x 470257630796866538598057541969095024708) 1784)	addition
+1784	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1785)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1785)	parallel-let
+1785	QF_UFIDL	(xor (=> false true false) (= x 1786))	(xor (=> false true false) (= x 1786))	implication
+1786	QF_UFIDL	(xor (distinct 0 1 0) (= x 1787))	(xor (distinct 0 1 0) (= x 1787))	distinct
+1787	QF_UFIDL	(xor (< 0 1 2 0) (= x 1788))	(xor (< 0 1 2 0) (= x 1788))	chain
+1788	QF_UFIDL	(xor (<= (- x y) 100360643449432702388612187196198853235) (= x 1789))	(xor (<= (- x y) 100360643449432702388612187196198853235) (= x 1789))	difference
+1789	QF_UFIDL	(xor (= x y z) (= x 1790))	(xor (= x y z) (= x 1790))	equality
+1790	QF_UFIDL	(xor (xor b c d) (= x 1791))	(xor (xor b c d) (= x 1791))	xor
+1791	QF_UFIDL	(+ (ite b x y) 1792)	(+ (ite b x y) 1792)	ite
+1792	QF_UFIDL	(+ (h 10 2) 1793)	(+ (h 10 2) 1793)	ground-definition
+1793	QF_UFIDL	(+ (h x y) 1794)	(+ (h x y) 1794)	definition
+1794	QF_UFIDL	(+ (as x Int) 1795)	(+ (as x Int) 1795)	qualified
+1795	QF_UFIDL	(xor (! (= x 0) :named term_name) (= x 1796))	(xor (! (= x 0) :named term_name) (= x 1796))	annotation
+1796	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1797)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1797)	capture
+1797	QF_UFIDL	(+ |quoted name| 1798)	(+ |quoted name| 1798)	quoted
+1798	QF_UFIDL	(xor (and b c d) (= x 1799))	(xor (and b c d) (= x 1799))	and
+1799	QF_UFIDL	(xor (or b c d) (= x 1800))	(xor (or b c d) (= x 1800))	or
+1800	QF_UFIDL	(xor (not b) (= x 1801))	(xor (not b) (= x 1801))	not
+1801	QF_UFIDL	(xor (>= x 62706) (= x 1802))	(xor (>= x 62706) (= x 1802))	bound
+1802	QF_UFIDL	(xor (= (- x y) 0) (= x 1803))	(xor (= (- x y) 0) (= x 1803))	difference-equality
+1803	QF_UFIDL	(+ (+ k 4) 1804)	(+ (+ k 4) 1804)	constant-definition
+1804	QF_UFIDL	(+ (f x) 1805)	(+ (f x) 1805)	uf
+1805	QF_UFIDL	(xor (= (f x) (f y)) (= x 1806))	(xor (= (f x) (f y)) (= x 1806))	uf-equality
+1806	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1807))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1807))	uf-difference
+1807	QF_UFIDL	(xor (u b x) (= x 1808))	(xor (u b x) (= x 1808))	uf-boolean
+1808	QF_UFIDL	(xor (distinct p q) (= x 1809))	(xor (distinct p q) (= x 1809))	sort-equality
+1809	QF_UFIDL	(ite (= x 1810) (ite b p q) p)	(ite (= x 1810) (ite b p q) p)	sort-ite
+1810	QF_UFIDL	(+ 9 1811)	(+ 9 1811)	numeral
+1811	QF_UFIDL	(+ (- 11104) 1812)	(+ (- 11104) 1812)	unary
+1812	QF_UFIDL	(+ (- 10 3 2) 1813)	(+ (- 10 3 2) 1813)	subtraction
+1813	QF_UFIDL	(+ (+ x 331624246591161928237161680035611737371) 1814)	(+ (+ x 331624246591161928237161680035611737371) 1814)	addition
+1814	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1815)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1815)	parallel-let
+1815	QF_UFIDL	(xor (=> false true false) (= x 1816))	(xor (=> false true false) (= x 1816))	implication
+1816	QF_UFIDL	(xor (distinct 0 1 0) (= x 1817))	(xor (distinct 0 1 0) (= x 1817))	distinct
+1817	QF_UFIDL	(xor (< 0 1 2 0) (= x 1818))	(xor (< 0 1 2 0) (= x 1818))	chain
+1818	QF_UFIDL	(xor (<= (- x y) 251297876698475021419707641548531486630) (= x 1819))	(xor (<= (- x y) 251297876698475021419707641548531486630) (= x 1819))	difference
+1819	QF_UFIDL	(xor (= x y z) (= x 1820))	(xor (= x y z) (= x 1820))	equality
+1820	QF_UFIDL	(xor (xor b c d) (= x 1821))	(xor (xor b c d) (= x 1821))	xor
+1821	QF_UFIDL	(+ (ite b x y) 1822)	(+ (ite b x y) 1822)	ite
+1822	QF_UFIDL	(+ (h 10 2) 1823)	(+ (h 10 2) 1823)	ground-definition
+1823	QF_UFIDL	(+ (h x y) 1824)	(+ (h x y) 1824)	definition
+1824	QF_UFIDL	(+ (as x Int) 1825)	(+ (as x Int) 1825)	qualified
+1825	QF_UFIDL	(xor (! (= x 0) :named term_name) (= x 1826))	(xor (! (= x 0) :named term_name) (= x 1826))	annotation
+1826	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1827)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1827)	capture
+1827	QF_UFIDL	(+ |quoted name| 1828)	(+ |quoted name| 1828)	quoted
+1828	QF_UFIDL	(xor (and b c d) (= x 1829))	(xor (and b c d) (= x 1829))	and
+1829	QF_UFIDL	(xor (or b c d) (= x 1830))	(xor (or b c d) (= x 1830))	or
+1830	QF_UFIDL	(xor (not b) (= x 1831))	(xor (not b) (= x 1831))	not
+1831	QF_UFIDL	(xor (>= x 33193) (= x 1832))	(xor (>= x 33193) (= x 1832))	bound
+1832	QF_UFIDL	(xor (= (- x y) 0) (= x 1833))	(xor (= (- x y) 0) (= x 1833))	difference-equality
+1833	QF_UFIDL	(+ (+ k 4) 1834)	(+ (+ k 4) 1834)	constant-definition
+1834	QF_UFIDL	(+ (f x) 1835)	(+ (f x) 1835)	uf
+1835	QF_UFIDL	(xor (= (f x) (f y)) (= x 1836))	(xor (= (f x) (f y)) (= x 1836))	uf-equality
+1836	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1837))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1837))	uf-difference
+1837	QF_UFIDL	(xor (u b x) (= x 1838))	(xor (u b x) (= x 1838))	uf-boolean
+1838	QF_UFIDL	(xor (distinct p q) (= x 1839))	(xor (distinct p q) (= x 1839))	sort-equality
+1839	QF_UFIDL	(ite (= x 1840) (ite b p q) p)	(ite (= x 1840) (ite b p q) p)	sort-ite
+1840	QF_UFIDL	(+ 13 1841)	(+ 13 1841)	numeral
+1841	QF_UFIDL	(+ (- 51208) 1842)	(+ (- 51208) 1842)	unary
+1842	QF_UFIDL	(+ (- 10 3 2) 1843)	(+ (- 10 3 2) 1843)	subtraction
+1843	QF_UFIDL	(+ (+ x 665401238553791403268835494822992782172) 1844)	(+ (+ x 665401238553791403268835494822992782172) 1844)	addition
+1844	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1845)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1845)	parallel-let
+1845	QF_UFIDL	(xor (=> false true false) (= x 1846))	(xor (=> false true false) (= x 1846))	implication
+1846	QF_UFIDL	(xor (distinct 0 1 0) (= x 1847))	(xor (distinct 0 1 0) (= x 1847))	distinct
+1847	QF_UFIDL	(xor (< 0 1 2 0) (= x 1848))	(xor (< 0 1 2 0) (= x 1848))	chain
+1848	QF_UFIDL	(xor (<= (- x y) 214919274642528781104601106742905385799) (= x 1849))	(xor (<= (- x y) 214919274642528781104601106742905385799) (= x 1849))	difference
+1849	QF_UFIDL	(xor (= x y z) (= x 1850))	(xor (= x y z) (= x 1850))	equality
+1850	QF_UFIDL	(xor (xor b c d) (= x 1851))	(xor (xor b c d) (= x 1851))	xor
+1851	QF_UFIDL	(+ (ite b x y) 1852)	(+ (ite b x y) 1852)	ite
+1852	QF_UFIDL	(+ (h 10 2) 1853)	(+ (h 10 2) 1853)	ground-definition
+1853	QF_UFIDL	(+ (h x y) 1854)	(+ (h x y) 1854)	definition
+1854	QF_UFIDL	(+ (as x Int) 1855)	(+ (as x Int) 1855)	qualified
+1855	QF_UFIDL	(xor (! (= x 5) :named term_name) (= x 1856))	(xor (! (= x 5) :named term_name) (= x 1856))	annotation
+1856	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1857)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1857)	capture
+1857	QF_UFIDL	(+ |quoted name| 1858)	(+ |quoted name| 1858)	quoted
+1858	QF_UFIDL	(xor (and b c d) (= x 1859))	(xor (and b c d) (= x 1859))	and
+1859	QF_UFIDL	(xor (or b c d) (= x 1860))	(xor (or b c d) (= x 1860))	or
+1860	QF_UFIDL	(xor (not b) (= x 1861))	(xor (not b) (= x 1861))	not
+1861	QF_UFIDL	(xor (>= x 55758) (= x 1862))	(xor (>= x 55758) (= x 1862))	bound
+1862	QF_UFIDL	(xor (= (- x y) 0) (= x 1863))	(xor (= (- x y) 0) (= x 1863))	difference-equality
+1863	QF_UFIDL	(+ (+ k 4) 1864)	(+ (+ k 4) 1864)	constant-definition
+1864	QF_UFIDL	(+ (f x) 1865)	(+ (f x) 1865)	uf
+1865	QF_UFIDL	(xor (= (f x) (f y)) (= x 1866))	(xor (= (f x) (f y)) (= x 1866))	uf-equality
+1866	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1867))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1867))	uf-difference
+1867	QF_UFIDL	(xor (u b x) (= x 1868))	(xor (u b x) (= x 1868))	uf-boolean
+1868	QF_UFIDL	(xor (distinct p q) (= x 1869))	(xor (distinct p q) (= x 1869))	sort-equality
+1869	QF_UFIDL	(ite (= x 1870) (ite b p q) p)	(ite (= x 1870) (ite b p q) p)	sort-ite
+1870	QF_UFIDL	(+ 10 1871)	(+ 10 1871)	numeral
+1871	QF_UFIDL	(+ (- 46790) 1872)	(+ (- 46790) 1872)	unary
+1872	QF_UFIDL	(+ (- 10 3 2) 1873)	(+ (- 10 3 2) 1873)	subtraction
+1873	QF_UFIDL	(+ (+ x 149973587220452261973340770457210993971) 1874)	(+ (+ x 149973587220452261973340770457210993971) 1874)	addition
+1874	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1875)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1875)	parallel-let
+1875	QF_UFIDL	(xor (=> false true false) (= x 1876))	(xor (=> false true false) (= x 1876))	implication
+1876	QF_UFIDL	(xor (distinct 0 1 0) (= x 1877))	(xor (distinct 0 1 0) (= x 1877))	distinct
+1877	QF_UFIDL	(xor (< 0 1 2 0) (= x 1878))	(xor (< 0 1 2 0) (= x 1878))	chain
+1878	QF_UFIDL	(xor (<= (- x y) 521329270498958077538972583329046881150) (= x 1879))	(xor (<= (- x y) 521329270498958077538972583329046881150) (= x 1879))	difference
+1879	QF_UFIDL	(xor (= x y z) (= x 1880))	(xor (= x y z) (= x 1880))	equality
+1880	QF_UFIDL	(xor (xor b c d) (= x 1881))	(xor (xor b c d) (= x 1881))	xor
+1881	QF_UFIDL	(+ (ite b x y) 1882)	(+ (ite b x y) 1882)	ite
+1882	QF_UFIDL	(+ (h 10 2) 1883)	(+ (h 10 2) 1883)	ground-definition
+1883	QF_UFIDL	(+ (h x y) 1884)	(+ (h x y) 1884)	definition
+1884	QF_UFIDL	(+ (as x Int) 1885)	(+ (as x Int) 1885)	qualified
+1885	QF_UFIDL	(xor (! (= x 11) :named term_name) (= x 1886))	(xor (! (= x 11) :named term_name) (= x 1886))	annotation
+1886	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1887)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1887)	capture
+1887	QF_UFIDL	(+ |quoted name| 1888)	(+ |quoted name| 1888)	quoted
+1888	QF_UFIDL	(xor (and b c d) (= x 1889))	(xor (and b c d) (= x 1889))	and
+1889	QF_UFIDL	(xor (or b c d) (= x 1890))	(xor (or b c d) (= x 1890))	or
+1890	QF_UFIDL	(xor (not b) (= x 1891))	(xor (not b) (= x 1891))	not
+1891	QF_UFIDL	(xor (>= x 20270) (= x 1892))	(xor (>= x 20270) (= x 1892))	bound
+1892	QF_UFIDL	(xor (= (- x y) 0) (= x 1893))	(xor (= (- x y) 0) (= x 1893))	difference-equality
+1893	QF_UFIDL	(+ (+ k 4) 1894)	(+ (+ k 4) 1894)	constant-definition
+1894	QF_UFIDL	(+ (f x) 1895)	(+ (f x) 1895)	uf
+1895	QF_UFIDL	(xor (= (f x) (f y)) (= x 1896))	(xor (= (f x) (f y)) (= x 1896))	uf-equality
+1896	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1897))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1897))	uf-difference
+1897	QF_UFIDL	(xor (u b x) (= x 1898))	(xor (u b x) (= x 1898))	uf-boolean
+1898	QF_UFIDL	(xor (distinct p q) (= x 1899))	(xor (distinct p q) (= x 1899))	sort-equality
+1899	QF_UFIDL	(ite (= x 1900) (ite b p q) p)	(ite (= x 1900) (ite b p q) p)	sort-ite
+1900	QF_UFIDL	(+ 15 1901)	(+ 15 1901)	numeral
+1901	QF_UFIDL	(+ (- 25952) 1902)	(+ (- 25952) 1902)	unary
+1902	QF_UFIDL	(+ (- 10 3 2) 1903)	(+ (- 10 3 2) 1903)	subtraction
+1903	QF_UFIDL	(+ (+ x 220699099143237169043731956466951044798) 1904)	(+ (+ x 220699099143237169043731956466951044798) 1904)	addition
+1904	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1905)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1905)	parallel-let
+1905	QF_UFIDL	(xor (=> false true false) (= x 1906))	(xor (=> false true false) (= x 1906))	implication
+1906	QF_UFIDL	(xor (distinct 0 1 0) (= x 1907))	(xor (distinct 0 1 0) (= x 1907))	distinct
+1907	QF_UFIDL	(xor (< 0 1 2 0) (= x 1908))	(xor (< 0 1 2 0) (= x 1908))	chain
+1908	QF_UFIDL	(xor (<= (- x y) 221016248893956927383791216930359709362) (= x 1909))	(xor (<= (- x y) 221016248893956927383791216930359709362) (= x 1909))	difference
+1909	QF_UFIDL	(xor (= x y z) (= x 1910))	(xor (= x y z) (= x 1910))	equality
+1910	QF_UFIDL	(xor (xor b c d) (= x 1911))	(xor (xor b c d) (= x 1911))	xor
+1911	QF_UFIDL	(+ (ite b x y) 1912)	(+ (ite b x y) 1912)	ite
+1912	QF_UFIDL	(+ (h 10 2) 1913)	(+ (h 10 2) 1913)	ground-definition
+1913	QF_UFIDL	(+ (h x y) 1914)	(+ (h x y) 1914)	definition
+1914	QF_UFIDL	(+ (as x Int) 1915)	(+ (as x Int) 1915)	qualified
+1915	QF_UFIDL	(xor (! (= x 3) :named term_name) (= x 1916))	(xor (! (= x 3) :named term_name) (= x 1916))	annotation
+1916	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1917)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1917)	capture
+1917	QF_UFIDL	(+ |quoted name| 1918)	(+ |quoted name| 1918)	quoted
+1918	QF_UFIDL	(xor (and b c d) (= x 1919))	(xor (and b c d) (= x 1919))	and
+1919	QF_UFIDL	(xor (or b c d) (= x 1920))	(xor (or b c d) (= x 1920))	or
+1920	QF_UFIDL	(xor (not b) (= x 1921))	(xor (not b) (= x 1921))	not
+1921	QF_UFIDL	(xor (>= x 38124) (= x 1922))	(xor (>= x 38124) (= x 1922))	bound
+1922	QF_UFIDL	(xor (= (- x y) 0) (= x 1923))	(xor (= (- x y) 0) (= x 1923))	difference-equality
+1923	QF_UFIDL	(+ (+ k 4) 1924)	(+ (+ k 4) 1924)	constant-definition
+1924	QF_UFIDL	(+ (f x) 1925)	(+ (f x) 1925)	uf
+1925	QF_UFIDL	(xor (= (f x) (f y)) (= x 1926))	(xor (= (f x) (f y)) (= x 1926))	uf-equality
+1926	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1927))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1927))	uf-difference
+1927	QF_UFIDL	(xor (u b x) (= x 1928))	(xor (u b x) (= x 1928))	uf-boolean
+1928	QF_UFIDL	(xor (distinct p q) (= x 1929))	(xor (distinct p q) (= x 1929))	sort-equality
+1929	QF_UFIDL	(ite (= x 1930) (ite b p q) p)	(ite (= x 1930) (ite b p q) p)	sort-ite
+1930	QF_UFIDL	(+ 14 1931)	(+ 14 1931)	numeral
+1931	QF_UFIDL	(+ (- 23504) 1932)	(+ (- 23504) 1932)	unary
+1932	QF_UFIDL	(+ (- 10 3 2) 1933)	(+ (- 10 3 2) 1933)	subtraction
+1933	QF_UFIDL	(+ (+ x 459062469533920035552703805141059529944) 1934)	(+ (+ x 459062469533920035552703805141059529944) 1934)	addition
+1934	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1935)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1935)	parallel-let
+1935	QF_UFIDL	(xor (=> false true false) (= x 1936))	(xor (=> false true false) (= x 1936))	implication
+1936	QF_UFIDL	(xor (distinct 0 1 0) (= x 1937))	(xor (distinct 0 1 0) (= x 1937))	distinct
+1937	QF_UFIDL	(xor (< 0 1 2 0) (= x 1938))	(xor (< 0 1 2 0) (= x 1938))	chain
+1938	QF_UFIDL	(xor (<= (- x y) 218046662838334176013386299651852478803) (= x 1939))	(xor (<= (- x y) 218046662838334176013386299651852478803) (= x 1939))	difference
+1939	QF_UFIDL	(xor (= x y z) (= x 1940))	(xor (= x y z) (= x 1940))	equality
+1940	QF_UFIDL	(xor (xor b c d) (= x 1941))	(xor (xor b c d) (= x 1941))	xor
+1941	QF_UFIDL	(+ (ite b x y) 1942)	(+ (ite b x y) 1942)	ite
+1942	QF_UFIDL	(+ (h 10 2) 1943)	(+ (h 10 2) 1943)	ground-definition
+1943	QF_UFIDL	(+ (h x y) 1944)	(+ (h x y) 1944)	definition
+1944	QF_UFIDL	(+ (as x Int) 1945)	(+ (as x Int) 1945)	qualified
+1945	QF_UFIDL	(xor (! (= x 7) :named term_name) (= x 1946))	(xor (! (= x 7) :named term_name) (= x 1946))	annotation
+1946	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1947)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1947)	capture
+1947	QF_UFIDL	(+ |quoted name| 1948)	(+ |quoted name| 1948)	quoted
+1948	QF_UFIDL	(xor (and b c d) (= x 1949))	(xor (and b c d) (= x 1949))	and
+1949	QF_UFIDL	(xor (or b c d) (= x 1950))	(xor (or b c d) (= x 1950))	or
+1950	QF_UFIDL	(xor (not b) (= x 1951))	(xor (not b) (= x 1951))	not
+1951	QF_UFIDL	(xor (>= x 60474) (= x 1952))	(xor (>= x 60474) (= x 1952))	bound
+1952	QF_UFIDL	(xor (= (- x y) 0) (= x 1953))	(xor (= (- x y) 0) (= x 1953))	difference-equality
+1953	QF_UFIDL	(+ (+ k 4) 1954)	(+ (+ k 4) 1954)	constant-definition
+1954	QF_UFIDL	(+ (f x) 1955)	(+ (f x) 1955)	uf
+1955	QF_UFIDL	(xor (= (f x) (f y)) (= x 1956))	(xor (= (f x) (f y)) (= x 1956))	uf-equality
+1956	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1957))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1957))	uf-difference
+1957	QF_UFIDL	(xor (u b x) (= x 1958))	(xor (u b x) (= x 1958))	uf-boolean
+1958	QF_UFIDL	(xor (distinct p q) (= x 1959))	(xor (distinct p q) (= x 1959))	sort-equality
+1959	QF_UFIDL	(ite (= x 1960) (ite b p q) p)	(ite (= x 1960) (ite b p q) p)	sort-ite
+1960	QF_UFIDL	(+ 6 1961)	(+ 6 1961)	numeral
+1961	QF_UFIDL	(+ (- 11999) 1962)	(+ (- 11999) 1962)	unary
+1962	QF_UFIDL	(+ (- 10 3 2) 1963)	(+ (- 10 3 2) 1963)	subtraction
+1963	QF_UFIDL	(+ (+ x 409160964048680230054884027008418359109) 1964)	(+ (+ x 409160964048680230054884027008418359109) 1964)	addition
+1964	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1965)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1965)	parallel-let
+1965	QF_UFIDL	(xor (=> false true false) (= x 1966))	(xor (=> false true false) (= x 1966))	implication
+1966	QF_UFIDL	(xor (distinct 0 1 0) (= x 1967))	(xor (distinct 0 1 0) (= x 1967))	distinct
+1967	QF_UFIDL	(xor (< 0 1 2 0) (= x 1968))	(xor (< 0 1 2 0) (= x 1968))	chain
+1968	QF_UFIDL	(xor (<= (- x y) 286003099384597331723038553955769005664) (= x 1969))	(xor (<= (- x y) 286003099384597331723038553955769005664) (= x 1969))	difference
+1969	QF_UFIDL	(xor (= x y z) (= x 1970))	(xor (= x y z) (= x 1970))	equality
+1970	QF_UFIDL	(xor (xor b c d) (= x 1971))	(xor (xor b c d) (= x 1971))	xor
+1971	QF_UFIDL	(+ (ite b x y) 1972)	(+ (ite b x y) 1972)	ite
+1972	QF_UFIDL	(+ (h 10 2) 1973)	(+ (h 10 2) 1973)	ground-definition
+1973	QF_UFIDL	(+ (h x y) 1974)	(+ (h x y) 1974)	definition
+1974	QF_UFIDL	(+ (as x Int) 1975)	(+ (as x Int) 1975)	qualified
+1975	QF_UFIDL	(xor (! (= x 14) :named term_name) (= x 1976))	(xor (! (= x 14) :named term_name) (= x 1976))	annotation
+1976	QF_UFIDL	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1977)	(+ (let ((prepared_value_1 9)) (+ prepared_value_1 x)) 1977)	capture
+1977	QF_UFIDL	(+ |quoted name| 1978)	(+ |quoted name| 1978)	quoted
+1978	QF_UFIDL	(xor (and b c d) (= x 1979))	(xor (and b c d) (= x 1979))	and
+1979	QF_UFIDL	(xor (or b c d) (= x 1980))	(xor (or b c d) (= x 1980))	or
+1980	QF_UFIDL	(xor (not b) (= x 1981))	(xor (not b) (= x 1981))	not
+1981	QF_UFIDL	(xor (>= x 28735) (= x 1982))	(xor (>= x 28735) (= x 1982))	bound
+1982	QF_UFIDL	(xor (= (- x y) 0) (= x 1983))	(xor (= (- x y) 0) (= x 1983))	difference-equality
+1983	QF_UFIDL	(+ (+ k 4) 1984)	(+ (+ k 4) 1984)	constant-definition
+1984	QF_UFIDL	(+ (f x) 1985)	(+ (f x) 1985)	uf
+1985	QF_UFIDL	(xor (= (f x) (f y)) (= x 1986))	(xor (= (f x) (f y)) (= x 1986))	uf-equality
+1986	QF_UFIDL	(xor (<= (- (f x) (ite b y z)) 3) (= x 1987))	(xor (<= (- (f x) (ite b y z)) 3) (= x 1987))	uf-difference
+1987	QF_UFIDL	(xor (u b x) (= x 1988))	(xor (u b x) (= x 1988))	uf-boolean
+1988	QF_UFIDL	(xor (distinct p q) (= x 1989))	(xor (distinct p q) (= x 1989))	sort-equality
+1989	QF_UFIDL	(ite (= x 1990) (ite b p q) p)	(ite (= x 1990) (ite b p q) p)	sort-ite
+1990	QF_UFIDL	(+ 1 1991)	(+ 1 1991)	numeral
+1991	QF_UFIDL	(+ (- 35779) 1992)	(+ (- 35779) 1992)	unary
+1992	QF_UFIDL	(+ (- 10 3 2) 1993)	(+ (- 10 3 2) 1993)	subtraction
+1993	QF_UFIDL	(+ (+ x 456454751202902926982911979544564645650) 1994)	(+ (+ x 456454751202902926982911979544564645650) 1994)	addition
+1994	QF_UFIDL	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1995)	(+ (let ((a 7)) (let ((a 1) (b a)) (+ a b))) 1995)	parallel-let
+1995	QF_UFIDL	(xor (=> false true false) (= x 1996))	(xor (=> false true false) (= x 1996))	implication
+1996	QF_UFIDL	(xor (distinct 0 1 0) (= x 1997))	(xor (distinct 0 1 0) (= x 1997))	distinct
+1997	QF_UFIDL	(xor (< 0 1 2 0) (= x 1998))	(xor (< 0 1 2 0) (= x 1998))	chain
+1998	QF_UFIDL	(xor (<= (- x y) 366671343674380467359945156783357151348) (= x 1999))	(xor (<= (- x y) 366671343674380467359945156783357151348) (= x 1999))	difference
+1999	QF_UFIDL	(xor (= x y z) (= x 2000))	(xor (= x y z) (= x 2000))	equality

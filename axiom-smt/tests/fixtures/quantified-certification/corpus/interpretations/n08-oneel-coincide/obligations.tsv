@@ -1,0 +1,8 @@
+n08-oneel-coincide.o0	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	true
+n08-oneel-coincide.o1	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	true
+n08-oneel-coincide.o2	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	true
+n08-oneel-coincide.o3	(let ((x u0)) (forall ((x U)) (p0 x)))	true
+n08-oneel-coincide.o4	(forall ((x U)) (let ((x u0)) (p0 x)))	true
+n08-oneel-coincide.o5	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n08-oneel-coincide.o6	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	true
+n08-oneel-coincide.o7	(exists ((x U)) (= (g0 x (f0 x)) u0))	true

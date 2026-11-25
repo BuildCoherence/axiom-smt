@@ -1,0 +1,8 @@
+(set-info :status unsat)
+(set-logic UF)
+(declare-sort U 0)
+(declare-fun a () U)
+(declare-fun P (U) Bool)
+(assert (forall ((x U)) (! (P x) :pattern ((P x)))))
+(assert (not (P a)))
+(check-sat)

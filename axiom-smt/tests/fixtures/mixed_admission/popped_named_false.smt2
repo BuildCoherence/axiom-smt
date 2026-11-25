@@ -1,0 +1,8 @@
+(set-option :global-declarations true)
+(set-logic QF_UFBVLIA)
+(declare-fun s (Int) (_ BitVec 8))
+(push 1)
+(assert (! false :named n))
+(pop 1)
+(assert (= (s 1) #x01))
+(check-sat)

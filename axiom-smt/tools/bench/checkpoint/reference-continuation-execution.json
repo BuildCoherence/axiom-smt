@@ -1,0 +1,646 @@
+{
+  "adapter_sha256": "3af6989c3d874ee29357dc987df908190982248f8d71299b3eb5d57fde1a50c5",
+  "affinity_shim_sha256": "f1c50accdd9d903f66710183a2339e56cb44fc8205a22f7611f4dd83fd94997e",
+  "driver_sha256": "bdf53bcc8fb416053bcaaa25b8acd7abd547e0dcefc8be282f817714afb703bb",
+  "effective_request_transform": {
+    "affinity_marker_name": "comparator-affinity.json",
+    "output_dir_from": "${AXIOM_SMT_STATE}/jobs/qf-uf-checkpoint-reference-v1/results",
+    "output_dir_to": "${AXIOM_SMT_STATE}/jobs/qf-uf-checkpoint-reference-v1/results-continuation"
+  },
+  "first_ordinal": 7,
+  "kind": "QF_UF reference continuation; no timed result",
+  "launch_authorization": "none; actual selected continuation remains bead .6.12",
+  "limits": {
+    "batch_elapsed_seconds": 7200,
+    "cores": [0, 1, 2, 3],
+    "minimum_remaining_to_launch_seconds": 35,
+    "no_retries": true,
+    "per_request_cpu_seconds": 80,
+    "per_request_memory_bytes": 30000000000,
+    "per_request_wall_seconds": 20,
+    "repetitions": 2,
+    "strictly_sequential": true
+  },
+  "outer_seconds": 30,
+  "request_ids": [
+    "checkpoint-004-r1-z3",
+    "checkpoint-004-r1-cvc5",
+    "checkpoint-005-r1-cvc5",
+    "checkpoint-005-r1-z3",
+    "checkpoint-006-r1-z3",
+    "checkpoint-006-r1-cvc5",
+    "checkpoint-007-r1-cvc5",
+    "checkpoint-007-r1-z3",
+    "checkpoint-008-r1-z3",
+    "checkpoint-008-r1-cvc5",
+    "checkpoint-009-r1-cvc5",
+    "checkpoint-009-r1-z3",
+    "checkpoint-010-r1-z3",
+    "checkpoint-010-r1-cvc5",
+    "checkpoint-011-r1-cvc5",
+    "checkpoint-011-r1-z3",
+    "checkpoint-012-r1-z3",
+    "checkpoint-012-r1-cvc5",
+    "checkpoint-013-r1-cvc5",
+    "checkpoint-013-r1-z3",
+    "checkpoint-014-r1-z3",
+    "checkpoint-014-r1-cvc5",
+    "checkpoint-015-r1-cvc5",
+    "checkpoint-015-r1-z3",
+    "checkpoint-016-r1-z3",
+    "checkpoint-016-r1-cvc5",
+    "checkpoint-017-r1-cvc5",
+    "checkpoint-017-r1-z3",
+    "checkpoint-018-r1-z3",
+    "checkpoint-018-r1-cvc5",
+    "checkpoint-019-r1-cvc5",
+    "checkpoint-019-r1-z3",
+    "checkpoint-020-r1-z3",
+    "checkpoint-020-r1-cvc5",
+    "checkpoint-021-r1-cvc5",
+    "checkpoint-021-r1-z3",
+    "checkpoint-022-r1-z3",
+    "checkpoint-022-r1-cvc5",
+    "checkpoint-023-r1-cvc5",
+    "checkpoint-023-r1-z3",
+    "checkpoint-024-r1-z3",
+    "checkpoint-024-r1-cvc5",
+    "checkpoint-025-r1-cvc5",
+    "checkpoint-025-r1-z3",
+    "checkpoint-026-r1-z3",
+    "checkpoint-026-r1-cvc5",
+    "checkpoint-027-r1-cvc5",
+    "checkpoint-027-r1-z3",
+    "checkpoint-028-r1-z3",
+    "checkpoint-028-r1-cvc5",
+    "checkpoint-029-r1-cvc5",
+    "checkpoint-029-r1-z3",
+    "checkpoint-030-r1-z3",
+    "checkpoint-030-r1-cvc5",
+    "checkpoint-031-r1-cvc5",
+    "checkpoint-031-r1-z3",
+    "checkpoint-032-r1-z3",
+    "checkpoint-032-r1-cvc5",
+    "checkpoint-033-r1-cvc5",
+    "checkpoint-033-r1-z3",
+    "checkpoint-034-r1-z3",
+    "checkpoint-034-r1-cvc5",
+    "checkpoint-035-r1-cvc5",
+    "checkpoint-035-r1-z3",
+    "checkpoint-036-r1-z3",
+    "checkpoint-036-r1-cvc5",
+    "checkpoint-037-r1-cvc5",
+    "checkpoint-037-r1-z3",
+    "checkpoint-038-r1-z3",
+    "checkpoint-038-r1-cvc5",
+    "checkpoint-039-r1-cvc5",
+    "checkpoint-039-r1-z3",
+    "checkpoint-040-r1-z3",
+    "checkpoint-040-r1-cvc5",
+    "checkpoint-041-r1-cvc5",
+    "checkpoint-041-r1-z3",
+    "checkpoint-042-r1-z3",
+    "checkpoint-042-r1-cvc5",
+    "checkpoint-043-r1-cvc5",
+    "checkpoint-043-r1-z3",
+    "checkpoint-044-r1-z3",
+    "checkpoint-044-r1-cvc5",
+    "checkpoint-045-r1-cvc5",
+    "checkpoint-045-r1-z3",
+    "checkpoint-046-r1-z3",
+    "checkpoint-046-r1-cvc5",
+    "checkpoint-047-r1-cvc5",
+    "checkpoint-047-r1-z3",
+    "checkpoint-048-r1-z3",
+    "checkpoint-048-r1-cvc5",
+    "checkpoint-049-r1-cvc5",
+    "checkpoint-049-r1-z3",
+    "checkpoint-050-r1-z3",
+    "checkpoint-050-r1-cvc5",
+    "checkpoint-051-r1-cvc5",
+    "checkpoint-051-r1-z3",
+    "checkpoint-052-r1-z3",
+    "checkpoint-052-r1-cvc5",
+    "checkpoint-053-r1-cvc5",
+    "checkpoint-053-r1-z3",
+    "checkpoint-054-r1-z3",
+    "checkpoint-054-r1-cvc5",
+    "checkpoint-055-r1-cvc5",
+    "checkpoint-055-r1-z3",
+    "checkpoint-056-r1-z3",
+    "checkpoint-056-r1-cvc5",
+    "checkpoint-057-r1-cvc5",
+    "checkpoint-057-r1-z3",
+    "checkpoint-058-r1-z3",
+    "checkpoint-058-r1-cvc5",
+    "checkpoint-059-r1-cvc5",
+    "checkpoint-059-r1-z3",
+    "checkpoint-060-r1-z3",
+    "checkpoint-060-r1-cvc5",
+    "checkpoint-061-r1-cvc5",
+    "checkpoint-061-r1-z3",
+    "checkpoint-062-r1-z3",
+    "checkpoint-062-r1-cvc5",
+    "checkpoint-063-r1-cvc5",
+    "checkpoint-063-r1-z3",
+    "checkpoint-064-r1-z3",
+    "checkpoint-064-r1-cvc5",
+    "checkpoint-065-r1-cvc5",
+    "checkpoint-065-r1-z3",
+    "checkpoint-066-r1-z3",
+    "checkpoint-066-r1-cvc5",
+    "checkpoint-067-r1-cvc5",
+    "checkpoint-067-r1-z3",
+    "checkpoint-068-r1-z3",
+    "checkpoint-068-r1-cvc5",
+    "checkpoint-068-r2-cvc5",
+    "checkpoint-068-r2-z3",
+    "checkpoint-067-r2-z3",
+    "checkpoint-067-r2-cvc5",
+    "checkpoint-066-r2-cvc5",
+    "checkpoint-066-r2-z3",
+    "checkpoint-065-r2-z3",
+    "checkpoint-065-r2-cvc5",
+    "checkpoint-064-r2-cvc5",
+    "checkpoint-064-r2-z3",
+    "checkpoint-063-r2-z3",
+    "checkpoint-063-r2-cvc5",
+    "checkpoint-062-r2-cvc5",
+    "checkpoint-062-r2-z3",
+    "checkpoint-061-r2-z3",
+    "checkpoint-061-r2-cvc5",
+    "checkpoint-060-r2-cvc5",
+    "checkpoint-060-r2-z3",
+    "checkpoint-059-r2-z3",
+    "checkpoint-059-r2-cvc5",
+    "checkpoint-058-r2-cvc5",
+    "checkpoint-058-r2-z3",
+    "checkpoint-057-r2-z3",
+    "checkpoint-057-r2-cvc5",
+    "checkpoint-056-r2-cvc5",
+    "checkpoint-056-r2-z3",
+    "checkpoint-055-r2-z3",
+    "checkpoint-055-r2-cvc5",
+    "checkpoint-054-r2-cvc5",
+    "checkpoint-054-r2-z3",
+    "checkpoint-053-r2-z3",
+    "checkpoint-053-r2-cvc5",
+    "checkpoint-052-r2-cvc5",
+    "checkpoint-052-r2-z3",
+    "checkpoint-051-r2-z3",
+    "checkpoint-051-r2-cvc5",
+    "checkpoint-050-r2-cvc5",
+    "checkpoint-050-r2-z3",
+    "checkpoint-049-r2-z3",
+    "checkpoint-049-r2-cvc5",
+    "checkpoint-048-r2-cvc5",
+    "checkpoint-048-r2-z3",
+    "checkpoint-047-r2-z3",
+    "checkpoint-047-r2-cvc5",
+    "checkpoint-046-r2-cvc5",
+    "checkpoint-046-r2-z3",
+    "checkpoint-045-r2-z3",
+    "checkpoint-045-r2-cvc5",
+    "checkpoint-044-r2-cvc5",
+    "checkpoint-044-r2-z3",
+    "checkpoint-043-r2-z3",
+    "checkpoint-043-r2-cvc5",
+    "checkpoint-042-r2-cvc5",
+    "checkpoint-042-r2-z3",
+    "checkpoint-041-r2-z3",
+    "checkpoint-041-r2-cvc5",
+    "checkpoint-040-r2-cvc5",
+    "checkpoint-040-r2-z3",
+    "checkpoint-039-r2-z3",
+    "checkpoint-039-r2-cvc5",
+    "checkpoint-038-r2-cvc5",
+    "checkpoint-038-r2-z3",
+    "checkpoint-037-r2-z3",
+    "checkpoint-037-r2-cvc5",
+    "checkpoint-036-r2-cvc5",
+    "checkpoint-036-r2-z3",
+    "checkpoint-035-r2-z3",
+    "checkpoint-035-r2-cvc5",
+    "checkpoint-034-r2-cvc5",
+    "checkpoint-034-r2-z3",
+    "checkpoint-033-r2-z3",
+    "checkpoint-033-r2-cvc5",
+    "checkpoint-032-r2-cvc5",
+    "checkpoint-032-r2-z3",
+    "checkpoint-031-r2-z3",
+    "checkpoint-031-r2-cvc5",
+    "checkpoint-030-r2-cvc5",
+    "checkpoint-030-r2-z3",
+    "checkpoint-029-r2-z3",
+    "checkpoint-029-r2-cvc5",
+    "checkpoint-028-r2-cvc5",
+    "checkpoint-028-r2-z3",
+    "checkpoint-027-r2-z3",
+    "checkpoint-027-r2-cvc5",
+    "checkpoint-026-r2-cvc5",
+    "checkpoint-026-r2-z3",
+    "checkpoint-025-r2-z3",
+    "checkpoint-025-r2-cvc5",
+    "checkpoint-024-r2-cvc5",
+    "checkpoint-024-r2-z3",
+    "checkpoint-023-r2-z3",
+    "checkpoint-023-r2-cvc5",
+    "checkpoint-022-r2-cvc5",
+    "checkpoint-022-r2-z3",
+    "checkpoint-021-r2-z3",
+    "checkpoint-021-r2-cvc5",
+    "checkpoint-020-r2-cvc5",
+    "checkpoint-020-r2-z3",
+    "checkpoint-019-r2-z3",
+    "checkpoint-019-r2-cvc5",
+    "checkpoint-018-r2-cvc5",
+    "checkpoint-018-r2-z3",
+    "checkpoint-017-r2-z3",
+    "checkpoint-017-r2-cvc5",
+    "checkpoint-016-r2-cvc5",
+    "checkpoint-016-r2-z3",
+    "checkpoint-015-r2-z3",
+    "checkpoint-015-r2-cvc5",
+    "checkpoint-014-r2-cvc5",
+    "checkpoint-014-r2-z3",
+    "checkpoint-013-r2-z3",
+    "checkpoint-013-r2-cvc5",
+    "checkpoint-012-r2-cvc5",
+    "checkpoint-012-r2-z3",
+    "checkpoint-011-r2-z3",
+    "checkpoint-011-r2-cvc5",
+    "checkpoint-010-r2-cvc5",
+    "checkpoint-010-r2-z3",
+    "checkpoint-009-r2-z3",
+    "checkpoint-009-r2-cvc5",
+    "checkpoint-008-r2-cvc5",
+    "checkpoint-008-r2-z3",
+    "checkpoint-007-r2-z3",
+    "checkpoint-007-r2-cvc5",
+    "checkpoint-006-r2-cvc5",
+    "checkpoint-006-r2-z3",
+    "checkpoint-005-r2-z3",
+    "checkpoint-005-r2-cvc5",
+    "checkpoint-004-r2-cvc5",
+    "checkpoint-004-r2-z3",
+    "checkpoint-003-r2-z3",
+    "checkpoint-003-r2-cvc5",
+    "checkpoint-002-r2-cvc5",
+    "checkpoint-002-r2-z3",
+    "checkpoint-001-r2-z3",
+    "checkpoint-001-r2-cvc5"
+  ],
+  "runtime_pins": {
+    "python": {
+      "bytes": 15776,
+      "path": "/nix/store/pzdalg368npikvpq4ncz2saxnz19v53k-python3-3.13.12/bin/python3.13",
+      "sha256": "fc18af6e6298aac067e958f7480043001e81172770f6592245103836848c7b99"
+    },
+    "runexec": {
+      "bytes": 1322,
+      "path": "/nix/store/bvrjbrirsxq9ch4w5fx2kf2zfk92j0ix-benchexec-3.27/bin/runexec",
+      "sha256": "fcf63382416530823628b461cb5c8743156a3040561a5c4c8a12a144ecc0c7f0"
+    },
+    "runexec_version": "runexec 3.27",
+    "taskset": {
+      "bytes": 85200,
+      "path": "/nix/store/7bl4d6ijc99qksdwy4kjmpm6pcqpw117-util-linux-2.41.4-bin/bin/taskset",
+      "sha256": "0bc4fb294aa1004402040cd3f23604a2dff0628bc7f49fb280d46b288f218187"
+    }
+  },
+  "selection_sha256": "5d36b3cfcd0cea0f080eddd4844ea0d886bface91136c14f62f930005aa613b2",
+  "v1_driver_sha256": "ee08f0b488418636936d5b326150acdf9f567644186fbdf895237d122b83da68",
+  "v1_packet_sha256": "8b3aa46bb1309d2509805d9df91b7fb94c383aafc0172eb1afafa159a291a584",
+  "v1_result_dirs": [
+    "adapter-stdout",
+    "checkpoint-001-r1-cvc5",
+    "checkpoint-001-r1-z3",
+    "checkpoint-002-r1-cvc5",
+    "checkpoint-002-r1-z3",
+    "checkpoint-003-r1-cvc5",
+    "checkpoint-003-r1-z3",
+    "requests"
+  ],
+  "v1_result_files": {
+    "adapter-stdout/checkpoint-001-r1-cvc5.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "adapter-stdout/checkpoint-001-r1-cvc5.stdout": {
+      "bytes": 1031,
+      "sha256": "119fa51a5559d16a6b80653e510b634851338280674520244fc1c8044348b2ef"
+    },
+    "adapter-stdout/checkpoint-001-r1-z3.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "adapter-stdout/checkpoint-001-r1-z3.stdout": {
+      "bytes": 1033,
+      "sha256": "e0e2b9a9d1749fc16944d2fb00033fbd9a43de97283d612c2c2646a1a045a9f7"
+    },
+    "adapter-stdout/checkpoint-002-r1-cvc5.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "adapter-stdout/checkpoint-002-r1-cvc5.stdout": {
+      "bytes": 1026,
+      "sha256": "e82c5b62199c905bdd2611ef8f5ae8503f258bf307bda945a505f93dc8e8f674"
+    },
+    "adapter-stdout/checkpoint-002-r1-z3.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "adapter-stdout/checkpoint-002-r1-z3.stdout": {
+      "bytes": 1028,
+      "sha256": "c0c33a593cfa6b9f425597000f537a9b888a67fa09f0bd98c16375b088e7e7fb"
+    },
+    "adapter-stdout/checkpoint-003-r1-cvc5.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "adapter-stdout/checkpoint-003-r1-cvc5.stdout": {
+      "bytes": 1031,
+      "sha256": "bc12f78b74b771671c24ed1a586f349b8978d50bf0bc4dc04ee61f652e4cadb0"
+    },
+    "adapter-stdout/checkpoint-003-r1-z3.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "adapter-stdout/checkpoint-003-r1-z3.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "attempts.jsonl": {
+      "bytes": 1132,
+      "sha256": "28e5c32b237982d55bf7fe43338920123c604139e2f03151798c83b0184f1461"
+    },
+    "batch-start.json": {
+      "bytes": 3102,
+      "sha256": "0de4a0d826d5c0eef98799ef6bf2a6a392a76b36f28db6c25b4f797587cc0f86"
+    },
+    "batch-summary.json": {
+      "bytes": 15949,
+      "sha256": "b73a564983ea8e68decbf9af48944e7e2c4273fb9a114f8141aaec81ed885252"
+    },
+    "checkpoint-001-r1-cvc5/batch-observation.json": {
+      "bytes": 6219,
+      "sha256": "cae10f7d1625435fd98adeb5c9d2aecd4659fc8593db213f322cc0c452574b8e"
+    },
+    "checkpoint-001-r1-cvc5/comparator-affinity.json": {
+      "bytes": 594,
+      "sha256": "44f94720a1ede7c61d22f47d70c9f5357b5ed7446902945b50503b60eb21a840"
+    },
+    "checkpoint-001-r1-cvc5/request.json": {
+      "bytes": 1400,
+      "sha256": "50f7a66cef31d75a613258023ff700c3b1b110e487f891f27d08de0ce7e9d0b8"
+    },
+    "checkpoint-001-r1-cvc5/result.json": {
+      "bytes": 12859,
+      "sha256": "8b452c70a3d2f29506f63bd78be840470ba727513582ef548bc2290453d25539"
+    },
+    "checkpoint-001-r1-cvc5/runner.identity": {
+      "bytes": 63,
+      "sha256": "519005e197463c5a94df820e9a833a58093a58151bfc9c22fbaac5ba0a7108ee"
+    },
+    "checkpoint-001-r1-cvc5/runner.stderr": {
+      "bytes": 438,
+      "sha256": "559599ec5f10ae07cd1d6bf298e222e6dfd6f41307d0200bd32ae8fd2053c228"
+    },
+    "checkpoint-001-r1-cvc5/runner.stdout": {
+      "bytes": 222,
+      "sha256": "3bfcf74c565c1e51c7355f00d87872ff83a9e00a123d25dfbace6e8ece86c69d"
+    },
+    "checkpoint-001-r1-cvc5/tool.cgroup": {
+      "bytes": 146,
+      "sha256": "e266e65f3243d5256c3cff691355cca1563e4ab92747dd4d838b343b186eb873"
+    },
+    "checkpoint-001-r1-cvc5/tool.output": {
+      "bytes": 335,
+      "sha256": "96d5eaa66c10f256986493bd0be5114afa58453641d115751eecd0ad5c047363"
+    },
+    "checkpoint-001-r1-z3/batch-observation.json": {
+      "bytes": 5888,
+      "sha256": "ddf8474fddec002f2cd86b59b5c87fcf8069af85fdf6a6f46d2c85e7799280df"
+    },
+    "checkpoint-001-r1-z3/comparator-affinity.json": {
+      "bytes": 568,
+      "sha256": "1d625f0cd71551f560a76f581ade9bd4dd33b18718d652db982256b2c78e8006"
+    },
+    "checkpoint-001-r1-z3/request.json": {
+      "bytes": 1298,
+      "sha256": "9e0e2022e658e690b148f04efee98506a15b0ef214f1669468419f335b749edd"
+    },
+    "checkpoint-001-r1-z3/result.json": {
+      "bytes": 12761,
+      "sha256": "80004e6614f3faa52e4a0704f075434fec2e62bf776064917fa49905949d26f7"
+    },
+    "checkpoint-001-r1-z3/runner.identity": {
+      "bytes": 63,
+      "sha256": "336ff0926f31b302c3e2bb56a8ed9a0535b1ff6ce40d580eb505eaf88dda459b"
+    },
+    "checkpoint-001-r1-z3/runner.stderr": {
+      "bytes": 434,
+      "sha256": "1f737c596043db4ee3d11550f9897e638e2fb9cc4c7e2d34e989520852d98e75"
+    },
+    "checkpoint-001-r1-z3/runner.stdout": {
+      "bytes": 224,
+      "sha256": "0a5adb7ff51a977e1be0633485ca91f05ddb4b83046500d2d0e94b0c3519e2ed"
+    },
+    "checkpoint-001-r1-z3/tool.cgroup": {
+      "bytes": 146,
+      "sha256": "762c9d900ec8249240733759afefffccb421873693e5324c163172942e9b6844"
+    },
+    "checkpoint-001-r1-z3/tool.output": {
+      "bytes": 333,
+      "sha256": "68a41cf941db9b52eaa4811cfe6e17cd0e42adf7b81f80a52800a1c30298c248"
+    },
+    "checkpoint-002-r1-cvc5/batch-observation.json": {
+      "bytes": 6243,
+      "sha256": "e1880247fbf5caf85f9ba7758df3c7524561df668a62c0ae82656f68a87da98b"
+    },
+    "checkpoint-002-r1-cvc5/comparator-affinity.json": {
+      "bytes": 606,
+      "sha256": "d0c8d47b24923b9f16ddef2533a49cd927dc038a3ca495e7c9a069c959055827"
+    },
+    "checkpoint-002-r1-cvc5/request.json": {
+      "bytes": 1412,
+      "sha256": "26109218caf94da9c9f62a3ea81348dc86bd49854ba1dae97401e0725a9fd080"
+    },
+    "checkpoint-002-r1-cvc5/result.json": {
+      "bytes": 12868,
+      "sha256": "f6bccb93e440a362460dc1ff808c290ea6046e3dba13827e4a87e95dc0fd3b21"
+    },
+    "checkpoint-002-r1-cvc5/runner.identity": {
+      "bytes": 63,
+      "sha256": "cedcfa3fad98107891ace060c503b95b9e2db885de77dfbed1a0c5dc29cbd5c2"
+    },
+    "checkpoint-002-r1-cvc5/runner.stderr": {
+      "bytes": 438,
+      "sha256": "e967812001f8d1bff31d54be9b60019bb663124c27e621b334b216595e74cff1"
+    },
+    "checkpoint-002-r1-cvc5/runner.stdout": {
+      "bytes": 221,
+      "sha256": "5e97c9fbaac4adcf8b68e156b5bc21a0420484e3d5664781594e3cafbce2d8c3"
+    },
+    "checkpoint-002-r1-cvc5/tool.cgroup": {
+      "bytes": 146,
+      "sha256": "e5640ebeed07963cbe6126b820a0377a90261bb8515cbe95787daf5dd42bc186"
+    },
+    "checkpoint-002-r1-cvc5/tool.output": {
+      "bytes": 333,
+      "sha256": "02258cd1ef9db3e47b205438ed1524873c9511b483a8526c7448481c10b99825"
+    },
+    "checkpoint-002-r1-z3/batch-observation.json": {
+      "bytes": 6017,
+      "sha256": "8a254a3777ead77740c40f481ba969a4de33926c32b67c0f2e1779fe5e5804e1"
+    },
+    "checkpoint-002-r1-z3/comparator-affinity.json": {
+      "bytes": 579,
+      "sha256": "0458b17ca433878e8fe47f98c2b5d458d5d9bad37d07e9a4f625217b4842bfe0"
+    },
+    "checkpoint-002-r1-z3/request.json": {
+      "bytes": 1310,
+      "sha256": "5315e668c71d4933e40b0e43cb66c74aab88434a5ebe5557e9e5849339b3f7a6"
+    },
+    "checkpoint-002-r1-z3/result.json": {
+      "bytes": 12768,
+      "sha256": "7d76676b8f5d949dfd7e1d781e8fe053460f28ea6a667da7262d571ea9475274"
+    },
+    "checkpoint-002-r1-z3/runner.identity": {
+      "bytes": 63,
+      "sha256": "41bde74073acc711b41a2a197aaafbf29c9f34093ba20fbc0d345b83cea9e4a5"
+    },
+    "checkpoint-002-r1-z3/runner.stderr": {
+      "bytes": 434,
+      "sha256": "361b6aafddefcb836678e11bcca5b6b7edb88531ec4f9fd0ea4bf044b97c1513"
+    },
+    "checkpoint-002-r1-z3/runner.stdout": {
+      "bytes": 223,
+      "sha256": "7a2cc216c77bcd23f6928ad28121ac4ef5b6254dbd96d9b2a7e52f7e5b857e7c"
+    },
+    "checkpoint-002-r1-z3/tool.cgroup": {
+      "bytes": 146,
+      "sha256": "afc655ae2a9c8526d124f250ff73447577669f4333d740ffd566f9fee919d75d"
+    },
+    "checkpoint-002-r1-z3/tool.output": {
+      "bytes": 331,
+      "sha256": "be963e0f46cc2bf8940c034bdaf5b0af567a15a0a35dc1555a62d41fec32c89d"
+    },
+    "checkpoint-003-r1-cvc5/batch-observation.json": {
+      "bytes": 6849,
+      "sha256": "b82c28a80ac56f115ee25f4dbb6ae20314b52742312d3a058b434a15593ab7cc"
+    },
+    "checkpoint-003-r1-cvc5/comparator-affinity.json": {
+      "bytes": 594,
+      "sha256": "97a4e653e2656e705e1835d4ef2489b51084750d52b7196aa9e3d01f38d97baa"
+    },
+    "checkpoint-003-r1-cvc5/request.json": {
+      "bytes": 1400,
+      "sha256": "ad38bb22bef44736f64003b79f8047ec64cd8538b6a80ee1dd7b28ce87fc5821"
+    },
+    "checkpoint-003-r1-cvc5/result.json": {
+      "bytes": 12859,
+      "sha256": "5fc7218627ab9b18db80b40fdcb7be1d1ddd424490296e4609d9575cf896b610"
+    },
+    "checkpoint-003-r1-cvc5/runner.identity": {
+      "bytes": 63,
+      "sha256": "47c8a18e9bf33cc99e6f1127783afa74fca6b91b4390cc0041df61fd1e81535b"
+    },
+    "checkpoint-003-r1-cvc5/runner.stderr": {
+      "bytes": 438,
+      "sha256": "22a48066a3440afc7d39490f97bcd7398ed99742d1c211c8f3e1758ceae63791"
+    },
+    "checkpoint-003-r1-cvc5/runner.stdout": {
+      "bytes": 222,
+      "sha256": "8cb6be08434711e9ff038d7f65b6b0b061fdac3505538654a2e6177c7b7804e9"
+    },
+    "checkpoint-003-r1-cvc5/tool.cgroup": {
+      "bytes": 146,
+      "sha256": "f486648611382cace93a6cb4ddb18d8d57d69917fc5f344207560f2d78814caf"
+    },
+    "checkpoint-003-r1-cvc5/tool.output": {
+      "bytes": 335,
+      "sha256": "c9d00509bff359b3c54fa5f885a9e61af48975c3de4993adde3ecab4b2066440"
+    },
+    "checkpoint-003-r1-z3/batch-observation.json": {
+      "bytes": 6327,
+      "sha256": "500a98036ffe0cbe3d6fb0b2fce15464c93674ebfa1bbd8ce43183a241e13c34"
+    },
+    "checkpoint-003-r1-z3/comparator-affinity.json": {
+      "bytes": 568,
+      "sha256": "bdec16e1f70432fb1658ccd80023027720e1407dcc483410b53479bde8b7f3ae"
+    },
+    "checkpoint-003-r1-z3/request.json": {
+      "bytes": 1298,
+      "sha256": "933d89529be34582b0fa5d1bc33f26b32919227374d33d83efa99aade4bd895e"
+    },
+    "checkpoint-003-r1-z3/runner.identity": {
+      "bytes": 63,
+      "sha256": "1aaec4694607c64c6f7c61c4468a805fb2cd6cf52b01acee3ce0967248bd7ca4"
+    },
+    "checkpoint-003-r1-z3/runner.stderr": {
+      "bytes": 434,
+      "sha256": "0a0ad88325cb4e2c49d38e98c63f60f8524f74f55a0ad2e7eaefbffc15807b1d"
+    },
+    "checkpoint-003-r1-z3/runner.stdout": {
+      "bytes": 222,
+      "sha256": "09e234eb3511cf15be6e91eb6b95530261e16306a36c28e5df422302df274a64"
+    },
+    "checkpoint-003-r1-z3/tool.cgroup": {
+      "bytes": 146,
+      "sha256": "1e1a191091dd257fcc95e41b092ee78e153fe8112db461637113efe1fada37b3"
+    },
+    "checkpoint-003-r1-z3/tool.output": {
+      "bytes": 333,
+      "sha256": "9b1a33739863790f15b0b3ede56f14739eb04b14b3cbd1f5f20052033435163c"
+    },
+    "requests/checkpoint-001-r1-cvc5.effective.json": {
+      "bytes": 1400,
+      "sha256": "50f7a66cef31d75a613258023ff700c3b1b110e487f891f27d08de0ce7e9d0b8"
+    },
+    "requests/checkpoint-001-r1-cvc5.original.json": {
+      "bytes": 1132,
+      "sha256": "535ff3ee5896dc1ea9b9aaeed81e6327312c9686318bb0f39bf43718e0cb73ea"
+    },
+    "requests/checkpoint-001-r1-z3.effective.json": {
+      "bytes": 1298,
+      "sha256": "9e0e2022e658e690b148f04efee98506a15b0ef214f1669468419f335b749edd"
+    },
+    "requests/checkpoint-001-r1-z3.original.json": {
+      "bytes": 1032,
+      "sha256": "1d67f9acbea3d806b11e65cbb4783971517649732650b74e413be107b6b7b418"
+    },
+    "requests/checkpoint-002-r1-cvc5.effective.json": {
+      "bytes": 1412,
+      "sha256": "26109218caf94da9c9f62a3ea81348dc86bd49854ba1dae97401e0725a9fd080"
+    },
+    "requests/checkpoint-002-r1-cvc5.original.json": {
+      "bytes": 1144,
+      "sha256": "27d38b4807f1826278b751e43ce831669dc445a10d13cef24e0d50c14298c3cd"
+    },
+    "requests/checkpoint-002-r1-z3.effective.json": {
+      "bytes": 1310,
+      "sha256": "5315e668c71d4933e40b0e43cb66c74aab88434a5ebe5557e9e5849339b3f7a6"
+    },
+    "requests/checkpoint-002-r1-z3.original.json": {
+      "bytes": 1044,
+      "sha256": "b4f09ad6a3818ff361314bdcfc5255f4cee3b630958b229804306046c4c7e451"
+    },
+    "requests/checkpoint-003-r1-cvc5.effective.json": {
+      "bytes": 1400,
+      "sha256": "ad38bb22bef44736f64003b79f8047ec64cd8538b6a80ee1dd7b28ce87fc5821"
+    },
+    "requests/checkpoint-003-r1-cvc5.original.json": {
+      "bytes": 1132,
+      "sha256": "622324d17866ce4a02c287bec52fd0038a3522023e4c4d863614116a6b47e366"
+    },
+    "requests/checkpoint-003-r1-z3.effective.json": {
+      "bytes": 1298,
+      "sha256": "933d89529be34582b0fa5d1bc33f26b32919227374d33d83efa99aade4bd895e"
+    },
+    "requests/checkpoint-003-r1-z3.original.json": {
+      "bytes": 1032,
+      "sha256": "6ca5be1281ad52fb56f6a092e485615550871c6cae1c83e0979de847b38b170e"
+    }
+  }
+}

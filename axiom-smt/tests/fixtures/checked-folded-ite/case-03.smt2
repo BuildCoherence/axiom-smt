@@ -1,0 +1,5 @@
+(declare-sort U0 0)
+(declare-const a1 U0)
+(declare-const a3 U0)
+(assert (and (= (ite false a1 a3) a3) false))
+(check-sat)

@@ -1,0 +1,1 @@
+(declare-sort U0 0)(declare-const a1 U0)(declare-const a3 U0)(declare-fun f7 (U0 U0 U0) Bool)(declare-fun f8 (Bool U0 U0) U0)(assert (= a1 a3))(assert (f7 a1 a1 a1))(assert (= (f8 (f7 a1 a1 a3) a1 a1) (f8 (or (f7 a1 a1 a1) false) a1 a1)))(check-sat)

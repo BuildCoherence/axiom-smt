@@ -1,0 +1,188 @@
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
+
+const LOGICS: [&str; 13] = [
+    "BVFP",
+    "BVFPLRA",
+    "FP",
+    "FPLRA",
+    "QF_ABVFP",
+    "QF_ABVFPLRA",
+    "QF_AUFBVFP",
+    "QF_BVFP",
+    "QF_BVFPLRA",
+    "QF_FP",
+    "QF_FPLRA",
+    "QF_UFFP",
+    "QF_UFFPDTNIRA",
+];
+
+fn run(script: &str, args: &[&str]) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_axiom-smt"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn fp_literal_false_and_empty_single_query_fixtures() {
+    for logic in LOGICS {
+        for (assertion, answer) in [("(assert false)", "unsat\n"), ("", "sat\n")] {
+            let out = run(
+                &format!("(set-logic {logic}){assertion}(check-sat)"),
+                &["--competition=single-query"],
+            );
+            assert!(out.status.success(), "{logic}: {out:?}");
+            assert_eq!(out.stdout, answer.as_bytes(), "{logic}: {out:?}");
+            assert!(out.stderr.is_empty(), "{logic}: {out:?}");
+        }
+    }
+}
+
+#[test]
+fn fp_literal_false_needs_no_floating_point_reasoning() {
+    for assertion in [
+        "(fp.isZero x)",
+        "(fp.isNaN (fp.rem x x))",
+        "(forall ((y Float32)) (fp.eq y y))",
+    ] {
+        let out = run(
+            &format!("(set-logic FP)(declare-fun x () Float32)(assert {assertion})(assert false)(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"unsat\n", "{out:?}");
+    }
+}
+
+#[test]
+fn fp_literal_false_uses_only_live_assertions() {
+    for args in [vec![], vec!["--competition=incremental"]] {
+        let out = run(
+            "(set-logic QF_FP)(declare-fun x () (_ FloatingPoint 3 3))(assert (fp.isZero x))(check-sat)(push 1)(assert false)(check-sat)(push 1)(check-sat)(pop 1)(check-sat)(pop 1)(check-sat)",
+            &args,
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"sat\nunsat\nunsat\nunsat\nsat\n", "{out:?}");
+    }
+    let out = run(
+        "(set-logic QF_FP)(push 1)(assert false)(pop 1)(check-sat)",
+        &["--competition=incremental"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"sat\n", "{out:?}");
+    let out = run(
+        "(set-logic QF_FP)(assert false)(reset-assertions)(check-sat)",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"sat\n", "{out:?}");
+}
+
+#[test]
+fn fp_nonliteral_boolean_refutations_remain_unknown() {
+    for assertion in [
+        "(! false :named contradiction)",
+        "(let ((p false)) p)",
+        "(not true)",
+        "(and true false)",
+        "(fp.eq (_ NaN 3 3) (_ NaN 3 3))",
+    ] {
+        let out = run(
+            &format!("(set-logic QF_FP)(assert {assertion})(check-sat)"),
+            &[],
+        );
+        assert!(out.status.success(), "{assertion}: {out:?}");
+        assert_eq!(out.stdout, b"unknown\n", "{assertion}: {out:?}");
+    }
+}
+
+#[test]
+fn fp_false_names_do_not_supply_a_literal_refutation() {
+    for (source, expected) in [
+        ("(declare-const false Bool)(assert false)", "unknown\n"),
+        ("(define-fun false () Bool true)(assert false)", "unknown\n"),
+        ("(declare-const |false| Bool)(assert |false|)", "unknown\n"),
+        ("(assert (let ((false true)) false))", "sat\n"),
+        ("(assert (or true false))", "sat\n"),
+        (
+            "(push 1)(define-fun false () Bool true)(pop 1)(assert true)",
+            "sat\n",
+        ),
+    ] {
+        let out = run(&format!("(set-logic QF_FP){source}(check-sat)"), &[]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{source}: {out:?}");
+    }
+    let out = run(
+        "(set-logic QF_FP)(assert (! true :named false))(assert false)(check-sat)",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_ne!(out.stdout, b"unsat\n", "{out:?}");
+    let out = run(
+        "(set-option :global-declarations true)(set-logic QF_FP)(push 1)(declare-const false Bool)(pop 1)(assert false)(check-sat)",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"unknown\n", "{out:?}");
+}
+
+#[test]
+fn fp_literal_false_after_another_false_root_is_checked() {
+    let out = run(
+        "(set-logic QF_FP)(assert (let ((p false)) p))(assert false)(check-sat)",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"unsat\n", "{out:?}");
+}
+
+#[test]
+fn fp_bound_false_values_are_not_boolean_literals() {
+    for source in [
+        "(define-fun false () Bool false)(assert false)",
+        "(assert (! false :named false))(assert false)",
+    ] {
+        let out = run(&format!("(set-logic QF_FP){source}(check-sat)"), &[]);
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, b"unknown\n", "{source}: {out:?}");
+    }
+    let out = run(
+        "(set-option :global-declarations true)(set-logic QF_FP)(push 1)(define-fun false () Bool false)(pop 1)(assert false)(check-sat)",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"unknown\n", "{out:?}");
+}
+
+#[test]
+fn fp_literal_false_refuses_malformed_declarations() {
+    for command in [
+        "(declare-const)",
+        "(declare-const x)",
+        "(declare-fun x)",
+        "(declare-fun x ())",
+        "(declare-fun x Bool Bool)",
+        "(declare-sort)",
+        "(define-sort T ())",
+        "(define-fun f () Bool)",
+    ] {
+        let out = run(
+            &format!("(set-logic QF_FP){command}(assert false)(check-sat)(reset)(set-logic QF_FP)(check-sat)"),
+            &[],
+        );
+        assert!(out.status.success(), "{command}: {out:?}");
+        assert_eq!(out.stdout, b"unknown\nsat\n", "{command}: {out:?}");
+    }
+}

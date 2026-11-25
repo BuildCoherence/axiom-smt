@@ -1,0 +1,609 @@
+//! Word-level bit-vector circuits over the append-only AIG: addition,
+//! subtraction, negation, equality, pairwise distinctness, the eight unsigned
+//! and signed comparisons, the overflow predicates of those operations, the
+//! bitwise operations, and the shape operations: concatenation, extraction,
+//! repetition, extension, and rotation. A word is a non-empty sequence of
+//! graph edges, least significant bit first; its length is its width.
+
+use crate::engine::aig::{Aig, AigLit};
+
+pub(crate) mod division;
+#[allow(
+    unused_imports,
+    reason = "The composed path consumes the division circuits next; until then only tests call them."
+)]
+pub(crate) use division::{bvsdiv, bvsmod, bvsrem, bvudiv, bvurem};
+
+/// One word: a non-empty sequence of graph edges, least significant bit
+/// first; its length is its width.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Word {
+    bits: Vec<AigLit>,
+}
+
+/// A width or word refusal; a refusal builds no gate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WordError {
+    /// The width is zero.
+    Empty,
+    /// Two operands of different widths.
+    WidthMismatch { left: u32, right: u32 },
+    /// The width, after a checked extension, overflows the width's type.
+    WidthTooLarge,
+    /// An index at or beyond the word's width.
+    IndexOutOfRange { width: u32, index: u32 },
+    /// The upper index below the lower index.
+    InvertedRange { upper: u32, lower: u32 },
+}
+
+impl Word {
+    /// Checked construction: the width fits the width's type and is at least one.
+    pub(crate) fn new(bits: Vec<AigLit>) -> Result<Self, WordError> {
+        if bits.is_empty() {
+            return Err(WordError::Empty);
+        }
+        if bits.len() > u32::MAX as usize {
+            return Err(WordError::WidthTooLarge);
+        }
+        Ok(Self::of(bits))
+    }
+
+    /// Construction after the caller has checked the width.
+    const fn of(bits: Vec<AigLit>) -> Self {
+        Word { bits }
+    }
+
+    /// The word's width.
+    pub(crate) fn width(&self) -> u32 {
+        self.bits.len() as u32
+    }
+
+    /// The bit `index` from the least significant, `index` below the width.
+    pub(crate) fn bit(&self, index: usize) -> AigLit {
+        self.bits[index]
+    }
+}
+
+fn check_widths(a: &Word, b: &Word) -> Result<(), WordError> {
+    if a.width() != b.width() {
+        return Err(WordError::WidthMismatch {
+            left: a.width(),
+            right: b.width(),
+        });
+    }
+    Ok(())
+}
+
+/// A word of constant edges: `value` in the word's low bits, zero above;
+/// the value type holds 64 bits, so a wider width adds zero bits and
+/// truncates nothing.
+pub(crate) fn const_word(value: u64, width: u32) -> Result<Word, WordError> {
+    if width == 0 {
+        return Err(WordError::Empty);
+    }
+    let masked = if width < 64 {
+        value & ((1u64 << width) - 1)
+    } else {
+        value
+    };
+    let bits = (0..width as u64)
+        .map(|i| {
+            if i < 64 && (masked >> i) & 1 == 1 {
+                AigLit::TRUE
+            } else {
+                AigLit::FALSE
+            }
+        })
+        .collect();
+    Ok(Word::of(bits))
+}
+
+/// A word of `width` fresh graph inputs, least significant first.
+pub(crate) fn input_word(aig: &mut Aig, width: u32) -> Result<Word, WordError> {
+    if width == 0 {
+        return Err(WordError::Empty);
+    }
+    Ok(Word::of((0..width).map(|_| aig.new_input()).collect()))
+}
+
+/// The OR of two edges from the graph's and() and edge negation.
+fn or(aig: &mut Aig, a: AigLit, b: AigLit) -> AigLit {
+    aig.and(a.negate(), b.negate()).negate()
+}
+
+/// The XOR of two edges.
+fn xor(aig: &mut Aig, a: AigLit, b: AigLit) -> AigLit {
+    let with_b = aig.and(a, b.negate());
+    let without_b = aig.and(a.negate(), b);
+    or(aig, with_b, without_b)
+}
+
+/// The if-then-else of the condition between the branches.
+fn ite(aig: &mut Aig, c: AigLit, x: AigLit, y: AigLit) -> AigLit {
+    let with_c = aig.and(c, x);
+    let without_c = aig.and(c.negate(), y);
+    or(aig, with_c, without_c)
+}
+
+/// One full adder stage: the sum bit and the carry out.
+fn full_adder(aig: &mut Aig, a: AigLit, b: AigLit, cin: AigLit) -> (AigLit, AigLit) {
+    let ab = xor(aig, a, b);
+    let sum = xor(aig, ab, cin);
+    let a_or_b = or(aig, a, b);
+    let a_and_b = aig.and(a, b);
+    let cout = ite(aig, cin, a_or_b, a_and_b);
+    (sum, cout)
+}
+
+/// The ripple carry of (a + b + cin), least significant bit first, with the
+/// carry out.
+fn add_carry(aig: &mut Aig, a: &Word, b: &Word, cin: AigLit) -> (Vec<AigLit>, AigLit) {
+    let width = a.width() as usize;
+    let mut bits = Vec::with_capacity(width);
+    let mut carry = cin;
+    for i in 0..width {
+        let (sum, cout) = full_adder(aig, a.bit(i), b.bit(i), carry);
+        bits.push(sum);
+        carry = cout;
+    }
+    (bits, carry)
+}
+
+/// The ripple borrow of (a - b - cin), least significant bit first, with the
+/// borrow out.
+fn sub_borrow(aig: &mut Aig, a: &Word, b: &Word, cin: AigLit) -> (Vec<AigLit>, AigLit) {
+    let width = a.width() as usize;
+    let mut bits = Vec::with_capacity(width);
+    let mut borrow = cin;
+    for i in 0..width {
+        let (ai, bi) = (a.bit(i), b.bit(i));
+        let bi_plus_borrow = xor(aig, bi, borrow);
+        let bit = xor(aig, ai, bi_plus_borrow);
+        // A high bit borrows only when both inputs do; a low bit ors them.
+        let b_and_borrow = aig.and(bi, borrow);
+        let b_or_borrow = or(aig, bi, borrow);
+        borrow = ite(aig, ai, b_and_borrow, b_or_borrow);
+        bits.push(bit);
+    }
+    (bits, borrow)
+}
+
+/// The word's sign bit.
+fn sign(word: &Word) -> AigLit {
+    word.bit((word.width() - 1) as usize)
+}
+
+/// The sum of the words, modulo 2 to the width's power.
+pub(crate) fn add(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(add_carry(aig, a, b, AigLit::FALSE).0))
+}
+
+/// The difference of the words, modulo 2 to the width's power.
+pub(crate) fn sub(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(sub_borrow(aig, a, b, AigLit::FALSE).0))
+}
+
+/// The two's complement negation of the word, modulo 2 to the width's power.
+pub(crate) fn negate(aig: &mut Aig, a: &Word) -> Word {
+    let zero = const_word(0, a.width()).expect("the width is at least one");
+    Word::of(sub_borrow(aig, &zero, a, AigLit::FALSE).0)
+}
+
+/// The choice of the branches under the condition: the bit j of the result
+/// is the one-bit choice of the condition between the branches' bit j, j = 0
+/// first; nothing is shared between the bits, and no special case is made for
+/// a constant condition or equal branches - the graph's own folding of
+/// constant inputs is all there is.
+#[allow(
+    dead_code,
+    reason = "The word-level choice's first consumer is built in a later unit."
+)]
+pub(crate) fn choose(
+    aig: &mut Aig,
+    condition: AigLit,
+    then: &Word,
+    otherwise: &Word,
+) -> Result<Word, WordError> {
+    check_widths(then, otherwise)?;
+    let width = then.width() as usize;
+    let mut bits = Vec::with_capacity(width);
+    for j in 0..width {
+        bits.push(ite(aig, condition, then.bit(j), otherwise.bit(j)));
+    }
+    Ok(Word::of(bits))
+}
+
+/// True when the words are bitwise equal.
+pub(crate) fn equal(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let width = a.width() as usize;
+    let mut any_different = AigLit::FALSE;
+    for i in 0..width {
+        let different = xor(aig, a.bit(i), b.bit(i));
+        any_different = or(aig, any_different, different);
+    }
+    Ok(any_different.negate())
+}
+
+/// True when every pair of the words is different.
+pub(crate) fn distinct(aig: &mut Aig, words: &[Word]) -> Result<AigLit, WordError> {
+    if words.len() < 2 {
+        return Ok(AigLit::TRUE);
+    }
+    let width = words[0].width();
+    for word in &words[1..] {
+        if word.width() != width {
+            return Err(WordError::WidthMismatch {
+                left: width,
+                right: word.width(),
+            });
+        }
+    }
+    let mut all_different = AigLit::TRUE;
+    for i in 0..words.len() {
+        for j in (i + 1)..words.len() {
+            let pair_different = equal(aig, &words[i], &words[j])?.negate();
+            all_different = aig.and(all_different, pair_different);
+        }
+    }
+    Ok(all_different)
+}
+
+/// Unsigned less-than: the borrow out of the difference.
+pub(crate) fn bvult(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    Ok(sub_borrow(aig, a, b, AigLit::FALSE).1)
+}
+
+/// Unsigned less-or-equal.
+pub(crate) fn bvule(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let less = bvult(aig, a, b)?;
+    let same = equal(aig, a, b)?;
+    Ok(or(aig, less, same))
+}
+
+/// Unsigned greater-than: unsigned less-than with the operands swapped.
+pub(crate) fn bvugt(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    bvult(aig, b, a)
+}
+
+/// Unsigned greater-or-equal: the negation of unsigned less-than.
+pub(crate) fn bvuge(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    bvult(aig, a, b).map(|less| less.negate())
+}
+
+/// Signed less-than: when the signs differ, the negative operand is less.
+pub(crate) fn bvslt(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let signs_differ = xor(aig, sign(a), sign(b));
+    let less_unsigned = bvult(aig, a, b)?;
+    Ok(ite(aig, signs_differ, sign(a), less_unsigned))
+}
+
+/// Signed less-or-equal.
+pub(crate) fn bvsle(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let less = bvslt(aig, a, b)?;
+    let same = equal(aig, a, b)?;
+    Ok(or(aig, less, same))
+}
+
+/// Signed greater-than: signed less-than with the operands swapped.
+pub(crate) fn bvsgt(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    bvslt(aig, b, a)
+}
+
+/// Signed greater-or-equal: the negation of signed less-than.
+pub(crate) fn bvsge(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    bvslt(aig, a, b).map(|less| less.negate())
+}
+
+/// Negation overflow: the word is the minimum signed value, its sign bit set
+/// and every other bit clear.
+pub(crate) fn neg_overflow(aig: &mut Aig, a: &Word) -> AigLit {
+    let width = a.width() as usize;
+    let mut all = sign(a);
+    for i in 0..width - 1 {
+        all = aig.and(all, a.bit(i).negate());
+    }
+    all
+}
+
+/// Unsigned addition overflow: the carry out of the sum.
+pub(crate) fn add_unsigned_overflow(
+    aig: &mut Aig,
+    a: &Word,
+    b: &Word,
+) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    Ok(add_carry(aig, a, b, AigLit::FALSE).1)
+}
+
+/// Signed addition overflow: same-sign operands producing a result of the
+/// opposite sign.
+pub(crate) fn add_signed_overflow(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let sum = add(aig, a, b)?;
+    let sr = sign(&sum);
+    let same_negative = ite(aig, sign(b), sr.negate(), AigLit::FALSE);
+    let same_positive = ite(aig, sign(b), AigLit::FALSE, sr);
+    Ok(ite(aig, sign(a), same_negative, same_positive))
+}
+
+/// Unsigned subtraction overflow: the exact difference is negative, the borrow
+/// out of the difference.
+pub(crate) fn sub_unsigned_overflow(
+    aig: &mut Aig,
+    a: &Word,
+    b: &Word,
+) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    Ok(sub_borrow(aig, a, b, AigLit::FALSE).1)
+}
+
+/// Signed subtraction overflow: opposite-sign operands producing a result that
+/// carries the subtrahend's sign.
+pub(crate) fn sub_signed_overflow(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let diff = sub(aig, a, b)?;
+    let sr = sign(&diff);
+    let a_negative = ite(aig, sign(b), AigLit::FALSE, sr.negate());
+    let a_positive = ite(aig, sign(b), sr, AigLit::FALSE);
+    Ok(ite(aig, sign(a), a_negative, a_positive))
+}
+
+/// The zero extension: `k` clear bits above the word.
+pub(crate) fn zero_extend(a: &Word, k: u32) -> Result<Word, WordError> {
+    let width = a.width();
+    width.checked_add(k).ok_or(WordError::WidthTooLarge)?;
+    let mut bits = (0..width as usize).map(|i| a.bit(i)).collect::<Vec<_>>();
+    bits.extend((0..k as usize).map(|_| AigLit::FALSE));
+    Ok(Word::of(bits))
+}
+
+/// The sign extension: `k` copies of the top bit above the word.
+pub(crate) fn sign_extend(a: &Word, k: u32) -> Result<Word, WordError> {
+    let width = a.width();
+    width.checked_add(k).ok_or(WordError::WidthTooLarge)?;
+    let sign = sign(a);
+    let mut bits = (0..width as usize).map(|i| a.bit(i)).collect::<Vec<_>>();
+    bits.extend((0..k as usize).map(|_| sign));
+    Ok(Word::of(bits))
+}
+
+/// The bitwise negation of the word: each bit's edge with its sign flipped.
+pub(crate) fn not(a: &Word) -> Word {
+    Word::of((0..a.width() as usize).map(|i| a.bit(i).negate()).collect())
+}
+
+/// The bitwise conjunction of the words, one AND gate per bit.
+pub(crate) fn bitwise_and(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(
+        (0..a.width() as usize)
+            .map(|i| aig.and(a.bit(i), b.bit(i)))
+            .collect(),
+    ))
+}
+
+/// The bitwise disjunction of the words, one negated AND gate per bit.
+pub(crate) fn bitwise_or(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(
+        (0..a.width() as usize)
+            .map(|i| or(aig, a.bit(i), b.bit(i)))
+            .collect(),
+    ))
+}
+
+/// The bitwise exclusive disjunction of the words.
+pub(crate) fn bitwise_xor(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(
+        (0..a.width() as usize)
+            .map(|i| xor(aig, a.bit(i), b.bit(i)))
+            .collect(),
+    ))
+}
+
+/// The negation of the bitwise conjunction, one negated AND gate per bit.
+pub(crate) fn bitwise_nand(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(
+        (0..a.width() as usize)
+            .map(|i| aig.and(a.bit(i), b.bit(i)).negate())
+            .collect(),
+    ))
+}
+
+/// The negation of the bitwise disjunction.
+pub(crate) fn bitwise_nor(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(
+        (0..a.width() as usize)
+            .map(|i| or(aig, a.bit(i), b.bit(i)).negate())
+            .collect(),
+    ))
+}
+
+/// The negation of the bitwise exclusive disjunction.
+pub(crate) fn bitwise_xnor(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    Ok(Word::of(
+        (0..a.width() as usize)
+            .map(|i| xor(aig, a.bit(i), b.bit(i)).negate())
+            .collect(),
+    ))
+}
+
+/// The one-bit word that is 1 exactly when the words are bitwise equal.
+pub(crate) fn comp(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    Ok(Word::of(vec![equal(aig, a, b)?]))
+}
+
+/// The concatenation with `high` above `low`: the low word's bits, then the
+/// high word's bits; no gate is built.
+pub(crate) fn concat(high: &Word, low: &Word) -> Result<Word, WordError> {
+    let width = u64::from(high.width()) + u64::from(low.width());
+    u32::try_from(width).map_err(|_| WordError::WidthTooLarge)?;
+    let mut bits = low.bits.clone();
+    bits.extend_from_slice(&high.bits);
+    Ok(Word::of(bits))
+}
+
+/// The bits lower..=upper of the word, least significant bit first; no gate
+/// is built.
+pub(crate) fn extract(word: &Word, upper: u32, lower: u32) -> Result<Word, WordError> {
+    let width = word.width();
+    if upper >= width {
+        return Err(WordError::IndexOutOfRange {
+            width,
+            index: upper,
+        });
+    }
+    if upper < lower {
+        return Err(WordError::InvertedRange { upper, lower });
+    }
+    Ok(Word::of(
+        (lower..=upper).map(|i| word.bit(i as usize)).collect(),
+    ))
+}
+
+/// The word repeated count times, the original word in the low part; no gate
+/// is built.
+pub(crate) fn repeat(word: &Word, count: u32) -> Result<Word, WordError> {
+    if count == 0 {
+        return Err(WordError::Empty);
+    }
+    let width = u64::from(word.width()) * u64::from(count);
+    u32::try_from(width).map_err(|_| WordError::WidthTooLarge)?;
+    Ok(Word::of(
+        (0..count).flat_map(|_| word.bits.iter().copied()).collect(),
+    ))
+}
+
+/// The rotation toward the most significant end, by count modulo the width;
+/// no gate is built.
+pub(crate) fn rotate_left(word: &Word, count: u32) -> Word {
+    let width = word.width() as usize;
+    let shift = (count as usize) % width;
+    Word::of(
+        (0..width)
+            .map(|i| word.bit((i + width - shift) % width))
+            .collect(),
+    )
+}
+
+/// The rotation toward the least significant end, by count modulo the width;
+/// no gate is built.
+pub(crate) fn rotate_right(word: &Word, count: u32) -> Word {
+    let width = word.width() as usize;
+    let shift = (count as usize) % width;
+    Word::of((0..width).map(|i| word.bit((i + shift) % width)).collect())
+}
+
+pub(crate) fn full_multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    let width = a.width() as usize;
+    let doubled = 2 * width;
+    let mut acc = Word::of(vec![AigLit::FALSE; doubled]);
+    for i in 0..width {
+        let bit = b.bit(i);
+        let mut partial = vec![AigLit::FALSE; doubled];
+        for k in 0..width {
+            partial[i + k] = aig.and(bit, a.bit(k));
+        }
+        let shifted = Word::of(partial);
+        acc = Word::of(add_carry(aig, &acc, &shifted, AigLit::FALSE).0);
+    }
+    Ok(acc)
+}
+
+pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    let width = a.width() as usize;
+    let product = full_multiply(aig, a, b)?;
+    let bits = (0..width).map(|i| product.bit(i)).collect();
+    Ok(Word::of(bits))
+}
+
+pub(crate) fn mul_unsigned_overflow(
+    aig: &mut Aig,
+    a: &Word,
+    b: &Word,
+) -> Result<AigLit, WordError> {
+    let width = a.width() as usize;
+    let product = full_multiply(aig, a, b)?;
+    let mut any = AigLit::FALSE;
+    for i in width..2 * width {
+        any = or(aig, any, product.bit(i));
+    }
+    Ok(any)
+}
+
+pub(crate) fn mul_signed_overflow(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let width = a.width();
+    let doubled = width as usize;
+    let ax = sign_extend(a, width)?;
+    let by = sign_extend(b, width)?;
+    let product = full_multiply(aig, &ax, &by)?;
+    let sign = product.bit(doubled - 1);
+    let mut over = AigLit::FALSE;
+    for i in doubled..2 * doubled {
+        let differs = xor(aig, product.bit(i), sign);
+        over = or(aig, over, differs);
+    }
+    Ok(over)
+}
+
+pub(crate) fn div_signed_overflow(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
+    check_widths(a, b)?;
+    let width = a.width() as usize;
+    // Built bit by bit at every width, so no host-word value is formed above 64:
+    // the minimum sets only the top bit, minus one sets every bit.
+    let min = Word::of(
+        (0..width)
+            .map(|i| {
+                if i == width - 1 {
+                    AigLit::TRUE
+                } else {
+                    AigLit::FALSE
+                }
+            })
+            .collect(),
+    );
+    let minus_one = Word::of(vec![AigLit::TRUE; width]);
+    let is_min = equal(aig, a, &min)?;
+    let is_minus_one = equal(aig, b, &minus_one)?;
+    Ok(aig.and(is_min, is_minus_one))
+}
+
+#[cfg(test)]
+mod tests;
+
+#[allow(
+    dead_code,
+    reason = "The word-level shift circuits' first consumer is built in a later unit."
+)]
+pub(crate) mod shift;
+
+#[cfg(test)]
+mod shape_table_tests;
+
+#[cfg(test)]
+mod shape_circuits_tests;
+
+#[cfg(test)]
+mod shape_compose_refusal_tests;
+
+#[cfg(test)]
+mod shift_compose_refusal_tests;
+
+#[cfg(test)]
+mod division_compose_refusal_tests;
+
+#[cfg(test)]
+mod negate_tests;

@@ -1,0 +1,80 @@
+{
+  "schema": "axiom-fuzz-qf-uflra-fixture-v1",
+  "generator": {
+    "name": "qf_uflra",
+    "version": "1"
+  },
+  "seed": 1,
+  "index": 1,
+  "profile": "mixed",
+  "logic": "QF_UFLRA",
+  "expected": "unsat",
+  "base": {
+    "path": "seed-0001-index-0001.smt2",
+    "sha256": "3ac72217a527cf64e81bb13f34fa0c1fd12c13ffefdc14d5c536c3f4733b9237",
+    "references": {
+      "cvc5": { "status": "completed", "logical": "unsat" },
+      "z3": { "status": "completed", "logical": "unsat" }
+    }
+  },
+  "metamorphs": [
+    {
+      "name": "bijective-symbol-renaming",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "The mapping is total, bijective, sort-preserving, and applied to every declaration and use.",
+      "path": "seed-0001-index-0001.symbol-renaming.smt2",
+      "sha256": "64d470dfcaa746641296f6d27e4477cdb2196ab0a6e42ca52f019f5bd742aa61"
+    },
+    {
+      "name": "assertion-permutation",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "Every assertion remains in the sole top-level stack frame and appears exactly once.",
+      "path": "seed-0001-index-0001.assertion-permutation.smt2",
+      "sha256": "5296d48845c5361f22bcf1e7b2becf0e98a0487305a7983689d5492ab301dfe9"
+    },
+    {
+      "name": "comparison-dual",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "Both operands are Real terms and swapping them also replaces the comparison by its exact dual.",
+      "path": "seed-0001-index-0001.metamorphic.smt2",
+      "sha256": "feb614ea4c282b740959c51101086c403535ddefe7855ccfd3dda6dae40442e8"
+    },
+    {
+      "name": "additive-zero-insertion",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "The target is a Real sum and the inserted term is the exact rational zero.",
+      "path": "seed-0001-index-0001.additive-zero.smt2",
+      "sha256": "c677ac02462c275c103cd6002323026cf82290ee3ec71d17fb7b0b8fc26a6830"
+    },
+    {
+      "name": "exact-rational-respelling",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "A positive integer multiplies the numerator and positive denominator of one exact rational.",
+      "path": "seed-0001-index-0001.rational-respelling.smt2",
+      "sha256": "e5cb7b636dcd4da8f288fe4a75b06feed1c491100db3806d802834af66aa8a23"
+    }
+  ],
+  "reference_identities": {
+    "cvc5": {
+      "binary_sha256": "4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8",
+      "config_sha256": "e06072081b785ee543806448c6263856c14ffcedd855b7ae14584af353171c57"
+    },
+    "z3": {
+      "binary_sha256": "4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb",
+      "config_sha256": "3c1227bbb0b4bf31eb8f085111ae56af62201affe8cc8792c4e916fdd279f4b4"
+    }
+  },
+  "transformed_references": {
+    "cvc5": { "status": "completed", "logical": "unsat" },
+    "z3": { "status": "completed", "logical": "unsat" }
+  },
+  "axiom": {
+    "status": "not_run",
+    "reason": "unsupported_by_scope"
+  }
+}

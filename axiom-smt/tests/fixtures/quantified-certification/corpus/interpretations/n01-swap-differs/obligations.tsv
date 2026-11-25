@@ -1,0 +1,8 @@
+n01-swap-differs.o0	(forall ((x U)) (p0 x))	false
+n01-swap-differs.o1	(exists ((x U)) (p0 x))	true
+n01-swap-differs.o2	(forall ((x U) (y U)) (p1 x y))	false
+n01-swap-differs.o3	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	false
+n01-swap-differs.o4	(forall ((b Bool)) (=> b (p0 u0)))	true
+n01-swap-differs.o5	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n01-swap-differs.o6	(exists ((y U)) (forall ((x U)) (p1 x y)))	false
+n01-swap-differs.o7	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	false

@@ -1,0 +1,5 @@
+axiom-smt-cli-capture	1
+input	28636865636b2d736174290a
+event	0	accepted	636865636b2d736174	0	1	0		28636865636b2d73617429
+query	0	0	1	0	-	0
+end	complete	1

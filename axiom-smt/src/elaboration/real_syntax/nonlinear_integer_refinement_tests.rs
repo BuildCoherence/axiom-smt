@@ -1,0 +1,1004 @@
+use super::*;
+use crate::certify::real_eval::RealSymbol;
+use crate::query::CheckLimits;
+
+fn magnitude_at(
+    factors: [Rational; 2],
+    product: Rational,
+    bits: usize,
+    allowance: usize,
+) -> Vec<(String, Claim)> {
+    magnitude_mode_at(
+        factors,
+        product,
+        bits,
+        allowance,
+        magnitude::Mode::Magnitude,
+    )
+}
+
+fn magnitude_mode_at(
+    factors: [Rational; 2],
+    product: Rational,
+    bits: usize,
+    allowance: usize,
+    mode: magnitude::Mode,
+) -> Vec<(String, Claim)> {
+    let (original, abstraction, reachable) =
+        capture("(declare-const x Int)(declare-const y Int)(assert (= (* x y) 1))");
+    let id = products(&original)[0];
+    let args = &original.nodes[id as usize].args;
+    let mut values = vec![None; original.nodes.len()];
+    for (&arg, value) in args.iter().zip(factors) {
+        values[arg as usize] = Some(refinement::Value::Number(value));
+    }
+    values[id as usize] = Some(refinement::Value::Number(product));
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits,
+    };
+    let mut remaining = allowance;
+    magnitude::planes(
+        &original,
+        &abstraction,
+        &reachable,
+        &values,
+        &mut remaining,
+        &mut meter,
+        mode,
+    )
+    .unwrap()
+}
+
+#[test]
+fn integer_magnitude_uses_four_existing_sign_quadrant_planes() {
+    let generated = magnitude_at([(-2).into(), 3.into()], 1.into(), 4096, PAIRS);
+    let anchors = generated
+        .iter()
+        .map(|(_, claim)| match &claim.schema {
+            Schema::ProductPlane { lower, a, b } => (*lower, a.clone(), b.clone()),
+            _ => panic!("expected a product plane"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        anchors,
+        vec![
+            (true, 2.into(), 0.into()),
+            (false, 2.into(), 0.into()),
+            (true, (-2).into(), 0.into()),
+            (false, (-2).into(), 0.into()),
+        ]
+    );
+}
+
+#[test]
+fn integer_magnitude_rounds_outward_bounds_toward_zero() {
+    let generated = magnitude_at(
+        [Rational::from((3, 2)), Rational::from((5, 2))],
+        1.into(),
+        4096,
+        PAIRS,
+    );
+    assert_eq!(generated.len(), 4);
+    assert!(generated.iter().all(|(_, claim)| matches!(&claim.schema,
+        Schema::ProductPlane { a, b, .. } if a.clone().abs() == 1 && b == &0)));
+    assert!(magnitude_at(
+        [Rational::from((3, 2)), Rational::from((5, 2))],
+        2.into(),
+        4096,
+        PAIRS
+    )
+    .is_empty());
+}
+
+#[test]
+fn integer_magnitude_skips_unviolated_and_zero_bounds() {
+    for (factors, product) in [
+        ([2.into(), 3.into()], 6.into()),
+        ([2.into(), 3.into()], 7.into()),
+        ([0.into(), 3.into()], 1.into()),
+        ([Rational::from((1, 2)), 3.into()], 0.into()),
+    ] {
+        assert!(magnitude_at(factors, product, 4096, PAIRS).is_empty());
+    }
+}
+
+#[test]
+fn integer_magnitude_obeys_coefficient_and_pair_limits() {
+    assert!(magnitude_at([2048.into(), 2048.into()], 1.into(), 10, PAIRS).is_empty());
+    assert!(magnitude_at([2.into(), 3.into()], 1.into(), 4096, 0).is_empty());
+    assert_eq!(
+        magnitude_at([2.into(), 3.into()], 1.into(), 4096, 1).len(),
+        1
+    );
+}
+
+#[test]
+fn integer_magnitude_can_use_the_right_factor_and_nonzero_corners() {
+    let generated = magnitude_at([3.into(), 2.into()], 1.into(), 4096, PAIRS);
+    assert_eq!(generated.len(), 4);
+    assert!(generated.iter().all(|(_, claim)| matches!(&claim.schema,
+        Schema::ProductPlane { a, b, .. } if a == &0 && b.clone().abs() == 2)));
+    let generated = magnitude_mode_at(
+        [(-2).into(), 3.into()],
+        1.into(),
+        4096,
+        PAIRS,
+        magnitude::Mode::Corners,
+    );
+    assert_eq!(generated.len(), 4);
+    assert!(generated.iter().all(|(_, claim)| matches!(&claim.schema,
+        Schema::ProductPlane { a, b, lower } if a.clone().abs() == 2 && b.clone().abs() == 3 && *lower == (Rational::from(a*b) > 0))));
+    assert!(magnitude_mode_at(
+        [2.into(), 3.into()],
+        7.into(),
+        4096,
+        PAIRS,
+        magnitude::Mode::Corners
+    )
+    .is_empty());
+}
+
+#[test]
+fn integer_magnitude_does_not_claim_nary_or_missing_product_values() {
+    for body in [
+        "(declare-const x Int)(declare-const y Int)(assert (= (* x y) 1))",
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (= (* x y z) 1))",
+    ] {
+        let (original, abstraction, reachable) = capture(body);
+        let control = control();
+        let mut meter = Meter {
+            control: &control,
+            used: 0,
+            bound: usize::MAX,
+            bits: 4096,
+        };
+        assert!(magnitude::planes(
+            &original,
+            &abstraction,
+            &reachable,
+            &vec![None; original.nodes.len()],
+            &mut { PAIRS },
+            &mut meter,
+            magnitude::Mode::Magnitude,
+        )
+        .unwrap()
+        .is_empty());
+    }
+}
+
+#[test]
+fn integer_refinement_refutes_products_with_magnitude_planes() {
+    let text = include_str!("../../../tests/fixtures/integer_magnitude_products.smt2");
+    let (answer, model) = check(text, RealSyntaxLogic::QfNia, control());
+    assert_eq!(answer, ScriptAnswer::Unsat);
+    assert!(model.is_none());
+}
+
+#[test]
+fn integer_monotonicity_uses_zero_coordinate_planes_for_inward_bounds() {
+    for (a, b, lower) in [(2, 3, false), (-2, 3, true), (2, -3, true), (-2, -3, false)] {
+        let generated = magnitude_mode_at(
+            [a.into(), b.into()],
+            if a * b > 0 { 7.into() } else { (-7).into() },
+            4096,
+            PAIRS,
+            magnitude::Mode::Monotonicity,
+        );
+        assert_eq!(generated.len(), 1);
+        assert!(
+            matches!(&generated[0].1.schema, Schema::ProductPlane { a: anchor, b, lower: direction }
+            if anchor == &a && b == &0 && *direction == lower)
+        );
+    }
+    let generated = magnitude_mode_at(
+        [(-2).into(), 3.into()],
+        1.into(),
+        4096,
+        PAIRS,
+        magnitude::Mode::Monotonicity,
+    );
+    assert_eq!(generated.len(), 1);
+    assert!(
+        matches!(&generated[0].1.schema, Schema::ProductPlane { a, b, lower: false } if a == &(-2) && b == &3)
+    );
+}
+
+#[test]
+fn integer_monotonicity_rounds_inward_bounds_away_from_zero() {
+    let generated = magnitude_mode_at(
+        [Rational::from((3, 2)), Rational::from((5, 2))],
+        7.into(),
+        4096,
+        PAIRS,
+        magnitude::Mode::Monotonicity,
+    );
+    assert_eq!(generated.len(), 1);
+    assert!(
+        matches!(&generated[0].1.schema, Schema::ProductPlane { a, b, lower: false } if a == &2 && b == &0)
+    );
+    assert!(magnitude_mode_at(
+        [Rational::from((3, 2)), Rational::from((5, 2))],
+        6.into(),
+        4096,
+        PAIRS,
+        magnitude::Mode::Monotonicity
+    )
+    .is_empty());
+    assert!(magnitude_mode_at(
+        [2.into(), 3.into()],
+        6.into(),
+        4096,
+        PAIRS,
+        magnitude::Mode::Monotonicity
+    )
+    .is_empty());
+    assert!(magnitude_mode_at(
+        [0.into(), 3.into()],
+        1.into(),
+        4096,
+        PAIRS,
+        magnitude::Mode::Monotonicity
+    )
+    .is_empty());
+}
+
+#[test]
+fn integer_refinement_refutes_products_with_monotonic_planes() {
+    let text = include_str!("../../../tests/fixtures/integer_monotonic_products.smt2");
+    let (answer, model) = check(text, RealSyntaxLogic::QfNia, control());
+    assert_eq!(answer, ScriptAnswer::Unsat);
+    assert!(model.is_none());
+}
+
+#[test]
+fn integer_planes_leave_oversized_focused_coefficients_unclaimed() {
+    let (original, abstraction, reachable, narrow) = narrow_domains(
+        "(declare-const x Int)(declare-const y Int)(assert (= x 64))(assert (= (* x y) 1))",
+    );
+    let p = products(&original);
+    let model = point(
+        &original,
+        &abstraction,
+        &[("x", 64.into()), ("y", 64.into())],
+        &[(p[0], 1.into())],
+    );
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 10,
+    };
+    let mut allowance = PAIRS;
+    let generated = guided(
+        &original,
+        &abstraction,
+        &reachable,
+        Guidance {
+            factors: &narrow,
+            order: true,
+            magnitude: None,
+        },
+        &model,
+        &mut allowance,
+        &mut meter,
+    )
+    .unwrap();
+    assert!(generated.is_empty());
+}
+
+#[test]
+fn integer_planes_keep_nary_products_out_of_the_focused_batch() {
+    let (original, abstraction, reachable, narrow) = narrow_domains(
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (= x 1))(assert (= (* x y z) 2))",
+    );
+    let p = products(&original);
+    let model = point(
+        &original,
+        &abstraction,
+        &[("x", 1.into()), ("y", 1.into()), ("z", 1.into())],
+        &[(p[0], 2.into())],
+    );
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    let mut allowance = PAIRS;
+    let generated = guided(
+        &original,
+        &abstraction,
+        &reachable,
+        Guidance {
+            factors: &narrow,
+            order: true,
+            magnitude: None,
+        },
+        &model,
+        &mut allowance,
+        &mut meter,
+    )
+    .unwrap();
+    assert!(generated.is_empty());
+}
+
+fn narrow_domains(body: &str) -> (Originals, Abstraction, Vec<bool>, Vec<bool>) {
+    let (original, abstraction, reachable) = capture(body);
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    let narrow = bounds::narrow(&original, &mut meter).unwrap();
+    (original, abstraction, reachable, narrow)
+}
+
+#[test]
+fn integer_factor_domains_use_only_unconditional_integer_intervals() {
+    for (constraints, expected) in [
+        ("(assert (and (<= x 2) (>= x (- 2))))", true),
+        ("(assert (and (> x (- 3)) (< x 3)))", true),
+        ("(assert (and (not (<= x (- 3))) (not (>= x 3))))", true),
+        ("(assert (and (not (< x (- 2))) (not (> x 2))))", true),
+        ("(assert (and (>= 2 x) (<= (- 2) x)))", true),
+        ("(assert (= x 17))", true),
+        ("(assert (and (>= x (- 2)) (<= x 3)))", false),
+        ("(assert (<= x 2))", false),
+        ("(assert (>= x (- 2)))", false),
+        ("(assert (or (and (>= x (- 2)) (<= x 2)) true))", false),
+        ("(assert (=> false (and (>= x (- 2)) (<= x 2))))", false),
+        ("(assert (not (= x 0)))", false),
+        ("(assert (and (>= x 2) (<= x 1)))", false),
+        ("(assert (= x y))", false),
+        ("(assert (<= 0 1))", false),
+        ("(assert (<= (- 2) x 2))", false),
+    ] {
+        let text = format!(
+            "(declare-const x Int)(declare-const y Int){constraints}(assert (= (* x y) 7))"
+        );
+        let (original, _, _, narrow) = narrow_domains(&text);
+        for (id, node) in original.nodes.iter().enumerate() {
+            if let K::Variable(symbol) = node.kind {
+                if original.symbols[symbol as usize].name == "x" {
+                    assert_eq!(narrow[id], expected, "{constraints}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn integer_factor_domains_preserve_unit_affine_wrappers() {
+    for (term, expected) in [
+        ("x", true),
+        ("(- x)", true),
+        ("(+ 7 x)", true),
+        ("(- 7 x)", true),
+        ("(- x 7)", true),
+        ("(- x)", true),
+        ("(* (- 1) x)", true),
+        ("(* x 1)", true),
+        ("(* x 2)", false),
+        ("(+ x x)", false),
+        ("(+ x y)", false),
+        ("(* x x)", false),
+        ("7", false),
+    ] {
+        let text = format!("(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (and (>= x (- 2)) (<= x 2)))(assert (= (* {term} z) 7))");
+        let (original, _, _, narrow) = narrow_domains(&text);
+        let comparison = &original.nodes[original.roots.last().unwrap().node as usize];
+        let product = &original.nodes[comparison.args[0] as usize];
+        assert_eq!(narrow[product.args[0] as usize], expected, "{term}");
+    }
+}
+
+#[test]
+fn integer_factor_domains_are_bounded_and_do_not_consume_the_parent() {
+    let (original, _, _) = capture(
+        "(declare-const x Int)(assert (and (>= x 1024) (<= x 1025)))(assert (= (* x x) 7))",
+    );
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: 0,
+        bits: 4096,
+    };
+    assert!(bounds::narrow(&original, &mut meter).is_err());
+    assert!(control.poll().is_ok());
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4,
+    };
+    assert!(bounds::narrow(&original, &mut meter)
+        .unwrap()
+        .iter()
+        .all(|narrow| !narrow));
+}
+
+#[test]
+fn integer_planes_focus_narrow_factors_before_other_products() {
+    let text = "(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (and (>= x (- 1)) (<= x 1)))(assert (> (* y z) (* x y)))";
+    let (original, abstraction, reachable, narrow) = narrow_domains(text);
+    let p = products(&original);
+    let model = point(
+        &original,
+        &abstraction,
+        &[("x", 1.into()), ("y", 2.into()), ("z", 3.into())],
+        &[(p[0], 5.into()), (p[1], 3.into())],
+    );
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    let mut allowance = PAIRS;
+    let generated = guided(
+        &original,
+        &abstraction,
+        &reachable,
+        Guidance {
+            factors: &narrow,
+            order: true,
+            magnitude: None,
+        },
+        &model,
+        &mut allowance,
+        &mut meter,
+    )
+    .unwrap();
+    assert_eq!(generated.len(), 2);
+    assert!(generated.iter().all(
+        |(_, claim)| claim.node == p[1] && matches!(claim.schema, Schema::ProductPlane { .. })
+    ));
+    let anchors: Vec<_> = generated
+        .iter()
+        .map(|(_, claim)| match &claim.schema {
+            Schema::ProductPlane { lower, a, b } => (*lower, a.clone(), b.clone()),
+            _ => unreachable!(),
+        })
+        .collect();
+    assert_eq!(
+        anchors,
+        vec![(true, 1.into(), 2.into()), (false, 1.into(), 2.into())]
+    );
+
+    let fractional = point(
+        &original,
+        &abstraction,
+        &[
+            ("x", Rational::from((1, 2))),
+            ("y", 2.into()),
+            ("z", 3.into()),
+        ],
+        &[(p[0], 5.into()), (p[1], 3.into())],
+    );
+    let generated = guided(
+        &original,
+        &abstraction,
+        &reachable,
+        Guidance {
+            factors: &narrow,
+            order: true,
+            magnitude: None,
+        },
+        &fractional,
+        &mut allowance,
+        &mut meter,
+    )
+    .unwrap();
+    assert_eq!(generated[0].1.node, p[0]);
+}
+
+#[test]
+fn integer_planes_focus_a_right_hand_factor_through_an_affine_wrapper() {
+    let (original, abstraction, reachable, narrow) = narrow_domains("(declare-const x Int)(declare-const y Int)(assert (and (>= x (- 1)) (<= x 1)))(assert (= (* y (+ x 7)) 17))");
+    let p = products(&original);
+    let model = point(
+        &original,
+        &abstraction,
+        &[("x", 1.into()), ("y", 2.into())],
+        &[(p[0], 17.into())],
+    );
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    let mut allowance = PAIRS;
+    let generated = guided(
+        &original,
+        &abstraction,
+        &reachable,
+        Guidance {
+            factors: &narrow,
+            order: true,
+            magnitude: None,
+        },
+        &model,
+        &mut allowance,
+        &mut meter,
+    )
+    .unwrap();
+    assert_eq!(generated.len(), 2);
+    assert!(generated.iter().all(|(_, claim)| matches!(&claim.schema,
+        Schema::ProductPlane { a, b, .. } if a == &2 && b == &8)));
+}
+
+fn control() -> Rc<CheckControl> {
+    Rc::new(CheckControl::new(&CheckLimits::default()))
+}
+
+fn script(body: &str) -> String {
+    format!("(set-logic QF_NIA){body}(check-sat)")
+}
+
+fn capture(body: &str) -> (Originals, Abstraction, Vec<bool>) {
+    let control = control();
+    let original = super::super::super::nonlinear_bounded::read_originals(
+        &script(body),
+        RealSyntaxLogic::QfNia,
+        &control,
+    )
+    .unwrap();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    let reachable = polynomial(&original, &mut meter).unwrap();
+    let abstraction = abstraction(&original, true, &mut meter, None).unwrap();
+    (original, abstraction, reachable)
+}
+
+fn point(
+    original: &Originals,
+    abstraction: &Abstraction,
+    variables: &[(&str, Rational)],
+    products: &[(u32, Rational)],
+) -> RealModel {
+    let mut assigned = BTreeMap::new();
+    for (id, symbol) in original.symbols.iter().enumerate() {
+        let value = variables
+            .iter()
+            .find(|(name, _)| *name == symbol.name)
+            .unwrap()
+            .1
+            .clone();
+        assigned.insert(format!("v{id}"), value);
+    }
+    for (id, value) in products {
+        assigned.insert(abstraction.names[*id as usize].clone(), value.clone());
+    }
+    let symbols: Vec<_> = assigned
+        .keys()
+        .map(|name| RealSymbol {
+            name: name.clone(),
+            result_sort: RealSort::Real,
+            argument_sorts: Box::new([]),
+        })
+        .collect();
+    let values: Vec<_> = assigned
+        .values()
+        .map(|value| {
+            RealEvalValue::Real(RealRational::from_parts(
+                value.numer().clone(),
+                value.denom().clone(),
+            ))
+        })
+        .collect();
+    RealModel {
+        symbol_values: (0..symbols.len()).map(|id| Some(id as u32)).collect(),
+        interpretations: vec![None; symbols.len()].into(),
+        symbols: symbols.into(),
+        values: values.into(),
+        exceptional: Box::new([]),
+    }
+}
+
+fn products(original: &Originals) -> Vec<u32> {
+    original
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(id, node)| (node.kind == K::Mul).then_some(id as u32))
+        .collect()
+}
+
+#[test]
+fn integer_refinement_publishes_checked_sign_zero_plane_and_order_refutations() {
+    for body in [
+        "(declare-const x Int)(declare-const y Int)(assert (> x 0))(assert (> y 0))(assert (<= (* x y) 0))",
+        "(declare-const x Int)(declare-const y Int)(assert (= x 0))(assert (= (* x y) 1))",
+        "(declare-const x Int)(declare-const y Int)(assert (= x 2))(assert (= y 3))(assert (= (* x y) 7))",
+        "(declare-const a Int)(declare-const b Int)(declare-const c Int)(assert (> a 0))(assert (< b c))(assert (> (* a b) (* c a)))",
+        "(declare-const a Int)(declare-const b Int)(declare-const c Int)(assert (< a 0))(assert (< b c))(assert (< (* b a) (* a c)))",
+    ] {
+        let (answer, model) = check(&script(body), RealSyntaxLogic::QfNia, control());
+        assert_eq!(answer, ScriptAnswer::Unsat, "{body}");
+        assert!(model.is_none());
+    }
+}
+
+#[test]
+fn integer_refinement_uses_integer_points_for_shared_products() {
+    let text = include_str!("../../../tests/fixtures/integer_shared_products.smt2");
+    let (answer, model) = check(text, RealSyntaxLogic::QfNia, control());
+    assert_eq!(answer, ScriptAnswer::Unsat);
+    assert!(model.is_none());
+}
+
+#[test]
+fn integer_refinement_publishes_only_exact_integral_models() {
+    let text = script("(declare-const x Int)(declare-const y Int)(assert (= x 2))(assert (= y 3))(assert (= (* x y) 6))");
+    let (answer, model) = check(&text, RealSyntaxLogic::QfNia, control());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let model = model.unwrap();
+    assert!(model
+        .values
+        .iter()
+        .all(|value| matches!(value, RealEvalValue::Int(_))));
+    let (original, abstraction, _) =
+        capture("(declare-const x Int)(declare-const y Int)(assert (= (* x y) 1))");
+    let id = products(&original)[0];
+    let fractional = point(
+        &original,
+        &abstraction,
+        &[("x", Rational::from((1, 2))), ("y", 2.into())],
+        &[(id, 1.into())],
+    );
+    assert!(integer_candidate(&original, &fractional).is_none());
+}
+
+#[test]
+fn integer_refinement_work_exhaustion_leaves_the_parent_available() {
+    let parent = control();
+    let text = script("(declare-const x Int)(assert (= (* x x) 2))");
+    let (answer, model) =
+        check_with_limits(&text, RealSyntaxLogic::QfNia, parent.clone(), 0, PAIRS);
+    assert!(matches!(answer, ScriptAnswer::Unknown(_)));
+    assert!(model.is_none());
+    assert!(parent.poll().is_ok());
+    let (answer, _) = check_with_limits(&text, RealSyntaxLogic::QfNia, parent.clone(), 32, PAIRS);
+    assert!(matches!(answer, ScriptAnswer::Unknown(_)));
+    assert!(parent.poll().is_ok());
+}
+
+#[test]
+fn integer_refinement_declines_nonpolynomial_and_noninteger_inputs() {
+    for term in ["(div x y)", "(mod x y)", "(abs x)"] {
+        let text = script(&format!(
+            "(declare-const x Int)(declare-const y Int)(assert (= {term} 1))"
+        ));
+        let (answer, model) = check(&text, RealSyntaxLogic::QfNia, control());
+        assert!(matches!(answer, ScriptAnswer::Unknown(_)), "{term}");
+        assert!(model.is_none());
+    }
+    let (answer, _) = check(
+        "(set-logic QF_NRA)(assert false)",
+        RealSyntaxLogic::QfNra,
+        control(),
+    );
+    assert!(matches!(answer, ScriptAnswer::Unknown(_)));
+}
+
+#[test]
+fn integer_planes_round_fractional_negative_anchors_and_check_coefficients() {
+    let names = vec!["x".into(), "y".into(), "t".into()];
+    let generated = refinement::integer_planes(
+        &names,
+        2,
+        [0, 1],
+        [&Rational::from((-3, 2)), &Rational::from((5, 2))],
+        128,
+    );
+    assert_eq!(generated.len(), 8);
+    let mut anchors = Vec::new();
+    for (_, claim) in generated {
+        let Schema::ProductPlane { a, b, .. } = claim.schema else {
+            panic!("plane required")
+        };
+        assert_eq!(a.denom(), &1);
+        assert_eq!(b.denom(), &1);
+        anchors.push((a, b));
+    }
+    anchors.sort();
+    anchors.dedup();
+    assert_eq!(
+        anchors,
+        vec![
+            ((-2).into(), 2.into()),
+            ((-2).into(), 3.into()),
+            ((-1).into(), 2.into()),
+            ((-1).into(), 3.into())
+        ]
+    );
+    assert_eq!(
+        refinement::integer_planes(&names, 2, [0, 1], [&2.into(), &3.into()], 128).len(),
+        2
+    );
+    assert!(refinement::integer_planes(&names, 2, [0, 1], [&64.into(), &64.into()], 10).is_empty());
+}
+
+#[test]
+fn integer_order_uses_shared_identity_and_obeys_the_pair_allowance() {
+    let (original, abstraction, reachable) = capture("(declare-const a Int)(declare-const b Int)(declare-const c Int)(assert (> (* a b) (* c a)))");
+    let p = products(&original);
+    let model = point(
+        &original,
+        &abstraction,
+        &[("a", 2.into()), ("b", 0.into()), ("c", 1.into())],
+        &[(p[0], 3.into()), (p[1], 1.into())],
+    );
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    let mut allowance = 1;
+    let generated = guided(
+        &original,
+        &abstraction,
+        &reachable,
+        Guidance {
+            factors: &[],
+            order: true,
+            magnitude: None,
+        },
+        &model,
+        &mut allowance,
+        &mut meter,
+    )
+    .unwrap();
+    assert_eq!(allowance, 0);
+    let orders: Vec<_> = generated
+        .iter()
+        .filter_map(|(_, claim)| match claim.schema {
+            Schema::ProductOrder {
+                other,
+                shared_left,
+                shared_right,
+                positive,
+            } => Some((claim.node, other, shared_left, shared_right, positive)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(orders, vec![(p[0], p[1], 0, 1, true)]);
+    let mut allowance = 0;
+    let generated = guided(
+        &original,
+        &abstraction,
+        &reachable,
+        Guidance {
+            factors: &[],
+            order: true,
+            magnitude: None,
+        },
+        &model,
+        &mut allowance,
+        &mut meter,
+    )
+    .unwrap();
+    assert!(generated
+        .iter()
+        .all(|(_, claim)| !matches!(claim.schema, Schema::ProductOrder { .. })));
+    assert!(generated
+        .iter()
+        .any(|(_, claim)| matches!(claim.schema, Schema::ProductPlane { .. })));
+}
+
+#[test]
+fn integer_order_does_not_share_equal_values_or_zero_factors() {
+    for (body, variables) in [
+        ("(declare-const a Int)(declare-const b Int)(declare-const c Int)(declare-const d Int)(assert (> (* a b) (* d c)))", vec![("a", 1.into()), ("b", 0.into()), ("c", 1.into()), ("d", 1.into())]),
+        ("(declare-const a Int)(declare-const b Int)(declare-const c Int)(assert (> (* a b) (* c a)))", vec![("a", 0.into()), ("b", 0.into()), ("c", 1.into())]),
+    ] {
+        let (original, abstraction, reachable) = capture(body);
+        let p = products(&original);
+        let model = point(&original, &abstraction, &variables, &[(p[0], 3.into()), (p[1], 1.into())]);
+        let control = control();
+        let mut meter = Meter { control: &control, used: 0, bound: usize::MAX, bits: 4096 };
+        let mut allowance = PAIRS;
+        let generated = guided(&original, &abstraction, &reachable, Guidance { factors: &[], order: true, magnitude: None }, &model, &mut allowance, &mut meter).unwrap();
+        assert!(generated.iter().all(|(_, claim)| !matches!(claim.schema, Schema::ProductOrder { .. })));
+    }
+}
+
+#[test]
+fn integer_refinement_keeps_claims_aligned_while_deduplicating_lemmas() {
+    let claim = Claim {
+        node: 7,
+        schema: Schema::ProductZero,
+    };
+    let mut lemmas = Vec::new();
+    let mut claims = Vec::new();
+    let mut seen = HashSet::new();
+    assert!(append(
+        vec![
+            ("true".into(), claim.clone()),
+            ("true".into(), claim.clone())
+        ],
+        &mut lemmas,
+        &mut claims,
+        &mut seen
+    ));
+    assert_eq!(lemmas, vec!["true"]);
+    assert_eq!(claims, vec![claim.clone()]);
+    assert!(!append(
+        vec![("true".into(), claim)],
+        &mut lemmas,
+        &mut claims,
+        &mut seen
+    ));
+}
+
+#[test]
+fn integer_refinement_refutes_narrow_products_after_the_general_attempt() {
+    let text = include_str!("../../../tests/fixtures/integer_narrow_products.smt2");
+    let (answer, model) = check(text, RealSyntaxLogic::QfNia, control());
+    assert_eq!(answer, ScriptAnswer::Unsat);
+    assert!(model.is_none());
+}
+
+#[test]
+fn integer_planes_can_defer_order_proposals_to_the_following_attempt() {
+    let (original, abstraction, reachable, narrow) = narrow_domains(
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (and (>= x (- 1)) (<= x 1)))(assert (> (* y z) (* x y)))",
+    );
+    let p = products(&original);
+    let model = point(
+        &original,
+        &abstraction,
+        &[("x", 1.into()), ("y", 2.into()), ("z", 3.into())],
+        &[(p[0], 5.into()), (p[1], 6.into())],
+    );
+    let control = control();
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    for order in [false, true] {
+        let mut allowance = PAIRS;
+        let generated = guided(
+            &original,
+            &abstraction,
+            &reachable,
+            Guidance {
+                factors: &narrow,
+                order,
+                magnitude: None,
+            },
+            &model,
+            &mut allowance,
+            &mut meter,
+        )
+        .unwrap();
+        assert_eq!(generated.len(), if order { 4 } else { 2 });
+        assert_eq!(
+            generated
+                .iter()
+                .filter(|(_, claim)| matches!(claim.schema, Schema::ProductOrder { .. }))
+                .count(),
+            if order { 2 } else { 0 }
+        );
+    }
+}
+
+#[test]
+fn integer_model_linearization_patches_an_integral_abstraction_point() {
+    let text = script("(declare-const x Int)(declare-const y Int)(assert (> x 0))(assert (> y 0))(assert (= (* x y) 37))");
+    let (answer, model) = check_with_strategy(
+        &text,
+        RealSyntaxLogic::QfNia,
+        control(),
+        Limits::corpus().work,
+        PAIRS,
+        Strategy::Models,
+    );
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let original = super::super::tests::originals_of(&text, RealSyntaxLogic::QfNia, &control());
+    let roots = RealRoots {
+        assertions: original.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    assert!(satisfies(
+        &original,
+        &roots,
+        &model.unwrap(),
+        &Limits::corpus(),
+        &control()
+    ));
+}
+
+#[test]
+fn integer_model_linearization_refines_repeated_factors_to_an_exact_model() {
+    let text = script("(declare-const x Int)(assert (> x 0))(assert (= (* x x) 4))");
+    let (answer, model) = check_with_strategy(
+        &text,
+        RealSyntaxLogic::QfNia,
+        control(),
+        Limits::corpus().work,
+        PAIRS,
+        Strategy::Models,
+    );
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert_eq!(
+        model.unwrap().values.as_ref(),
+        &[RealEvalValue::Int(2.into())]
+    );
+}
+
+#[test]
+fn integer_model_linearization_rechecks_refutations_through_existing_receipts() {
+    let text =
+        script("(declare-const x Int)(declare-const y Int)(assert (= x 0))(assert (= (* x y) 1))");
+    let (answer, model) = check_with_strategy(
+        &text,
+        RealSyntaxLogic::QfNia,
+        control(),
+        Limits::corpus().work,
+        PAIRS,
+        Strategy::Models,
+    );
+    assert_eq!(answer, ScriptAnswer::Unsat);
+    assert!(model.is_none());
+}
+
+#[test]
+fn integer_model_linearization_accepts_exact_nary_products_without_binary_lemmas() {
+    let text = script("(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (= x 2))(assert (= y 3))(assert (= z 5))(assert (= (* x y z) 30))");
+    let (answer, model) = check(&text, RealSyntaxLogic::QfNia, control());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert!(model.is_some());
+}
+
+#[test]
+fn integer_model_linearization_stops_without_new_admitted_guidance() {
+    let text = script("(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (= x 1))(assert (= y 1))(assert (= z 1))(assert (= (* x y z) 2))");
+    let (answer, model) = check_with_strategy(
+        &text,
+        RealSyntaxLogic::QfNia,
+        control(),
+        Limits::corpus().work,
+        PAIRS,
+        Strategy::Models,
+    );
+    assert!(matches!(answer, ScriptAnswer::Unknown(_)));
+    assert!(model.is_none());
+}
+
+#[test]
+fn integer_model_linearization_exhaustion_leaves_the_parent_available() {
+    let parent = control();
+    let text = script("(declare-const x Int)(assert (= (* x x) 2))");
+    let (answer, model) = check_with_strategy(
+        &text,
+        RealSyntaxLogic::QfNia,
+        parent.clone(),
+        0,
+        PAIRS,
+        Strategy::Models,
+    );
+    assert!(matches!(answer, ScriptAnswer::Unknown(_)));
+    assert!(model.is_none());
+    assert!(parent.poll().is_ok());
+}

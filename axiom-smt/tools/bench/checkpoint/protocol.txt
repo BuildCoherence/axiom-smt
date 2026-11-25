@@ -1,0 +1,218 @@
+QF_UF complete-checkpoint selection and measurement protocol (frozen before candidate timing)
+
+Claim and boundary
+==================
+This packet fixes a reproducible checkpoint workload and a finite reference-only
+job. It contains no new solve result and sets no numerical candidate exit. The
+audited M08 panel is diagnostic: Axiom 4/41 solved, eight errors and 29 timeouts;
+cvc5 39/41, Z3 41/41. Four M08 originals hit DepthExceeded and sometimes emit
+a later status after the error. Those are unsupported/error evidence, never SAT.
+The 41 cases were chosen with 23 published-hard picks and 18 path-hash picks
+from 1,104 competition-result identities. They cannot ground a full-QF_UF
+coverage or speed target. M08 artifacts remain byte-stable in ../evidence/.
+
+selection.json is the exact workload and reference request packet. Run
+  python3 selection.py verify
+to rehash all source files, rebuild the selection from the full archive, and
+re-extract/rehash each selected original in memory. Run
+  python3 selection.py materialize --output-dir ${AXIOM_SMT_STATE}/jobs/qf-uf-checkpoint-reference-v1/payloads
+only when preparing the reference job; the output directory must be absent or
+empty. The job must check every materialized size and SHA-256 again before
+launch. Archive members are never extracted through tar path expansion.
+The JSON also pins selection.py, score.py, run.py and exec_solver.py by
+SHA-256. score.py is the fixed PAR-2/coverage calculation; .6.12 supplies
+reference-supported expected statuses to it after auditing raw outputs.
+
+Population and selection
+========================
+Source: pinned SMT-LIB 2025 non-incremental/QF_UF.tar.zst and 2026 benchmark
+metadata. The archive and metadata contain the same 7,503 identities, 23
+terminal families, 3,142 SAT and 4,361 UNSAT source labels. Source :status is
+metadata, never an answer. The 2026 result file has cvc5/Z3 pairs for 1,104
+identities; it is used only to label pre-existing difficulty, never to count
+checkpoint solves. Those results used competition-scrambled inputs; every
+checkpoint request uses exact, hashed 2025 original bytes.
+
+The independent 64-case sample excludes all 41 M08 identities and 13 earlier
+development identities (54 total). Selection uses SHA-256 of fixed seed plus
+canonical path as a deterministic tie-break. It takes one per terminal family,
+one per SAT/UNSAT x global byte-size quartile, two per each of four published
+difficulty labels (<1 s, 1-10 s, >=10 s, unmeasured), then cycles families to 64.
+The published labels require both statuses to match the source; disagreement
+is "disputed", never a fast/easy success. The selected independent sample spans
+all 23 families, 33 SAT/31 UNSAT, and size quartiles 32/10/7/15. Difficulty
+labels are 57 unmeasured, 3 <1 s, 2 at 1-10 s, 2 >=10 s. Small rare-family
+members are overrepresented: this is a stratified checkpoint, not a random
+estimate of all 7,503 or an official SMT-COMP selection.
+
+Four separate depth-limit sentinels are appended, making 68 scheduled cases:
+NEQ015_size4, NEQ015_size6, NEQ027_size10, SEQ004_size7. They retain their
+M08 original hashes, family/status/size labels and prior failure annotation.
+They are not silently removed from any 68-case denominator if Axiom still
+rejects them. Report the independent 64, sentinels four, and combined 68
+separately. Selection excludes development examples only from the independent
+sample, not from unsupported-case accounting. Any other unsupported or
+source-mismatch case discovered later remains in its original selected cohort
+and counts as unsolved until independently adjudicated.
+
+References and resource envelope
+================================
+selection.json contains all 272 literal reference requests: 68 identities x
+cvc5 and Z3 x two repetitions, including run ID, source hash, full argv/env,
+working directory, output directory and limits. Pass 1 uses ascending case
+order with alternating solver order; pass 2 reverses case order and each pair.
+No Axiom request is in this job. Comparator binaries, launchers, options,
+versions, and dependencies are inherited with exact hashes from M08. cvc5 is
+the direct 1.3.5.dev+smtcomp2026@6f2bc5606 binary with its pinned flags;
+Z3 is 4.17.0 through the pinned bash wrapper, including its file-to-stdin
+cost. No preprocessor or solver output filtering may be added. stdin is EOF.
+M08 pins the existing run.py + exec_solver.py adapter and m06_execute_one.py
+outer supervisor; a changed hash requires a new reviewed request packet
+before any run. selection.py verify checks source identities, while the
+consumer's preflight must rehash every executable, launcher, adapter, shim
+and input and validate all 272 request objects against run.validate_request.
+
+Run requests strictly sequentially through the existing BenchExec runexec
+adapter and owned-cgroup supervisor. Each has 20 s wall, 80 s CPU,
+30,000,000,000 B memory, four distinct physical CPU IDs [0,1,2,3], 30 s
+outer deadline, and at most 2 s owned-scope cleanup. The two-pass batch has
+7,200 s monotonic budget including launch and cleanup; do not start a request
+with <35 s remaining. No warmup or retry. Preflight records host topology,
+actual effective affinity, delegated controllers, parent CPU/memory limits,
+systemd scope, versions and shared-host load. Sample owned descendant/thread
+affinities and verify all scope cleanup. M08 had no delegated cpuset, so
+affinity plus cgroup CPU/memory evidence is a matched four-core proxy, not a
+proof of hard host-wide isolation. If four distinct physical cores, 30 GB
+allowance, whole-process accounting or descendant confinement cannot be
+shown, the comparison is invalid and stops; do not silently downgrade limits.
+
+Append/fsync a reserved ledger entry before each launch. A reserved identity
+is spent even if interrupted. Stop on missing/contradictory runexec accounting,
+invalid tool-output header, scope escape, leftover pids, invalid affinity,
+allocation failure, supervisor failure or exhausted batch budget. Continue
+after a cleanly accounted solver status/error/unknown/timeout/memout/crash.
+At stop, partition exactly 272 IDs into finished, reserved-unfinished, and
+unstarted; retain every raw request, runner stdout/stderr, tool output,
+parsed result, cgroup observation and batch ledger. A failed batch never
+permits an implicit extension or retry. The consumer may launch only the
+unstarted suffix under a separately frozen finite continuation after it
+audits the existing ledger and original allocation; spent IDs stay spent.
+score.py calls absent parsed rows "missing_results"; only the fsynced
+reservation ledger may classify them as reserved-unfinished or unstarted.
+Numerical exits require complete, valid reference evidence or explicit
+independent adjudication of gaps. Neither historical M07/M08 timing nor
+2026 scrambled-input timing can fill an unstarted original-byte request.
+
+Validation and score
+====================
+Parse one status token from zero-exit output as SAT, UNSAT or UNKNOWN.
+Protocol error, mixed error-plus-status, nonzero exit, malformed output,
+timeout, memout and crash remain separate execution and logical categories.
+UNKNOWN and every nonsolved category count against scheduled coverage.
+For each exact original, inspect its single :status, pinned metadata row,
+all four reference raw outputs and every accounting record. The operational
+expected status is reference-supported only if original label and metadata
+agree and each of cvc5 and Z3 gives at least one valid SAT/UNSAT answer
+matching that label, with no contrary valid answer in either repetition.
+This is independent-implementation agreement on checked original bytes,
+not a separately checked SAT witness or UNSAT certificate. A timeout in one
+repetition still counts as an unsolved attempt. A conflicting answer, source
+mismatch or solver without a valid answer leaves the case unresolved: rehash
+the original, audit its command/capture trace and raw transcripts, then
+require an independently checked original satisfying interpretation or a
+complete original proof before assigning a status. This packet pins no such
+external witness/proof producer. Until .6.12 scopes and validates a bounded
+adjudication path, unresolved cases block numerical exits and candidate
+timing; no source-only answer, majority vote or silent exclusion is allowed.
+
+Bead .6.11 must first deliver the public Rust client, pinned symbolic typed
+traces, and actual CLI-capture observation/equivalence checks. An expected
+trace or second parser alone cannot establish native/CLI query identity.
+Unrepresentable operations stay selected and visibly unsupported, including
+a defined-symbol assumption that the public literal-assumption API cannot
+represent. Bead .6.12 then audits full reference evidence and freezes
+numerical exits in its own retained evidence: validated solved count
+over 68 and over 64, total whole-process time, maximum whole-process
+peak memory and sum of per-run peak bytes, and allowed regression count/size.
+The sum is an aggregate cost metric, not simultaneous memory use.
+Fix the actual values before observing any
+candidate result. Predeclared computation: a case is solved only with a
+validated matching status; a 20 s timeout or any other nonsolved result costs
+40 s for the PAR-2-style total; finished solved cases cost measured wall
+seconds. Report raw wall, CPU and peak bytes separately, including failed
+attempts. For each reference and later candidate, report both repetitions
+and worst-repetition solved count, PAR-2 total and peak memory; no wins from
+solved-only sums. Report paired timings only for jointly valid cases, with
+the exact denominator. Two repetitions characterize run variation on these
+68 fixed inputs; they do not support a population confidence interval.
+
+Only after .6.11's equivalence evidence and .6.12's numeric freeze may the
+full checkpoint schedule exactly the same 68 originals for Axiom
+compiled-out proofs, proofs compiled in but disabled, and enabled proofs;
+both SMT-LIB CLI and the direct Rust API consumer from bead .6.11, two
+repetitions per configuration, with the same per-request resource envelope.
+Pin each release revision/features/binary hash, CLI flags, native consumer
+binary and public API construction trace before its first run. CLI uses
+--competition in all modes and --proofs only in enabled mode; the
+compiled-in-disabled binary uses ProofMode::Disabled. Native SessionConfig
+must select the same modes. .6.11's actual CLI capture hook must match live
+sorts/declarations, source-order assertions, expanded typed DAGs, scopes,
+ordered assumptions and query identity after mapping owned handles to
+stable trace indices. A failed conversion is unsupported, not a replacement
+input. CLI-to-CLI whole-process totals alone support competitive speed
+claims. Native numbers include construction, check, model/proof work and
+required output as separate interface evidence.
+
+The implemented SAT path is FiniteModel::from_candidate_controlled followed
+by validate_original_roots_controlled in Session::check_prepared: it checks
+every original assertion against the owned finite model before committing
+SAT. In disabled-proof UNSAT, OwnedTerminal::check_controlled checks the
+owned terminal and capture but is not a complete original proof. Enabled
+UNSAT requires OwnedTerminal::check_original_unsat (or a controlled
+equivalent) on a complete original proof, including original
+assertion/assumption origins, before commitment. At this freeze,
+Session::check_unsat_terminal still returns OriginalProofUnavailable in
+enabled mode; candidate timing for enabled proof remains gated by its
+delivery and verification. All modes must use the same captured query and
+limits; a feature-disabled binary must refuse enabled mode. A success
+bypassing the required internal validation is invalid. No model/proof
+export or independent external validator is included in this checkpoint.
+If later scoped, its exact binary, transformed query, result and cost must
+be frozen separately; it cannot replace internal checking.
+
+Record four cost categories: (1) input extraction/hash, release build and
+preflight setup; (2) whole solver process including launcher, startup, parse,
+construction, search, original model/proof work and in-process output;
+(3) any in-process artifact serialization separately when observable; and
+(4) post-process evidence audit, with external validation cost only if
+separately scoped. Category 2 is the competitive
+comparison and stays within 4 cores/30 GB. Record artifact bytes and
+retained raw output. The final five-track/eight-sole-first competition
+goal and the separate 16-core/128-GB Parallel ceiling remain distinct and
+unproven by this checkpoint.
+
+Decisions
+=========
+After .6.11 equivalence is delivered, valid complete reference evidence ->
+.6.12 fixes numerical exits before candidate timing; candidate work may then
+be measured only when its model/proof prerequisites are complete. Invalid
+allocation/accounting or incomplete reference ledger ->
+no numerical exit and no candidate timing; inspect preserved raw evidence,
+repair the observed defect and freeze any bounded continuation first.
+Reference disagreement or source mismatch -> independently adjudicate exact
+original bytes before correctness/threshold use; retain the case. A valid
+candidate miss -> checkpoint remains owed and measured failing cases direct
+bounded researched improvement. A valid pass on all fixed criteria -> close
+only the checkpoint obligation actually evidenced. No outcome here closes
+the parent five-track/eight-ranking objective.
+
+Primary methodological sources
+===============================
+SMT-COMP 2026 rules (preceding-year SMT-LIB inputs, families/selection,
+scrambling, ordinary four-core/~30 GB resources, 20-minute official
+single-query limit, model validation, and PAR-2 scoring):
+https://smt-comp.github.io/2026/rules.pdf
+BenchExec runexecutor source (whole-run CPU/wall/memory limits and cpuset
+behavior): https://github.com/sosy-lab/benchexec/blob/main/benchexec/runexecutor.py
+These justify the measurement boundary; this bounded 20-second protocol is
+not an official competition run or a solver-wide performance estimate.

@@ -1,0 +1,16 @@
+# seed 20261013
+# cvc5_version cvc5 1.3.5.dev+smtcomp2026@6f2bc5606 [git 6f2bc5606 on branch smtcomp2026]
+# cvc5_binary_sha256 4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8
+# z3_version Z3 version 4.17.0 - 64 bit
+# z3_binary_sha256 4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb
+# per_solver_seconds 60 wall_kill_seconds 120 memory_kb 16000000
+group	count	sat	unsat	kept_apart	seed
+distinct	1000	500	500	0	20261013
+array_ite	1000	500	500	0	20261013
+two_index_sorts	1000	500	500	0	20261013
+shared_index_sort	400	200	200	0	20261013
+singleton_sort	400	200	200	0	20261013
+deep_stores	400	200	200	0	20261013
+long_chains	400	200	200	0	20261013
+unused_aliases	400	200	200	0	20261013
+control	270	200	0	70	20261013

@@ -1,0 +1,8 @@
+(declare-sort U1 0)
+(declare-const b7 U1)
+(declare-const b9 U1)
+(declare-const p17 Bool)
+(declare-fun f21 (Bool) U1)
+(assert false)
+(assert (or (= (f21 p17) b7) (= (f21 p17) b7) (= (f21 p17) b9)))
+(check-sat)

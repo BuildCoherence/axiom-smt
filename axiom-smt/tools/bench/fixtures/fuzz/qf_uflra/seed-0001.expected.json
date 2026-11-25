@@ -1,0 +1,106 @@
+{
+  "schema": "axiom-fuzz-qf-uflra-fixture-v1",
+  "generator": {
+    "name": "qf_uflra",
+    "version": "1"
+  },
+  "seed": 1,
+  "index": 0,
+  "profile": "mixed",
+  "logic": "QF_UFLRA",
+  "expected": "sat",
+  "reference_identities": {
+    "cvc5": {
+      "binary_sha256": "4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8",
+      "config_sha256": "e06072081b785ee543806448c6263856c14ffcedd855b7ae14584af353171c57"
+    },
+    "z3": {
+      "binary_sha256": "4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb",
+      "config_sha256": "3c1227bbb0b4bf31eb8f085111ae56af62201affe8cc8792c4e916fdd279f4b4"
+    }
+  },
+  "base": {
+    "path": "seed-0001.smt2",
+    "sha256": "f1cabb285028520f260be85938827b426da1cbcc527baa203c078c9272a7da67",
+    "references": {
+      "cvc5": {
+        "binary_sha256": "4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8",
+        "config_sha256": "e06072081b785ee543806448c6263856c14ffcedd855b7ae14584af353171c57",
+        "status": "completed",
+        "logical": "sat"
+      },
+      "z3": {
+        "binary_sha256": "4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb",
+        "config_sha256": "3c1227bbb0b4bf31eb8f085111ae56af62201affe8cc8792c4e916fdd279f4b4",
+        "status": "completed",
+        "logical": "sat"
+      }
+    }
+  },
+  "metamorphs": [
+    {
+      "name": "bijective-symbol-renaming",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "The mapping is total, bijective, sort-preserving, and applied to every declaration and use.",
+      "path": "seed-0001.symbol-renaming.smt2",
+      "sha256": "770a6e666441672d505ce4fd93fec961208eb766f51fe3655605aa64136b099f",
+      "references": {
+        "cvc5": { "status": "completed", "logical": "sat" },
+        "z3": { "status": "completed", "logical": "sat" }
+      }
+    },
+    {
+      "name": "assertion-permutation",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "Every assertion remains in the sole top-level stack frame and appears exactly once.",
+      "path": "seed-0001.assertion-permutation.smt2",
+      "sha256": "fbd0e6698b9d5be78dc3ba71b52226c25fbdc63d7c2204ab1d7a99d5195ceb63",
+      "references": {
+        "cvc5": { "status": "completed", "logical": "sat" },
+        "z3": { "status": "completed", "logical": "sat" }
+      }
+    },
+    {
+      "name": "comparison-dual",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "Both operands are Real terms and swapping them also replaces the comparison by its exact dual.",
+      "path": "seed-0001.metamorphic.smt2",
+      "sha256": "3a474ca7e71e941d51b659e5e7ee9550a777a79be772b13ebbed9173e235b56d",
+      "references": {
+        "cvc5": { "status": "completed", "logical": "sat" },
+        "z3": { "status": "completed", "logical": "sat" }
+      }
+    },
+    {
+      "name": "additive-zero-insertion",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "The target is a Real sum and the inserted term is the exact rational zero.",
+      "path": "seed-0001.additive-zero.smt2",
+      "sha256": "7ac4aa495fa4c378e96fddce330b4f80d37c792b1463e7f538a69620fb8887f6",
+      "references": {
+        "cvc5": { "status": "completed", "logical": "sat" },
+        "z3": { "status": "completed", "logical": "sat" }
+      }
+    },
+    {
+      "name": "exact-rational-respelling",
+      "version": "1",
+      "relation": "same-status",
+      "side_condition": "A positive integer multiplies the numerator and positive denominator of one exact rational.",
+      "path": "seed-0001.rational-respelling.smt2",
+      "sha256": "10bc653d8a3c58f9a5ea72962add89736cc90251cd75732527a56739178faeed",
+      "references": {
+        "cvc5": { "status": "completed", "logical": "sat" },
+        "z3": { "status": "completed", "logical": "sat" }
+      }
+    }
+  ],
+  "axiom": {
+    "status": "not_run",
+    "reason": "unsupported_by_scope"
+  }
+}

@@ -1,0 +1,8 @@
+n36-single-u3-const.o0	(exists ((x U)) (p1 u0 u1))	true
+n36-single-u3-const.o1	(not (forall ((x U)) (p0 x)))	false
+n36-single-u3-const.o2	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false
+n36-single-u3-const.o3	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n36-single-u3-const.o4	(=> (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n36-single-u3-const.o5	(xor (exists ((x U)) (p0 x)) (forall ((x U)) (p0 x)))	false
+n36-single-u3-const.o6	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n36-single-u3-const.o7	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	true

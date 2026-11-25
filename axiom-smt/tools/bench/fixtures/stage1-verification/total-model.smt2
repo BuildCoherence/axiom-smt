@@ -1,0 +1,8 @@
+(set-logic QF_UF)
+(declare-const x Bool)
+(declare-const unused Bool)
+(declare-fun f (Bool) Bool)
+(assert x)
+(assert (= (f x) x))
+(check-sat)
+(exit)

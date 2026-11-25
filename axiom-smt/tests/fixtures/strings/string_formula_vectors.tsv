@@ -1,0 +1,1041 @@
+# schema string-formula-vectors v1
+# tool_sha256 57419cc5292f18e94173afbc5e7582da561c4eb6996a31261d461cf264f3db97
+# seed 20261014
+# constants x y String, n m Int, b Bool; two or three per formula, at least one string and one integer
+# words length<=3 over 0x30 0x31 0x41; ints -3..7; from_code also 0x2ffff and -1; membership languages materialised over {0x30,0x31,0x41,0x2ffff}^<=3
+# assertions 2..4 per formula, mixing the word functions, membership, integer arithmetic and comparison, and the Boolean core
+# cvc5_version cvc5 1.3.5.dev+smtcomp2026@6f2bc5606 [git 6f2bc5606 on branch smtcomp2026]
+# cvc5_bin_sha256 4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8
+# cvc5_flags -L smt2.6 --incremental --no-type-checking --no-interactive --use-portfolio
+# z3_version 4.17.0 - 64 bit
+# z3_bin_sha256 4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb
+# z3_flags (none)
+# rows 1024
+# models 512
+# nonmodels 512
+# kind is model or nonmodel; first_false is the position of the first false assertion, empty for model rows
+formula	model	kind	first_false	cvc5	z3
+((= (str.at y -1) "A0") (>= n 7))	y:[] n:-1 m:2	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (= (str.from_int 5) "5") (= x y))	x:[48,49,65] y:[65,48] n:0	nonmodel	0	ok	ok
+((= (str.indexof x "0A" 3) -2) (= (str.from_code 3) "") (= (- m) 3) (>= m -1))	x:[65,49] m:-2	nonmodel	0	ok	ok
+((= (str.++ x "1") "1") (= (str.to_int x) 0) (= (str.to_code x) 0) (= n (str.len x)))	x:[] y:[48] n:6	nonmodel	1	ok	ok
+((= (str.substr x 2 -1) "") (str.<= y x))	x:[48,65,48] y:[48,65] m:2	model		ok	ok
+((= (str.at x -1) "01") (and b (str.prefixof "" x)) (=> b (str.prefixof "" x)))	x:[] n:-3 b:true	nonmodel	0	ok	ok
+((= (str.indexof x "A" 0) 0) (str.contains x "A") (= (- n) -8))	x:[49,65] y:[48] n:7	nonmodel	0	ok	ok
+((str.prefixof x "A1A") (< n 1) (= n (str.len x)))	x:[65,65] n:6 m:7	nonmodel	0	ok	ok
+((<= n 3) (>= n 3) (=> b (str.prefixof "" y)))	y:[] n:-2 b:true	nonmodel	1	ok	ok
+((= (str.++ x "AA1") "0AAA1") (= (str.at x -1) "") (str.suffixof x "0") (= (* m 6) 5))	x:[48,65] y:[] m:1	nonmodel	2	ok	ok
+((= (str.++ y "0") "") (= (str.indexof y "AA" -1) -2))	y:[65] n:3	nonmodel	0	ok	ok
+((str.prefixof x "0A") (= (str.from_int 3) "A") (= (* m 3) 20))	x:[] y:[65] m:7	nonmodel	1	ok	ok
+((= y "AAA") (= (str.at y -1) "10"))	y:[65,65,65] n:6 m:-2	nonmodel	1	ok	ok
+((= (str.++ x "1A") "A1A") (str.suffixof x "0") (= (str.from_code -1) "") (str.in_re x (re.+ (str.to_re "A"))))	x:[65] n:2 m:0	nonmodel	1	ok	ok
+((str.suffixof x "1A0") (= (str.to_code x) -2) (= m (str.len x)) (= (str.replace_all x "1" "10") "A11"))	x:[48,49] y:[49] m:-1	nonmodel	0	ok	ok
+((= (str.from_code -1) "AA") (str.in_re x ((_ re.loop 1 3) (str.to_re "0"))) (= (+ m 1) 1) (= (* m 1) 0))	x:[49,48,48] y:[48] m:1	nonmodel	0	ok	ok
+((= (str.from_code 196607) "\u{2ffff}") (= (str.replace x "00" "0") "1") (= (str.replace_all x "00" "0") "0A"))	x:[49] y:[48,48] n:-3	nonmodel	2	ok	ok
+((= (str.substr x 4 0) "1A") (str.suffixof x "10"))	x:[65,65] n:0	nonmodel	0	ok	ok
+((= (str.indexof x "" 0) 1) (str.is_digit x))	x:[48] y:[48] m:4	nonmodel	0	ok	ok
+((= x "A") (= (- n -1) 1) (= (* n -1) 0) (not b))	x:[65,65,65] n:-1 b:false	nonmodel	0	ok	ok
+((= (str.++ "A" x) "A") (= (str.indexof x "A0" 1) -2) (str.is_digit x))	x:[] y:[65,49,49] n:1	nonmodel	1	ok	ok
+((str.prefixof x "1") (= (str.to_int x) 2) (str.<= y x) (= (str.replace_all x "A1" "") "1"))	x:[49] y:[65,49] m:-2	nonmodel	1	ok	ok
+((> n 4) (>= n 4))	x:[48,65,48] y:[48,48,49] n:2	nonmodel	0	ok	ok
+((= (- m) -5) (= (str.replace x "1" "1AA") "A") (= (str.replace_all x "1" "1AA") "A") (= (ite true "A" "A") "0"))	x:[65] y:[49] m:4	nonmodel	0	ok	ok
+((str.is_digit x) (< m 1) (= x y))	x:[48,49,48] y:[65,48] m:3	nonmodel	0	ok	ok
+((= (str.to_int x) 2) (= (+ n -2) -2))	x:[49] n:-1 m:0	nonmodel	0	ok	ok
+((str.is_digit x) (= (* m 3) -7))	x:[49] y:[65] m:-2	nonmodel	1	ok	ok
+((= x "AA") (str.is_digit x) (= (+ n 1) 1) (< n 1))	x:[49,49,65] n:-1	nonmodel	0	ok	ok
+((= (str.substr y -2 2) "") (= (- n) 4) (or b (str.prefixof "" y)))	y:[] n:-3 b:true	nonmodel	1	ok	ok
+((str.suffixof x "") (str.is_digit x) (=> b (str.prefixof "AA0" x)))	x:[65,65,48] m:5 b:false	nonmodel	0	ok	ok
+((= (str.++ "0" x) "10") (str.prefixof x "A") (or b (str.prefixof "01" x)))	x:[48,49] m:1 b:false	nonmodel	0	ok	ok
+((= (str.to_int x) 0) (< n -2) (= (str.replace_all x "0AA" "A") "0"))	x:[49] y:[48,65,65] n:4	nonmodel	0	ok	ok
+((= x "A0") (= (str.from_code 196607) "") (str.< x y) (= (str.replace_all x "0" "1A") "A1A"))	x:[65,48] y:[48] n:6	nonmodel	1	ok	ok
+((str.suffixof y "0") (= (str.to_int y) 0) (> n 6))	y:[49,65] n:7 m:-3	nonmodel	0	ok	ok
+((= (str.++ x "") "1") (= (str.++ "" x) "1") (str.is_digit x))	x:[49] m:-2	model		ok	ok
+((= (str.substr x 2 1) "A1A") (= (str.indexof x "A" 0) 0))	x:[] m:4 b:false	nonmodel	0	ok	ok
+((= (str.++ "10" y) "10A1") (str.contains y "1") (str.prefixof y "1") (= (ite true "A1" "AA") "0"))	y:[65,49] n:2 m:0	nonmodel	2	ok	ok
+((str.contains x "1A1") (<= n 2))	x:[48] y:[48,49] n:-2	nonmodel	0	ok	ok
+((= (str.substr x 2 4) "A1") (= (- n 5) -5))	x:[65] y:[49] n:1	nonmodel	0	ok	ok
+((> n 6) (>= (str.len x) 6))	x:[49,48,65] n:-3 m:7	nonmodel	0	ok	ok
+((= (str.at y 0) "110") (str.in_re y ((_ re.^ 3) (str.to_re "A"))))	y:[65,65] n:-2 m:0	nonmodel	0	ok	ok
+((= (str.substr y 4 3) "") (= (ite true "01" "1") "AA0"))	y:[48,49] n:2 m:-3	nonmodel	1	ok	ok
+((= (str.substr x 5 -1) "") (= (str.indexof x "1AA" -1) -2) (<= n -3) (>= (str.len x) -3))	x:[65,48,48] y:[49,65] n:3	nonmodel	1	ok	ok
+((str.prefixof x "A0") (= (str.from_code 0) ""))	x:[49,49,48] y:[65,65,49] n:1	nonmodel	0	ok	ok
+((= (str.++ "0" x) "0") (str.contains x "") (= (str.from_int 2) "") (= (- n 2) -4))	x:[65,65] n:-1	nonmodel	0	ok	ok
+((= (str.indexof x "A" 3) -2) (< m 4))	x:[] y:[] m:-1	nonmodel	0	ok	ok
+((= (str.to_int y) -2) (= (* n 3) 5))	y:[] n:2 m:-2	nonmodel	0	ok	ok
+((= (str.to_int y) 0) (= (str.from_int 0) "0"))	y:[] n:6 m:-3	nonmodel	0	ok	ok
+((str.suffixof y "1") (< (str.len y) 6))	y:[48,48] n:2 m:5	nonmodel	0	ok	ok
+((= (+ n 4) 2) (<= n 4))	x:[48] n:-1 m:-1	nonmodel	0	ok	ok
+((= (str.from_code 0) "\u{0}") (> n 6) (>= n 6) (= (str.replace x "A0" "00A") "11"))	x:[49,49] y:[65,48] n:3	nonmodel	1	ok	ok
+((= (str.to_code x) 0) (= (* n 7) -15))	x:[48,49] n:-2 m:5	nonmodel	0	ok	ok
+((= (str.to_int y) -2) (> n 7))	y:[] n:5 m:0	nonmodel	0	ok	ok
+((str.prefixof y "0") (= (str.to_int y) -2) (= (str.to_code y) -2) (>= n -2))	y:[] n:3	nonmodel	1	ok	ok
+((= (str.++ "" y) "101") (= y "A") (= (str.from_code 1) "\u{1}"))	y:[49,48,49] n:5 m:5	nonmodel	1	ok	ok
+((= x y) (str.< x y) (str.<= y x) (= (str.replace_all x "A" "") "110"))	x:[49,49,48] y:[65] m:6	nonmodel	0	ok	ok
+((= (str.++ x "A00") "A1A00") (= (str.from_int 0) "AA") (= (* m 5) 1))	x:[65,49] m:0	nonmodel	1	ok	ok
+((= (str.at x 1) "111") (distinct x y))	x:[49,48] y:[48,65] n:7	nonmodel	0	ok	ok
+((= (str.at y 0) "A00") (= (str.substr y 4 0) "") (= (* m -1) 3) (not b))	y:[48,48,48] m:-2 b:false	nonmodel	0	ok	ok
+((= (str.from_code 196607) "0A") (str.in_re x (re.comp (str.to_re "A"))) (>= (str.len x) 4))	x:[65,48] y:[49,65,49] m:-2	nonmodel	0	ok	ok
+((= (str.++ x "") "11") (= (str.at x 2) "") (str.is_digit x) (str.in_re x (str.to_re "1")))	x:[49,49] y:[49] n:7	nonmodel	2	ok	ok
+((str.suffixof y "A") (str.is_digit y))	y:[65] m:0	nonmodel	1	ok	ok
+((= (str.to_int y) 0) (= (str.from_code 2) "11") (< (str.len y) 0))	y:[48,65,48] n:5 m:3	nonmodel	0	ok	ok
+((= (str.++ "" x) "A") (str.< x y))	x:[48,65,48] y:[65,48] n:0	nonmodel	0	ok	ok
+((= (str.from_int 5) "5") (<= n 0))	x:[65] n:1 m:1	nonmodel	1	ok	ok
+((= (str.++ x "101") "") (= x "") (str.is_digit x) (str.in_re x (re.* (str.to_re "1"))))	x:[49,49] m:0 b:false	nonmodel	0	ok	ok
+((= (str.substr y -2 2) "") (= (+ n m) 8) (= (- n m) 2))	y:[49,48] n:6 m:3	nonmodel	1	ok	ok
+((str.contains x "") (str.<= y x) (= (str.replace x "0A1" "A1") "A10"))	x:[] y:[48,65,49] n:-3	nonmodel	1	ok	ok
+((= (str.substr x -2 0) "") (str.is_digit x) (= (* n 3) -7))	x:[49] y:[65,49] n:-2	nonmodel	2	ok	ok
+((= x "A") (str.prefixof x "A1") (<= m 5))	x:[] y:[48,48] m:-1	nonmodel	0	ok	ok
+((= (str.at x 2) "1") (= (str.indexof x "" 2) 0) (= (str.from_int 2) "11") (= (- n) 0))	x:[49] n:1 m:5	nonmodel	0	ok	ok
+((str.suffixof y "1A0") (= (str.from_int 7) "7") (< (str.len y) 7))	y:[65,48,65] n:-1 b:false	nonmodel	0	ok	ok
+((= y "010") (= (str.substr y 1 3) "") (= (str.to_int y) 9) (= (* n -1) -2))	y:[48,49,48] n:3 m:6	nonmodel	1	ok	ok
+((= (str.to_code y) 0) (= (ite b "" "AA1") ""))	y:[] n:2 b:true	nonmodel	0	ok	ok
+((= (str.from_int 5) "1") (str.in_re x re.allchar) (= (+ n m) -1) (= (- n m) 1))	x:[48,49] n:1 m:-1	nonmodel	0	ok	ok
+((= (str.++ "0AA" x) "0AA0A") (= (str.substr x 3 -2) "") (= (* n 2) 5) (= (+ n m) 5))	x:[48,65] n:3 m:1	nonmodel	2	ok	ok
+((str.contains y "") (str.prefixof y "") (str.is_digit y))	y:[] n:-3	nonmodel	2	ok	ok
+((str.prefixof x "A00") (= (* m 7) -8) (<= m 7) (= x y))	x:[] y:[49] m:-1	nonmodel	1	ok	ok
+((= (str.from_int -1) "") (= (str.from_code 2) "\u{2}") (< m 4))	x:[48,65,48] y:[65,49,65] m:-2	model		ok	ok
+((= (str.to_int y) 12) (= (+ n 3) 11) (= (ite b "11" "00A") "11"))	y:[49,49] n:7 b:true	nonmodel	0	ok	ok
+((= y "A") (= (str.to_int y) -2) (>= n -1) (= (ite true "" "1A") "AA"))	y:[] n:0 m:0	nonmodel	0	ok	ok
+((str.contains y "") (= (str.from_int 3) "3"))	y:[] n:6 m:-1	model		ok	ok
+((= (str.++ "00A" y) "0") (= n (str.len y)) (< (str.len y) -3))	y:[] n:2	nonmodel	0	ok	ok
+((= y "0") (= (- m) -5) (=> b (str.prefixof "" y)) (= (ite b "" "010") "AAA"))	y:[] m:4 b:true	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (= (str.to_code x) 0) (< m 3) (>= m 3))	x:[] y:[48,48,65] m:5	nonmodel	0	ok	ok
+((= (str.to_int x) 2) (= (+ n -1) -1) (str.< x y))	x:[48,49] y:[49,48,49] n:1	nonmodel	0	ok	ok
+((str.in_re y (re.range "A" "0")) (= (- n) -2) (= (ite b "00" "000") "1A"))	y:[48,48] n:3 b:true	nonmodel	0	ok	ok
+((< n 0) (>= n 0))	x:[48] n:-2	nonmodel	1	ok	ok
+((str.is_digit x) (= (+ m -3) -5))	x:[48,48] y:[49] m:-3	nonmodel	0	ok	ok
+((= (str.++ x "0A") "A1") (= (str.to_int x) 9) (str.in_re x (re.* (str.to_re "1"))) (= (- n 2) -4))	x:[48,49,48] n:-3 m:-3	nonmodel	0	ok	ok
+((str.is_digit x) (= (str.from_code 0) "\u{0}"))	x:[65,65,48] y:[48] n:-2	nonmodel	0	ok	ok
+((= (str.++ x "0A1") "") (str.in_re x re.all) (= n (str.len x)))	x:[49,65,49] n:-2 m:7	nonmodel	0	ok	ok
+((str.contains y "1") (<= m 5))	y:[49,48,49] m:6 b:true	nonmodel	1	ok	ok
+((= (str.++ "" x) "1") (= (* m -1) -8))	x:[49,48,48] y:[48] m:7	nonmodel	0	ok	ok
+((= (str.indexof y "" 0) -1) (str.contains y "") (= (str.to_code y) 0))	y:[48,65] m:6	nonmodel	0	ok	ok
+((str.contains x "01") (= (str.from_code -1) "11") (>= n 3) (str.<= y x))	x:[48,49] y:[] n:3	nonmodel	1	ok	ok
+((str.suffixof x "0A") (str.is_digit x) (= (str.to_int x) 2) (= (str.from_int 3) "3"))	x:[48,49] y:[49] n:7	nonmodel	0	ok	ok
+((= (str.at x 0) "1") (< n -3))	x:[49] y:[49] n:-3	nonmodel	1	ok	ok
+((= (str.++ "11" x) "11A") (str.suffixof x ""))	x:[65] m:5	nonmodel	1	ok	ok
+((= (str.++ "1" y) "1A") (= (str.to_int y) -2) (< n -3) (xor b (str.prefixof "A" y)))	y:[65] n:6 b:false	nonmodel	1	ok	ok
+((= x "") (= (str.indexof x "" -1) 0) (str.prefixof x "") (= (ite true "" "AA") "A"))	x:[] y:[] n:-3	nonmodel	1	ok	ok
+((str.contains x "10") (= (- m 5) 1) (< m 5) (distinct x y))	x:[65,65] y:[] m:7	nonmodel	0	ok	ok
+((= (- n 6) -4) (<= n 6) (= (str.replace_all x "" "") "0A1"))	x:[48,65,49] y:[] n:3	nonmodel	0	ok	ok
+((<= m 7) (= m (str.len x)))	x:[] y:[] m:2	nonmodel	1	ok	ok
+((= (str.at y 1) "1") (= (- n) 1) (> n -1))	y:[48,49] n:-2 m:6	nonmodel	1	ok	ok
+((= x "00") (= (str.substr x 2 1) "A11") (= (str.indexof x "1" 1) 0) (= (+ n 2) 3))	x:[48] n:0	nonmodel	0	ok	ok
+((str.contains x "0") (< (str.len x) 3) (= (str.replace_all x "A" "") "11"))	x:[49,49,65] y:[65] m:5	nonmodel	0	ok	ok
+((= (str.++ x "") "1A") (= (str.++ "" x) "00"))	x:[49,65] y:[49,49,49] n:-1	nonmodel	1	ok	ok
+((= (str.++ x "11") "1") (str.contains x "11") (= (* n 5) 16) (= n (str.len x)))	x:[48] n:3 m:6	nonmodel	0	ok	ok
+((= (str.to_int y) 2) (= (+ n m) 4))	y:[48,49] n:3 m:2	nonmodel	0	ok	ok
+((= (str.to_int x) 1) (= (str.to_code x) 49) (xor b (str.prefixof "0" x)))	x:[48] m:7 b:false	nonmodel	0	ok	ok
+((= (str.indexof x "11A" 1) -2) (= x y) (= (str.replace_all x "10A" "") "A00") (= (ite true "" "AAA") "A0"))	x:[] y:[49,48,65] m:7	nonmodel	0	ok	ok
+((= (str.indexof y "" 3) -2) (str.in_re y re.allchar) (< (str.len y) 0) (= (ite true "1" "1") "00"))	y:[49] n:3	nonmodel	0	ok	ok
+((= (str.++ x "10") "") (= (str.to_code x) -2) (<= m 1) (or b (str.prefixof "00" x)))	x:[48,48] m:-1 b:false	nonmodel	0	ok	ok
+((= (str.indexof y "0A" -1) 0) (= (str.to_code y) 0) (>= n 5) (or b (str.prefixof "" y)))	y:[] n:3 b:false	nonmodel	0	ok	ok
+((= x "0AA") (= (str.substr x 5 4) "") (> n -1))	x:[48,65,65] n:5 m:0	model		ok	ok
+((= x "0A1") (= (str.at x 2) "1"))	x:[48,65,49] n:7 m:-3	model		ok	ok
+((= (str.to_int y) 102) (xor b (str.prefixof "101" y)))	y:[49,48,49] m:0 b:true	nonmodel	0	ok	ok
+((= (str.indexof x "10" -1) -2) (str.is_digit x) (= (str.from_int -3) "A"))	x:[] y:[] n:1	nonmodel	0	ok	ok
+((= (* m 3) 10) (= m (str.len x)) (distinct x y) (= (str.replace_all x "101" "A0") "A0"))	x:[65] y:[49,48,49] m:3	nonmodel	0	ok	ok
+((= (str.substr x 2 1) "") (= (+ m 0) 6) (= (- m 0) 8) (= (str.replace_all x "0" "") "0A"))	x:[48,48] y:[48] m:7	nonmodel	1	ok	ok
+((= (str.at x 0) "") (str.prefixof x "1") (str.is_digit x))	x:[] y:[48,65] n:-1	nonmodel	2	ok	ok
+((= (str.++ "" y) "") (= y "1A") (> n 0))	y:[] n:6 m:0	nonmodel	1	ok	ok
+((= (str.++ "1AA" x) "A") (= (str.substr x 1 -1) "A0") (str.in_re x (str.to_re "A")) (> m 6))	x:[] m:6 b:true	nonmodel	0	ok	ok
+((= (str.to_int y) 0) (>= m 1) (and b (str.prefixof "" y)))	y:[] m:0 b:false	nonmodel	0	ok	ok
+((= (str.++ "0" x) "A1") (= (str.at x 0) "0"))	x:[48,65] y:[] n:5	nonmodel	0	ok	ok
+((= (str.to_code y) -2) (str.in_re y (str.to_re "A")))	y:[] n:7 m:-3	nonmodel	0	ok	ok
+((str.contains x "A") (str.is_digit x) (= x y) (= (str.replace x "00A" "") "1AA"))	x:[49,65,65] y:[48,48,65] m:1	nonmodel	1	ok	ok
+((= (str.++ "1" y) "AA") (= m (str.len y)) (< (str.len y) 0))	y:[] m:2	nonmodel	0	ok	ok
+((str.in_re x (re.opt (str.to_re "1"))) (< (str.len x) 4))	x:[65,65,49] y:[48] n:6	nonmodel	0	ok	ok
+((= x "0A") (= (str.from_int 2) "A") (= n (str.len x)) (< (str.len x) 6))	x:[48,65] n:3 b:true	nonmodel	1	ok	ok
+((= (str.++ x "0AA") "100") (= (str.indexof x "" 3) -2))	x:[] m:0	nonmodel	0	ok	ok
+((= (str.++ "A0" x) "") (= n (str.len x)))	x:[48,48,65] n:6 m:-3	nonmodel	0	ok	ok
+((= (str.++ y "100") "01") (= n (str.len y)) (= (+ n m) 1))	y:[65,49,65] n:1 m:-1	nonmodel	0	ok	ok
+((str.prefixof y "10") (= (str.to_int y) -1) (= (str.to_code y) 0))	y:[48,48] n:-2	nonmodel	0	ok	ok
+((str.contains y "A") (<= n 6))	y:[48] n:-3 m:5	nonmodel	0	ok	ok
+((> n -1) (str.<= y x))	x:[48,65] y:[49,49] n:0	nonmodel	1	ok	ok
+((= (str.to_int x) 0) (not b) (xor b (str.prefixof "01" x)))	x:[48,49] n:1 b:false	nonmodel	0	ok	ok
+((< n 6) (str.<= y x))	x:[49,49,49] y:[49,65,65] n:6	nonmodel	0	ok	ok
+((<= m 2) (> m 2))	x:[] y:[65,49,48] m:5	nonmodel	0	ok	ok
+((= (str.++ "00" x) "1") (str.is_digit x) (str.in_re x (re.++ (str.to_re "1") (str.to_re "0"))))	x:[49,48] n:3 m:2	nonmodel	0	ok	ok
+((= (str.++ x "1") "11") (= (str.++ "1" x) "11") (str.is_digit x) (= (str.replace x "A" "1") "1"))	x:[49] y:[65] n:6	model		ok	ok
+((< m -1) (<= m -1) (= (ite true "A11" "1") "0"))	x:[65,49,49] y:[48,49] m:3	nonmodel	0	ok	ok
+((= y "10A") (= (- n 3) 4))	y:[48,65] n:6 b:true	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (= (str.from_code 196607) "\u{2ffff}") (= (- m) 4) (distinct x y))	x:[65,48] y:[65] m:-3	nonmodel	0	ok	ok
+((< n 7) (str.<= y x) (= (str.replace_all x "A0" "1") "0AA"))	x:[48,65,65] y:[65,48] n:2	nonmodel	1	ok	ok
+((= (- n 4) 1) (str.< x y))	x:[65,49] y:[65,49,49] n:6	nonmodel	0	ok	ok
+((<= n -1) (>= n -1) (= n (str.len x)) (or b (str.prefixof "001" x)))	x:[48,48,49] n:1 b:false	nonmodel	0	ok	ok
+((= (str.++ "0" x) "0") (<= m 0))	x:[] y:[49] m:3	nonmodel	1	ok	ok
+((= (str.++ "0" x) "0AA0") (str.suffixof x "") (< (str.len x) 1))	x:[65,65,48] y:[65,49,49] n:-2	nonmodel	1	ok	ok
+((= (str.++ y "A1") "1") (= (str.to_code y) -2) (= (- n -1) 0))	y:[49,49] n:0 m:4	nonmodel	0	ok	ok
+((< m -1) (>= (str.len x) -1) (distinct x y))	x:[] y:[49,65] m:2	nonmodel	0	ok	ok
+((= (str.indexof x "A" 0) 0) (= (str.to_int x) 100))	x:[49,48,49] n:3 m:1	nonmodel	0	ok	ok
+((= (str.indexof x "AA1" 2) -2) (= (- n -2) 10) (distinct x y))	x:[] y:[48,49] n:7	nonmodel	0	ok	ok
+((= (str.++ x "1A1") "A01A1") (str.suffixof x "") (= (* m 5) 11))	x:[65,48] y:[65] m:2	nonmodel	1	ok	ok
+((= (str.from_int 2) "A0") (< n -2) (> n -2) (= n (str.len x)))	x:[65] y:[65] n:4	nonmodel	0	ok	ok
+((= (str.to_code y) 0) (= (ite true "" "") ""))	y:[] n:3	nonmodel	0	ok	ok
+((= (str.at x 1) "") (= (str.to_int x) -2) (str.in_re x (re.++ (str.to_re "0") (str.to_re "A"))) (<= m 0))	x:[] m:7 b:true	nonmodel	1	ok	ok
+((= (str.indexof x "1" -1) -2) (str.in_re x (re.diff re.allchar (str.to_re "1"))))	x:[65,48] n:1 m:-3	nonmodel	0	ok	ok
+((= (str.++ y "A00") "") (str.prefixof y "0") (= (str.from_code 196607) "0A"))	y:[] n:4 m:7	nonmodel	0	ok	ok
+((= (+ n 6) 4) (>= n 6))	x:[48] y:[] n:-3	nonmodel	0	ok	ok
+((str.is_digit x) (= x y) (= (ite true "" "A1") ""))	x:[] y:[65,49] n:0	nonmodel	0	ok	ok
+((= (str.from_int -3) "A01") (= (str.from_code -1) ""))	x:[48] n:5 m:0	nonmodel	0	ok	ok
+((= (str.++ "10" x) "") (str.prefixof x "10A"))	x:[49,48,49] y:[65,48] n:5	nonmodel	0	ok	ok
+((str.contains y "11") (and b (str.prefixof "1" y)))	y:[49] n:6 b:true	nonmodel	0	ok	ok
+((str.contains x "10") (>= (str.len x) -2))	x:[] y:[48] n:0	nonmodel	0	ok	ok
+((= (str.indexof x "AAA" 0) -2) (str.is_digit x) (= (str.from_int 1) "1") (str.in_re x (re.* (str.to_re "1"))))	x:[49] y:[] n:0	nonmodel	0	ok	ok
+((= (str.at x 1) "0") (<= n 6))	x:[] y:[49] n:1	nonmodel	0	ok	ok
+((= (str.indexof x "1A" 3) -2) (str.suffixof x "1A") (str.in_re x (re.range "0" "A")) (= (* m -2) 1))	x:[] m:0 b:false	nonmodel	0	ok	ok
+((= x "A") (str.is_digit x) (= (str.to_code x) 66))	x:[65] m:-2 b:true	nonmodel	1	ok	ok
+((= (str.at x 3) "") (< (str.len x) -2) (and b (str.prefixof "A1" x)))	x:[65,49] n:3 b:true	nonmodel	1	ok	ok
+((= (str.from_int 6) "6") (= (str.from_code -1) "0"))	x:[48,49,49] y:[49,49] n:2	nonmodel	1	ok	ok
+((= (str.substr x 2 -1) "") (str.suffixof x ""))	x:[65,49] y:[] n:4	nonmodel	1	ok	ok
+((str.prefixof x "1A") (= (str.to_int x) -2) (< (str.len x) -1))	x:[65,48] n:4 m:-3	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (<= n 3) (distinct x y) (= (str.replace_all x "0" "1") ""))	x:[] y:[48] n:-3	nonmodel	0	ok	ok
+((= (str.++ x "1A") "0A1A") (= (- n 0) 2) (<= n 0) (str.< x y))	x:[48,65] y:[65] n:3	nonmodel	1	ok	ok
+((str.is_digit x) (= (str.from_code -1) "") (= (- m) -8))	x:[65,49,65] y:[] m:7	nonmodel	0	ok	ok
+((str.suffixof x "101") (= (- m) -8))	x:[65,49,49] y:[48,65,49] m:7	nonmodel	0	ok	ok
+((= (str.++ "" x) "0") (str.prefixof x ""))	x:[65,49] y:[49] m:2	nonmodel	0	ok	ok
+((= (str.to_int x) 2) (= (str.replace_all x "A" "0A1") "01"))	x:[48,49] y:[65] m:-3	nonmodel	0	ok	ok
+((= x "AA1") (= (- n 2) -4))	x:[49,48] y:[48,48,65] n:-3	nonmodel	0	ok	ok
+((= (str.++ "A" x) "A1") (= (str.to_int x) 0) (= (str.from_code 3) "0"))	x:[49] y:[48,48,48] m:7	nonmodel	1	ok	ok
+((str.prefixof y "") (= (str.to_int y) 9) (and b (str.prefixof "10" y)))	y:[49,48] m:6 b:true	nonmodel	0	ok	ok
+((= x "01") (str.suffixof x "A") (= (str.from_code 3) "\u{3}"))	x:[] y:[48] n:7	nonmodel	0	ok	ok
+((= (* n 6) 35) (>= (str.len x) 6) (= (- n m) 4))	x:[49,48,49] n:6 m:3	nonmodel	0	ok	ok
+((= (str.++ x "") "") (= (str.from_int 1) "") (= (str.to_code x) 50))	x:[49] y:[] n:2	nonmodel	0	ok	ok
+((= (str.++ "AA" x) "AA") (<= n -1))	x:[] n:6 b:true	nonmodel	1	ok	ok
+((= (str.indexof y "1A" 0) 0) (<= n 5))	y:[48,49,49] n:2 m:3	nonmodel	0	ok	ok
+((str.prefixof x "00") (= (str.to_int x) 1))	x:[48,48,48] m:-2 b:false	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (distinct x y) (str.<= y x) (= (str.replace x "00" "") "11"))	x:[65,65,49] y:[48,48] n:3	nonmodel	0	ok	ok
+((= (str.to_int y) -2) (= (str.from_code 2) "AA") (< m 3))	y:[65,48,48] m:6 b:true	nonmodel	0	ok	ok
+((= (str.indexof x "01A" 0) 0) (< n -2) (> n -2) (= x y))	x:[49] y:[48,65] n:2	nonmodel	0	ok	ok
+((< m 2) (= (ite b "" "") "A"))	y:[] m:-2 b:true	nonmodel	1	ok	ok
+((= (str.++ x "A0") "01A0") (< n 6))	x:[48,49] y:[65,49] n:-1	model		ok	ok
+((str.contains x "") (str.suffixof x "") (str.in_re x (re.union (str.to_re "A") (str.to_re "1"))) (str.< x y))	x:[48,48,49] y:[48] m:6	nonmodel	1	ok	ok
+((= x "00") (= (str.to_int x) -1) (= (* n -2) -5))	x:[48,48] y:[49,48,65] n:3	nonmodel	1	ok	ok
+((str.in_re x (re.opt (str.to_re "A"))) (= (ite true "101" "0") "0"))	x:[49,48,49] y:[48,49,65] n:6	nonmodel	0	ok	ok
+((= (str.++ y "") "1") (= (str.++ "" y) "1") (= (- m) 0) (>= (str.len y) -3))	y:[49] m:1	nonmodel	2	ok	ok
+((= (str.indexof x "01" 2) 0) (str.suffixof x "01") (= (str.replace x "" "0") "1") (= (str.replace_all x "" "0") "11A"))	x:[] y:[] n:3	nonmodel	0	ok	ok
+((str.contains x "A0A") (= (str.from_code -1) "A") (= (ite true "0" "") "0"))	x:[48] n:2 m:1	nonmodel	0	ok	ok
+((= x "00") (str.contains x "1") (= (str.from_int 4) "4") (= n (str.len x)))	x:[48,48] n:0 m:2	nonmodel	1	ok	ok
+((= y "AA") (str.contains y "11") (= (+ m 3) 7) (> m 3))	y:[] m:3	nonmodel	0	ok	ok
+((str.suffixof x "1") (= (+ n -2) -3) (= (- n -2) 1) (= (- n) 3))	x:[48] n:-2	nonmodel	0	ok	ok
+((= (str.++ x "A") "AAAA") (= x "AAA") (str.contains x "A00"))	x:[65,65,65] n:3 m:-2	nonmodel	2	ok	ok
+((= (str.at x 0) "01A") (= (- m -3) 9) (= (str.replace_all x "" "111") "0"))	x:[] y:[] m:7	nonmodel	0	ok	ok
+((= (str.from_code -1) "AAA") (= (- m 0) 2))	x:[49,48,48] y:[65,48,48] m:3	nonmodel	0	ok	ok
+((= (str.substr x 3 0) "0") (str.is_digit x) (= (str.from_int 6) "0") (= (* n 5) -11))	x:[65] y:[65,65,48] n:-2	nonmodel	0	ok	ok
+((= (str.++ y "") "A") (str.in_re y (str.to_re "A")) (= n (str.len y)))	y:[49,65,65] n:1 m:-3	nonmodel	0	ok	ok
+((= (str.from_int -3) "001") (> n -3))	x:[] y:[49] n:3	nonmodel	0	ok	ok
+((= (str.++ "AA" x) "AA0A") (= (+ n -2) 0) (distinct x y) (str.<= y x))	x:[48,65] y:[49,49] n:1	nonmodel	1	ok	ok
+((str.contains x "0") (= (str.from_int 6) "0") (= (str.to_code x) -2) (= (+ n m) 10))	x:[49,48,65] n:5 m:6	nonmodel	1	ok	ok
+((= (+ n 5) 7) (= (* n 5) 4) (>= n 5) (= x y))	x:[49,48] y:[] n:1	nonmodel	0	ok	ok
+((= (str.at x 1) "0") (= (str.indexof x "00" 3) -2) (= (str.from_int 4) "") (>= n 4))	x:[65,48,65] y:[48,65] n:-3	nonmodel	1	ok	ok
+((= (str.++ x "") "") (str.prefixof x "A0A") (= (* n 2) 9) (> n 2))	x:[48,48,48] n:5 b:false	nonmodel	0	ok	ok
+((= (str.indexof x "A10" 3) 0) (str.<= y x))	x:[65,65] y:[49,49,65] n:5	nonmodel	0	ok	ok
+((= x "10") (<= n -1) (> n -1))	x:[48] n:5 m:3	nonmodel	0	ok	ok
+((= x "AAA") (= (str.substr x 2 -2) "") (= (+ n 4) 9) (= (- n) -3))	x:[49,48] y:[49] n:4	nonmodel	0	ok	ok
+((= (str.++ "" x) "0A") (= (str.substr x 1 3) "0") (> n 2) (xor b (str.prefixof "0A" x)))	x:[48,65] n:-2 b:true	nonmodel	1	ok	ok
+((= (str.substr y 2 -2) "1AA") (= (ite true "0" "A") "AAA"))	y:[48] n:-3 m:1	nonmodel	0	ok	ok
+((= (str.at x -1) "00") (= (str.indexof x "101" 2) -2) (str.in_re x re.all))	x:[] n:-1	nonmodel	0	ok	ok
+((= (str.++ x "") "1") (str.contains x "010") (distinct x y))	x:[49] y:[65,49] m:3	nonmodel	1	ok	ok
+((= x y) (str.<= y x))	x:[] y:[49] m:5	nonmodel	0	ok	ok
+((= x "1A") (str.is_digit x) (= (str.to_code x) -2) (>= (str.len x) 2))	x:[48,48,65] y:[49] n:5	nonmodel	0	ok	ok
+((= (str.++ "" x) "11A") (= (str.from_int 7) "1"))	x:[49,49,65] y:[49,49,48] n:-3	nonmodel	1	ok	ok
+((= (* m 2) 3) (< m 2) (= m (str.len y)))	y:[49,48] m:1 b:false	nonmodel	0	ok	ok
+((str.suffixof x "A") (> m 4) (>= (str.len x) 4) (= x y))	x:[65,49] y:[65] m:1	nonmodel	0	ok	ok
+((= (str.++ "" x) "A") (str.suffixof x "A") (str.in_re x (str.to_re "0")))	x:[65] y:[] n:5	nonmodel	2	ok	ok
+((= x "000") (< (str.len x) 6))	x:[48,49,49] y:[49,49,49] m:1	nonmodel	0	ok	ok
+((= (str.++ x "") "0A") (str.is_digit x) (= n (str.len x)))	x:[] y:[] n:6	nonmodel	0	ok	ok
+((= (- n 4) -1) (str.< x y))	x:[] y:[48,65] n:4	nonmodel	0	ok	ok
+((= (str.indexof x "01" 0) 0) (= (* n 5) 21) (> n 5) (= (* n 4) 15))	x:[49] n:4 m:-3	nonmodel	0	ok	ok
+((= (str.indexof y "010" 1) -2) (str.is_digit y) (= (str.from_code 196607) "\u{2ffff}") (< (str.len y) -1))	y:[] m:4	nonmodel	0	ok	ok
+((str.suffixof y "0A0") (= (- n) 3))	y:[] n:-2 m:7	nonmodel	1	ok	ok
+((str.contains x "A") (str.is_digit x) (= (- n -1) 3) (= (str.replace x "" "0A1") "0A10A"))	x:[48,65] y:[] n:1	nonmodel	1	ok	ok
+((= (str.at x -1) "AA") (str.contains x "001") (str.<= y x))	x:[] y:[] n:0	nonmodel	0	ok	ok
+((= (str.from_int 2) "2") (= (- m 3) -2) (str.< x y))	x:[48] y:[] m:2	nonmodel	1	ok	ok
+((str.contains x "A0") (= (- n) -7) (<= n -3))	x:[48,48] y:[65,48] n:6	nonmodel	0	ok	ok
+((= (str.++ x "") "A10") (= x "11A") (str.in_re x ((_ re.^ 1) (str.to_re "1"))))	x:[49,49,65] y:[48,65,49] m:1	nonmodel	0	ok	ok
+((= (str.indexof x "1" 3) 0) (= (str.from_code 196607) "\u{2ffff}") (= (* n 0) -1) (= (str.replace_all x "0" "") "1"))	x:[49,49] y:[48] n:7	nonmodel	0	ok	ok
+((= (str.substr y 2 -2) "0") (str.is_digit y) (> n 2))	y:[49,49] n:5 m:3	nonmodel	0	ok	ok
+((= (str.++ x "") "") (= x y))	x:[] y:[] m:-2	model		ok	ok
+((str.contains y "000") (= (* n 4) -1) (>= n 4) (= (- n m) -1))	y:[] n:0 m:2	nonmodel	0	ok	ok
+((= (str.++ "0" y) "") (= (+ n 6) 13) (= (- n 6) -1))	y:[49,48] n:6 m:1	nonmodel	0	ok	ok
+((= (str.from_int 4) "4") (= x y) (distinct x y))	x:[65] y:[49,48] n:5	nonmodel	1	ok	ok
+((= (str.++ "0" x) "0") (= (- n m) 3))	x:[48] n:2 m:-2	nonmodel	0	ok	ok
+((= (- n) 1) (= n (str.len y)) (= (* n 3) -1) (= (ite true "0AA" "11") "0"))	y:[48,65,65] n:0 m:1	nonmodel	0	ok	ok
+((str.contains x "") (str.prefixof x "") (= (- n) -4))	x:[48] y:[65] n:5	nonmodel	1	ok	ok
+((> n -2) (distinct x y) (str.<= y x))	x:[] y:[48] n:2	nonmodel	2	ok	ok
+((= (str.at x -1) "0") (= (str.substr x -2 2) "A") (= (- m) -2) (< (str.len x) -1))	x:[] y:[65,65,48] m:1	nonmodel	0	ok	ok
+((str.suffixof x "1") (= (+ n -3) 0) (<= n -3))	x:[49] n:4 m:0	nonmodel	1	ok	ok
+((= (str.++ "" x) "A1") (<= n 6))	x:[48,49,65] n:-2 m:5	nonmodel	0	ok	ok
+((= (str.at x 0) "100") (= (str.replace_all x "" "") "0"))	x:[48] y:[] m:5	nonmodel	0	ok	ok
+((= (str.++ x "10") "10") (= (str.++ "10" x) "") (str.is_digit x) (= (str.from_int 5) "5"))	x:[] y:[65,65] n:-2	nonmodel	1	ok	ok
+((= (- n 6) -8) (<= n 6))	x:[48,48] n:-1 m:-2	nonmodel	0	ok	ok
+((= (* n -3) -22) (= n (str.len x)))	x:[48,49] n:7 m:6	nonmodel	0	ok	ok
+((str.in_re x re.allchar) (>= m -2))	x:[48] y:[65,48,65] m:2	model		ok	ok
+((< n 1) (> n 1) (= (str.replace x "" "1") "1AA0"))	x:[65,65,48] y:[] n:0	nonmodel	1	ok	ok
+((str.contains x "") (str.prefixof x "") (= (- n) 0))	x:[65,65] y:[48] n:1	nonmodel	1	ok	ok
+((= (str.at y 1) "0A1") (= (str.substr y -2 1) "0") (= (str.to_code y) 47))	y:[48] m:-3 b:false	nonmodel	0	ok	ok
+((= (str.substr x -1 -2) "") (= (- m 3) 1) (= (- m) -4))	x:[49,49,65] y:[] m:5	nonmodel	1	ok	ok
+((= (str.++ "A" y) "AAA0") (= (str.from_code 1) "\u{1}") (= (ite true "AA0" "0A") "AA0"))	y:[65,65,48] n:2 m:-1	model		ok	ok
+((= (str.at x -1) "") (> n 6) (>= n 6))	x:[] y:[] n:7	model		ok	ok
+((= (str.++ x "A1A") "001A1A") (= (str.to_code x) 0) (= (+ n -3) 0) (= (- n) -5))	x:[48,48,49] y:[65,48,49] n:4	nonmodel	1	ok	ok
+((str.in_re x ((_ re.loop 3 1) (str.to_re "0"))) (< m -1) (= m (str.len x)))	x:[49,49] m:5	nonmodel	0	ok	ok
+((= (str.at x 0) "0") (= (str.indexof x "AA" 1) -2) (str.suffixof x "AA") (= (str.from_code 2) "1"))	x:[] y:[] m:1	nonmodel	0	ok	ok
+((= x "0A1") (= (str.from_int 0) "0"))	x:[48,65,49] n:-3 m:5	model		ok	ok
+((str.contains y "") (= (str.from_int -3) "") (<= m -2) (>= m -2))	y:[48,65,49] m:3	nonmodel	2	ok	ok
+((>= n 5) (= x y))	x:[48] y:[49,48,49] n:-1	nonmodel	0	ok	ok
+((str.contains x "101") (>= n 4))	x:[65,65] n:4 m:3	nonmodel	0	ok	ok
+((> m -3) (str.< x y))	x:[48,48,48] y:[] m:-3	nonmodel	0	ok	ok
+((= (str.++ y "0A") "0A") (= y "01") (= (str.at y 1) "1") (= (str.from_int 4) "4"))	y:[] n:-1	nonmodel	1	ok	ok
+((= (str.++ y "") "010") (= (str.to_int y) -2) (= (- m -1) -1))	y:[] m:-1	nonmodel	0	ok	ok
+((= (str.from_int -2) "") (= (ite true "1" "1") "100"))	x:[49] y:[49,49] n:1	nonmodel	1	ok	ok
+((= (str.indexof x "A" 1) -2) (= (- m) -1) (and b (str.prefixof "0" x)))	x:[48] m:2 b:false	nonmodel	0	ok	ok
+((str.suffixof x "A01") (= (* n 6) 7))	x:[65,65] n:1 m:0	nonmodel	0	ok	ok
+((str.suffixof x "11") (= (+ n 5) 8))	x:[48] y:[48,65,48] n:2	nonmodel	0	ok	ok
+((str.prefixof x "00") (= (str.to_int x) -2))	x:[48,65] y:[49,65] m:-1	nonmodel	0	ok	ok
+((= (str.to_code x) 0) (> n -3) (>= n -3) (= n (str.len x)))	x:[65,65] y:[49,65] n:5	nonmodel	0	ok	ok
+((= (str.substr x 1 4) "") (> m -1) (>= (str.len x) -1))	x:[49] y:[] m:-3	nonmodel	1	ok	ok
+((= (str.from_code -1) "") (str.< x y))	x:[] y:[49,49,49] m:-1	model		ok	ok
+((= (str.++ x "A01") "1A") (= (str.indexof x "A1" -1) 0) (= (+ m 2) -1) (< m 2))	x:[48,48,65] y:[49,49,49] m:-2	nonmodel	0	ok	ok
+((= (- m 7) -1) (= (ite b "0" "0") "0"))	x:[48] m:5 b:false	nonmodel	0	ok	ok
+((= (str.substr y 2 -1) "") (str.is_digit y) (= (* n -1) 1))	y:[48] n:0 b:false	nonmodel	2	ok	ok
+((= (str.++ "1A" x) "1AA") (= (str.substr x 1 3) "") (= (str.to_int x) -2) (< n -2))	x:[65] n:4 m:4	nonmodel	2	ok	ok
+((str.contains x "0") (str.in_re x ((_ re.^ 1) (str.to_re "1"))) (= n (str.len x)))	x:[65,48,48] n:-3 m:5	nonmodel	1	ok	ok
+((<= m 0) (> m 0) (= m (str.len y)))	y:[65] m:3 b:false	nonmodel	0	ok	ok
+((str.prefixof y "A1") (< (str.len y) -1) (= (+ n m) 1) (= (ite true "" "1") ""))	y:[] n:-3 m:5	nonmodel	1	ok	ok
+((= (str.to_int x) -2) (= (+ m 4) 12) (<= m 4))	x:[65,49,65] m:7	nonmodel	0	ok	ok
+((= (str.to_int x) 1) (= (+ m 7) 12))	x:[48] m:4 b:true	nonmodel	0	ok	ok
+((= (str.indexof x "AA" 1) -2) (str.contains x "AA") (= n (str.len x)))	x:[48,65] n:-3	nonmodel	0	ok	ok
+((str.suffixof x "0") (= (str.to_code x) -2))	x:[] n:1 m:-1	nonmodel	1	ok	ok
+((= (str.++ x "AA") "1AA") (= (+ m 2) 2) (= (- m 2) -2) (<= m 2))	x:[49] y:[] m:-1	nonmodel	1	ok	ok
+((= (str.to_code x) 49) (> n -2))	x:[48] n:4 m:2	nonmodel	0	ok	ok
+((= (str.++ x "0") "0") (= (str.at x 1) "0") (= (str.to_code x) -2) (= (ite true "" "") "1"))	x:[] n:6 m:4	nonmodel	1	ok	ok
+((str.is_digit x) (= (str.to_int x) -2) (= (str.to_code x) -2))	x:[48,49,65] y:[48] m:6	nonmodel	0	ok	ok
+((= (str.++ "011" x) "0") (= (* m -3) 1) (= (ite true "0" "0A") "A"))	x:[48] y:[49,48] m:0	nonmodel	0	ok	ok
+((= (str.substr y -1 -2) "") (= (str.to_int y) -1) (>= (str.len y) -1))	y:[48,48] m:7	nonmodel	1	ok	ok
+((= x "000") (= (str.indexof x "10A" -1) 0) (str.prefixof x "10A") (= x y))	x:[48,48,48] y:[49,65] n:2	nonmodel	1	ok	ok
+((= (str.++ "11" x) "A") (= (str.indexof x "" 2) 3) (= (- n) 1) (>= n 7))	x:[49,48] n:-2 m:-2	nonmodel	0	ok	ok
+((str.contains x "") (= (str.from_code 196607) "\u{2ffff}") (> m -1) (= (str.replace x "100" "A0") "011"))	x:[48,49,49] y:[49,48,48] m:6	model		ok	ok
+((str.is_digit x) (>= n 4) (= (str.replace_all x "1" "0") "A10"))	x:[65] y:[49] n:2	nonmodel	0	ok	ok
+((= (str.indexof x "00" 3) -2) (str.in_re x (str.to_re "1")) (= (ite true "" "AA0") ""))	x:[] y:[48,65] m:1	nonmodel	0	ok	ok
+((= (str.from_int 6) "10") (= n (str.len y)))	y:[] n:1 m:3	nonmodel	0	ok	ok
+((= (str.indexof y "01" 0) 1) (= (str.from_int 0) "0A1"))	y:[48,49] n:6 m:1	nonmodel	0	ok	ok
+((= (str.++ "10A" x) "10A011") (= (str.from_int -2) ""))	x:[48,49,49] y:[] n:1	model		ok	ok
+((= (str.from_int 3) "3") (= (* n 6) -11) (= (- n) 1) (= (* n 3) -7))	y:[48] n:-2 m:5	nonmodel	1	ok	ok
+((= x y) (= (str.replace x "" "A") "A1"))	x:[49] y:[] n:2	nonmodel	0	ok	ok
+((= (str.++ x "") "AA") (= (str.++ "" x) "0") (= (str.from_code 196607) "A0A") (= (ite true "AA" "") "1"))	x:[65,65] n:6 m:0	nonmodel	1	ok	ok
+((= (str.to_code x) 0) (= m (str.len x)) (>= (str.len x) 0) (distinct x y))	x:[48,48,48] y:[49,49] m:5	nonmodel	0	ok	ok
+((str.prefixof x "111") (= (str.to_code x) -2) (= (* n 5) 26) (= (- n m) 1))	x:[48,65,49] n:5 m:3	nonmodel	0	ok	ok
+((= (str.++ "00" x) "") (> n 2) (>= (str.len x) 2) (= (str.replace x "" "00") "000"))	x:[48] y:[] n:7	nonmodel	0	ok	ok
+((= (- m 5) 0) (< (str.len x) 5) (str.< x y) (str.<= y x))	x:[] y:[] m:4	nonmodel	0	ok	ok
+((= (str.++ y "0") "0100") (str.in_re y (re.* (str.to_re "0"))) (= n (str.len y)))	y:[48,49,48] n:4 m:6	nonmodel	1	ok	ok
+((= (str.++ "" y) "A0") (str.prefixof y "A1"))	y:[65,48] n:4 m:-3	nonmodel	1	ok	ok
+((= (str.at x 1) "") (= (- m) -7) (> m 7))	x:[] y:[65,49,65] m:6	nonmodel	1	ok	ok
+((= (str.at x -1) "") (= (str.indexof x "10" 1) 0) (str.in_re x (re.* (str.to_re "1"))) (= n (str.len x)))	x:[] n:0 m:2	nonmodel	1	ok	ok
+((str.suffixof y "0") (= (- m -1) 3) (>= (str.len y) -1))	y:[49,49,65] m:3	nonmodel	0	ok	ok
+((= (str.to_code x) -2) (= x y) (distinct x y) (= (ite true "" "00") "10"))	x:[] y:[49,48,49] m:0	nonmodel	0	ok	ok
+((str.prefixof x "0A1") (str.in_re x (re.union (str.to_re "0") (str.to_re "1"))) (= (str.replace x "" "0A") ""))	x:[65] y:[] n:6	nonmodel	0	ok	ok
+((= (str.++ "" y) "A") (str.contains y "1A") (str.prefixof y "1A") (= (str.from_code -1) "0"))	y:[65] n:2 m:-3	nonmodel	1	ok	ok
+((= (str.from_code 3) "\u{3}") (< n -3) (= (+ n m) 4))	y:[] n:3 m:2	nonmodel	1	ok	ok
+((= (str.indexof x "10" -1) 0) (<= n 5) (str.<= y x) (= (ite true "0" "00") "0"))	x:[48] y:[48] n:2	nonmodel	0	ok	ok
+((= y "A1") (str.suffixof y "") (= (str.to_code y) 0))	y:[65,48,65] n:5 m:0	nonmodel	0	ok	ok
+((= (str.++ "" x) "A") (= (str.indexof x "" 0) -1) (= (str.to_int x) -2) (> n -2))	x:[65] y:[] n:2	nonmodel	1	ok	ok
+((= (str.substr x -1 3) "A1") (= (* n -1) -6) (>= n -1))	x:[49,65,65] n:7 m:-3	nonmodel	0	ok	ok
+((= (+ n 4) 8) (<= n 4))	x:[65] n:3 m:5	nonmodel	0	ok	ok
+((= (str.++ "01" x) "") (= (str.indexof x "1" -1) 0) (= x y) (distinct x y))	x:[] y:[48,65,49] m:-3	nonmodel	0	ok	ok
+((str.contains y "") (= (str.to_int y) 0) (> n 1))	y:[65,49] n:-1 b:true	nonmodel	1	ok	ok
+((str.prefixof x "0A") (str.suffixof x "0A") (= (str.to_int x) 1))	x:[48] n:2	nonmodel	1	ok	ok
+((str.contains x "0A") (= (str.to_code x) -2) (str.in_re x ((_ re.loop 0 3) (str.to_re "A"))) (>= n 2))	x:[65,65,48] y:[48] n:-1	nonmodel	0	ok	ok
+((= (str.indexof x "" 3) 2) (str.prefixof x "") (distinct x y))	x:[49,65,48] y:[49] n:6	nonmodel	0	ok	ok
+((str.suffixof x "1") (= (str.to_code x) 49) (= (- n -1) 4) (= (* n -1) -3))	x:[48] n:4 m:-1	nonmodel	0	ok	ok
+((= (str.to_code x) -2) (= (str.from_code 0) "\u{0}") (xor b (str.prefixof "AA" x)))	x:[65,65] m:7 b:false	nonmodel	0	ok	ok
+((= (str.++ "" y) "A") (= (- n m) 11))	y:[65] n:7 m:-3	nonmodel	1	ok	ok
+((= (str.from_int 1) "1") (= (* m 1) 0) (or b (str.prefixof "A" x)) (=> b (str.prefixof "A" x)))	x:[65] m:1 b:true	nonmodel	1	ok	ok
+((= (str.at x 3) "") (= (- n m) 9))	x:[65,49] n:7 m:-3	nonmodel	1	ok	ok
+((= (str.at x -1) "AA1") (= m (str.len x)))	x:[49,48,49] y:[65] m:-1	nonmodel	0	ok	ok
+((= (str.++ "" x) "A0") (str.prefixof x "1") (= (* m -2) -7))	x:[49,65] m:3 b:false	nonmodel	0	ok	ok
+((= (str.++ "" x) "") (distinct x y) (str.<= y x))	x:[65,48] y:[65] m:5	nonmodel	0	ok	ok
+((= (str.++ "A" x) "0A") (<= n 6))	x:[48,49] y:[48,65,48] n:-1	nonmodel	0	ok	ok
+((= (str.substr y -1 4) "") (= (str.from_int 3) "3"))	y:[] m:1 b:true	model		ok	ok
+((= (str.substr x 0 -1) "0") (str.prefixof x "0A0") (> m 6))	x:[48] m:0 b:false	nonmodel	0	ok	ok
+((= (* n 6) -19) (= (- n) 2))	x:[65] y:[48,48,49] n:-3	nonmodel	0	ok	ok
+((= (str.from_code -1) "") (= n (str.len y)))	y:[49,49,65] n:-3 m:-2	nonmodel	1	ok	ok
+((= (str.++ x "1") "11") (str.suffixof x "") (= (str.to_int x) 0) (= (- n) 0))	x:[49] y:[] n:1	nonmodel	1	ok	ok
+((= (str.++ x "A1") "AA1") (= x "A") (str.prefixof x "0"))	x:[65] y:[] n:5	nonmodel	2	ok	ok
+((= (str.++ "" x) "") (str.prefixof x "") (< m -2) (= (str.replace_all x "11" "") "A11"))	x:[] y:[49,49] m:-3	nonmodel	3	ok	ok
+((= x "00") (= (str.at x -1) "A") (= (- n) -8) (> n 4))	x:[48,48] y:[65,65,65] n:7	nonmodel	1	ok	ok
+((= (str.indexof x "1A1" -1) 0) (= (str.to_int x) 9) (< (str.len x) 3))	x:[48,49,48] y:[49] n:1	nonmodel	0	ok	ok
+((= (str.++ x "") "") (str.in_re x ((_ re.loop 2 1) (str.to_re "0"))) (< (str.len x) -3) (distinct x y))	x:[] y:[49,48] m:2	nonmodel	1	ok	ok
+((str.contains y "00") (str.is_digit y) (= (str.to_int y) 0) (= (str.from_int 0) "0"))	y:[] n:0 m:-1	nonmodel	0	ok	ok
+((= (str.substr x 1 3) "") (str.is_digit x) (= (str.from_int 1) "1"))	x:[] y:[65] m:-3	nonmodel	1	ok	ok
+((str.is_digit x) (< (str.len x) 4) (= x y))	x:[] y:[48,65] n:2	nonmodel	0	ok	ok
+((= (str.substr x 4 4) "") (> n 3))	x:[48,49] n:2	nonmodel	1	ok	ok
+((str.is_digit x) (= (str.to_code x) -2) (= (* m 4) 19) (< m 4))	x:[65,49] y:[] m:5	nonmodel	0	ok	ok
+((= (str.to_code x) -2) (str.in_re x (re.diff re.allchar (str.to_re "A"))) (= (- n -1) 5))	x:[] n:3	nonmodel	0	ok	ok
+((= (str.substr y -2 2) "") (<= n 3))	y:[65] n:7 m:0	nonmodel	1	ok	ok
+((str.in_re x (re.diff re.allchar (str.to_re "1"))) (< n 5) (< (str.len x) 5))	x:[65,65,49] y:[48] n:5	nonmodel	0	ok	ok
+((= x "") (str.prefixof x "0A1"))	x:[49,49,65] y:[65,49] n:-1	nonmodel	0	ok	ok
+((str.is_digit y) (= (str.from_int 3) "3"))	y:[] n:0 m:5	nonmodel	0	ok	ok
+((str.suffixof x "1") (= (str.from_code 1) "00") (str.<= y x))	x:[48,49] y:[] m:1	nonmodel	0	ok	ok
+((= (str.at y 3) "") (= (str.indexof y "00" 1) 2) (str.is_digit y))	y:[49,48,48] n:5 m:-3	nonmodel	1	ok	ok
+((str.suffixof y "01") (str.is_digit y) (= (str.to_code y) -2))	y:[48,48,65] n:3 b:false	nonmodel	0	ok	ok
+((str.in_re y (re.+ (str.to_re "0"))) (< m -1))	y:[] m:7 b:false	nonmodel	0	ok	ok
+((str.contains y "") (= (str.from_int -3) ""))	y:[48,65,65] n:3 b:false	model		ok	ok
+((= (str.from_int -2) "") (<= m 2))	x:[] m:-1 b:true	model		ok	ok
+((= (str.++ "A0" x) "A0") (= (str.at x -1) "") (= (+ n m) 4))	x:[] n:5 m:-2	nonmodel	2	ok	ok
+((str.prefixof y "") (= (str.from_code -1) "A") (= (* m -3) -14) (<= m -3))	y:[49] m:5	nonmodel	0	ok	ok
+((= y "10") (str.contains y "A") (= (- n 7) -4) (or b (str.prefixof "A0A" y)))	y:[65,48,65] n:4 b:true	nonmodel	0	ok	ok
+((= (str.++ x "1") "A11") (= (- m 1) 0) (<= m 1))	x:[65,49] m:0 b:true	nonmodel	1	ok	ok
+((= (str.to_int x) 0) (>= (str.len x) -2) (str.<= y x))	x:[49] y:[48] n:4	nonmodel	0	ok	ok
+((= (str.from_int 2) "2") (= (- n 7) -8) (< (str.len x) 7))	x:[48] n:0 m:7	nonmodel	1	ok	ok
+((str.contains x "10") (str.< x y))	x:[65] y:[] m:2	nonmodel	0	ok	ok
+((= x "") (= m (str.len x)) (not b))	x:[48] m:-2 b:false	nonmodel	0	ok	ok
+((= (+ n 6) 10) (< n 6) (= n (str.len x)))	x:[] n:3 m:-2	nonmodel	0	ok	ok
+((str.prefixof x "1") (< m -3) (< (str.len x) -3))	x:[] y:[] m:4	nonmodel	1	ok	ok
+((= (str.substr x 2 0) "10") (str.<= y x))	x:[65] y:[] n:-1	nonmodel	0	ok	ok
+((= (str.to_code x) 0) (= (+ m -3) 5) (= (ite true "A0" "0") "A0"))	x:[65,48] y:[48] m:7	nonmodel	0	ok	ok
+((= (str.++ "0AA" x) "0AA") (= (* m -2) 5) (str.<= y x))	x:[] y:[65,48,48] m:-3	nonmodel	1	ok	ok
+((= (- m 0) 6) (= (* m 0) 1) (=> b (str.prefixof "" x)))	x:[] m:5 b:true	nonmodel	0	ok	ok
+((str.contains x "1") (= (str.to_int x) 1) (= (- m 6) -8) (= (* m 6) -17))	x:[48] y:[49] m:-3	nonmodel	0	ok	ok
+((= (str.at x -1) "") (str.prefixof x "01") (= (- n) -6) (distinct x y))	x:[49,65,48] y:[49,49,49] n:7	nonmodel	1	ok	ok
+((< n -1) (= x y))	x:[48] y:[65] n:2	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (= (str.to_code x) -2) (str.in_re x (re.inter (str.to_re "0") (str.to_re "1"))) (= m (str.len x)))	x:[] y:[65,65,65] m:4	nonmodel	0	ok	ok
+((= (str.at x 3) "") (str.contains x "00A") (< m 0) (>= (str.len x) 0))	x:[48,49] y:[49] m:-2	nonmodel	1	ok	ok
+((= (str.++ "0A0" x) "1AA") (= (str.substr x 3 4) "") (= (- m) 1) (= (str.replace_all x "0" "0A0") ""))	x:[65,49,48] y:[48] m:-2	nonmodel	0	ok	ok
+((str.suffixof x "010") (= (- m 7) -3) (< m 7))	x:[65,49] y:[65,65,49] m:3	nonmodel	0	ok	ok
+((= (str.substr x 1 4) "0A0") (str.suffixof x "") (= (+ n m) -2))	x:[48,65] n:0 m:-3	nonmodel	0	ok	ok
+((= (str.at x 1) "1") (= (+ n 1) 5))	x:[49] y:[48,65,48] n:5	nonmodel	0	ok	ok
+((>= (str.len x) -1) (str.<= y x))	x:[49] y:[] m:5	model		ok	ok
+((str.prefixof y "1") (str.suffixof y "1") (= (str.from_code 3) "A") (<= n 5))	y:[49,65,49] n:4 m:5	nonmodel	0	ok	ok
+((= (str.indexof y "AA" 1) -2) (< m -2))	y:[65,65] m:2 b:true	nonmodel	0	ok	ok
+((> n 6) (str.< x y))	x:[] y:[49,49] n:0	nonmodel	0	ok	ok
+((= (str.indexof x "111" 3) 0) (= (str.to_code x) 50))	x:[49] y:[] m:-2	nonmodel	0	ok	ok
+((= (str.to_int y) 0) (str.in_re y (re.opt (str.to_re "A"))) (= (+ n m) 5))	y:[49] n:-2 m:6	nonmodel	0	ok	ok
+((<= n 0) (= (- n m) 0))	y:[48] n:-1 m:-2	nonmodel	1	ok	ok
+((str.prefixof x "101") (= (str.to_code x) 64) (>= n 4))	x:[65] n:-1 m:1	nonmodel	0	ok	ok
+((= (str.++ x "") "") (= (str.from_int 7) "7"))	x:[] n:5 m:5	model		ok	ok
+((str.contains x "1A") (= m (str.len x)) (distinct x y))	x:[65,48] y:[65] m:-1	nonmodel	0	ok	ok
+((str.contains y "00") (str.is_digit y) (= (+ m -2) 2) (< m -2))	y:[] m:5	nonmodel	0	ok	ok
+((= (str.++ y "A") "11") (= (- n 5) -1) (= n (str.len y)) (= (ite true "A1A" "00") "A1A"))	y:[65,49,65] n:5	nonmodel	0	ok	ok
+((= (str.at x -1) "") (= (* n 7) 1))	x:[] y:[49] n:0	nonmodel	1	ok	ok
+((= (str.at x 1) "0") (str.contains x "") (str.is_digit x) (str.in_re x (re.comp (str.to_re "0"))))	x:[] y:[49,65,49] n:-3	nonmodel	0	ok	ok
+((= (str.indexof y "10" 2) 0) (= (+ n -2) 2) (= (* n -2) -7))	y:[49,49] n:3 m:6	nonmodel	0	ok	ok
+((= (str.++ y "010") "00010") (str.contains y "") (= (str.from_int 1) "") (= (ite true "00" "A1") ""))	y:[48,48] n:6	nonmodel	2	ok	ok
+((= (str.substr x 0 0) "A11") (str.suffixof x "1"))	x:[65,48,65] y:[] m:5	nonmodel	0	ok	ok
+((= (str.at x 0) "") (= (str.substr x -2 -1) "") (< n 0) (= x y))	x:[] y:[] n:2	nonmodel	2	ok	ok
+((= (+ n -3) 0) (= (* n -3) -13))	x:[65,48] y:[] n:4	nonmodel	0	ok	ok
+((str.suffixof x "AA1") (> n -3) (= x y))	x:[48] y:[48] n:3	nonmodel	0	ok	ok
+((str.in_re x (re.inter (str.to_re "1") (str.to_re "A"))) (= n (str.len x)))	x:[49] n:2 m:4	nonmodel	0	ok	ok
+((= y "AA0") (= (* m -3) -17) (= m (str.len y)) (= (ite true "A00" "AAA") "0"))	y:[65,48,48] m:6	nonmodel	0	ok	ok
+((= (str.++ x "01") "") (str.suffixof x "01A") (str.in_re x (re.union (str.to_re "0") (str.to_re "1"))) (> n 5))	x:[65] n:2 m:4	nonmodel	0	ok	ok
+((= (str.at y -1) "11") (str.contains y "A") (>= n -3) (= (ite true "" "001") ""))	y:[] n:5	nonmodel	0	ok	ok
+((= (str.to_int x) 2) (= (str.from_code 1) "\u{1}"))	x:[49] y:[48] m:-3	nonmodel	0	ok	ok
+((str.suffixof x "A") (str.is_digit x) (= (str.from_code 1) "1"))	x:[49] m:-2 b:false	nonmodel	0	ok	ok
+((= (str.++ x "") "0A") (= (str.from_code 2) "1") (< n -2))	x:[48,65] n:4 m:4	nonmodel	1	ok	ok
+((str.is_digit x) (distinct x y) (str.<= y x))	x:[49,49] y:[48] n:3	nonmodel	0	ok	ok
+((= (str.at x 0) "") (= (str.indexof x "AA" 1) -2))	x:[] n:4 m:2	nonmodel	1	ok	ok
+((str.suffixof x "0") (= (+ n 7) 7) (distinct x y) (str.<= y x))	x:[] y:[49,65] n:1	nonmodel	1	ok	ok
+((= (- m) 0) (str.< x y))	x:[65,65] y:[48,65,65] m:-1	nonmodel	0	ok	ok
+((str.prefixof x "1AA") (distinct x y) (str.<= y x))	x:[65,65,65] y:[] m:5	nonmodel	0	ok	ok
+((= (str.substr x 2 1) "") (str.contains x "AAA") (= (str.to_code x) -2))	x:[] m:3 b:false	nonmodel	1	ok	ok
+((= (str.at x 2) "A1A") (= (str.from_int 6) "6"))	x:[65] n:7 m:0	nonmodel	0	ok	ok
+((= (str.++ y "001") "A11001") (= (- n) -1) (>= n 1) (>= (str.len y) 1))	y:[65,49,49] n:2 m:5	nonmodel	1	ok	ok
+((= (str.at y 0) "A") (= (str.from_int 4) "1"))	y:[65] n:-2 b:false	nonmodel	1	ok	ok
+((= (str.to_code x) -2) (= n (str.len x)) (< (str.len x) 1) (= (str.replace_all x "1A1" "1") ""))	x:[48,65] y:[49,65,49] n:2	nonmodel	0	ok	ok
+((= (str.++ x "") "A") (str.contains x "1A") (str.< x y) (= (str.replace x "0" "") "A"))	x:[65] y:[48] n:4	nonmodel	1	ok	ok
+((str.prefixof x "1") (= (str.from_int -3) "") (<= m 7))	x:[48] m:0 b:false	nonmodel	0	ok	ok
+((= (str.to_int x) 0) (= (+ n -1) -1) (>= (str.len x) -1))	x:[49] n:1 m:6	nonmodel	0	ok	ok
+((= (str.substr y -1 -2) "01A") (= (- n) -5) (= n (str.len y)))	y:[65] n:4 m:3	nonmodel	0	ok	ok
+((= (str.substr x 2 -2) "") (str.is_digit x) (= (- n 6) -9))	x:[] y:[49,49,49] n:-2	nonmodel	1	ok	ok
+((= (str.to_int y) -2) (= (+ m -3) 1) (= (* m -3) -16) (>= m -3))	y:[] m:5	nonmodel	0	ok	ok
+((str.contains y "1") (str.prefixof y "1") (= (+ m 6) 10) (< m 6))	y:[48,65,48] m:3	nonmodel	0	ok	ok
+((= (str.++ "10" x) "10A1") (= (str.to_code x) -2) (str.< x y) (= (str.replace x "100" "10") "A1"))	x:[65,49] y:[49,48,48] n:6	nonmodel	1	ok	ok
+((= (str.++ x "") "") (= (str.indexof x "AA" 0) -2) (str.<= y x))	x:[] y:[] m:4	nonmodel	1	ok	ok
+((= (str.++ x "00A") "A") (= (str.at x 1) "001") (str.is_digit x) (= n (str.len x)))	x:[] n:2 m:4	nonmodel	0	ok	ok
+((= x "AAA") (= (ite true "" "0") "01A"))	x:[] y:[] m:-1	nonmodel	0	ok	ok
+((= (str.to_int x) 0) (= (- m 6) 0) (>= m 6) (str.<= y x))	x:[49,65] y:[65,48,65] m:5	nonmodel	0	ok	ok
+((str.suffixof x "") (= (str.to_int x) 0) (< (str.len x) 6))	x:[] n:5 b:true	nonmodel	1	ok	ok
+((= (str.indexof y "A" 0) 1) (= (str.to_int y) 0))	y:[65,48,65] m:3	nonmodel	0	ok	ok
+((str.contains y "") (= (str.to_int y) 0) (= (str.to_code y) 66) (= (* m 0) 1))	y:[65] m:0	nonmodel	1	ok	ok
+((= (str.indexof x "00" 0) -2) (str.prefixof x "00") (< n -2) (=> b (str.prefixof "011" x)))	x:[48,49,49] n:3 b:true	nonmodel	0	ok	ok
+((str.suffixof x "") (= (str.to_int x) -2) (= (str.from_code 2) "") (= (str.replace x "AAA" "A") ""))	x:[65,49,48] y:[65,65,65] m:6	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (>= m 0))	x:[65,65,48] m:3	nonmodel	0	ok	ok
+((= x "") (str.contains x "A") (> n 3) (str.< x y))	x:[] y:[65,65] n:2	nonmodel	1	ok	ok
+((= (str.substr y 0 -2) "1A") (str.is_digit y) (= (str.to_int y) 0) (<= n 6))	y:[65] n:7	nonmodel	0	ok	ok
+((= (str.indexof x "1" 1) 1) (= (str.from_code 2) "\u{2}"))	x:[65,65,49] n:-1 m:4	nonmodel	0	ok	ok
+((= (str.indexof x "A0" 3) -2) (= (str.from_int 6) "6") (str.in_re x (re.* (str.to_re "A"))) (> n 3))	x:[] n:2 m:5	nonmodel	0	ok	ok
+((= (str.to_int x) -2) (= (+ m 5) 10) (= (- m) -7) (< (str.len x) 5))	x:[] y:[49] m:6	nonmodel	0	ok	ok
+((str.suffixof x "1") (= (str.from_int 1) "1") (= (str.replace x "" "01") "010"))	x:[48] y:[] n:3	nonmodel	0	ok	ok
+((= (str.++ x "A00") "0") (= (str.to_int x) -2) (= (str.from_int 5) "5") (>= m 4))	x:[65,48] y:[] m:2	nonmodel	0	ok	ok
+((= (str.substr x 1 -2) "1") (str.prefixof x "10A"))	x:[49,48,49] y:[49,49,49] n:7	nonmodel	0	ok	ok
+((= (str.++ "10" x) "10A1") (str.suffixof x "00") (str.is_digit x) (= (str.to_int x) -2))	x:[65,49] y:[49,48,48] m:-1	nonmodel	1	ok	ok
+((= (str.from_code 1) "\u{1}") (< n 1))	x:[65] y:[48,49] n:0	model		ok	ok
+((= (str.at x 1) "0") (str.prefixof x "AAA") (str.< x y))	x:[65,48,49] y:[] m:4	nonmodel	1	ok	ok
+((= (str.indexof x "0" 2) -2) (= (- m) -6) (< m -2) (< (str.len x) -2))	x:[] y:[65,65,65] m:7	nonmodel	0	ok	ok
+((= (+ m 4) 6) (distinct x y) (= (str.replace x "" "") "001"))	x:[48,48,49] y:[] m:3	nonmodel	0	ok	ok
+((= (- n 4) 2) (< n 4) (= x y) (= (str.replace_all x "000" "0") ""))	x:[] y:[48,48,48] n:7	nonmodel	0	ok	ok
+((= (str.++ x "AA") "0AAA") (str.suffixof x "000") (= (str.from_code 3) "A1"))	x:[48,65] y:[49,48,49] m:1	nonmodel	1	ok	ok
+((str.is_digit x) (= x y) (str.<= y x) (= (ite true "0A1" "A1") "0A1"))	x:[48,65,49] y:[] m:3	nonmodel	0	ok	ok
+((= (str.++ x "0A0") "A110A0") (= x "") (str.<= y x))	x:[65,49,49] y:[] n:-2	nonmodel	1	ok	ok
+((= (str.indexof x "00" 2) -2) (= (+ n -1) 0) (= (- n -1) 2) (<= n -1))	x:[48,65] n:0 m:5	nonmodel	0	ok	ok
+((= (str.substr x 1 -2) "010") (= (- n) -2) (< (str.len x) 6))	x:[] y:[49] n:3	nonmodel	0	ok	ok
+((< m 5) (>= m 5))	y:[48] m:-3	nonmodel	1	ok	ok
+((str.is_digit x) (= (str.from_int 1) "1") (= (* m 2) -3) (= x y))	x:[] y:[49,49] m:-2	nonmodel	0	ok	ok
+((= x "00A") (distinct x y))	x:[48,48,65] y:[49,49,48] m:3	model		ok	ok
+((= x "0") (str.is_digit x) (= (str.to_int x) 2) (= (- n 1) -5))	x:[49] n:-3 b:false	nonmodel	0	ok	ok
+((= (str.++ x "1A") "A0A") (str.suffixof x "") (str.< x y) (= (str.replace x "0" "1A") "1A"))	x:[65,48] y:[48] n:5	nonmodel	0	ok	ok
+((= y "AA") (= (str.substr y 1 2) "0A") (= (- n 2) -2) (= (- n m) -7))	y:[48] n:-1 m:5	nonmodel	0	ok	ok
+((>= m -1) (distinct x y))	x:[] y:[49,65] m:0	model		ok	ok
+((= (str.from_code 3) "00") (= (- m 2) 6))	x:[48] y:[49,65] m:7	nonmodel	0	ok	ok
+((= (str.++ x "00") "") (= (str.from_int 1) "1") (= (ite true "" "0A0") ""))	x:[] y:[48] m:5	nonmodel	0	ok	ok
+((= (str.++ "00" x) "1") (= (- m 0) -1) (<= m 0))	x:[49,49] m:-2	nonmodel	0	ok	ok
+((= (str.at x 1) "") (= (str.substr x -1 1) ""))	x:[48,48] y:[49,49,49] m:5	nonmodel	0	ok	ok
+((= (* n 0) -1) (= (* n -3) -22))	y:[48,49] n:7 m:2	nonmodel	0	ok	ok
+((= y "1A") (str.suffixof y "1A1") (= (- n) 2) (= (* n 5) -6))	y:[49,65] n:-1 m:-1	nonmodel	1	ok	ok
+((str.contains x "") (= (str.to_int x) -2) (< n 4) (= n (str.len x)))	x:[65,48] n:4 m:3	nonmodel	1	ok	ok
+((= (str.to_int x) 0) (= (- n -1) 1) (= n (str.len x)))	x:[] n:-1	nonmodel	0	ok	ok
+((= (str.at x 0) "") (= (- n m) -1))	x:[48,48] n:-3 m:-3	nonmodel	0	ok	ok
+((= (* n 4) 9) (< (str.len y) 4))	y:[49,49] n:2 m:3	nonmodel	0	ok	ok
+((= (str.++ "" y) "11A") (< (str.len y) 7))	y:[49,49,65] n:5 m:2	model		ok	ok
+((= (str.to_int x) 0) (= (+ n 3) 2) (= (- n m) 1))	x:[49] n:0 m:0	nonmodel	0	ok	ok
+((str.contains y "A11") (< m -2))	y:[48,48] m:-3 b:true	nonmodel	0	ok	ok
+((str.suffixof x "011") (= (- n) 1) (str.<= y x))	x:[65] y:[65] n:-2	nonmodel	0	ok	ok
+((str.suffixof x "0") (= (- m) -1) (>= (str.len x) 3))	x:[65,65,65] y:[48,48,49] m:2	nonmodel	0	ok	ok
+((= (str.substr x 4 1) "A1") (str.in_re x (str.to_re "1")) (<= n 3) (= x y))	x:[49,49] y:[65,49,48] n:6	nonmodel	0	ok	ok
+((= (str.substr x 3 -2) "") (= (str.to_code x) 49) (>= n -3) (= (ite true "0" "A") "0"))	x:[48] y:[49] n:5	nonmodel	1	ok	ok
+((= (str.++ y "A1A") "01A") (= (str.++ "A1A" y) "000"))	y:[65,49] n:1 b:false	nonmodel	0	ok	ok
+((= x "10") (str.< x y))	x:[49,48] y:[65] n:-3	model		ok	ok
+((= y "A") (str.suffixof y "100") (= (ite true "A" "010") "A"))	y:[65] n:4 m:-3	nonmodel	1	ok	ok
+((str.is_digit y) (> m 6))	y:[] m:-3 b:true	nonmodel	0	ok	ok
+((= x "") (= (str.from_code 196607) "\u{2ffff}") (= x y) (str.< x y))	x:[] y:[65,49,65] m:4	nonmodel	2	ok	ok
+((= (str.++ x "A") "01") (>= n -3) (< (str.len x) -3) (= (* n 6) -1))	x:[49,65,48] n:0 m:-2	nonmodel	0	ok	ok
+((= (str.++ "1" x) "100") (= (ite true "00" "AA0") "1"))	x:[48,48] n:3 m:2	nonmodel	1	ok	ok
+((str.prefixof y "") (= (str.to_code y) -2) (not b))	y:[48,48] n:5 b:true	nonmodel	0	ok	ok
+((= (str.from_int 5) "5") (= (- m 1) 1))	x:[49,65,48] y:[65] m:3	nonmodel	1	ok	ok
+((= (str.to_int x) -1) (= (str.from_int -2) "") (= (+ n 6) 10))	x:[48] y:[48,65,49] n:3	nonmodel	0	ok	ok
+((= (str.++ x "1") "11") (= x "") (= (str.replace_all x "1A" "1") "10"))	x:[49] y:[49,65] n:-3	nonmodel	1	ok	ok
+((= (str.indexof x "1A0" 1) 0) (= m (str.len x)) (= (str.replace_all x "" "A10") ""))	x:[48,48,48] y:[] m:6	nonmodel	0	ok	ok
+((str.contains x "A") (str.is_digit x) (str.in_re x (re.* (str.to_re "1"))) (distinct x y))	x:[48,65] y:[] n:-2	nonmodel	1	ok	ok
+((= (str.++ x "A1A") "01") (= x "1") (= (- n 7) -7))	x:[49] n:-1 b:true	nonmodel	0	ok	ok
+((str.suffixof x "") (= (str.to_int x) 2) (>= n -1))	x:[48,49] n:2 m:6	nonmodel	0	ok	ok
+((str.prefixof x "1AA") (= (* n -2) -7) (= (- n) -3))	x:[49,49] n:4 m:5	nonmodel	0	ok	ok
+((= (str.indexof x "A0A" 3) 0) (= (- m) 2) (= m (str.len x)))	x:[49,49,49] y:[49] m:-3	nonmodel	0	ok	ok
+((str.prefixof x "10A") (= (str.to_code x) 50))	x:[49] y:[] m:-2	nonmodel	1	ok	ok
+((str.suffixof x "") (= (str.to_int x) 0) (= (str.replace x "" "") ""))	x:[48,49] y:[] m:4	nonmodel	0	ok	ok
+((= (str.++ x "AAA") "0AAAA") (= (str.from_code 2) "01") (>= n 4))	x:[48,65] y:[49,48] n:7	nonmodel	1	ok	ok
+((str.is_digit y) (<= n -1) (= (+ n m) 10) (= (ite true "1" "1") "1"))	y:[49] n:7 m:4	nonmodel	1	ok	ok
+((str.contains x "0A") (str.suffixof x "0A") (>= (str.len x) 3))	x:[] y:[65] n:3	nonmodel	0	ok	ok
+((= (str.++ "" x) "AA") (str.suffixof x "11"))	x:[65,65] n:1	nonmodel	1	ok	ok
+((= (str.++ "100" x) "100") (=> b (str.prefixof "" x)))	x:[] n:-2 b:true	model		ok	ok
+((str.contains x "010") (= (str.to_code x) -2) (= (+ m 7) 10))	x:[] y:[49,65,65] m:2	nonmodel	0	ok	ok
+((str.contains y "11A") (= (str.from_int -3) "") (< m 0) (= (ite true "AA" "") "A"))	y:[65,65] m:0	nonmodel	0	ok	ok
+((str.suffixof x "010") (or b (str.prefixof "" x)) (xor b (str.prefixof "" x)))	x:[] n:0 b:false	model		ok	ok
+((= (+ m 2) 3) (> m 2))	y:[48] m:2	nonmodel	0	ok	ok
+((str.suffixof x "01") (not b) (=> b (str.prefixof "" x)))	x:[] m:0 b:false	model		ok	ok
+((= (str.at y -1) "110") (str.suffixof y "") (< n 4))	y:[] n:4	nonmodel	0	ok	ok
+((str.contains y "110") (str.suffixof y "110") (< n 6) (= (* n 1) 3))	y:[65] n:2 m:-1	nonmodel	0	ok	ok
+((= (str.substr x 1 3) "") (= (- m -2) -1) (distinct x y) (str.<= y x))	x:[] y:[] m:-2	nonmodel	1	ok	ok
+((= x "11") (= (str.at x 1) "A") (= (str.indexof x "" 3) -2))	x:[48,65] n:-2	nonmodel	0	ok	ok
+((= (str.from_code 1) "A") (= m (str.len y)))	y:[] m:-2 b:false	nonmodel	0	ok	ok
+((= (str.from_code -1) "1") (= (* m 2) -3) (str.< x y))	x:[48] y:[65] m:-2	nonmodel	0	ok	ok
+((= (- m) 4) (<= m 5) (< (str.len x) 5) (str.<= y x))	x:[49,48] y:[] m:-3	nonmodel	0	ok	ok
+((str.prefixof x "AA") (str.is_digit x) (= (str.from_int 5) "5"))	x:[] m:1 b:true	nonmodel	1	ok	ok
+((= (str.++ "0" x) "00") (< n 2))	x:[48,65] n:-1	nonmodel	0	ok	ok
+((= (str.indexof x "" 3) 0) (str.suffixof x "") (str.is_digit x) (str.< x y))	x:[48,65] y:[48] m:-2	nonmodel	0	ok	ok
+((> m 6) (>= m 6) (= m (str.len x)))	x:[48] m:6 b:true	nonmodel	0	ok	ok
+((= (str.++ "0A" x) "1") (>= n 2) (>= (str.len x) 2) (and b (str.prefixof "AA1" x)))	x:[65,65,49] n:0 b:false	nonmodel	0	ok	ok
+((= (str.++ x "") "001") (= (str.at x 0) ""))	x:[] y:[48,49,48] m:1	nonmodel	0	ok	ok
+((= (str.at x 1) "") (str.contains x "A0A") (> m 3) (= (ite true "" "") ""))	x:[] y:[65,65,65] m:1	nonmodel	1	ok	ok
+((= (str.to_code x) 0) (= (+ n 1) 4) (= (- n 1) 2) (= (- n m) -1))	x:[65,65,65] n:2 m:2	nonmodel	0	ok	ok
+((= x "0") (= (str.indexof x "1A" -1) 0) (str.contains x "1A") (= (str.from_int 5) "5"))	x:[48] y:[48,65,48] m:-3	nonmodel	1	ok	ok
+((= (str.indexof y "00" -1) 0) (= (- n 7) -8) (> n 7))	y:[48] n:-2 m:-3	nonmodel	0	ok	ok
+((= (str.substr y 1 1) "AA") (str.in_re y re.none) (= (+ n -1) 1) (or b (str.prefixof "01" y)))	y:[48,49] n:3 b:false	nonmodel	0	ok	ok
+((> m -3) (>= m -3) (= m (str.len x)) (< (str.len x) -3))	x:[49,65,65] y:[49,48,65] m:3	nonmodel	3	ok	ok
+((= (str.++ y "") "10") (= (- n) -5))	y:[49,48] n:4 m:3	nonmodel	1	ok	ok
+((str.prefixof y "A") (= (str.from_code 3) "\u{3}") (>= n 4) (= (- n m) 0))	y:[48] n:-2 m:-3	nonmodel	0	ok	ok
+((< (str.len y) -1) (= (+ n m) 6) (= (ite true "" "0") ""))	y:[] n:3 m:2	nonmodel	0	ok	ok
+((str.is_digit x) (= (ite true "AA0" "0") "AA0"))	x:[65,65,48] n:2 m:7	nonmodel	0	ok	ok
+((= x "0") (str.contains x "0A1") (= (str.from_code 0) "\u{0}"))	x:[48] y:[] n:-1	nonmodel	1	ok	ok
+((= (- n) 1) (<= n 6))	x:[48,65] y:[49] n:0	nonmodel	0	ok	ok
+((<= m 7) (=> b (str.prefixof "AAA" x)))	x:[65,65,65] m:-1 b:false	model		ok	ok
+((>= n 3) (= (str.replace x "00" "00") "00"))	x:[48,48] y:[48,48] n:5	model		ok	ok
+((= (str.substr x 0 -2) "") (= (str.replace x "AA" "") "1A"))	x:[49,65] y:[65,65] n:0	model		ok	ok
+((= (str.at x -1) "") (= (str.substr x 1 0) "") (< n 7))	x:[] y:[49] n:5	model		ok	ok
+((>= m 5) (< (str.len x) 5))	x:[49,49,65] y:[] m:5	model		ok	ok
+((str.<= y x) (= (str.replace x "" "") "0A"))	x:[48,65] y:[] n:0	model		ok	ok
+((= (str.++ "" y) "") (= (str.substr y 0 2) "") (>= n 6))	y:[] n:7	model		ok	ok
+((str.is_digit x) (< (str.len x) 2))	x:[49] y:[65,65,49] n:2	model		ok	ok
+((= x "AA1") (= (str.from_code 1) "\u{1}"))	x:[65,65,49] y:[49,49,65] n:-1	model		ok	ok
+((>= n -2) (= n (str.len x)) (= (str.replace_all x "" "") "A"))	x:[65] y:[] n:1	model		ok	ok
+((= x "0A") (= (str.at x 3) ""))	x:[48,65] n:2 m:4	model		ok	ok
+((>= (str.len y) 1) (=> b (str.prefixof "AA0" y)))	y:[65,65,48] m:-2 b:false	model		ok	ok
+((= (str.from_int 4) "4") (>= (str.len x) -2))	x:[49,48,65] y:[49,48,48] m:-1	model		ok	ok
+((< n 2) (= (ite true "0" "0") "0"))	y:[48] n:-3 m:-2	model		ok	ok
+((= (str.at x 0) "0") (= (str.replace x "0" "1A0") "1A0"))	x:[48] y:[48] n:2	model		ok	ok
+((= (str.substr x -1 1) "") (str.prefixof x "1"))	x:[] y:[48] m:1	model		ok	ok
+((= (str.substr x 2 -2) "") (>= n 1))	x:[] y:[49,48,65] n:6	model		ok	ok
+((= (str.++ x "") "10") (= (str.++ "" x) "10"))	x:[49,48] n:-2 m:5	model		ok	ok
+((str.suffixof x "A") (< (str.len x) 5))	x:[] y:[48] m:4	model		ok	ok
+((= y "A1") (< n 5))	y:[65,49] n:-2 m:3	model		ok	ok
+((str.contains y "") (str.in_re y (re.comp (str.to_re "A"))))	y:[] n:2 m:1	model		ok	ok
+((= (str.from_code 2) "\u{2}") (distinct x y))	x:[49] y:[48,48] m:6	model		ok	ok
+((= (str.++ "010" x) "010") (>= (str.len x) -1))	x:[] y:[49,65,49] m:4	model		ok	ok
+((= y "AA") (= (str.at y 0) "A"))	y:[65,65] m:3 b:false	model		ok	ok
+((= (str.++ y "") "") (str.prefixof y "00A") (= (str.from_int 6) "6"))	y:[] n:7 b:true	model		ok	ok
+((str.suffixof x "A") (str.< x y))	x:[] y:[49,65] m:4	model		ok	ok
+((str.prefixof x "0A1") (str.suffixof x "0A1") (= (ite true "" "010") ""))	x:[] y:[65] n:-2	model		ok	ok
+((= (str.substr x 1 1) "") (str.prefixof x "00") (str.suffixof x "00") (= (str.replace x "10" "0") ""))	x:[] y:[49,48] m:1	model		ok	ok
+((str.suffixof x "1") (>= n 2))	x:[] n:7 m:-1	model		ok	ok
+((str.in_re y (re.* (str.to_re "1"))) (>= n -2))	y:[49,49] n:2 m:0	model		ok	ok
+((= (str.++ x "1") "0111") (= (ite true "011" "1A1") "011"))	x:[48,49,49] n:6 m:5	model		ok	ok
+((= x "A11") (distinct x y))	x:[65,49,49] y:[65] n:7	model		ok	ok
+((= (str.from_int 3) "3") (>= n 0))	x:[65,49,48] n:5 m:-1	model		ok	ok
+((str.suffixof x "") (distinct x y))	x:[] y:[48,48,65] m:0	model		ok	ok
+((= x "") (str.in_re x (re.* (str.to_re "1"))) (>= n -3))	x:[] n:7	model		ok	ok
+((> m 5) (>= m 5))	x:[49,49] y:[] m:7	model		ok	ok
+((= x "00A") (= (str.replace_all x "A1" "") "00A"))	x:[48,48,65] y:[65,49] m:-1	model		ok	ok
+((str.in_re x (re.* (str.to_re "1"))) (= (str.replace_all x "00" "A11") "1"))	x:[49] y:[48,48] m:3	model		ok	ok
+((str.contains x "0") (>= (str.len x) 1) (not b))	x:[65,48] m:-3 b:false	model		ok	ok
+((= (str.at x -1) "") (>= n 0))	x:[65] y:[] n:7	model		ok	ok
+((= (str.substr x 3 -1) "") (str.contains x "") (= x y))	x:[48] y:[48] m:-1	model		ok	ok
+((= (str.from_code 2) "\u{2}") (= (str.replace x "A" "01") "01"))	x:[65] y:[65] m:-3	model		ok	ok
+((= (str.substr y 3 4) "") (str.contains y "1A") (<= n 6) (and b (str.prefixof "A1A" y)))	y:[65,49,65] n:6 b:true	model		ok	ok
+((str.contains x "A0A") (str.prefixof x "A0A") (= (str.from_int 4) "4") (>= (str.len x) -1))	x:[65,48,65] y:[] m:4	model		ok	ok
+((= (str.from_code -1) "") (>= (str.len x) 3) (distinct x y))	x:[48,49,65] y:[48,65] m:3	model		ok	ok
+((= (str.at x -1) "") (<= n 0))	x:[] n:-2	model		ok	ok
+((= x "01A") (= (str.from_int 6) "6"))	x:[48,49,65] y:[49,65] m:-1	model		ok	ok
+((= (str.++ y "0A0") "0A0") (= (str.++ "0A0" y) "0A0") (= y "") (str.contains y ""))	y:[] n:2 m:-1	model		ok	ok
+((= (str.from_code 3) "\u{3}") (< m 0) (distinct x y) (str.<= y x))	x:[49,48,48] y:[48,49] m:-2	model		ok	ok
+((distinct x y) (str.<= y x))	x:[65,48] y:[48,49,65] m:1	model		ok	ok
+((= (str.++ "" x) "01") (>= (str.len x) 2))	x:[48,49] y:[48,48,48] n:5	model		ok	ok
+((= (str.++ x "A") "A") (str.prefixof x "") (= (ite true "" "A") ""))	x:[] y:[] n:2	model		ok	ok
+((> m -2) (= x y))	x:[] y:[] m:5	model		ok	ok
+((str.suffixof y "") (=> b (str.prefixof "" y)))	y:[] n:1 b:false	model		ok	ok
+((= (str.at x 3) "") (<= n 6) (= n (str.len x)))	x:[49,65] y:[49] n:2	model		ok	ok
+((= (str.at x 1) "0") (= (str.from_int 4) "4") (distinct x y) (= (str.replace_all x "A11" "011") "A0"))	x:[65,48] y:[65,49,49] m:0	model		ok	ok
+((str.prefixof x "") (= (str.from_code 2) "\u{2}"))	x:[] y:[] m:4	model		ok	ok
+((= (str.at x -1) "") (str.<= y x))	x:[49,65] y:[49,49] m:1	model		ok	ok
+((str.suffixof y "A1A") (= (str.from_code 0) "\u{0}"))	y:[] n:7 m:0	model		ok	ok
+((= (str.substr x 2 -1) "") (> n -2))	x:[65,49] n:7 m:6	model		ok	ok
+((= (str.from_int -2) "") (<= n 4))	x:[48,48,65] y:[] n:0	model		ok	ok
+((= (str.substr x -1 -2) "") (str.in_re x (re.+ (str.to_re "1"))))	x:[49] n:3 b:true	model		ok	ok
+((> m -3) (str.<= y x))	x:[65,65,65] y:[49,49,49] m:3	model		ok	ok
+((= (str.++ x "A0") "A0") (str.prefixof x ""))	x:[] n:5 m:2	model		ok	ok
+((str.contains y "0") (> n -2))	y:[48] n:3 m:7	model		ok	ok
+((>= m -1) (or b (str.prefixof "01" x)))	x:[48,49] m:1 b:false	model		ok	ok
+((= (str.++ x "0A0") "A110A0") (distinct x y))	x:[65,49,49] y:[48] n:6	model		ok	ok
+((str.contains x "") (str.< x y))	x:[] y:[49] m:0	model		ok	ok
+((str.contains x "0") (>= m -1))	x:[48,49] y:[65,48] m:5	model		ok	ok
+((= x "0") (str.is_digit x) (= (str.from_code 2) "\u{2}") (> n 1))	x:[48] y:[49,49] n:2	model		ok	ok
+((= (str.++ x "") "01") (str.<= y x))	x:[48,49] y:[] n:3	model		ok	ok
+((str.suffixof x "") (= (str.from_code 2) "\u{2}"))	x:[] n:7 m:3	model		ok	ok
+((= (str.substr y -2 2) "") (str.suffixof y "") (= (ite true "" "A") ""))	y:[] n:5	model		ok	ok
+((str.in_re x (re.* (str.to_re "1"))) (= (str.replace_all x "01" "") ""))	x:[] y:[48,49] n:-1	model		ok	ok
+((= (str.++ "0AA" x) "0AA") (= (str.substr x 0 0) "") (> m 0) (>= m 0))	x:[] m:4	model		ok	ok
+((str.contains y "0") (>= m 0) (= m (str.len y)))	y:[48] m:1	model		ok	ok
+((= (str.at x 2) "") (str.<= y x))	x:[65] y:[48,49,65] m:6	model		ok	ok
+((str.in_re x (re.comp (str.to_re "1"))) (< n 1))	x:[65] y:[49,48,48] n:-3	model		ok	ok
+((= x "A10") (<= m 3))	x:[65,49,48] y:[49,65,48] m:1	model		ok	ok
+((= x "AA") (<= n 4))	x:[65,65] n:-1	model		ok	ok
+((= x "") (str.prefixof x "") (str.suffixof x "") (> n -3))	x:[] y:[48] n:2	model		ok	ok
+((> n -2) (str.<= y x))	x:[65] y:[49] n:7	model		ok	ok
+((str.suffixof y "1") (>= n 3))	y:[] n:6 m:0	model		ok	ok
+((= x "AA") (> m -1))	x:[65,65] y:[49] m:1	model		ok	ok
+((= (str.at y 0) "A") (xor b (str.prefixof "AA0" y)))	y:[65,65,48] m:-2 b:false	model		ok	ok
+((= (str.substr x -2 -1) "") (= (str.from_int -2) "") (<= n 7))	x:[48,48,49] y:[48,48] n:1	model		ok	ok
+((= (str.at x 3) "") (=> b (str.prefixof "10" x)))	x:[49,48] m:-2 b:true	model		ok	ok
+((str.prefixof x "A1A") (>= (str.len x) -1) (distinct x y))	x:[65,49] y:[48] n:-1	model		ok	ok
+((= (str.++ x "100") "A100") (= (str.++ "100" x) "100A") (= (str.substr x 1 0) ""))	x:[65] y:[65] n:3	model		ok	ok
+((= (str.substr x -1 4) "") (str.suffixof x ""))	x:[] y:[] n:1	model		ok	ok
+((= (str.substr x 3 4) "") (= (str.from_code 0) "\u{0}") (= m (str.len x)))	x:[48,48,49] y:[] m:3	model		ok	ok
+((str.contains y "11") (str.suffixof y "11"))	y:[49,49] m:-1	model		ok	ok
+((>= (str.len x) -3) (distinct x y))	x:[] y:[65,65] m:-2	model		ok	ok
+((str.in_re x re.all) (<= n -2) (>= n -2))	x:[] y:[65,49,49] n:-2	model		ok	ok
+((= (str.++ x "1AA") "11AA") (= (str.at x -1) ""))	x:[49] y:[] n:4	model		ok	ok
+((= (str.++ "" x) "") (= (str.from_code -1) ""))	x:[] y:[48] m:-3	model		ok	ok
+((= x "10") (= (str.from_int 0) "0"))	x:[49,48] y:[48,48] n:4	model		ok	ok
+((str.suffixof x "0A1") (< n 5))	x:[] n:-3 m:1	model		ok	ok
+((= (str.substr x 5 -2) "") (str.<= y x))	x:[49,49,49] y:[] m:-2	model		ok	ok
+((= (str.++ "AA" x) "AA01") (< m 3))	x:[48,49] y:[] m:0	model		ok	ok
+((= (str.at x 2) "") (str.in_re x (re.opt (str.to_re "1"))))	x:[49] y:[49] n:0	model		ok	ok
+((= (str.substr y -1 3) "") (str.prefixof y "0") (> n -1) (= (ite true "" "") ""))	y:[] n:0 m:-1	model		ok	ok
+((= x "") (distinct x y))	x:[] y:[49,49,48] n:4	model		ok	ok
+((= x "0A") (< (str.len x) 7))	x:[48,65] n:1 m:2	model		ok	ok
+((= (str.from_int 3) "3") (= (str.from_code -1) "") (>= n 1))	x:[49,48,65] y:[49,48] n:7	model		ok	ok
+((= (str.++ "A11" x) "A11") (str.prefixof x "01A") (str.suffixof x "01A") (str.in_re x (re.* (str.to_re "0"))))	x:[] y:[65] m:-3	model		ok	ok
+((= (str.substr x 1 -2) "") (and b (str.prefixof "11" x)))	x:[49,49] n:0 b:true	model		ok	ok
+((str.in_re x re.all) (distinct x y))	x:[65,65,65] y:[] n:4	model		ok	ok
+((= (str.++ x "1A1") "01A1") (distinct x y))	x:[48] y:[] m:-1	model		ok	ok
+((<= n 6) (= (ite true "001" "") "001"))	x:[48,48,49] n:-1 m:3	model		ok	ok
+((= (str.at x 0) "") (= m (str.len x)) (distinct x y))	x:[] y:[49,65,49] m:0	model		ok	ok
+((= x "A1") (>= (str.len x) -1))	x:[65,49] n:-2 m:-2	model		ok	ok
+((= x "010") (distinct x y))	x:[48,49,48] y:[48,49] n:0	model		ok	ok
+((= (str.++ "1" x) "11AA") (= (str.replace x "0" "1") "1AA"))	x:[49,65,65] y:[48] n:7	model		ok	ok
+((= (str.++ "A" x) "AA") (= (str.replace_all x "A" "A") "A"))	x:[65] y:[65] m:3	model		ok	ok
+((= (str.++ "10A" y) "10A") (str.contains y ""))	y:[] n:6	model		ok	ok
+((or b (str.prefixof "0" y)) (=> b (str.prefixof "0" y)))	y:[48] m:-3 b:false	model		ok	ok
+((str.prefixof x "0") (= (str.from_int 3) "3") (str.<= y x))	x:[] y:[] n:7	model		ok	ok
+((< (str.len x) 5) (xor b (str.prefixof "10" x)))	x:[49,48] n:4 b:false	model		ok	ok
+((= (str.at x 3) "") (>= n 3))	x:[65,48,49] n:3 m:4	model		ok	ok
+((= (str.++ "0" x) "00AA") (= (str.from_int 6) "6"))	x:[48,65,65] n:-2 b:false	model		ok	ok
+((>= n 4) (< (str.len x) 4) (= (str.replace x "010" "") ""))	x:[] y:[48,49,48] n:5	model		ok	ok
+((= (str.++ x "A") "1A") (str.prefixof x "10"))	x:[49] y:[] n:-1	model		ok	ok
+((str.suffixof x "A") (> m 1))	x:[] y:[48] m:2	model		ok	ok
+((str.prefixof x "0") (= (str.replace x "" "110") "110"))	x:[] y:[] n:-2	model		ok	ok
+((str.is_digit x) (str.in_re x (re.comp (str.to_re "A"))) (> m 0))	x:[48] m:6	model		ok	ok
+((= (str.from_code 2) "\u{2}") (str.in_re x (re.diff re.allchar (str.to_re "0"))))	x:[65] n:7 m:7	model		ok	ok
+((= (str.++ x "0") "00") (= (str.replace x "1" "0") "0") (= (str.replace_all x "1" "0") "0"))	x:[48] y:[49] m:-3	model		ok	ok
+((= (str.++ y "00A") "00A") (= (str.from_int 2) "2") (< n 5) (< (str.len y) 5))	y:[] n:-1	model		ok	ok
+((= (str.++ x "0A1") "0A1") (str.suffixof x "0"))	x:[] y:[48,65,49] m:5	model		ok	ok
+((= (str.at x -1) "") (str.is_digit x) (>= n 3) (distinct x y))	x:[49] y:[] n:5	model		ok	ok
+((= (str.++ y "") "") (> m 2))	y:[] m:4	model		ok	ok
+((<= m 1) (distinct x y) (= (ite true "A" "") "A"))	x:[65] y:[] m:-1	model		ok	ok
+((<= m 4) (str.< x y))	x:[] y:[49,49] m:3	model		ok	ok
+((= (str.++ "" x) "0") (not b))	x:[48] m:-2 b:false	model		ok	ok
+((str.contains y "") (str.suffixof y ""))	y:[] n:7	model		ok	ok
+((< m 5) (distinct x y))	x:[65] y:[] m:2	model		ok	ok
+((> n -1) (>= n -1) (= (ite true "01" "00") "01"))	y:[48,49] n:6	model		ok	ok
+((= (str.substr x 0 0) "") (str.suffixof x ""))	x:[] y:[48] m:-2	model		ok	ok
+((= n (str.len x)) (= (ite true "1" "1") "1"))	x:[49] n:1 m:3	model		ok	ok
+((= (str.substr x -2 3) "") (str.suffixof x "110"))	x:[] n:7 m:-3	model		ok	ok
+((str.contains x "") (str.< x y))	x:[49,65] y:[65] n:-1	model		ok	ok
+((= (str.from_code 0) "\u{0}") (<= m 1) (=> b (str.prefixof "" y)))	y:[] m:-1 b:false	model		ok	ok
+((= (str.from_int 5) "5") (< (str.len x) 1))	x:[] n:3 m:7	model		ok	ok
+((str.is_digit x) (> n 4))	x:[48] n:7 m:3	model		ok	ok
+((= (str.at x 3) "") (= (str.substr x -1 -2) ""))	x:[49,65,65] y:[65,65,65] m:-1	model		ok	ok
+((< m 5) (distinct x y))	x:[48] y:[] m:-2	model		ok	ok
+((= x "1A") (distinct x y))	x:[49,65] y:[] m:6	model		ok	ok
+((str.suffixof x "A0") (= (ite true "" "1A1") ""))	x:[] y:[49,48,65] n:4	model		ok	ok
+((= (str.++ y "0") "A00") (<= m 7))	y:[65,48] m:-3 b:true	model		ok	ok
+((str.in_re x (re.opt (str.to_re "0"))) (> m 4) (str.< x y))	x:[] y:[49,49] m:6	model		ok	ok
+((str.contains x "") (< m 6) (= (ite true "0" "") "0"))	x:[48] y:[65,49] m:-3	model		ok	ok
+((>= m -3) (distinct x y))	x:[] y:[65,49,49] m:0	model		ok	ok
+((= x "") (str.prefixof x "1") (< (str.len x) 3) (= (ite true "" "000") ""))	x:[] y:[65,65] n:3	model		ok	ok
+((= x "000") (distinct x y))	x:[48,48,48] y:[49] n:6	model		ok	ok
+((= (str.from_int -3) "") (str.<= y x))	x:[49,65] y:[48,49,65] n:0	model		ok	ok
+((str.is_digit x) (= (str.from_code 1) "\u{1}"))	x:[48] y:[48] n:6	model		ok	ok
+((= (str.at x 0) "A") (= (ite true "A" "1") "A"))	x:[65] y:[65,49,49] m:0	model		ok	ok
+((str.suffixof y "A") (<= n -3))	y:[] n:-3 m:4	model		ok	ok
+((or b (str.prefixof "1A" y)) (=> b (str.prefixof "1A" y)))	y:[49,65] n:4 b:true	model		ok	ok
+((> n 6) (str.<= y x))	x:[65,65] y:[48,65] n:7	model		ok	ok
+((str.contains x "") (> n -1))	x:[49] n:5 m:-3	model		ok	ok
+((= (str.substr x 0 1) "A") (distinct x y))	x:[65,49] y:[49,65,65] m:5	model		ok	ok
+((str.prefixof x "00") (> n -1) (>= n -1))	x:[] y:[49] n:1	model		ok	ok
+((= (str.from_int -2) "") (str.in_re x re.all))	x:[49,65,49] y:[65,65,65] m:-1	model		ok	ok
+((= (str.++ "" x) "0A") (= (str.substr x -2 -2) "") (= (str.from_code 196607) "\u{2ffff}") (or b (str.prefixof "0A" x)))	x:[48,65] n:-1 b:false	model		ok	ok
+((distinct x y) (= (str.replace_all x "11" "") ""))	x:[] y:[49,49] m:-3	model		ok	ok
+((str.contains x "") (= (str.from_int 6) "6") (= (ite true "0" "0") "0"))	x:[48] m:4	model		ok	ok
+((= (str.++ x "") "001") (= (str.++ "" x) "001") (str.<= y x))	x:[48,48,49] y:[48] n:2	model		ok	ok
+((= (str.at x 4) "") (< m 4) (<= m 4))	x:[65,65,48] y:[65] m:1	model		ok	ok
+((= (str.at y 0) "") (str.prefixof y ""))	y:[] n:0 m:0	model		ok	ok
+((= (str.substr x 1 2) "0A") (>= n -3) (= n (str.len x)))	x:[48,48,65] y:[49] n:3	model		ok	ok
+((= x "0") (str.<= y x))	x:[48] y:[] n:7	model		ok	ok
+((= (str.substr x -1 -2) "") (= (str.from_code 0) "\u{0}") (= (str.replace x "A0" "") ""))	x:[] y:[65,48] m:6	model		ok	ok
+((str.suffixof y "A") (= (ite true "A" "AA1") "A"))	y:[65] n:2 m:1	model		ok	ok
+((< n 5) (<= n 5))	x:[] n:1	model		ok	ok
+((= x "AA") (< m 6))	x:[65,65] m:5	model		ok	ok
+((= (str.substr x 1 -1) "") (str.contains x "A"))	x:[48,65] n:4 m:4	model		ok	ok
+((= x "") (>= n 0))	x:[] n:1 b:false	model		ok	ok
+((= (str.from_int -1) "") (>= m 2))	x:[65,48] m:6	model		ok	ok
+((= (str.++ "A1" y) "A1") (str.prefixof y "01"))	y:[] n:3	model		ok	ok
+((< m 5) (= (str.replace x "A0" "01") ""))	x:[] y:[65,48] m:-3	model		ok	ok
+((= m (str.len x)) (= (ite true "A11" "100") "A11"))	x:[65,49,49] y:[48] m:3	model		ok	ok
+((= (str.++ x "1") "1A1") (str.<= y x))	x:[49,65] y:[48] m:4	model		ok	ok
+((< m 0) (= (ite true "" "00A") ""))	x:[] y:[48,48,49] m:-1	model		ok	ok
+((= (str.at x 3) "") (str.in_re x re.all))	x:[48,48] n:-1 m:-2	model		ok	ok
+((> m 3) (>= m 3) (str.< x y))	x:[48,48] y:[49,65] m:7	model		ok	ok
+((str.< x y) (= (ite true "1" "0") "1"))	x:[49] y:[49,48] m:-1	model		ok	ok
+((= x "A") (= (str.from_int 4) "4"))	x:[65] y:[49] m:-3	model		ok	ok
+((= (str.substr x 2 2) "A") (= (str.from_code 196607) "\u{2ffff}") (str.<= y x))	x:[65,48,65] y:[48,48] m:-2	model		ok	ok
+((= (str.from_code 0) "\u{0}") (or b (str.prefixof "" y)))	y:[] n:7 b:false	model		ok	ok
+((= (str.++ "1A" x) "1A") (= x ""))	x:[] n:-3 b:false	model		ok	ok
+((str.prefixof x "1") (>= (str.len x) -3))	x:[49] y:[49] m:4	model		ok	ok
+((str.contains x "") (and b (str.prefixof "AA" x)))	x:[65,65] m:-3 b:true	model		ok	ok
+((= x "01") (str.in_re x (re.comp (str.to_re "1"))) (< n -1))	x:[48,49] n:-2 b:true	model		ok	ok
+((>= (str.len x) 3) (= (str.replace x "10" "0") "AAA"))	x:[65,65,65] y:[49,48] n:5	model		ok	ok
+((str.suffixof x "100") (> m 1) (= (str.replace x "001" "1A") "") (= (ite true "" "1") ""))	x:[] y:[48,48,49] m:7	model		ok	ok
+((= (str.++ "AA" y) "AA") (= (str.substr y -1 1) ""))	y:[] n:2 m:-1	model		ok	ok
+((>= m 5) (or b (str.prefixof "" x)))	x:[] m:7 b:false	model		ok	ok
+((= (str.substr x 0 -2) "") (str.prefixof x ""))	x:[] y:[48,49] m:0	model		ok	ok
+((=> b (str.prefixof "" x)) (= (ite b "" "A11") ""))	x:[] n:2 b:true	model		ok	ok
+((= (str.++ "1" x) "111A") (= (str.at x 3) ""))	x:[49,49,65] y:[] m:4	model		ok	ok
+((<= n 4) (= x y) (= (ite true "" "") ""))	x:[] y:[] n:2	model		ok	ok
+((= y "1A") (>= (str.len y) -3))	y:[49,65] m:2	model		ok	ok
+((<= m 3) (= x y) (= (str.replace x "" "") "") (= (str.replace_all x "" "") ""))	x:[] y:[] m:-3	model		ok	ok
+((< n 7) (= (str.replace_all x "" "0") "A"))	x:[65] y:[] n:-3	model		ok	ok
+((= (str.++ y "AAA") "1AAAA") (str.contains y ""))	y:[49,65] n:6 m:4	model		ok	ok
+((str.suffixof y "AA") (xor b (str.prefixof "" y)) (= (ite b "" "0") "0"))	y:[] n:6 b:false	model		ok	ok
+((str.contains x "") (str.is_digit x) (= (str.replace_all x "1" "") ""))	x:[49] y:[49] m:5	model		ok	ok
+((= (str.++ x "10A") "AAA10A") (str.contains x "") (< n 6))	x:[65,65,65] n:4 m:-3	model		ok	ok
+((<= n 1) (>= (str.len x) 1))	x:[65] n:-2	model		ok	ok
+((= x "AA") (= (str.from_code 196607) "\u{2ffff}"))	x:[65,65] y:[48,49,65] m:1	model		ok	ok
+((= y "1") (= (str.from_code 3) "\u{3}"))	y:[49] n:-2 b:true	model		ok	ok
+((>= m 0) (str.< x y))	x:[] y:[49] m:0	model		ok	ok
+((= x "A") (str.prefixof x "A") (>= n 2))	x:[65] n:2 m:6	model		ok	ok
+((= (str.++ "1" x) "11") (str.is_digit x))	x:[49] y:[] n:2	model		ok	ok
+((< (str.len x) 7) (or b (str.prefixof "" x)))	x:[] m:3 b:false	model		ok	ok
+((= (str.from_code -1) "") (< n 7))	x:[49,48,65] y:[65,49] n:-1	model		ok	ok
+((= (str.++ "0A1" x) "0A1001") (str.in_re x re.all))	x:[48,48,49] n:5 b:true	model		ok	ok
+((= (str.from_int 2) "2") (str.<= y x))	x:[48,48,48] y:[48] n:5	model		ok	ok
+((= (str.at y -1) "") (<= m 5))	y:[] m:0	model		ok	ok
+((> n -3) (= (ite true "111" "100") "111"))	x:[49,49,49] n:3 m:4	model		ok	ok
+((str.prefixof y "") (str.suffixof y ""))	y:[] n:-1	model		ok	ok
+((= x "") (= (str.at x 0) "") (str.suffixof x "AAA") (< m 5))	x:[] m:2	model		ok	ok
+((= (str.++ x "A1") "A1") (>= (str.len x) -3) (distinct x y))	x:[] y:[48,65] n:7	model		ok	ok
+((= (str.substr x 2 0) "") (= (ite b "1A" "011") "1A"))	x:[49,65] n:5 b:true	model		ok	ok
+((= (str.at x 1) "0") (= (str.replace_all x "AA" "A0") "10"))	x:[49,48] y:[65,65] m:7	model		ok	ok
+((str.suffixof x "A") (str.in_re x (re.opt (str.to_re "0"))))	x:[] n:-3	model		ok	ok
+((= (str.from_int 1) "1") (= (str.from_code 0) "\u{0}"))	x:[65,49,49] y:[48] m:6	model		ok	ok
+((= (str.++ x "") "1") (= (str.from_code 2) "\u{2}"))	x:[49] y:[49,65] m:1	model		ok	ok
+((= (str.++ "" y) "01A") (= (str.from_int 5) "5") (= (str.from_code 3) "\u{3}"))	y:[48,49,65] n:6 m:4	model		ok	ok
+((<= n -1) (>= n -1))	y:[48,49] n:-1 b:false	model		ok	ok
+((<= n 4) (=> b (str.prefixof "" x)))	x:[] n:1 b:true	model		ok	ok
+((>= m 6) (= (ite true "A" "0A0") "A"))	x:[65] m:6	model		ok	ok
+((= (str.++ x "") "") (> m 2) (= (ite true "" "") ""))	x:[] m:7	model		ok	ok
+((str.contains x "") (str.is_digit x))	x:[49] y:[65] n:4	model		ok	ok
+((distinct x y) (= (ite true "011" "") "011"))	x:[48,49,49] y:[65] m:2	model		ok	ok
+((= (str.++ x "A0") "AA1A0") (distinct x y))	x:[65,65,49] y:[65,48,65] n:-3	model		ok	ok
+((= x "") (str.in_re x (re.* (str.to_re "0"))) (>= (str.len x) 0) (distinct x y))	x:[] y:[65,48] m:1	model		ok	ok
+((= (str.++ "" x) "") (>= n -1))	x:[] y:[] n:2	model		ok	ok
+((= (str.++ "" y) "") (= y "") (str.in_re y (re.opt (str.to_re "0"))))	y:[] n:6 m:7	model		ok	ok
+((= (str.substr x 2 -1) "") (> n 2) (distinct x y))	x:[65] y:[65,48,49] n:7	model		ok	ok
+((= (str.++ "" x) "AA0") (= (str.replace_all x "A1" "") "AA0"))	x:[65,65,48] y:[65,49] m:2	model		ok	ok
+((str.contains x "") (>= n 1))	x:[49,49] n:1 m:-2	model		ok	ok
+((str.prefixof x "AA") (distinct x y))	x:[] y:[48,48,48] n:2	model		ok	ok
+((= y "0") (= (str.at y -1) ""))	y:[48] n:5 b:true	model		ok	ok
+((= (str.++ "A" x) "A") (= (str.substr x 1 -1) "") (= m (str.len x)))	x:[] y:[49,48,48] m:0	model		ok	ok
+((= (str.from_int 4) "4") (or b (str.prefixof "" x)))	x:[] m:-3 b:true	model		ok	ok
+((str.is_digit y) (= (str.from_code 2) "\u{2}"))	y:[48] m:6 b:false	model		ok	ok
+((str.suffixof y "") (> m 1))	y:[] m:2 b:false	model		ok	ok
+((> n 3) (>= n 3))	y:[49,65] n:6	model		ok	ok
+((str.prefixof x "") (distinct x y))	x:[] y:[65,65] m:7	model		ok	ok
+((= x "00") (= (ite true "00" "A") "00"))	x:[48,48] y:[65,48] m:5	model		ok	ok
+((= (str.at x 1) "") (distinct x y))	x:[48] y:[49] n:7	model		ok	ok
+((str.contains x "") (= (str.replace_all x "AA" "") "A01"))	x:[65,48,49] y:[65,65] n:-2	model		ok	ok
+((str.suffixof x "0AA") (= (str.from_int 0) "0"))	x:[] y:[48,65,65] m:3	model		ok	ok
+((= (str.from_int -2) "") (distinct x y))	x:[48] y:[65,49] n:4	model		ok	ok
+((= (str.++ "10A" x) "10A") (str.prefixof x "10"))	x:[] n:4	model		ok	ok
+((= (str.++ x "A") "A") (str.prefixof x "") (and b (str.prefixof "" x)))	x:[] m:5 b:true	model		ok	ok
+((= (str.at x -1) "") (= (str.from_int 2) "2") (str.< x y))	x:[48,48] y:[49,48,48] m:3	model		ok	ok
+((str.prefixof x "A") (<= m 4) (< (str.len x) 4) (= x y))	x:[] y:[] m:4	model		ok	ok
+((= (str.++ x "0AA") "A0AA") (= (str.from_code 0) "\u{0}"))	x:[65] y:[48,65] n:7	model		ok	ok
+((= (str.from_int -1) "") (str.in_re x re.all))	x:[49] y:[] n:-3	model		ok	ok
+((str.prefixof y "") (str.suffixof y ""))	y:[] n:1 b:true	model		ok	ok
+((= (str.from_int -2) "") (= (str.from_code 1) "\u{1}"))	x:[49,49] n:-1 m:3	model		ok	ok
+((= (str.++ x "") "") (str.< x y))	x:[] y:[65] n:-3	model		ok	ok
+((< n 5) (< (str.len x) 5))	x:[65] n:2 m:3	model		ok	ok
+((= (str.++ x "") "0A0") (= (str.++ "" x) "0A0"))	x:[48,65,48] n:5 m:-1	model		ok	ok
+((str.is_digit x) (str.< x y))	x:[49] y:[65,49] n:0	model		ok	ok
+((= (str.replace x "A0" "A") "A1") (= (str.replace_all x "A0" "A") "A1"))	x:[65,49] y:[65,48] m:6	model		ok	ok
+((= (str.substr y 2 0) "") (or b (str.prefixof "" y)))	y:[] n:6 b:false	model		ok	ok
+((= (str.at y 2) "") (> n 2))	y:[48] n:5	model		ok	ok
+((<= n 7) (>= n 7))	x:[48,65] n:7 m:0	model		ok	ok
+((= (str.from_code -1) "") (=> b (str.prefixof "A01" y)))	y:[65,48,49] m:-3 b:true	model		ok	ok
+((= (str.from_int 2) "2") (= (str.from_code 3) "\u{3}") (= (str.replace_all x "1" "A") ""))	x:[] y:[49] m:2	model		ok	ok
+((= (str.++ y "1") "1") (= n (str.len y)))	y:[] n:0 m:5	model		ok	ok
+((= (str.substr x 3 1) "") (str.contains x ""))	x:[49] y:[65] n:1	model		ok	ok
+((= (str.substr x 4 0) "") (str.contains x ""))	x:[49,49] y:[65] n:3	model		ok	ok
+((= (str.at x 2) "A") (str.contains x "") (<= m 7))	x:[48,65,65] y:[48] m:5	model		ok	ok
+((str.contains x "") (>= (str.len x) -1))	x:[] y:[48,48,48] n:2	model		ok	ok
+((= (str.substr y 2 1) "") (and b (str.prefixof "" y)))	y:[] m:0 b:true	model		ok	ok
+((> m -2) (distinct x y))	x:[48,49] y:[] m:1	model		ok	ok
+((= (str.++ "A" x) "A00") (< n 1))	x:[48,48] y:[49,65] n:-2	model		ok	ok
+((= (str.from_code 0) "\u{0}") (distinct x y))	x:[49] y:[49,48,48] n:1	model		ok	ok
+((str.is_digit x) (>= m 1))	x:[48] y:[65,49] m:7	model		ok	ok
+((< (str.len y) 2) (= (ite true "" "01A") ""))	y:[] n:-1 m:3	model		ok	ok
+((= (str.from_int 3) "3") (and b (str.prefixof "" x)))	x:[] n:4 b:true	model		ok	ok
+((< m 1) (= (str.replace_all x "00" "01") "AA0"))	x:[65,65,48] y:[48,48] m:-3	model		ok	ok
+((= x "") (> m 3))	x:[] m:6	model		ok	ok
+((=> b (str.prefixof "" x)) (= (ite b "" "A10") ""))	x:[] m:7 b:true	model		ok	ok
+((= (str.++ x "01A") "A01A") (distinct x y))	x:[65] y:[48,65,65] m:1	model		ok	ok
+((= (str.from_code 0) "\u{0}") (distinct x y))	x:[65,48] y:[65] m:5	model		ok	ok
+((str.in_re y (re.+ (str.to_re "1"))) (>= n -1))	y:[49] n:5 m:2	model		ok	ok
+((str.suffixof x "1") (>= m 5))	x:[] y:[65] m:7	model		ok	ok
+((str.suffixof x "0") (= (ite true "0" "") "0"))	x:[48] y:[48,65,48] m:3	model		ok	ok
+((= x "AA") (>= m 4))	x:[65,65] y:[65] m:4	model		ok	ok
+((<= m 2) (distinct x y))	x:[48] y:[49,48,65] m:1	model		ok	ok
+((> m -3) (>= m -3))	x:[65,48,49] y:[49] m:3	model		ok	ok
+((<= n 3) (not b))	y:[] n:-3 b:false	model		ok	ok
+((= (str.++ "00" x) "000") (str.< x y))	x:[48] y:[48,65] n:2	model		ok	ok
+((= x "") (> m -3))	x:[] y:[] m:7	model		ok	ok
+((str.prefixof y "01A") (str.suffixof y "01A"))	y:[] n:7 m:0	model		ok	ok
+((str.contains y "") (= (str.from_code 3) "\u{3}"))	y:[] n:6	model		ok	ok
+((= (str.++ x "0") "A0") (< n 5))	x:[65] y:[49,48,48] n:1	model		ok	ok
+((= (str.++ "" x) "") (= x "") (= (str.at x -1) "") (str.prefixof x "A11"))	x:[] y:[48,65,49] m:6	model		ok	ok
+((= (str.++ "A0A" x) "A0A") (str.prefixof x "0A0"))	x:[] y:[49] n:5	model		ok	ok
+((str.prefixof y "A") (<= n 3))	y:[] n:-2 m:2	model		ok	ok
+((= (str.substr x -1 -1) "") (= (str.from_code 1) "\u{1}") (str.in_re x (re.comp (str.to_re "A"))))	x:[48,48,48] y:[65] n:-1	model		ok	ok
+((>= n -1) (= (str.replace_all x "1" "") "00"))	x:[48,49,48] y:[49] n:5	model		ok	ok
+((< (str.len x) 2) (str.< x y))	x:[] y:[48,48] m:6	model		ok	ok
+((= (str.from_code 3) "\u{3}") (= n (str.len y)) (< (str.len y) 4))	y:[] n:0 m:7	model		ok	ok
+((str.in_re x (re.opt (str.to_re "1"))) (distinct x y) (str.< x y))	x:[] y:[49] n:2	model		ok	ok
+((str.suffixof x "A") (distinct x y))	x:[65] y:[48] n:5	model		ok	ok
+((= (str.++ "" x) "") (= (str.from_int 6) "6"))	x:[] y:[49,48] m:7	model		ok	ok
+((= (str.at x 2) "") (= (str.substr x 3 1) ""))	x:[48,65] y:[] m:-1	model		ok	ok
+((= (str.++ x "") "1") (= (str.substr x 3 3) ""))	x:[49] y:[65,65,49] m:-2	model		ok	ok
+((= (str.from_code 2) "\u{2}") (<= n 0) (distinct x y))	x:[] y:[48,65,48] n:-3	model		ok	ok
+((= (str.++ y "0AA") "0AA") (str.suffixof y "1"))	y:[] n:6 m:-2	model		ok	ok
+((<= n 1) (>= (str.len x) 1))	x:[48,65] y:[] n:-2	model		ok	ok
+((= (str.substr x 2 -1) "") (str.suffixof x "0A") (< n 5))	x:[65] n:4	model		ok	ok
+((= y "A1") (= (str.from_code 3) "\u{3}") (>= (str.len y) -1) (= (ite b "A1" "0A1") "A1"))	y:[65,49] m:2 b:true	model		ok	ok
+((str.contains x "") (= (str.replace_all x "1A" "1A0") "10"))	x:[49,48] y:[49,65] n:7	model		ok	ok
+((= (str.++ x "1A") "0111A") (> n 3))	x:[48,49,49] n:7 m:-2	model		ok	ok
+((= (str.substr x 0 1) "1") (str.<= y x))	x:[49,49,48] y:[48,48,65] n:6	model		ok	ok
+((<= n 0) (str.<= y x))	x:[65] y:[49,65] n:-2	model		ok	ok
+((str.in_re y re.all) (= n (str.len y)))	y:[] n:0 m:7	model		ok	ok
+((str.in_re x (re.* (str.to_re "A"))) (= (str.replace_all x "1" "A") ""))	x:[] y:[49] n:1	model		ok	ok
+((= (str.from_int 5) "5") (= (str.from_code 1) "\u{1}"))	x:[49,48,48] y:[48,48] n:6	model		ok	ok
+((> n 1) (>= (str.len x) 1) (str.<= y x))	x:[49,48] y:[48,48] n:5	model		ok	ok
+((= (str.++ "A1" x) "A10") (str.contains x "") (str.is_digit x))	x:[48] n:-1 b:false	model		ok	ok
+((= (str.from_int -2) "") (< (str.len x) 6) (= (ite true "AA0" "") "AA0"))	x:[65,65,48] y:[49] n:-1	model		ok	ok
+((= (str.at x 1) "") (>= n -3))	x:[] n:-3 b:false	model		ok	ok
+((= (str.at x 1) "1") (>= m 3))	x:[48,49,48] m:3	model		ok	ok
+((= (str.substr x -1 4) "") (= (str.from_code 3) "\u{3}"))	x:[48] n:3 m:4	model		ok	ok
+((= (str.substr x 3 0) "") (>= n -3))	x:[65,48] y:[] n:-2	model		ok	ok
+((= (str.from_code 2) "\u{2}") (= m (str.len x)) (distinct x y))	x:[48,48,49] y:[49,48,49] m:3	model		ok	ok
+((= (str.from_int 7) "7") (> n -3))	y:[] n:2 m:-3	model		ok	ok
+((str.prefixof x "0") (= (ite true "0" "0A") "0"))	x:[48] y:[48] n:1	model		ok	ok
+((= x "A00") (distinct x y) (= (ite true "A00" "") "A00"))	x:[65,48,48] y:[65,49,48] n:2	model		ok	ok
+((= (str.++ "A" x) "A00") (> n -3) (and b (str.prefixof "00" x)))	x:[48,48] n:7 b:true	model		ok	ok
+((= (str.at x 1) "") (str.prefixof x ""))	x:[] n:6 b:true	model		ok	ok
+((= (str.++ "1A" x) "1A00") (= (str.substr x 3 1) "") (= (str.from_code -1) ""))	x:[48,48] y:[49,49] n:7	model		ok	ok
+((= (str.from_int 6) "6") (= n (str.len x)))	x:[] n:0 m:0	model		ok	ok
+((<= m 5) (= (ite true "" "1A0") ""))	x:[] y:[49] m:5	model		ok	ok
+((= (str.++ "1" x) "11") (= (str.at x -1) "") (str.is_digit x) (str.in_re x (re.union (str.to_re "1") (str.to_re "A"))))	x:[49] y:[65,65] m:5	model		ok	ok
+((str.suffixof x "11A") (or b (str.prefixof "" x)))	x:[] n:4 b:true	model		ok	ok
+((= (str.++ x "") "A01") (= (str.++ "" x) "A01"))	x:[65,48,49] y:[48] m:0	model		ok	ok
+((str.prefixof y "111") (= (ite true "" "1A") ""))	y:[] n:-1	model		ok	ok
+((= (str.++ "AA1" x) "AA110") (= n (str.len x)))	x:[49,48] y:[65,49,49] n:2	model		ok	ok
+((= (str.from_code 1) "\u{1}") (< m 4))	x:[48,49,65] y:[65,49,48] m:2	model		ok	ok
+((<= n -1) (distinct x y) (str.< x y))	x:[48] y:[65] n:-1	model		ok	ok
+((str.is_digit x) (>= (str.len x) -1) (distinct x y))	x:[49] y:[48,48,65] m:0	model		ok	ok
+((= (str.++ "" y) "A1") (= (str.substr y 2 -2) ""))	y:[65,49] m:2 b:true	model		ok	ok
+((= (str.from_int 4) "4") (= (str.replace x "0" "1") ""))	x:[] y:[48] m:3	model		ok	ok
+((= (str.++ x "0") "1000") (>= (str.len x) 1) (= (ite true "100" "A1") "100"))	x:[49,48,48] y:[] n:7	model		ok	ok
+((str.contains x "") (= (str.replace_all x "0" "0") "1"))	x:[49] y:[48] m:-1	model		ok	ok
+((str.in_re x (re.* (str.to_re "1"))) (>= m 4))	x:[] y:[] m:7	model		ok	ok
+((= (str.++ "AAA" x) "AAA01") (str.<= y x))	x:[48,49] y:[48] n:6	model		ok	ok
+((= (str.substr x 1 2) "0") (str.contains x "10") (str.suffixof x "10") (<= m 6))	x:[49,48] y:[] m:4	model		ok	ok
+((str.suffixof x "1A") (= (str.from_int 6) "6"))	x:[] m:-3	model		ok	ok
+((str.prefixof x "110") (= (str.replace x "0" "10") ""))	x:[] y:[48] m:7	model		ok	ok
+((str.prefixof x "") (= (str.from_int 2) "2") (< (str.len x) 7))	x:[] n:5 b:true	model		ok	ok
+((>= (str.len x) 2) (distinct x y))	x:[49,49] y:[65] m:0	model		ok	ok
+((= (str.++ "" x) "") (= x ""))	x:[] n:6	model		ok	ok
+((= (str.++ y "01") "001") (= (str.from_code 2) "\u{2}"))	y:[48] m:-3	model		ok	ok
+((= x "A01") (not b))	x:[65,48,49] n:-3 b:false	model		ok	ok
+((>= n -1) (>= (str.len x) -1) (= (ite true "100" "") "100"))	x:[49,48,48] n:4 m:4	model		ok	ok
+((= (str.from_code 196607) "\u{2ffff}") (< (str.len x) 5))	x:[48] y:[65,65,49] m:-3	model		ok	ok
+((str.contains y "") (= (ite true "0" "1") "0"))	y:[48] m:2	model		ok	ok
+((= x "") (= (str.at x 0) "") (str.prefixof x "1A"))	x:[] n:6 b:true	model		ok	ok
+((= (str.substr x 2 -1) "") (<= m 7) (< (str.len x) 7))	x:[49] m:3	model		ok	ok
+((= (str.++ x "A1") "1AAA1") (< m 7))	x:[49,65,65] y:[] m:-1	model		ok	ok
+((= x "110") (= (str.from_int -2) "") (= (str.from_code 0) "\u{0}") (= (ite true "110" "A11") "110"))	x:[49,49,48] y:[] n:2	model		ok	ok
+((= (str.from_int 6) "6") (> m -3))	x:[] m:7 b:false	model		ok	ok
+((= x "1") (= (str.substr x -1 2) "") (str.<= y x))	x:[49] y:[] n:-1	model		ok	ok
+((= (str.++ "A" y) "AA1") (<= n -1))	y:[65,49] n:-3	model		ok	ok
+((= (str.from_code 196607) "\u{2ffff}") (> m -1))	y:[] m:6 b:false	model		ok	ok
+((= x "00A") (= (str.substr x 4 1) "") (str.in_re x re.all))	x:[48,48,65] n:-2 m:1	model		ok	ok
+((>= m 5) (distinct x y))	x:[65] y:[] m:6	model		ok	ok
+((str.prefixof x "") (xor b (str.prefixof "" x)))	x:[] m:1 b:false	model		ok	ok
+((= x "100") (= (str.from_int 6) "6") (= (str.replace_all x "A" "1") "100"))	x:[49,48,48] y:[65] m:-3	model		ok	ok
+((>= (str.len x) 2) (str.< x y) (= (str.replace x "1" "AA1") "0AA1"))	x:[48,49] y:[49] n:6	model		ok	ok
+((= y "11") (< m 2))	y:[49,49] m:1	model		ok	ok
+((= (str.from_code 196607) "\u{2ffff}") (> m -2))	x:[] y:[49,65,65] m:5	model		ok	ok
+((= x "0A0") (>= (str.len x) -2))	x:[48,65,48] y:[] n:-2	model		ok	ok
+((= (str.++ x "A11") "A11") (str.suffixof x ""))	x:[] y:[65,49,65] m:5	model		ok	ok
+((= (str.from_int -3) "") (str.<= y x))	x:[65,65] y:[49,48] m:1	model		ok	ok
+((= (str.++ x "110") "001110") (= (str.at x 2) "1") (str.< x y))	x:[48,48,49] y:[48,49] m:2	model		ok	ok
+((= (str.substr x -2 0) "") (> n 3))	x:[65] n:4 b:false	model		ok	ok
+((str.in_re x (re.comp (str.to_re "A"))) (>= n -2))	x:[] n:7 m:5	model		ok	ok
+((< m 0) (str.< x y))	x:[] y:[65] m:-2	model		ok	ok
+((= (str.at x 0) "0") (= (ite true "00A" "0A") "00A"))	x:[48,48,65] y:[65] m:7	model		ok	ok
+((= (str.substr x 2 2) "") (= (str.replace x "01" "10") ""))	x:[] y:[48,49] m:4	model		ok	ok
+((and b (str.prefixof "1" x)) (or b (str.prefixof "1" x)))	x:[49] n:3 b:true	model		ok	ok
+((= x "AA") (= (str.at x 1) "A") (str.contains x "A") (>= n 0))	x:[65,65] n:6 b:true	model		ok	ok
+((= (str.at y 1) "") (str.prefixof y "") (< n 7))	y:[] n:1 m:7	model		ok	ok
+((= (str.substr y -1 -1) "") (= (str.from_int 5) "5"))	y:[48,48,49] m:-3	model		ok	ok
+((distinct x y) (= (str.replace_all x "A" "01") ""))	x:[] y:[65] m:6	model		ok	ok
+((str.contains x "1A") (= (ite b "1A0" "") ""))	x:[49,65,48] m:0 b:false	model		ok	ok
+((= (str.from_int -1) "") (= (str.from_code 196607) "\u{2ffff}"))	y:[48] n:4 m:-3	model		ok	ok
+((<= m 7) (< (str.len x) 7) (str.<= y x))	x:[49] y:[49] m:7	model		ok	ok
+((<= m 4) (=> b (str.prefixof "" y)))	y:[] m:4 b:false	model		ok	ok
+((= x "011") (= (str.substr x 5 1) ""))	x:[48,49,49] n:2	model		ok	ok
+((= (str.at x 1) "0") (<= n 6))	x:[65,48] y:[49] n:2	model		ok	ok
+((= x "00") (>= (str.len x) 2))	x:[48,48] y:[65] n:1	model		ok	ok
+((< n 7) (<= n 7))	x:[65] y:[] n:6	model		ok	ok
+((str.suffixof x "1") (str.< x y))	x:[] y:[49,49,65] m:-2	model		ok	ok
+((= x "") (> n -3))	x:[] n:1 m:3	model		ok	ok
+((= (str.from_code 1) "\u{1}") (= (ite b "011" "AA") "AA"))	x:[48,49,49] m:0 b:false	model		ok	ok
+((= x "") (= (str.substr x -2 4) ""))	x:[] n:7 m:-3	model		ok	ok
+((= (str.++ "AAA" x) "AAA1") (distinct x y))	x:[49] y:[65] n:0	model		ok	ok
+((= (str.substr y 1 -1) "") (str.contains y ""))	y:[48,49] n:-2 m:-2	model		ok	ok
+((= (str.at y 1) "A") (> n 0) (>= (str.len y) 0))	y:[65,65,49] n:3	model		ok	ok
+((>= (str.len y) -2) (= (ite true "10" "01A") "10"))	y:[49,48] m:-1	model		ok	ok
+((= (str.++ x "") "10") (< n 7) (<= n 7) (distinct x y))	x:[49,48] y:[48,49] n:0	model		ok	ok
+((= x "A") (str.< x y))	x:[65] y:[65,49] n:-2	model		ok	ok
+((= (str.++ "10" x) "10A") (str.contains x "A") (= (str.from_code 3) "\u{3}") (distinct x y))	x:[65] y:[48] m:4	model		ok	ok
+((= y "") (= (str.substr y 2 2) "") (str.suffixof y "0") (>= n -2))	y:[] n:5 b:false	model		ok	ok
+((<= m 6) (and b (str.prefixof "" y)))	y:[] m:-3 b:true	model		ok	ok
+((= (str.at x 0) "A") (str.prefixof x "A"))	x:[65] y:[48] n:0	model		ok	ok
+((< n 7) (<= n 7) (distinct x y))	x:[49,49] y:[] n:5	model		ok	ok
+((>= n -1) (>= (str.len y) -1))	y:[65,49,65] n:-1	model		ok	ok
+((= (str.++ x "") "A") (=> b (str.prefixof "A" x)))	x:[65] n:-2 b:true	model		ok	ok
+((= x "") (str.contains x ""))	x:[] n:7 m:4	model		ok	ok
+((= (str.from_int 5) "5") (str.in_re x re.all))	x:[65,65,65] y:[] n:-2	model		ok	ok
+((= (str.++ x "100") "100") (str.prefixof x "1A0") (>= m -3))	x:[] y:[] m:2	model		ok	ok
+((= x "A") (= (str.at x 0) "A") (= (str.substr x 1 3) "") (<= n 1))	x:[65] n:-2 m:1	model		ok	ok
+((= (str.++ "100" x) "1000") (str.is_digit x) (= (str.from_code -1) "") (<= n 5))	x:[48] y:[49,48,48] n:3	model		ok	ok
+((= x "") (= (str.at x 0) ""))	x:[] y:[49,48,48] m:7	model		ok	ok
+((= (str.++ x "A0") "11A0") (= (str.from_int 1) "1"))	x:[49,49] y:[65,49] n:4	model		ok	ok
+((str.in_re x (re.opt (str.to_re "1"))) (= (ite true "" "110") ""))	x:[] y:[48,48,65] m:7	model		ok	ok
+((>= (str.len y) -1) (=> b (str.prefixof "1A" y)))	y:[49,65] n:2 b:true	model		ok	ok
+((str.suffixof y "A11") (< n 7))	y:[] n:0 m:6	model		ok	ok
+((= (str.++ x "A0") "A01A0") (> n 2) (= (str.replace_all x "0A" "A0") "A01"))	x:[65,48,49] y:[48,65] n:4	model		ok	ok
+((= (str.++ x "") "0A") (= (ite true "0A" "1") "0A"))	x:[48,65] y:[48,49,49] n:7	model		ok	ok
+((str.prefixof x "1A") (= (ite true "" "1") ""))	x:[] y:[65,65] n:1	model		ok	ok
+((>= (str.len x) 1) (= (str.replace_all x "A01" "") "A") (= (ite true "A" "A10") "A"))	x:[65] y:[65,48,49] m:-2	model		ok	ok
+((< n 2) (<= n 2))	x:[48,65,65] n:-3	model		ok	ok
+((> n -3) (= (str.replace x "AA0" "010") "00"))	x:[48,48] y:[65,65,48] n:4	model		ok	ok
+((= (str.at x 2) "1") (>= n 0))	x:[48,65,49] y:[48,48,49] n:3	model		ok	ok
+((= (str.at y -1) "") (str.prefixof y ""))	y:[] n:7	model		ok	ok
+((= (str.from_int -3) "") (distinct x y) (= (str.replace_all x "" "") "A0A"))	x:[65,48,65] y:[] m:3	model		ok	ok
+((= (str.at x 0) "") (= (str.from_code 3) "\u{3}"))	x:[] n:5 m:5	model		ok	ok
+((<= n 3) (>= n 3))	x:[48,65] y:[] n:3	model		ok	ok
+((= (str.++ "" y) "0AA") (or b (str.prefixof "0AA" y)))	y:[48,65,65] m:5 b:true	model		ok	ok
+((str.prefixof x "101") (= (ite true "" "001") ""))	x:[] y:[] n:-2	model		ok	ok
+((= (str.++ "A" x) "A") (str.suffixof x "10"))	x:[] n:2 m:7	model		ok	ok
+((= (str.++ "01" x) "011") (= (str.from_code -1) ""))	x:[49] y:[] n:4	model		ok	ok
+((str.prefixof x "") (str.suffixof x "") (= (str.from_code 196607) "\u{2ffff}") (> n 1))	x:[] y:[48,49,65] n:3	model		ok	ok
+((= x "0A0") (str.<= y x))	x:[48,65,48] y:[48,48] m:4	model		ok	ok
+((= (str.at x 3) "") (= (str.substr x 3 1) ""))	x:[49,49] m:-3	model		ok	ok
+((str.prefixof x "A1A") (= (ite true "" "1") ""))	x:[] y:[49] n:4	model		ok	ok
+((= x "0A0") (str.contains x "") (<= m 5) (= (ite true "0A0" "1A0") "0A0"))	x:[48,65,48] y:[49,65] m:-2	model		ok	ok
+((str.is_digit x) (= (str.from_code -1) ""))	x:[48] y:[48,48] m:-2	model		ok	ok
+((str.prefixof x "") (= (str.replace_all x "10" "A00") ""))	x:[] y:[49,48] m:7	model		ok	ok
+((= x "A0A") (not b))	x:[65,48,65] m:1 b:false	model		ok	ok
+((= (str.substr y 0 1) "") (xor b (str.prefixof "" y)))	y:[] n:3 b:false	model		ok	ok
+((str.is_digit x) (distinct x y))	x:[48] y:[65,49] n:-2	model		ok	ok
+((distinct x y) (= (str.replace_all x "00" "") "") (= (ite true "" "0") ""))	x:[] y:[48,48] n:2	model		ok	ok
+((= (str.substr x 2 0) "") (<= n 7) (= (str.replace x "A" "000") "0"))	x:[48] y:[65] n:-2	model		ok	ok
+((> n 3) (distinct x y) (= (str.replace_all x "" "1") "00"))	x:[48,48] y:[] n:7	model		ok	ok
+((= (str.substr x -1 3) "") (= (ite true "1A1" "A") "1A1"))	x:[49,65,49] n:-3	model		ok	ok
+((= (str.from_code -1) "") (= (ite true "0AA" "AA") "0AA"))	y:[48,65,65] n:3 m:1	model		ok	ok
+((str.prefixof x "A") (str.suffixof x "A") (= (ite true "" "") ""))	x:[] n:0 m:-1	model		ok	ok
+((= x "") (>= n 1) (= (ite true "" "101") ""))	x:[] n:6 m:-1	model		ok	ok
+((= (str.++ x "") "") (= (str.from_code 0) "\u{0}"))	x:[] n:6	model		ok	ok
+((<= n 7) (distinct x y))	x:[49,48,65] y:[65,65] n:1	model		ok	ok
+((str.in_re x (re.* (str.to_re "1"))) (<= n 0))	x:[] y:[] n:-3	model		ok	ok
+((= (str.++ "AAA" x) "AAA000") (<= m 7))	x:[48,48,48] y:[65,49] m:3	model		ok	ok
+((< n 3) (str.<= y x))	x:[] y:[] n:-2	model		ok	ok
+((str.suffixof x "1AA") (>= n 3))	x:[] y:[] n:7	model		ok	ok
+((= (str.from_int 0) "0") (xor b (str.prefixof "A0" x)))	x:[65,48] m:-1 b:false	model		ok	ok
+((str.suffixof y "0") (str.in_re y (re.opt (str.to_re "A"))))	y:[] n:-3	model		ok	ok
+((= (str.++ x "0") "0") (<= m 2) (>= m 2) (= (str.replace x "A" "0") ""))	x:[] y:[65] m:2	model		ok	ok
+((> n 2) (>= n 2))	y:[48] n:7 m:4	model		ok	ok
+((= (str.from_code -1) "") (distinct x y))	x:[48,48,48] y:[65] n:0	model		ok	ok
+((= (str.at x -1) "") (= (str.from_code 3) "\u{3}") (= (ite true "1" "0") "1"))	x:[49] m:4	model		ok	ok
+((= (str.++ x "10") "10") (distinct x y))	x:[] y:[48] m:7	model		ok	ok
+((= (str.++ x "1A") "01A") (<= n 7) (distinct x y))	x:[48] y:[48,65] n:6	model		ok	ok
+((= (str.at x -1) "") (str.< x y))	x:[48] y:[48,49] m:6	model		ok	ok
+((str.prefixof x "A01") (str.suffixof x "A01") (str.< x y))	x:[] y:[49,48,49] m:5	model		ok	ok
+((= x "") (str.suffixof x "AA"))	x:[] m:-2	model		ok	ok
+((= (str.++ x "A0A") "A1A0A") (= (str.at x 2) "") (str.<= y x))	x:[65,49] y:[48,48] m:7	model		ok	ok

@@ -1,0 +1,29 @@
+# Production roots enable this guard outside cfg(test); support targets inherit allow.
+# library_modules_have_budget_guard checks every top-level library module carries it.
+# Reviewed uses name R (relative), S (safety), or L (fixed search) inventory rows.
+# Operators, associated constants, and integer caps require separate review.
+# An existing allow scope also covers later additions within that scope.
+disallowed-methods = [
+  { path = "core::time::Duration::new", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_secs", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_millis", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_micros", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_nanos", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_nanos_u128", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_weeks", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_days", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_hours", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_mins", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_secs_f32", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::from_secs_f64", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::try_from_secs_f32", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "core::time::Duration::try_from_secs_f64", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::Instant::now", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::Instant::elapsed", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::Instant::duration_since", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::Instant::checked_duration_since", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::Instant::saturating_duration_since", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::SystemTime::now", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::SystemTime::elapsed", reason = "Review new time sources against the resource-budget inventory." },
+  { path = "std::time::SystemTime::duration_since", reason = "Review new time sources against the resource-budget inventory." },
+]

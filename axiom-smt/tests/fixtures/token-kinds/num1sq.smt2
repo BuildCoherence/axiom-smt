@@ -1,0 +1,7 @@
+(set-option :print-success false)
+(set-logic LIA)
+(declare-fun x () Int)
+(assert (= x 5))
+(assert (exists ((|1| Int)) (and (= |1| 5) (= x 1))))
+(check-sat)
+(exit)

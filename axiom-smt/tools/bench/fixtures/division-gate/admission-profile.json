@@ -1,0 +1,58 @@
+{
+  "schema": "axiom-division-admission-profile-v1",
+  "source": "SMT-COMP 2026 rules, section Input, as the official scrambler's parser enforces it: declare-const is rewritten to declare-fun, and set-option is limited to the pairs it accepts",
+  "profiles": {
+    "non-incremental": {
+      "check_sat": "exactly-one",
+      "push_pop": false,
+      "exit_required": false
+    },
+    "incremental": {
+      "check_sat": "one-or-more",
+      "push_pop": true,
+      "exit_required": true
+    }
+  },
+  "commands": [
+    "set-info",
+    "set-option",
+    "set-logic",
+    "declare-sort",
+    "define-sort",
+    "declare-const",
+    "declare-fun",
+    "define-fun",
+    "declare-datatype",
+    "declare-datatypes",
+    "assert",
+    "check-sat",
+    "push",
+    "pop",
+    "exit"
+  ],
+  "datatype_commands": ["declare-datatype", "declare-datatypes"],
+  "options": [
+    [":print-success", "false"],
+    [":produce-unsat-cores", "true"]
+  ],
+  "result_dependent": [
+    "get-model",
+    "get-value",
+    "get-unsat-core",
+    "get-assignment",
+    "get-proof",
+    "get-unsat-assumptions"
+  ],
+  "budgets": {
+    "scan_bytes": 16777216,
+    "hold_bytes": 268435456,
+    "capture_seconds": 60,
+    "capture_output_bytes": 1073741824,
+    "capture_memory_bytes": 16000000000,
+    "validator_bytes": 67108864,
+    "validator_seconds": 60,
+    "validator_memory": "3G",
+    "part_compressed_bytes": 100000000,
+    "shard_attempts": 2
+  }
+}

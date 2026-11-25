@@ -1,0 +1,585 @@
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::engine::hash::FxHashSet;
+use crate::engine::lra::atoms::table::{Literal, Recipe};
+
+const CALLBACK_WORK: usize = 1 << 18;
+const EDGE_WORK: usize = 1 << 16;
+const MAX_PROPOSALS: usize = 64;
+
+#[derive(Default)]
+struct Proposals {
+    emitted: BTreeSet<Literal>,
+    result: Vec<(Literal, Vec<Literal>)>,
+}
+
+struct Work<'a> {
+    left: usize,
+    control: &'a CheckControl,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::lra::atoms::solver::{AtomSolver, Check};
+    use crate::engine::lra::atoms::tests::intern;
+    use crate::engine::lra::atoms::{AtomTable, Relation};
+    use crate::engine::lra::tests::control;
+
+    fn feasible_graph(table: &AtomTable, asserted: &FxHashSet<Literal>) -> Graph {
+        let mut graph = Graph::new(table.problem_variables());
+        for literal in asserted.iter().copied().collect::<BTreeSet<_>>() {
+            if let Recipe::Bounds(tags) = table.recipe_for(literal).unwrap() {
+                for &tag in tags {
+                    assert!(graph.assert(table.bound(tag).unwrap()));
+                }
+            }
+        }
+        assert!(graph.check(&control(), table).unwrap().is_none());
+        graph
+    }
+
+    #[test]
+    fn settled_bounds_skip_target_construction_and_paths_in_both_polarities() {
+        let mut table = AtomTable::new(1).unwrap();
+        let literal = intern(&mut table, &[(0, "1")], Relation::LessEqual, "1");
+        for assigned in [literal, literal.complement()] {
+            let asserted = [assigned].into_iter().collect();
+            let mut graph = feasible_graph(&table, &asserted);
+            assert!(graph
+                .propagations(&table, &asserted, &control())
+                .unwrap()
+                .is_empty());
+            assert!(graph.targets.rows.is_empty());
+            assert_eq!(graph.path_searches.get(), 0);
+        }
+    }
+
+    #[test]
+    fn disconnected_pending_targets_do_not_start_incident_paths() {
+        let mut table = AtomTable::new(3).unwrap();
+        let literal = intern(&mut table, &[(0, "1")], Relation::LessEqual, "1");
+        intern(&mut table, &[(1, "1"), (2, "-1")], Relation::LessEqual, "2");
+        let asserted = [literal].into_iter().collect();
+        let mut graph = feasible_graph(&table, &asserted);
+        assert!(graph
+            .propagations(&table, &asserted, &control())
+            .unwrap()
+            .is_empty());
+        assert_eq!(graph.targets.rows.len(), 4);
+        assert_eq!(graph.path_searches.get(), 0);
+    }
+
+    #[test]
+    fn asserted_disequality_keeps_its_implied_equality_target() {
+        let mut table = AtomTable::new(1).unwrap();
+        let lower = intern(&mut table, &[(0, "1")], Relation::GreaterEqual, "0");
+        let upper = intern(&mut table, &[(0, "1")], Relation::LessEqual, "0");
+        let equality = intern(&mut table, &[(0, "1")], Relation::Equal, "0");
+        let asserted = [lower, upper, equality.complement()].into_iter().collect();
+        let mut graph = feasible_graph(&table, &asserted);
+        let proposals = graph.propagations(&table, &asserted, &control()).unwrap();
+        let (_, premises) = proposals
+            .iter()
+            .find(|(literal, _)| *literal == equality)
+            .unwrap();
+        assert_eq!(
+            premises.iter().copied().collect::<BTreeSet<_>>(),
+            [lower, upper].into_iter().collect()
+        );
+        assert!(graph.path_searches.get() > 0);
+        let mut conditional = AtomSolver::new(table);
+        for &premise in premises {
+            conditional.assert(premise).unwrap();
+        }
+        for relation in [Relation::Less, Relation::Greater] {
+            let mut branch = conditional.clone();
+            let opposite = branch
+                .intern_root(
+                    &crate::engine::lra::atoms::tests::expression(&[(0, "1")], "0"),
+                    relation,
+                    &crate::engine::lra::atoms::Expression::zero(),
+                )
+                .unwrap();
+            branch.assert(opposite).unwrap();
+            assert!(matches!(
+                branch.check(&control(), 1000).unwrap(),
+                Check::Conflict { .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn path_targets_reject_non_difference_rows() {
+        let mut table = AtomTable::new(3).unwrap();
+        let bad = intern(&mut table, &[(0, "1"), (1, "2")], Relation::LessEqual, "0");
+        let wide = intern(
+            &mut table,
+            &[(0, "1"), (1, "-1"), (2, "-1")],
+            Relation::LessEqual,
+            "0",
+        );
+        let good = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "0");
+        let mut targets = Targets::default();
+        let control = control();
+        let mut work = Work {
+            left: 1000,
+            control: &control,
+        };
+        targets.refresh(&table, 4, &mut work).unwrap();
+        for literal in [bad, wide] {
+            let Recipe::Bounds(tags) = table.recipe_for(literal).unwrap() else {
+                panic!("bound");
+            };
+            for &tag in tags {
+                assert!(targets.rows[usize::try_from(tag).unwrap()].is_none());
+            }
+        }
+        let Recipe::Bounds(tags) = table.recipe_for(good).unwrap() else {
+            panic!("bound");
+        };
+        let mut nonunit = table.bound(tags[0]).unwrap().clone();
+        assert!(Graph::accepts_bound(&nonunit, 4));
+        nonunit.terms[0].1 = rational(2);
+        assert!(!Graph::accepts_bound(&nonunit, 4));
+    }
+
+    #[test]
+    fn path_propagation_empty_round_polls_before_returning() {
+        let calls = Rc::new(std::cell::Cell::new(0));
+        let clock = calls.clone();
+        let control = CheckControl::with_test_clock(
+            &crate::query::CheckLimits {
+                timeout: Some(std::time::Duration::from_secs(1)),
+                ..Default::default()
+            },
+            move || {
+                clock.set(clock.get() + 1);
+                if clock.get() == 1 {
+                    std::time::Duration::ZERO
+                } else {
+                    std::time::Duration::from_secs(2)
+                }
+            },
+        );
+        let mut graph = Graph::new(0);
+        let table = AtomTable::new(0).unwrap();
+        assert_eq!(
+            graph.propagations(&table, &FxHashSet::default(), &control),
+            Err(StopReason::TimedOut)
+        );
+    }
+
+    #[test]
+    fn path_propagation_zero_work_and_cancel_leave_feasibility_usable() {
+        let mut table = AtomTable::new(2).unwrap();
+        let a = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "1");
+        let mut solver = AtomSolver::new(table);
+        solver.enable_difference(&control()).unwrap();
+        solver.assert(a).unwrap();
+        assert_eq!(solver.check(&control(), 1000).unwrap(), Check::Feasible);
+        let mut graph = Graph::new(2);
+        let tag = match solver.table().recipe_for(a).unwrap() {
+            Recipe::Bounds(tags) => tags[0],
+            _ => unreachable!(),
+        };
+        graph.assert(solver.table().bound(tag).unwrap());
+        graph.check(&control(), solver.table()).unwrap();
+        let control = control();
+        let mut work = Work {
+            left: 0,
+            control: &control,
+        };
+        assert!(graph.paths(0, false, &mut work).unwrap().is_none());
+        let token = crate::query::CancellationToken::new();
+        token.cancel();
+        let limits = crate::query::CheckLimits {
+            cancellation: Some(token),
+            ..Default::default()
+        };
+        let stopped = CheckControl::new(&limits);
+        let mut work = Work {
+            left: 64,
+            control: &stopped,
+        };
+        assert!(graph.paths(0, false, &mut work).is_err());
+        assert_eq!(solver.check(&control, 1000).unwrap(), Check::Feasible);
+    }
+}
+
+impl Work<'_> {
+    fn take(&mut self) -> Result<bool, StopReason> {
+        if self.left.is_multiple_of(CONTROL_POLL_INTERVAL) {
+            self.control.poll()?;
+        }
+        if self.left == 0 {
+            return Ok(false);
+        }
+        self.left -= 1;
+        Ok(true)
+    }
+}
+
+fn pending_target(table: &AtomTable, literal: Literal, asserted: &FxHashSet<Literal>) -> bool {
+    if asserted.contains(&literal) {
+        return false;
+    }
+    let opposite = literal.complement();
+    // Feasibility excludes an asserted bound's opposite; disequalities still need both bounds.
+    !(asserted.contains(&opposite)
+        && matches!(table.recipe_for(opposite).unwrap(), Recipe::Bounds(_)))
+}
+
+#[derive(Clone, Debug)]
+struct Target {
+    from: usize,
+    to: usize,
+    weight: Delta,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Targets {
+    rows: Vec<Option<Target>>,
+    from: Vec<Vec<u32>>,
+    to: Vec<Vec<u32>>,
+}
+
+impl Targets {
+    fn refresh(
+        &mut self,
+        table: &AtomTable,
+        nodes: usize,
+        work: &mut Work<'_>,
+    ) -> Result<(), StopReason> {
+        self.from.resize_with(nodes, Vec::new);
+        self.to.resize_with(nodes, Vec::new);
+        while self.rows.len() < table.bound_count() && work.take()? {
+            let tag = u32::try_from(self.rows.len()).expect("bound capacity");
+            let bound = table.bound(tag).unwrap();
+            let target = Graph::accepts_bound(bound, nodes).then(|| {
+                let positive = usize::try_from(bound.terms[0].0).expect("variable capacity");
+                let negative = bound.terms.get(1).map_or(nodes - 1, |term| {
+                    usize::try_from(term.0).expect("variable capacity")
+                });
+                let (from, to) = match bound.side {
+                    Side::Upper => (negative, positive),
+                    Side::Lower => (positive, negative),
+                };
+                self.from[from].push(tag);
+                self.to[to].push(tag);
+                Target {
+                    from,
+                    to,
+                    weight: Graph::weight(bound),
+                }
+            });
+            self.rows.push(target);
+        }
+        Ok(())
+    }
+}
+
+struct Paths {
+    distance: Vec<Option<Delta>>,
+    parent: Vec<Option<usize>>,
+}
+
+impl Graph {
+    fn paths(
+        &self,
+        root: usize,
+        reverse: bool,
+        work: &mut Work<'_>,
+    ) -> Result<Option<Paths>, StopReason> {
+        work.control.poll()?;
+        let result = self.paths_body(root, reverse, work);
+        work.control.poll()?;
+        result
+    }
+
+    fn paths_body(
+        &self,
+        root: usize,
+        reverse: bool,
+        work: &mut Work<'_>,
+    ) -> Result<Option<Paths>, StopReason> {
+        #[cfg(test)]
+        self.path_searches.set(self.path_searches.get() + 1);
+        let mut paths = Paths {
+            distance: vec![None; self.potential.len()],
+            parent: vec![None; self.potential.len()],
+        };
+        let mut queue = BinaryHeap::new();
+        paths.distance[root] = Some(Delta::zero());
+        queue.push(Reverse((Delta::zero(), root)));
+        while let Some(Reverse((value, node))) = queue.pop() {
+            if !work.take()? {
+                return Ok(None);
+            }
+            if paths.distance[node].as_ref() != Some(&value) {
+                continue;
+            }
+            let adjacency = if reverse {
+                &self.incoming[node]
+            } else {
+                &self.outgoing[node]
+            };
+            for &index in adjacency {
+                if !work.take()? {
+                    return Ok(None);
+                }
+                let edge = &self.edges[index];
+                if self.strongest[&(edge.from, edge.to)] != index {
+                    continue;
+                }
+                let next_node = if reverse { edge.from } else { edge.to };
+                let reduced = edge
+                    .weight
+                    .add(&self.potential[edge.from])
+                    .sub(&self.potential[edge.to]);
+                debug_assert!(reduced >= Delta::zero());
+                let next = value.add(&reduced);
+                if paths.distance[next_node]
+                    .as_ref()
+                    .is_none_or(|old| next < *old)
+                {
+                    paths.distance[next_node] = Some(next.clone());
+                    paths.parent[next_node] = Some(index);
+                    queue.push(Reverse((next, next_node)));
+                }
+            }
+        }
+        for (node, distance) in paths.distance.iter_mut().enumerate() {
+            if !work.take()? {
+                return Ok(None);
+            }
+            if let Some(distance) = distance {
+                *distance = if reverse {
+                    distance
+                        .add(&self.potential[root])
+                        .sub(&self.potential[node])
+                } else {
+                    distance
+                        .sub(&self.potential[root])
+                        .add(&self.potential[node])
+                };
+            }
+        }
+        Ok(Some(paths))
+    }
+
+    fn recover(
+        &self,
+        paths: &Paths,
+        mut node: usize,
+        reverse: bool,
+        tags: &mut Vec<u32>,
+        work: &mut Work<'_>,
+    ) -> Result<bool, StopReason> {
+        while let Some(index) = paths.parent[node] {
+            if !work.take()? {
+                return Ok(false);
+            }
+            let edge = &self.edges[index];
+            tags.push(edge.tag);
+            node = if reverse { edge.to } else { edge.from };
+        }
+        Ok(true)
+    }
+
+    fn short_path(
+        &self,
+        target: &Target,
+        work: &mut Work<'_>,
+    ) -> Result<Option<Vec<u32>>, StopReason> {
+        if let Some(&index) = self.strongest.get(&(target.from, target.to)) {
+            if self.edges[index].weight <= target.weight {
+                return Ok(Some(vec![self.edges[index].tag]));
+            }
+        }
+        for &first in &self.outgoing[target.from] {
+            if !work.take()? {
+                return Ok(None);
+            }
+            let first = &self.edges[first];
+            let Some(&second) = self.strongest.get(&(first.to, target.to)) else {
+                continue;
+            };
+            let second = &self.edges[second];
+            if first.weight.add(&second.weight) <= target.weight {
+                return Ok(Some(vec![first.tag, second.tag]));
+            }
+        }
+        Ok(None)
+    }
+
+    fn propose(
+        &self,
+        tag: u32,
+        mut tags: Vec<u32>,
+        table: &AtomTable,
+        asserted: &FxHashSet<Literal>,
+        proposals: &mut Proposals,
+        work: &mut Work<'_>,
+    ) -> Result<(), StopReason> {
+        let bound = table.bound(tag).unwrap();
+        let target = bound.literal;
+        if asserted.contains(&target) || proposals.emitted.contains(&target) {
+            return Ok(());
+        }
+        let Recipe::Bounds(required) = table.recipe_for(target).unwrap() else {
+            return Ok(());
+        };
+        for &other in required {
+            if other == tag {
+                continue;
+            }
+            let Some(other) = self
+                .targets
+                .rows
+                .get(usize::try_from(other).expect("bound capacity"))
+                .and_then(Option::as_ref)
+            else {
+                return Ok(());
+            };
+            let Some(path) = self.short_path(other, work)? else {
+                return Ok(());
+            };
+            tags.extend(path);
+        }
+        let premises: BTreeSet<_> = tags
+            .into_iter()
+            .map(|tag| table.bound(tag).unwrap().literal)
+            .collect();
+        assert!(premises.iter().all(|literal| asserted.contains(literal)));
+        assert!(!premises.contains(&target));
+        proposals.emitted.insert(target);
+        proposals
+            .result
+            .push((target, premises.into_iter().collect()));
+        Ok(())
+    }
+
+    pub(crate) fn propagations(
+        &mut self,
+        table: &AtomTable,
+        asserted: &FxHashSet<Literal>,
+        control: &CheckControl,
+    ) -> Result<Vec<(Literal, Vec<Literal>)>, StopReason> {
+        control.poll()?;
+        let result = self.propagations_body(table, asserted, control);
+        control.poll()?;
+        result
+    }
+
+    fn propagations_body(
+        &mut self,
+        table: &AtomTable,
+        asserted: &FxHashSet<Literal>,
+        control: &CheckControl,
+    ) -> Result<Vec<(Literal, Vec<Literal>)>, StopReason> {
+        assert_eq!(self.applied, self.edges.len());
+        let start = self.propagated;
+        self.propagated = self.applied;
+        let mut setup = Work {
+            left: CALLBACK_WORK,
+            control,
+        };
+        let mut settled = true;
+        for tag in 0..table.bound_count() {
+            if !setup.take()?
+                || pending_target(
+                    table,
+                    table.bound(u32::try_from(tag).unwrap()).unwrap().literal,
+                    asserted,
+                )
+            {
+                settled = false;
+                break;
+            }
+        }
+        if settled {
+            return Ok(Vec::new());
+        }
+        self.targets
+            .refresh(table, self.potential.len(), &mut setup)?;
+        let mut remaining = setup.left;
+        let mut proposals = Proposals::default();
+        for index in start..self.applied {
+            if index.is_multiple_of(CONTROL_POLL_INTERVAL) {
+                control.poll()?;
+            }
+            if remaining == 0 || proposals.result.len() >= MAX_PROPOSALS {
+                break;
+            }
+            let edge = &self.edges[index];
+            if edge
+                .previous
+                .is_some_and(|old| self.edges[old].weight <= edge.weight)
+            {
+                continue;
+            }
+            let allowance = remaining.min(EDGE_WORK);
+            let mut work = Work {
+                left: allowance,
+                control,
+            };
+            for reverse in [false, true] {
+                let root = if reverse { edge.to } else { edge.from };
+                let candidates = if reverse {
+                    &self.targets.to[root]
+                } else {
+                    &self.targets.from[root]
+                };
+                let mut pending = false;
+                for &tag in candidates {
+                    if !work.take()? {
+                        break;
+                    }
+                    let literal = table.bound(tag).unwrap().literal;
+                    if pending_target(table, literal, asserted)
+                        && !proposals.emitted.contains(&literal)
+                    {
+                        pending = true;
+                        break;
+                    }
+                }
+                if !pending {
+                    continue;
+                }
+                let Some(paths) = self.paths(root, reverse, &mut work)? else {
+                    break;
+                };
+                for &tag in candidates {
+                    if proposals.result.len() >= MAX_PROPOSALS || !work.take()? {
+                        break;
+                    }
+                    let bound = table.bound(tag).unwrap();
+                    if asserted.contains(&bound.literal)
+                        || proposals.emitted.contains(&bound.literal)
+                    {
+                        continue;
+                    }
+                    let target = self.targets.rows[usize::try_from(tag).expect("bound capacity")]
+                        .as_ref()
+                        .unwrap();
+                    let endpoint = if reverse { target.from } else { target.to };
+                    if paths.distance[endpoint]
+                        .as_ref()
+                        .is_none_or(|distance| *distance > target.weight)
+                    {
+                        continue;
+                    }
+                    let mut tags = Vec::new();
+                    if !self.recover(&paths, endpoint, reverse, &mut tags, &mut work)? {
+                        break;
+                    }
+                    self.propose(tag, tags, table, asserted, &mut proposals, &mut work)?;
+                }
+            }
+            remaining -= allowance - work.left;
+        }
+        Ok(proposals.result)
+    }
+}

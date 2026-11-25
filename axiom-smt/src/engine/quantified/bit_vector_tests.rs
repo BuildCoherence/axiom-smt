@@ -1,0 +1,769 @@
+use super::*;
+use crate::command::{execute, CommandOutcomeKind, CommandRequest};
+use crate::reader::{ReadOutcome, SExprReader};
+use crate::session::CheckStatus;
+
+pub(super) fn run(source: &str) -> (Session, Vec<CheckStatus>) {
+    let mut session = private_session();
+    session.set_logic(Logic::Bv).unwrap();
+    let mut reader = SExprReader::new("quantified-bit-vector");
+    reader.feed(source.as_bytes()).unwrap();
+    reader.finish();
+    let mut answers = Vec::new();
+    while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
+        let outcome = execute(&mut session, form, CheckLimits::default()).unwrap();
+        if let CommandOutcomeKind::Request(CommandRequest::Check(check)) = outcome.kind {
+            answers.push(session.check_prepared(check).unwrap());
+        }
+    }
+    (session, answers)
+}
+
+#[test]
+fn whole_query_allowance_is_separate_from_each_checked_step() {
+    let (mut session, _) = run("(declare-const c (_ BitVec 4))
+        (assert (= c #x3))
+        (assert (forall ((x (_ BitVec 4))) (not (= x c))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let small = CheckControl::new(&CheckLimits::default());
+    assert!(matches!(
+        solve_inner_with_ground_nodes(&snapshot, &small, None, LEMMAS, true, 1),
+        Err(Incomplete::Originals)
+    ));
+    assert_eq!(small.poll(), Ok(()));
+    assert!(matches!(
+        solve_inner_with_ground_nodes(
+            &snapshot,
+            &CheckControl::new(&CheckLimits::default()),
+            None,
+            LEMMAS,
+            true,
+            GROUND_QUERY_NODES,
+        ),
+        Ok(Outcome::Unsat(_))
+    ));
+    let (_, answers) = run("(declare-const c (_ BitVec 4))(assert (= c #x3))
+        (assert (forall ((x (_ BitVec 4))) (not (= x c))))(check-sat)");
+    assert_eq!(answers, [CheckStatus::Unsat]);
+}
+
+#[test]
+fn whole_query_allowance_accepts_many_individually_bounded_originals() {
+    let (mut session, _) = run(&"(assert true)".repeat(9));
+    let seed = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let mut builder = crate::query::quantified::QuantifiedFixtureBuilder::new(&seed).unwrap();
+    let yes = builder
+        .ground(Operator::BoolConst(true), seed.bool_sort(), &[])
+        .unwrap();
+    let wide = builder
+        .ground(Operator::And, seed.bool_sort(), &vec![yes; 140_000])
+        .unwrap();
+    let no = builder
+        .ground(Operator::BoolConst(false), seed.bool_sort(), &[])
+        .unwrap();
+    for (index, assertion) in seed.assertions().iter().enumerate() {
+        builder
+            .assertion(assertion.id, if index == 8 { no } else { wide })
+            .unwrap();
+    }
+    let control = CheckControl::new(&CheckLimits::default());
+    let snapshot = builder.finish(&control).unwrap();
+    assert!(matches!(
+        solve_inner(&snapshot, &control, None, LEMMAS, true),
+        Ok(Outcome::Unsat(_))
+    ));
+    assert_eq!(control.poll(), Ok(()));
+}
+
+#[test]
+fn whole_query_allowance_preserves_sat_and_cancellation() {
+    let (mut session, _) = run("(declare-const c (_ BitVec 4))
+        (assert (forall ((x (_ BitVec 4))) (or (= x c) (distinct x c))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    assert!(matches!(
+        solve_inner_with_ground_nodes(
+            &snapshot,
+            &CheckControl::new(&CheckLimits::default()),
+            None,
+            LEMMAS,
+            true,
+            GROUND_QUERY_NODES,
+        ),
+        Ok(Outcome::Candidate { .. })
+    ));
+    let token = crate::query::CancellationToken::new();
+    token.cancel();
+    let limits = CheckLimits {
+        cancellation: Some(token),
+        ..CheckLimits::default()
+    };
+    assert!(matches!(
+        solve_inner_with_ground_nodes(
+            &snapshot,
+            &CheckControl::new(&limits),
+            None,
+            LEMMAS,
+            true,
+            GROUND_QUERY_NODES,
+        ),
+        Err(Incomplete::Stopped(
+            crate::check_control::StopReason::Cancelled
+        ))
+    ));
+}
+
+#[test]
+fn pending_nested_witness_batches_are_solved_beyond_twelve_rounds() {
+    for depth in [12, 13] {
+        let source = format!(
+            "(assert {}false{})(check-sat)",
+            "(exists ((x (_ BitVec 1))) (and true ".repeat(depth),
+            "))".repeat(depth),
+        );
+        let (_, answers) = run(&source);
+        assert_eq!(answers, [CheckStatus::Unsat], "depth {depth}");
+    }
+}
+
+#[test]
+fn the_lemma_ceiling_preserves_a_refuting_partial_batch() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 1))) false))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    assert!(matches!(
+        solve_inner(&snapshot, &control, None, 2, true),
+        Ok(Outcome::Unsat(_))
+    ));
+    assert!(matches!(
+        solve_inner(&snapshot, &control, None, 1, true),
+        Ok(Outcome::Unknown)
+    ));
+}
+
+#[test]
+fn the_initial_instance_batch_is_checked_at_the_lemma_ceiling() {
+    let (mut session, _) =
+        run("(assert (forall ((x (_ BitVec 1))) (and false (= x #b0) (= x #b1))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    assert!(matches!(
+        solve_inner(
+            &snapshot,
+            &CheckControl::new(&CheckLimits::default()),
+            None,
+            1,
+            true
+        ),
+        Ok(Outcome::Unsat(_))
+    ));
+}
+
+#[test]
+fn diagonal_source_instances_refute_uniform_binder_blocks_at_the_lemma_ceiling() {
+    for source in [
+        "(declare-const c (_ BitVec 32))
+            (assert (forall ((x (_ BitVec 32)) (y (_ BitVec 32)))
+                (not (and (= x c) (= y c)))))",
+        "(declare-const c (_ BitVec 32))
+            (assert (forall ((x (_ BitVec 32)) (y (_ BitVec 32)) (z (_ BitVec 32)))
+                (not (and (= x c) (= y c) (= z c)))))",
+        "(declare-const c Bool)(assert c)
+            (assert (forall ((x Bool) (y Bool)) (not (and (= x c) (= y c)))))",
+    ] {
+        let (mut session, _) = run(source);
+        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        assert!(
+            matches!(
+                solve_inner(
+                    &snapshot,
+                    &CheckControl::new(&CheckLimits::default()),
+                    None,
+                    1,
+                    true
+                ),
+                Ok(Outcome::Unsat(_))
+            ),
+            "{source}"
+        );
+    }
+}
+
+#[test]
+fn diagonal_blocks_share_a_sort_inventory_within_the_lemma_ceiling() {
+    let (mut session, _) = run("(declare-const c (_ BitVec 32))
+        (assert (forall ((x (_ BitVec 32)) (y (_ BitVec 32)))
+            (= (bvadd x y) (bvadd y x))))
+        (assert (forall ((x (_ BitVec 32)) (y (_ BitVec 32)))
+            (not (and (= x c) (= y c)))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    assert!(matches!(
+        solve_inner(
+            &snapshot,
+            &CheckControl::new(&CheckLimits::default()),
+            None,
+            2,
+            true
+        ),
+        Ok(Outcome::Unsat(_))
+    ));
+}
+
+#[test]
+fn mixed_sort_blocks_keep_counterexample_instantiation() {
+    let (_, answers) = run("(declare-const c (_ BitVec 32))
+        (assert (= c #x12345678))
+        (assert (forall ((b Bool) (x (_ BitVec 32)))
+            (not (and b (= x c)))))
+        (check-sat)");
+    assert_eq!(answers, [CheckStatus::Unsat]);
+}
+
+#[test]
+fn diagonal_source_instances_preserve_satisfiable_and_mixed_sort_blocks() {
+    for source in [
+        "(declare-const c (_ BitVec 2))
+            (assert (forall ((x (_ BitVec 2)) (y (_ BitVec 2)))
+                (=> (= x c) (or (= y c) (distinct y c)))))",
+        "(declare-const c Bool)(declare-const d (_ BitVec 2))
+            (assert (forall ((x Bool) (y (_ BitVec 2)))
+                (or (= x c) (not (= x c)) (= y d))))",
+    ] {
+        let (_, answers) = run(&format!("{source}(check-sat)"));
+        assert_eq!(answers, [CheckStatus::Sat], "{source}");
+    }
+}
+
+#[test]
+fn diagonal_mask_instances_have_a_checked_public_refutation() {
+    let (_, answers) = run(
+        "(declare-const lo (_ BitVec 32))(declare-const hi (_ BitVec 32))
+        (assert (= (bvor (bvnot lo) hi) #xffffffff))
+        (assert (not (exists ((x (_ BitVec 32)) (s (_ BitVec 32)))
+            (and (= (bvand hi x) x) (= (bvor lo x) x) (bvuge s x)))))
+        (check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Unsat]);
+}
+
+#[test]
+fn continued_witness_search_obeys_the_check_budget() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 1))) false))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let limits = CheckLimits {
+        timeout: Some(std::time::Duration::ZERO),
+        ..CheckLimits::default()
+    };
+    assert!(matches!(
+        solve_inner(&snapshot, &CheckControl::new(&limits), None, LEMMAS, true),
+        Err(Incomplete::Stopped(_))
+    ));
+}
+
+#[test]
+fn wide_models_are_checked_against_original_quantifiers() {
+    for body in [
+        "(forall ((x (_ BitVec 16))) (= x x))",
+        "(forall ((x (_ BitVec 16)) (y (_ BitVec 13))) (or (= x x) (= y #b0000000000000)))",
+        "(forall ((x (_ BitVec 16))) (or (= x x) (exists ((y (_ BitVec 16))) (= y x))))",
+    ] {
+        let (_, answers) = run(&format!("(assert {body})(check-sat)"));
+        assert_eq!(answers, [CheckStatus::Sat], "{body}");
+    }
+}
+
+#[test]
+fn bounded_domains_and_nested_products_do_not_publish_false_sat() {
+    for body in [
+        "(forall ((x (_ BitVec 64))) (= x (_ bv0 64)))",
+        "(forall ((x (_ BitVec 13))) (not (= x (_ bv8191 13))))",
+        "(exists ((x (_ BitVec 4))) (forall ((y (_ BitVec 4))) (= (bvadd x y) #x0)))",
+        "(forall ((x (_ BitVec 3))) (= (bvudiv x #b000) #b000))",
+        "(forall ((x (_ BitVec 4))) (not (bvslt x #x0)))",
+        "(forall ((x (_ BitVec 16))) (exists ((y (_ BitVec 16))) (or (= x #x0000) (= x #xffff))))",
+    ] {
+        let (_, answers) = run(&format!("(assert {body})(check-sat)"));
+        assert_ne!(answers[0], CheckStatus::Sat, "{body}");
+    }
+}
+
+#[test]
+fn literal_value_identity_does_not_collapse_to_a_candidate_index() {
+    let (_, answers) = run("(declare-const c (_ BitVec 2))(assert (= c #b01))
+        (assert (forall ((x (_ BitVec 2))) (not (= x c))))(check-sat)");
+    assert_ne!(answers[0], CheckStatus::Sat);
+}
+
+#[test]
+fn quantified_witnesses_do_not_publish_false_unsat() {
+    for source in [
+        "(declare-const c (_ BitVec 2))(assert (= c #b01))
+            (assert (exists ((y (_ BitVec 2))) (= y c)))",
+        "(assert (forall ((x (_ BitVec 4))) (exists ((y (_ BitVec 4))) (= y (bvadd x #x1)))))",
+        "(declare-const k0 (_ BitVec 4))(declare-const q0 Bool)(assert (= k0 #x0))
+            (assert (exists ((x (_ BitVec 4))) (= x #x1)))",
+    ] {
+        let (_, answers) = run(&format!("{source}(check-sat)"));
+        assert_ne!(answers[0], CheckStatus::Unsat, "{source}");
+    }
+}
+
+#[test]
+fn popping_quantified_bit_vectors_drops_all_search_state() {
+    let (_, answers) = run("(declare-const c (_ BitVec 4))(push 1)
+        (assert (forall ((x (_ BitVec 4))) (bvult x c)))(check-sat)(pop 1)
+        (assert (= c #xF))(check-sat)");
+    assert_eq!(answers[0], CheckStatus::Unsat);
+    assert_eq!(answers[1], CheckStatus::Sat);
+}
+
+#[test]
+fn a_bit_vector_refutation_expires_with_its_original_scope() {
+    let (mut session, _) = run("(push 1)(assert (forall ((x (_ BitVec 4))) (bvult x #xF)))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let Outcome::Unsat(receipt) =
+        solve(&snapshot, &CheckControl::new(&CheckLimits::default()), None)
+    else {
+        panic!("a checked refutation")
+    };
+    assert!(receipt.refutes(&snapshot));
+    session.pop(1).unwrap();
+    assert!(!receipt.refutes(&snapshot));
+    let current = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    assert!(!receipt.refutes(&current));
+}
+
+#[test]
+fn finite_validity_and_wide_existential_witnesses_are_decided() {
+    for body in [
+        "(forall ((x (_ BitVec 4))) (= x x))",
+        "(exists ((x (_ BitVec 64))) (= x (_ bv18446744073709551615 64)))",
+        "(not (forall ((x (_ BitVec 72))) (= x (_ bv0 72))))",
+    ] {
+        let (session, answers) = run(&format!("(assert {body})(check-sat)"));
+        assert_eq!(answers[0], CheckStatus::Sat, "{body}");
+        assert!(session.current_model_handle().is_some());
+    }
+}
+
+#[test]
+fn quantified_definitions_expand_with_typed_bv_operations_and_shifts() {
+    let (session, answers) = run("(define-sort Word () (_ BitVec 2))
+        (define-fun f ((a Word)) Word (bvadd a #b00 (_ bv0 2)))
+        (define-fun q ((a Word)) Bool
+            (let ((saved (f a))) (forall ((x Word))
+                (exists ((y Word)) (= (bvsub y x) saved)))))
+        (define-fun valid () Bool (forall ((x Word))
+            (= ((_ extract 1 0) ((_ zero_extend 2) x)) (f x) x)))
+        (define-fun gate ((a Bool) (b Bool) (c Bool)) Bool (=> a b c))
+        (assert (gate false true false))
+        (assert valid)(assert (forall ((x Word)) (q x)))
+        (assert (= (f #b01) (_ bv1 2)))(check-sat)
+        (push 1)(assert (not valid))(check-sat)(pop 1)(check-sat)");
+    assert_eq!(
+        answers,
+        vec![CheckStatus::Sat, CheckStatus::Unsat, CheckStatus::Sat]
+    );
+    assert!(session.current_model_handle().is_some());
+}
+
+#[test]
+fn a_definition_let_keeps_the_outer_value_under_its_quantifier() {
+    let (_, answers) = run("(define-fun q ((a (_ BitVec 2))) Bool
+        (let ((saved a)) (forall ((x (_ BitVec 2)))
+            (=> (= x #b00) (= saved #b01)))))
+        (assert (forall ((z (_ BitVec 2))) (=> (= z #b01) (q z))))(check-sat)");
+    assert_eq!(answers, vec![CheckStatus::Sat]);
+}
+
+#[test]
+fn substitution_extensions_keep_literal_bits_and_widths() {
+    let (session, _) = run("(assert (forall ((x (_ BitVec 72))) (= x x)))");
+    let mut session = session;
+    let mut snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let original = snapshot.clone();
+    let sort = snapshot
+        .live_sorts()
+        .find(|&(sort, _)| snapshot.bit_vector_width(sort) == Some(72))
+        .unwrap()
+        .0;
+    let first = snapshot.extend_bit_vector_literal(sort, "1").unwrap();
+    let second = snapshot
+        .extend_bit_vector_literal(sort, "18446744073709551617")
+        .unwrap();
+    assert_ne!(first, second);
+    assert!(snapshot.same_capture(&original));
+    let Operator::BitVector(first_handle) = first else {
+        unreachable!();
+    };
+    assert!(original.bit_vector_descriptor(first_handle).is_none());
+    assert_eq!(
+        first,
+        snapshot.extend_bit_vector_literal(sort, "1").unwrap()
+    );
+    let mut lowering = Lowering::of_query(&snapshot).unwrap();
+    for operator in [first, second] {
+        lowering
+            .instantiate(
+                AtomId(0),
+                &[Formula::Ground {
+                    operator,
+                    sort,
+                    arguments: Box::new([]),
+                }],
+                10,
+            )
+            .unwrap();
+    }
+    let mut checker = QuantifiedChecker::new(&snapshot);
+    for step in lowering.certificate(&snapshot).unwrap() {
+        checker
+            .step(
+                step,
+                &InstanceBudget::default(),
+                &CheckControl::new(&CheckLimits::default()),
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn substitution_refuses_a_four_bit_literal_labelled_as_eight_bits() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 8)))
+        (= x ((_ zero_extend 4) #b0001))))");
+    let term = session.bit_vector_literal("1", 4).unwrap();
+    let operator = session.term(term).unwrap().operator;
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let sort = snapshot
+        .live_sorts()
+        .find(|&(sort, _)| snapshot.bit_vector_width(sort) == Some(8))
+        .unwrap()
+        .0;
+    let mut lowering = Lowering::of_query(&snapshot).unwrap();
+    lowering
+        .instantiate(
+            AtomId(0),
+            &[Formula::Ground {
+                operator,
+                sort,
+                arguments: Box::new([]),
+            }],
+            10,
+        )
+        .unwrap();
+    let mut steps = lowering.certificate(&snapshot).unwrap();
+    let instance = steps.pop().unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let mut checker = QuantifiedChecker::new(&snapshot);
+    for step in steps {
+        checker
+            .step(step, &InstanceBudget::default(), &control)
+            .unwrap();
+    }
+    assert!(checker
+        .step(instance, &InstanceBudget::default(), &control)
+        .is_err());
+}
+
+#[test]
+fn a_skolem_cannot_be_shared_by_two_closed_atoms() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 4)))
+        (exists ((y (_ BitVec 4))) (= y (bvadd x #x1)))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let mut lowering = Lowering::of_query(&snapshot).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    lowering.skolemize_all(&control).unwrap();
+    lowering.skolemize_all(&control).unwrap();
+    let mut first: Option<crate::certify::quantified::ClaimNode> = None;
+    let mut changed = false;
+    let mut checker = QuantifiedChecker::new(&snapshot);
+    for mut step in lowering.certificate(&snapshot).unwrap() {
+        if let crate::certify::quantified::QuantifiedStep::SkolemLemma(claim) = &mut step {
+            if let Some(first) = &first {
+                claim.vector[0] = first.clone();
+                changed = true;
+                assert!(matches!(
+                    checker.step(step, &InstanceBudget::default(), &control),
+                    Err(crate::certify::quantified::Verdict::Refused(
+                        crate::certify::quantified::Refusal::NotFresh { .. }
+                    ))
+                ));
+                break;
+            }
+            first = Some(claim.vector[0].clone());
+        }
+        checker
+            .step(step, &InstanceBudget::default(), &control)
+            .unwrap();
+    }
+    assert!(changed);
+}
+
+#[test]
+fn bijective_candidates_invert_without_accepting_an_open_other_operand() {
+    use crate::term::BitVectorOperator as O;
+    for width in 1..=4 {
+        let mask = (1u64 << width) - 1;
+        for target in 0..=mask {
+            for other in 0..=mask {
+                let t = Word::from_u64(width, target);
+                let o = Word::from_u64(width, other);
+                for (operator, position, expected) in [
+                    (O::Add, 0, target.wrapping_sub(other) & mask),
+                    (O::Subtract, 0, target.wrapping_add(other) & mask),
+                    (O::Subtract, 1, other.wrapping_sub(target) & mask),
+                    (O::XorBits, 0, target ^ other),
+                ] {
+                    assert_eq!(
+                        inverse(operator, position, &t, Some(&o)),
+                        Some(Word::from_u64(width, expected))
+                    );
+                }
+                assert_eq!(
+                    inverse(O::NotBits, 0, &t, None),
+                    Some(Word::from_u64(width, mask ^ target))
+                );
+                assert!(inverse(O::Multiply, 0, &t, Some(&o)).is_none());
+            }
+        }
+    }
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 4))) (= (bvadd x x) #x1)))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let lowering = Lowering::of_query(&snapshot).unwrap();
+    assert!(inversions(
+        &snapshot,
+        &lowering.atoms[0],
+        &HashMap::new(),
+        &HashMap::new(),
+        &CheckControl::new(&CheckLimits::default())
+    )
+    .unwrap()
+    .is_empty());
+}
+
+#[test]
+fn an_unchecked_native_unsat_is_unknown_and_the_next_check_recovers() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 4))) (bvult x #xF)))");
+    crate::engine::encode::bv_terminal::plant_unchecked_unsat(true);
+    let answer = session.check(&[], CheckLimits::default()).unwrap();
+    let skipped = crate::engine::encode::bv_terminal::skipped_unsat();
+    crate::engine::encode::bv_terminal::plant_unchecked_unsat(false);
+    assert!(skipped);
+    assert!(matches!(answer, CheckStatus::Unknown(_)));
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Unsat
+    );
+}
+
+#[test]
+fn false_originals_and_instances_never_authorize_bit_vector_unsat() {
+    use crate::certify::quantified::{ClaimNode, QuantifiedStep};
+    fn original(steps: &mut [QuantifiedStep]) -> bool {
+        let Some(QuantifiedStep::Original(claim)) = steps.first_mut() else {
+            return false;
+        };
+        let sort = match &claim.claimed {
+            ClaimNode::Forall { body, .. } => match &**body {
+                ClaimNode::Ground { sort, .. } => *sort,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        claim.claimed = ClaimNode::Ground {
+            operator: Operator::BoolConst(false),
+            sort,
+            arguments: Box::new([]),
+        };
+        true
+    }
+    fn instance(steps: &mut [QuantifiedStep]) -> bool {
+        for step in steps {
+            if let QuantifiedStep::InstanceLemma(claim) = step {
+                let ClaimNode::Ground { sort, .. } = &claim.clause else {
+                    return false;
+                };
+                claim.clause = ClaimNode::Ground {
+                    operator: Operator::BoolConst(false),
+                    sort: *sort,
+                    arguments: Box::new([]),
+                };
+                return true;
+            }
+        }
+        false
+    }
+    let alterations: [AlterSteps; 2] = [|steps| original(steps), |steps| instance(steps)];
+    for alter in alterations {
+        let (mut session, _) = run("(assert (forall ((x (_ BitVec 4))) (bvult x #xF)))");
+        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        assert!(matches!(
+            solve(
+                &snapshot,
+                &CheckControl::new(&CheckLimits::default()),
+                Some(alter)
+            ),
+            Outcome::Unknown
+        ));
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            CheckStatus::Unsat
+        );
+    }
+}
+
+/// `a + x != 0` for every 4-bit `x`, with no instance yet.
+fn unit_offset() -> (Session, QuerySnapshot, Lowering) {
+    let (mut session, _) = run("(declare-const a (_ BitVec 4))
+        (assert (forall ((x (_ BitVec 4))) (not (= (bvadd a x) #x0))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let lowering = Lowering::of_query_controlled(&snapshot, &control).unwrap();
+    (session, snapshot, lowering)
+}
+
+fn instantiate(snapshot: &mut QuerySnapshot, lowering: &mut Lowering, values: &[u32]) {
+    let control = CheckControl::new(&CheckLimits::default());
+    let sort = lowering.atoms[0].binders[0];
+    for &value in values {
+        let word = Word::try_from_int(4, Integer::from(value)).unwrap();
+        let term = literal(snapshot, sort, &Value::Word(word)).unwrap();
+        lowering
+            .instantiate_with(AtomId(0), &[term], LEMMAS, &control)
+            .unwrap();
+    }
+}
+
+/// The ground query of the lemmas so far, with the checker whose stream holds it.
+fn ground_round<'s>(
+    snapshot: &'s QuerySnapshot,
+    lowering: &Lowering,
+) -> (QuantifiedChecker<'s>, GroundQuery) {
+    let control = CheckControl::new(&CheckLimits::default());
+    let mut checker = QuantifiedChecker::new(snapshot);
+    let mut facts = Vec::new();
+    for step in lowering
+        .certificate_with(snapshot, 1 << 34, &control)
+        .unwrap()
+    {
+        facts.extend(
+            checker
+                .step(step, &InstanceBudget::default(), &control)
+                .unwrap(),
+        );
+    }
+    let ground = checker
+        .ground_query(&facts, &InstanceBudget::default(), &control)
+        .unwrap();
+    (checker, ground)
+}
+
+#[test]
+fn kept_rounds_extend_one_search_and_agree_with_fresh_decisions() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let (_session, mut snapshot, mut lowering) = unit_offset();
+    let mut rounds = GroundRounds::new(&control);
+    instantiate(&mut snapshot, &mut lowering, &[1]);
+    let (_, first) = ground_round(&snapshot, &lowering);
+    let lowered = lower(first.snapshot(), &control).unwrap();
+    let BvOutcome::Satisfiable(candidate) = rounds.decide(&first, &lowered, &control).unwrap()
+    else {
+        panic!("one instance is satisfiable");
+    };
+    assert!(matches!(
+        decide_lowered(&lowered, &control).unwrap(),
+        CertifiedBvOutcome::Satisfiable(_)
+    ));
+    let constants = decoded(first.snapshot(), &lowered, &candidate).unwrap();
+    let a = first
+        .declarations()
+        .iter()
+        .find_map(|(_, &mapped)| constants.get(&mapped))
+        .unwrap();
+    assert_ne!(
+        a,
+        &Value::Word(Word::try_from_int(4, Integer::from(15)).unwrap())
+    );
+    drop(first);
+    instantiate(&mut snapshot, &mut lowering, &(0..16).collect::<Vec<_>>());
+    let (mut checker, second) = ground_round(&snapshot, &lowering);
+    let lowered = lower(second.snapshot(), &control).unwrap();
+    assert!(matches!(
+        rounds.decide(&second, &lowered, &control).unwrap(),
+        BvOutcome::Unsatisfiable
+    ));
+    let (_, search) = rounds.kept.as_ref().unwrap();
+    assert_eq!(search.appends.len(), 2);
+    assert!(search.appends[1].nodes.len() < lowered.problem.nodes().len());
+    assert!(checker.ground_bv_refuted(second, &control).is_ok());
+}
+
+#[test]
+fn a_round_that_does_not_extend_the_kept_search_decides_fresh() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let (_session, mut snapshot, mut lowering) = unit_offset();
+    instantiate(&mut snapshot, &mut lowering, &[1]);
+    let (_, first) = ground_round(&snapshot, &lowering);
+    let first_lowered = lower(first.snapshot(), &control).unwrap();
+    instantiate(&mut snapshot, &mut lowering, &[2]);
+    let (_, second) = ground_round(&snapshot, &lowering);
+    let second_lowered = lower(second.snapshot(), &control).unwrap();
+    let mut rounds = GroundRounds::new(&control);
+    assert!(matches!(
+        rounds.decide(&second, &second_lowered, &control).unwrap(),
+        BvOutcome::Satisfiable(_)
+    ));
+    assert!(matches!(
+        rounds.decide(&first, &first_lowered, &control).unwrap(),
+        BvOutcome::Satisfiable(_)
+    ));
+    assert!(rounds.kept.is_none());
+    assert!(!rounds.retry_fresh());
+}
+
+#[test]
+fn a_stalled_kept_round_decides_fresh_once_and_the_next_round_is_kept_again() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let (_session, mut snapshot, mut lowering) = unit_offset();
+    let mut rounds = GroundRounds::new(&control);
+    assert!(!rounds.retry_fresh());
+    instantiate(&mut snapshot, &mut lowering, &[1]);
+    let (_, first) = ground_round(&snapshot, &lowering);
+    let lowered = lower(first.snapshot(), &control).unwrap();
+    rounds.decide(&first, &lowered, &control).unwrap();
+    assert!(rounds.retry_fresh());
+    assert!(matches!(
+        rounds.decide(&first, &lowered, &control).unwrap(),
+        BvOutcome::Satisfiable(_)
+    ));
+    assert_eq!(rounds.kept.as_ref().unwrap().1.appends.len(), 1);
+    assert!(!rounds.retry_fresh());
+    drop(first);
+    instantiate(&mut snapshot, &mut lowering, &[2]);
+    let (_, second) = ground_round(&snapshot, &lowering);
+    let lowered = lower(second.snapshot(), &control).unwrap();
+    rounds.decide(&second, &lowered, &control).unwrap();
+    assert_eq!(rounds.kept.as_ref().unwrap().1.appends.len(), 2);
+    assert!(rounds.retry_fresh());
+}
+
+/// A scrambled form of SMT-LIB `BV/2017-Preiner-scholl-smt08/model/model_5_14.smt2` (Scholl,
+/// Disch, Pigorsch and Kupferschmid; translated by Preiner; CC BY 4.0). The kept search's third
+/// model yields no new instance and fails symbolic validation; the fresh decision of that round
+/// leads to `sat`.
+#[test]
+fn a_kept_round_without_new_instances_is_decided_fresh_before_unknown() {
+    let (_, answers) = run(
+        "(declare-fun x8 () (_ BitVec 32))(declare-fun x6 () (_ BitVec 32))
+        (declare-fun x7 () Bool)(declare-fun x9 () Bool)(declare-fun x2 () Bool)
+        (assert (forall ((x3 (_ BitVec 32))) (or (or (exists ((x1 (_ BitVec 32)))
+        (let ((x4 (bvmul (bvneg (_ bv1 32)) (bvadd x6 (bvmul x1 (_ bv20 32)))))
+        (x5 (not (bvsge (bvneg (_ bv20 32)) (bvmul (bvadd x8 (bvmul x1 (bvsdiv (_ bv1 32)
+        (_ bv2 32)))) (bvneg (_ bv1 32))))))) (and (not (and (and (not (and x2 (not (and
+        (not (bvsle x4 (bvneg (_ bv4100 32)))) x5)))) (not (and x9 (not (and (not (bvsge
+        (bvneg (_ bv4500 32)) x4)) x5))))) (not (and (not (and (not (bvsge (bvneg (_ bv4910 32))
+        x4)) x5)) x7)))) (and (bvsge x1 (_ bv0 32)) (bvsle x1 x3))))) (bvsgt (_ bv0 32) x3))
+        (not (and (bvsge (_ bv0 32) (bvmul (bvadd (bvmul (bvsdiv (_ bv1 32) (_ bv2 32)) x3) x8)
+        (_ bv1 32))) (not (bvsle (bvmul (_ bv1 32) (bvadd x6 (bvmul x3 (_ bv20 32))))
+        (_ bv4820 32))))))))(check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Sat]);
+}

@@ -1,0 +1,8 @@
+n07-colcover.o0	(forall ((x U)) (p0 u0))	true
+n07-colcover.o1	(exists ((x U)) (p1 u0 u1))	true
+n07-colcover.o2	(not (forall ((x U)) (p0 x)))	true
+n07-colcover.o3	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false
+n07-colcover.o4	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n07-colcover.o5	(=> (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n07-colcover.o6	(xor (exists ((x U)) (p0 x)) (forall ((x U)) (p0 x)))	true
+n07-colcover.o7	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	false

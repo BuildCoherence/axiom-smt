@@ -1,0 +1,323 @@
+use super::*;
+use crate::certify::real_eval::RealSymbol;
+use crate::check_control::CheckControl;
+use crate::query::CheckLimits;
+
+#[path = "nonlinear_critical_move_tests.rs"]
+mod critical_moves;
+
+#[path = "nonlinear_parameter_tests.rs"]
+mod parameter;
+
+#[path = "nonlinear_bound_tests.rs"]
+mod bounds;
+
+#[path = "nonlinear_guard_tests.rs"]
+mod guards;
+
+fn q(numerator: i64, denominator: i64) -> Rational {
+    Rational::from((numerator, denominator))
+}
+
+#[test]
+fn cell_samples_fall_between_and_beyond_the_roots() {
+    // x^2 - 2: roots at -sqrt 2 and sqrt 2.
+    let samples = cell_samples(&[q(-2, 1), q(0, 1), q(1, 1)], 1 << 20).unwrap();
+    let (below, between, above) = (
+        samples.iter().any(|s| *s < q(-1414, 1000)),
+        samples
+            .iter()
+            .any(|s| *s > q(-1414, 1000) && *s < q(1414, 1000)),
+        samples.iter().any(|s| *s > q(1415, 1000)),
+    );
+    assert!(below && between && above, "{samples:?}");
+    // (x - 1/2)^2 (x - 3): the squarefree part keeps two roots and three cells; a sample is a root
+    // only when a halving lands on it exactly.
+    let p = product(
+        &product(&[q(-1, 2), q(1, 1)], &[q(-1, 2), q(1, 1)]),
+        &[q(-3, 1), q(1, 1)],
+    );
+    let samples = cell_samples(&p, 1 << 20).unwrap();
+    let cells = [
+        samples.iter().any(|s| *s < q(1, 2)),
+        samples.iter().any(|s| *s > q(1, 2) && *s < q(3, 1)),
+        samples.iter().any(|s| *s > q(3, 1)),
+    ];
+    assert_eq!(cells, [true; 3], "{samples:?}");
+    for sample in &samples {
+        assert!(
+            evaluate(&p, sample) != 0 || *sample == q(1, 2) || *sample == q(3, 1),
+            "{sample}"
+        );
+    }
+    // A constant has one cell.
+    assert_eq!(
+        cell_samples(&[q(5, 1)], 1 << 20).unwrap(),
+        vec![Rational::new()]
+    );
+}
+
+#[test]
+fn polynomials_cover_products_sums_and_constant_quotients_only() {
+    let numeral = |value: i64| RealNode {
+        kind: K::RealNumeral,
+        sort: RealSort::Real,
+        args: Box::new([]),
+        constant: Some(RealRational::from_parts(value.into(), 1.into())),
+    };
+    let node = |kind, args: &[u32]| RealNode {
+        kind,
+        sort: RealSort::Real,
+        args: args.into(),
+        constant: None,
+    };
+    let nodes = vec![
+        node(K::Variable(0), &[]),
+        node(K::Variable(1), &[]),
+        numeral(2),
+        node(K::Mul, &[0, 0, 1]),
+        node(K::Div, &[3, 2]),
+        node(K::Div, &[2, 1]),
+        node(K::Sub, &[4, 1, 2]),
+    ];
+    let polynomials = polynomials(&nodes, &CheckControl::new(&CheckLimits::default())).unwrap();
+    let x2y_half = Polynomial(BTreeMap::from([(vec![(0, 2), (1, 1)], q(1, 2))]));
+    assert_eq!(polynomials[4], Some(x2y_half.clone()));
+    assert_eq!(
+        polynomials[5], None,
+        "a quotient by a symbol has no polynomial"
+    );
+    let expected = x2y_half
+        .add(&Polynomial::symbol(1), -1)
+        .add(&Polynomial::constant(q(2, 1)), -1);
+    assert_eq!(polynomials[6], Some(expected));
+}
+
+/// Originals of `script` (QF_NRA), its symbol sorts, and its roots.
+fn originals(script: &str) -> super::super::Originals {
+    let control = CheckControl::new(&CheckLimits::default());
+    super::super::tests::originals_of(
+        &format!("(set-logic QF_NRA){script}(check-sat)"),
+        super::super::RealSyntaxLogic::QfNra,
+        &control,
+    )
+}
+
+fn sorts(symbols: &[RealSymbol]) -> Vec<RealSort> {
+    symbols.iter().map(|symbol| symbol.result_sort).collect()
+}
+
+#[test]
+fn the_search_finds_a_point_inside_a_polynomial_region() {
+    // x6 > x5 >= 0, 1 < x1 < x6, and a cubic in x6 below a quartic in x1, as the meti-tarski files
+    // state them.
+    let originals = originals(
+        "(declare-fun x6 () Real)(declare-fun x1 () Real)(declare-fun x5 () Real)\
+         (assert (and (>= x5 0.0) (> x6 x5) (> x1 1.0) (< x1 x6)\
+         (< (* x6 x6 x6) (- (* x1 x1 x1 x1) 1.0))))",
+    );
+    let control = CheckControl::new(&CheckLimits::default());
+    let zero = RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into()));
+    let found = search(
+        &originals.nodes,
+        &originals.roots,
+        &sorts(&originals.symbols),
+        &vec![zero; originals.symbols.len()],
+        1 << 20,
+        &|_| true,
+        &control,
+    )
+    .expect("a model");
+    let number = |value: &RealEvalValue| match value {
+        RealEvalValue::Real(value) => {
+            Rational::from((value.numerator().clone(), value.denominator().clone()))
+        }
+        _ => panic!("a real value"),
+    };
+    // Symbols are numbered in the order the assertions first mention them.
+    let named = |name: &str| {
+        let id = originals
+            .symbols
+            .iter()
+            .position(|symbol| symbol.name == name)
+            .unwrap();
+        number(&found[id])
+    };
+    let (x6, x1, x5) = (named("x6"), named("x1"), named("x5"));
+    assert!(x5 >= 0 && x6 > x5 && x1 > 1 && x1 < x6, "{x6} {x1} {x5}");
+    assert!(x6.clone().pow(3) < (x1.clone().pow(4) - 1u32), "{x6} {x1}");
+}
+
+#[test]
+fn the_search_gives_up_on_an_empty_region_and_past_its_symbol_cap() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let empty = originals("(declare-fun x () Real)(assert (< (* x x) (- 1.0)))");
+    let zero = RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into()));
+    assert!(search(
+        &empty.nodes,
+        &empty.roots,
+        &sorts(&empty.symbols),
+        std::slice::from_ref(&zero),
+        1 << 20,
+        &|_| true,
+        &control
+    )
+    .is_none());
+    let many: String = (0..=SEARCH_SYMBOLS)
+        .map(|i| format!("(declare-fun v{i} () Real)"))
+        .collect();
+    // Every declared symbol is mentioned, so the originals number all of them and the cylindrical
+    // passes do not run; from zero no jump moves, since each restriction of v0 * v1 > 1 is constant.
+    let sum: String = (0..=SEARCH_SYMBOLS).map(|i| format!(" v{i}")).collect();
+    let wide = originals(&format!(
+        "{many}(assert (and (> (* v0 v1) 1.0) (> (+{sum}) (- 100.0))))"
+    ));
+    assert_eq!(wide.symbols.len(), SEARCH_SYMBOLS + 1);
+    assert!(search(
+        &wide.nodes,
+        &wide.roots,
+        &sorts(&wide.symbols),
+        &vec![zero; wide.symbols.len()],
+        1 << 20,
+        &|_| true,
+        &control
+    )
+    .is_none());
+}
+
+#[test]
+fn past_its_symbol_cap_the_search_jumps_from_the_preferred_values() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let declare = |count: usize| -> String {
+        (0..count)
+            .map(|i| format!("(declare-fun v{i} () Real)"))
+            .collect()
+    };
+    let real = |value: i64| RealEvalValue::Real(RealRational::from_parts(value.into(), 1.into()));
+    // Every symbol appears, in a sum that stays above its bound from either start: the originals
+    // number only the symbols the assertions mention.
+    let run = |count: usize, start: i64| {
+        let sum: String = (0..count).map(|i| format!(" v{i}")).collect();
+        let script = originals(&format!(
+            "{}(assert (and (> (* v0 v1) 1.0) (> (+{sum}) (- 100.0))))",
+            declare(count)
+        ));
+        assert_eq!(script.symbols.len(), count);
+        search(
+            &script.nodes,
+            &script.roots,
+            &sorts(&script.symbols),
+            &vec![real(start); script.symbols.len()],
+            1 << 20,
+            &|_| true,
+            &control,
+        )
+    };
+    // No jump leaves zero, where every restriction of v0 * v1 > 1 to one symbol is constant.
+    assert!(run(SEARCH_SYMBOLS + 1, 0).is_none());
+    // From one, v0 jumps past the root of v0 - 1.
+    let found = run(SEARCH_SYMBOLS + 1, 1).expect("a jump");
+    let number = |value: &RealEvalValue| match value {
+        RealEvalValue::Real(value) => {
+            Rational::from((value.numerator().clone(), value.denominator().clone()))
+        }
+        _ => panic!("a real value"),
+    };
+    assert!(number(&found[0]) * number(&found[1]) > 1, "{found:?}");
+}
+
+#[test]
+fn a_linear_restriction_samples_its_exact_root() {
+    // 3x - 1: the root 1/3 is no dyadic halving's end.
+    let samples = cell_samples(&[q(-1, 1), q(3, 1)], 1 << 20).unwrap();
+    assert!(samples.contains(&q(1, 3)), "{samples:?}");
+    assert!(samples.iter().any(|s| *s < q(1, 3)) && samples.iter().any(|s| *s > q(1, 3)));
+}
+
+#[test]
+fn the_jump_scores_conjuncts_so_one_assertion_still_guides_it() {
+    // One assertion of three conjuncts: from all-ones, each conjunct is fixed by its own jump,
+    // where scoring whole assertions would see no move improve on one false assertion.
+    let control = CheckControl::new(&CheckLimits::default());
+    let declarations: String = (0..=SEARCH_SYMBOLS)
+        .map(|i| format!("(declare-fun v{i} () Real)"))
+        .collect();
+    let sum: String = (0..=SEARCH_SYMBOLS).map(|i| format!(" v{i}")).collect();
+    let script = originals(&format!(
+        "{declarations}(assert (and (> (* v0 v1) 3.0) (< (* v2 v3) (- 2.0)) (= (* 3.0 v4) 1.0) \
+         (> (+{sum}) (- 100.0))))"
+    ));
+    // Past the symbol cap, so only the jump runs.
+    assert_eq!(script.symbols.len(), SEARCH_SYMBOLS + 1);
+    let one = RealEvalValue::Real(RealRational::from_parts(1.into(), 1.into()));
+    let found = search(
+        &script.nodes,
+        &script.roots,
+        &sorts(&script.symbols),
+        &vec![one; script.symbols.len()],
+        1 << 20,
+        &|_| true,
+        &control,
+    )
+    .expect("a jump");
+    let number = |value: &RealEvalValue| match value {
+        RealEvalValue::Real(value) => {
+            Rational::from((value.numerator().clone(), value.denominator().clone()))
+        }
+        _ => panic!("a real value"),
+    };
+    let v: Vec<Rational> = found.iter().map(number).collect();
+    assert!(Rational::from(&v[0] * &v[1]) > 3, "{v:?}");
+    assert!(Rational::from(&v[2] * &v[3]) < -2, "{v:?}");
+    assert_eq!(v[4], q(1, 3), "{v:?}");
+}
+
+#[test]
+fn clauses_open_nested_conjunctions_only() {
+    let script = originals(
+        "(declare-fun x () Real)(declare-fun p () Bool)\
+         (assert (and (> x 0.0) (and p (< x 2.0))))(assert (or p (> x 5.0)))",
+    );
+    let kinds: Vec<K> = clauses(
+        &script.nodes,
+        &script.roots,
+        &CheckControl::new(&CheckLimits::default()),
+    )
+    .unwrap()
+    .into_iter()
+    .map(|id| script.nodes[id].kind)
+    .collect();
+    assert_eq!(
+        kinds,
+        [K::GreaterThan, K::Variable(1), K::LessThan, K::Or],
+        "{kinds:?}"
+    );
+}
+
+#[test]
+fn polynomial_rebuild_observes_interior_cancellation() {
+    let script = originals("(declare-const x Real)(assert (and (= (* x x) 2.0) (> x 0.0)))");
+    let control = CheckControl::new(&CheckLimits::default());
+    assert_eq!(
+        polynomials(&script.nodes, &control).unwrap().len(),
+        script.nodes.len()
+    );
+    let (control, token) = super::super::tests::cancel_after_polls(2);
+    assert!(polynomials(&script.nodes, &control).is_none());
+    assert!(token.is_cancelled());
+}
+
+#[test]
+fn conjunction_rebuild_observes_interior_cancellation() {
+    let script = originals("(declare-const x Real)(assert (and (= (* x x) 2.0) (> x 0.0)))");
+    let control = CheckControl::new(&CheckLimits::default());
+    assert_eq!(
+        clauses(&script.nodes, &script.roots, &control)
+            .unwrap()
+            .len(),
+        2
+    );
+    let (control, token) = super::super::tests::cancel_after_polls(2);
+    assert!(clauses(&script.nodes, &script.roots, &control).is_none());
+    assert!(token.is_cancelled());
+}

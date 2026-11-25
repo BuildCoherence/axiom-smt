@@ -1,0 +1,8 @@
+n23-single-u1-cycle.o0	(forall ((x U)) (forall ((x U)) (=> (= x (f0 x)) (p0 x))))	true
+n23-single-u1-cycle.o1	(exists ((x U)) (forall ((x U)) (p1 x x)))	true
+n23-single-u1-cycle.o2	(exists ((c0 U)) (p0 c0))	true
+n23-single-u1-cycle.o3	(forall ((c0 U)) (=> (p0 c0) (p0 (f0 c0))))	true
+n23-single-u1-cycle.o4	(forall ((x U)) (p0 u0))	true
+n23-single-u1-cycle.o5	(exists ((x U)) (p1 u0 u0))	true
+n23-single-u1-cycle.o6	(not (forall ((x U)) (p0 x)))	false
+n23-single-u1-cycle.o7	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false

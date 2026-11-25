@@ -1,0 +1,12 @@
+[package]
+name = "axiom-native-consumer"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+default = []
+proofs = ["axiom-smt/proofs"]
+certify = ["axiom-smt/certify"]
+
+[dependencies]
+axiom-smt = { path = "../../.." }

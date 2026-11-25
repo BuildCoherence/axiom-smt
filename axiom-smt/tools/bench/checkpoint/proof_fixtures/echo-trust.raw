@@ -1,0 +1,5 @@
+unsat
+(
+(echo "correct")
+(step @trusted false :rule trust :args (false))
+)

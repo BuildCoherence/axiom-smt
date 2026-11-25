@@ -1,0 +1,1001 @@
+//! A model search for Real-lane originals whose abstraction keeps proposing spurious models.
+//!
+//! Symbols are assigned in table order, as in cylindrical sampling: a Boolean symbol takes each
+//! truth value, a Real symbol a sample point of each cell that the real roots of the atom
+//! polynomials cut, once the symbols before it make those polynomials univariate in it. A partial
+//! assignment under which an assertion is already false is abandoned. When these passes cannot run
+//! or find nothing, a local search starts from the preferred values and jumps one symbol of a false
+//! comparison at a time to a sample point of a cell of that comparison. The search only proposes: a
+//! model is published after the exact evaluation of every assertion, and a failed search publishes
+//! nothing.
+
+use std::collections::BTreeMap;
+
+use rug::ops::Pow;
+use rug::Rational;
+
+use super::refinement::{values, Value};
+use crate::certify::real_eval::{
+    RealEvalValue, RealNode, RealNodeKind as K, RealRational, RealRoot, RealSort,
+};
+use crate::check_control::CheckControl;
+
+/// Symbols the search assigns at most; beyond it the cells multiply past use.
+const SEARCH_SYMBOLS: usize = 8;
+/// Partial assignments one cylindrical search pass evaluates at most, and full ones the jump
+/// pass evaluates.
+const SEARCH_STEPS: usize = 4_096;
+const EARLY_SUBSTITUTION_WORK: usize = 100_000;
+/// Total degree of an atom polynomial at most.
+const SEARCH_DEGREE: u32 = 64;
+/// Terms of an atom polynomial at most.
+const SEARCH_TERMS: usize = 4_096;
+/// Halvings of one root-isolating interval at most.
+const SEARCH_HALVINGS: usize = 256;
+/// Moves after which a jumped symbol may jump again.
+const JUMP_TABU: usize = 3;
+/// Failing clauses one jump draws its moves from at most.
+const JUMP_CLAUSES: usize = 4;
+
+/// A sparse polynomial: each monomial is its (symbol, exponent) pairs in symbol order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Polynomial(pub(super) BTreeMap<Vec<(u32, u32)>, Rational>);
+
+impl Polynomial {
+    fn constant(value: Rational) -> Self {
+        let mut terms = BTreeMap::new();
+        if value != 0 {
+            terms.insert(Vec::new(), value);
+        }
+        Self(terms)
+    }
+
+    fn symbol(symbol: u32) -> Self {
+        Self(BTreeMap::from([(vec![(symbol, 1)], Rational::from(1))]))
+    }
+
+    pub(super) fn add(&self, other: &Self, sign: i32) -> Self {
+        let mut terms = self.0.clone();
+        for (monomial, coefficient) in &other.0 {
+            let entry = terms.entry(monomial.clone()).or_default();
+            *entry += Rational::from(coefficient * sign);
+            if *entry == 0 {
+                terms.remove(monomial);
+            }
+        }
+        Self(terms)
+    }
+
+    fn mul(&self, other: &Self) -> Option<Self> {
+        let mut terms: BTreeMap<Vec<(u32, u32)>, Rational> = BTreeMap::new();
+        for (left, a) in &self.0 {
+            for (right, b) in &other.0 {
+                let mut monomial: BTreeMap<u32, u32> = left.iter().copied().collect();
+                for &(symbol, exponent) in right {
+                    *monomial.entry(symbol).or_insert(0) += exponent;
+                }
+                if monomial.values().sum::<u32>() > SEARCH_DEGREE {
+                    return None;
+                }
+                let entry = terms.entry(monomial.into_iter().collect()).or_default();
+                *entry += Rational::from(a * b);
+            }
+            if terms.len() > SEARCH_TERMS {
+                return None;
+            }
+        }
+        terms.retain(|_, coefficient| *coefficient != 0);
+        Some(Self(terms))
+    }
+
+    fn scale(&self, factor: &Rational) -> Self {
+        Self(
+            self.0
+                .iter()
+                .map(|(monomial, coefficient)| {
+                    (monomial.clone(), Rational::from(coefficient * factor))
+                })
+                .collect(),
+        )
+    }
+
+    fn contains(&self, symbol: u32) -> bool {
+        self.0
+            .keys()
+            .any(|monomial| monomial.iter().any(|&(other, _)| other == symbol))
+    }
+
+    fn value(
+        &self,
+        assigned: &[Rational],
+        bits: usize,
+        control: &CheckControl,
+    ) -> Option<Rational> {
+        let fits = |value: &Rational| {
+            value.numer().significant_bits() as usize <= bits
+                && value.denom().significant_bits() as usize <= bits
+        };
+        let mut total = Rational::new();
+        for (monomial, coefficient) in &self.0 {
+            control.poll().ok()?;
+            let mut value = coefficient.clone();
+            if !fits(&value) {
+                return None;
+            }
+            for &(symbol, exponent) in monomial {
+                let base = assigned.get(symbol as usize)?;
+                for _ in 0..exponent {
+                    control.poll().ok()?;
+                    value *= base;
+                    if !fits(&value) {
+                        return None;
+                    }
+                }
+            }
+            total += value;
+            if !fits(&total) {
+                return None;
+            }
+        }
+        Some(total)
+    }
+
+    /// Each symbol with its highest exponent, in symbol order.
+    pub(super) fn degrees(&self) -> BTreeMap<u32, u32> {
+        let mut degrees = BTreeMap::new();
+        for &(symbol, exponent) in self.0.keys().flatten() {
+            let degree = degrees.entry(symbol).or_insert(0);
+            *degree = exponent.max(*degree);
+        }
+        degrees
+    }
+
+    fn last_symbol(&self) -> Option<u32> {
+        self.0
+            .keys()
+            .filter_map(|monomial| monomial.last().map(|&(symbol, _)| symbol))
+            .max()
+    }
+
+    /// The univariate polynomial in `symbol` (coefficients by ascending degree) once every other
+    /// symbol takes its value in `assigned`; `None` when one has none.
+    pub(super) fn univariate(&self, symbol: u32, assigned: &[Rational]) -> Option<Vec<Rational>> {
+        let mut coefficients: Vec<Rational> = Vec::new();
+        for (monomial, coefficient) in &self.0 {
+            let mut value = coefficient.clone();
+            let mut degree = 0usize;
+            for &(other, exponent) in monomial {
+                if other == symbol {
+                    degree = usize::try_from(exponent).ok()?;
+                } else {
+                    let base = assigned.get(usize::try_from(other).ok()?)?;
+                    value *= Rational::from(base.pow(i32::try_from(exponent).ok()?));
+                }
+            }
+            if coefficients.len() <= degree {
+                coefficients.resize(degree + 1, Rational::new());
+            }
+            coefficients[degree] += value;
+        }
+        Some(trimmed(coefficients))
+    }
+}
+
+/// The polynomial of every Real arithmetic node built from symbols, numerals, sums, differences,
+/// products and quotients by a nonzero constant; `None` for any other node or past the caps.
+pub(super) fn polynomials(
+    nodes: &[RealNode],
+    control: &CheckControl,
+) -> Option<Vec<Option<Polynomial>>> {
+    control.poll().ok()?;
+    let mut polynomials: Vec<Option<Polynomial>> = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        control.poll().ok()?;
+        let operands: Option<Vec<&Polynomial>> = node
+            .args
+            .iter()
+            .map(|&child| {
+                control.poll().ok()?;
+                polynomials.get(usize::try_from(child).ok()?)?.as_ref()
+            })
+            .collect();
+        let polynomial = match (node.kind, operands) {
+            _ if node.sort != RealSort::Real => None,
+            (K::Variable(symbol), _) => Some(Polynomial::symbol(symbol)),
+            (K::RealNumeral, _) => node.constant.as_ref().map(|value| {
+                Polynomial::constant(Rational::from((
+                    value.numerator().clone(),
+                    value.denominator().clone(),
+                )))
+            }),
+            (K::UnaryMinus, Some(operands)) if operands.len() == 1 => {
+                Some(Polynomial::default().add(operands[0], -1))
+            }
+            (K::Add, Some(operands)) => Some(operands.iter().try_fold(
+                Polynomial::default(),
+                |sum, operand| {
+                    control.poll().ok()?;
+                    Some(sum.add(operand, 1))
+                },
+            )?),
+            (K::Sub, Some(operands)) => operands.split_first().and_then(|(first, rest)| {
+                rest.iter()
+                    .try_fold(Polynomial::clone(first), |difference, operand| {
+                        control.poll().ok()?;
+                        Some(difference.add(operand, -1))
+                    })
+            }),
+            (K::Mul, Some(operands)) => operands.iter().try_fold(
+                Polynomial::constant(Rational::from(1)),
+                |product, operand| {
+                    control.poll().ok()?;
+                    product.mul(operand)
+                },
+            ),
+            (K::Div, Some(operands)) if operands.len() == 2 => match operands[1].0.get(&Vec::new())
+            {
+                Some(divisor) if operands[1].0.len() == 1 => {
+                    Some(operands[0].scale(&Rational::from(divisor.recip_ref())))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        polynomials.push(polynomial);
+    }
+    control.poll().ok()?;
+    Some(polynomials)
+}
+
+/// Each arithmetic comparison's node with the difference of each pair it compares.
+fn comparisons(
+    nodes: &[RealNode],
+    polynomials: &[Option<Polynomial>],
+) -> Vec<(usize, Vec<Polynomial>)> {
+    let mut comparisons = Vec::new();
+    for (id, node) in nodes.iter().enumerate() {
+        if !matches!(
+            node.kind,
+            K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual | K::Equal | K::Distinct
+        ) {
+            continue;
+        }
+        let operands: Vec<&Polynomial> = node
+            .args
+            .iter()
+            .filter_map(|&child| polynomials.get(usize::try_from(child).ok()?)?.as_ref())
+            .collect();
+        if operands.len() != node.args.len() {
+            continue;
+        }
+        let mut differences = Vec::new();
+        for (index, left) in operands.iter().enumerate() {
+            for right in &operands[index + 1..] {
+                let difference = left.add(right, -1);
+                if difference.last_symbol().is_some() {
+                    differences.push(difference);
+                }
+            }
+        }
+        comparisons.push((id, differences));
+    }
+    comparisons
+}
+
+/// The distinct differences of every comparison.
+fn atoms(comparisons: &[(usize, Vec<Polynomial>)]) -> Vec<Polynomial> {
+    let mut atoms: Vec<Polynomial> = Vec::new();
+    for difference in comparisons.iter().flat_map(|(_, differences)| differences) {
+        if !atoms.contains(difference) {
+            atoms.push(difference.clone());
+        }
+    }
+    atoms
+}
+
+fn trimmed(mut coefficients: Vec<Rational>) -> Vec<Rational> {
+    while coefficients.last().is_some_and(|c| *c == 0) {
+        coefficients.pop();
+    }
+    coefficients
+}
+
+fn evaluate(coefficients: &[Rational], point: &Rational) -> Rational {
+    coefficients
+        .iter()
+        .rev()
+        .fold(Rational::new(), |value, coefficient| {
+            value * point + coefficient
+        })
+}
+
+fn derivative(coefficients: &[Rational]) -> Vec<Rational> {
+    coefficients
+        .iter()
+        .enumerate()
+        .skip(1)
+        .map(|(degree, coefficient)| Rational::from(degree) * coefficient)
+        .collect()
+}
+
+fn product(left: &[Rational], right: &[Rational]) -> Vec<Rational> {
+    if left.is_empty() || right.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![Rational::new(); left.len() + right.len() - 1];
+    for (i, a) in left.iter().enumerate() {
+        for (j, b) in right.iter().enumerate() {
+            out[i + j] += Rational::from(a * b);
+        }
+    }
+    out
+}
+
+/// The remainder of `dividend` by a nonzero `divisor`.
+fn remainder(dividend: &[Rational], divisor: &[Rational]) -> Vec<Rational> {
+    let mut rest = trimmed(dividend.to_vec());
+    let lead = divisor.last().expect("nonzero divisor");
+    while rest.len() >= divisor.len() && !rest.is_empty() {
+        let factor = Rational::from(rest.last().expect("nonempty") / lead);
+        let shift = rest.len() - divisor.len();
+        for (degree, coefficient) in divisor.iter().enumerate() {
+            rest[shift + degree] -= Rational::from(coefficient * &factor);
+        }
+        rest = trimmed(rest);
+    }
+    rest
+}
+
+fn quotient(dividend: &[Rational], divisor: &[Rational]) -> Vec<Rational> {
+    let mut rest = trimmed(dividend.to_vec());
+    let lead = divisor.last().expect("nonzero divisor");
+    let mut out = vec![Rational::new(); rest.len().saturating_sub(divisor.len()) + 1];
+    while rest.len() >= divisor.len() && !rest.is_empty() {
+        let factor = Rational::from(rest.last().expect("nonempty") / lead);
+        let shift = rest.len() - divisor.len();
+        for (degree, coefficient) in divisor.iter().enumerate() {
+            rest[shift + degree] -= Rational::from(coefficient * &factor);
+        }
+        out[shift] = factor;
+        rest = trimmed(rest);
+    }
+    trimmed(out)
+}
+
+fn gcd(left: &[Rational], right: &[Rational]) -> Vec<Rational> {
+    let (mut a, mut b) = (trimmed(left.to_vec()), trimmed(right.to_vec()));
+    while !b.is_empty() {
+        let r = remainder(&a, &b);
+        a = b;
+        b = r;
+    }
+    a
+}
+
+/// The sign changes of the Sturm sequence at `point`.
+fn changes(sequence: &[Vec<Rational>], point: &Rational) -> usize {
+    let signs: Vec<i32> = sequence
+        .iter()
+        .map(|p| match evaluate(p, point).cmp0() {
+            std::cmp::Ordering::Less => -1,
+            std::cmp::Ordering::Equal => 0,
+            std::cmp::Ordering::Greater => 1,
+        })
+        .filter(|sign| *sign != 0)
+        .collect();
+    signs.windows(2).filter(|pair| pair[0] != pair[1]).count()
+}
+
+/// Dyadic sample points of the cells that the real roots of `coefficients` cut, and every dyadic
+/// root met; `None` past the halving or size caps.
+fn cell_samples(coefficients: &[Rational], bits: usize) -> Option<Vec<Rational>> {
+    cell_samples_refined(coefficients, bits, 0)
+}
+
+fn cell_samples_refined(
+    coefficients: &[Rational],
+    bits: usize,
+    refinements: usize,
+) -> Option<Vec<Rational>> {
+    let p = trimmed(coefficients.to_vec());
+    if p.len() <= 1 {
+        return Some(vec![Rational::new()]);
+    }
+    if p.len() == 2 {
+        // Halving lands on a linear root only when it is dyadic; the root itself is exact.
+        let root = -Rational::from(&p[0] / &p[1]);
+        return Some(vec![
+            Rational::from(&root - 1u32),
+            root.clone(),
+            Rational::from(&root + 1u32),
+        ]);
+    }
+    let p = quotient(&p, &gcd(&p, &derivative(&p)));
+    let mut sequence = vec![p.clone(), derivative(&p)];
+    while let Some(last) = sequence.last().filter(|last| !last.is_empty()) {
+        let next: Vec<Rational> = remainder(&sequence[sequence.len() - 2], last)
+            .into_iter()
+            .map(|c| -c)
+            .collect();
+        if next.is_empty() {
+            break;
+        }
+        let size = |c: &Rational| {
+            usize::try_from(c.numer().significant_bits() + c.denom().significant_bits())
+                .unwrap_or(usize::MAX)
+        };
+        if next.iter().any(|c| size(c) > bits) {
+            return None;
+        }
+        sequence.push(next);
+    }
+    let lead = p.last().expect("nonconstant").clone().abs();
+    let bound = p[..p.len() - 1]
+        .iter()
+        .map(|c| c.clone().abs() / &lead)
+        .max()
+        .unwrap_or_default()
+        + 1u32;
+    let mut limit = Rational::from(1);
+    while limit < bound {
+        limit *= 2u32;
+    }
+    let roots_in = |low: &Rational, high: &Rational| {
+        changes(&sequence, low).saturating_sub(changes(&sequence, high))
+    };
+    // Isolate: every interval (low, high] holds exactly one root.
+    let mut pending = vec![(Rational::from(-&limit), limit.clone())];
+    let mut isolated: Vec<(Rational, Rational)> = Vec::new();
+    let mut halvings = 0;
+    while let Some((low, high)) = pending.pop() {
+        match roots_in(&low, &high) {
+            0 => {}
+            1 => isolated.push((low, high)),
+            _ => {
+                halvings += 1;
+                if halvings > SEARCH_HALVINGS {
+                    return None;
+                }
+                let middle = Rational::from(&low + &high) / 2u32;
+                pending.push((middle.clone(), high));
+                pending.push((low, middle));
+            }
+        }
+    }
+    isolated.sort_by(|a, b| a.0.cmp(&b.0));
+    // Narrow touching neighbours until a gap separates every pair.
+    for index in 1..isolated.len() {
+        while isolated[index - 1].1 >= isolated[index].0 {
+            halvings += 1;
+            if halvings > SEARCH_HALVINGS {
+                return None;
+            }
+            for side in [index - 1, index] {
+                let (low, high) = isolated[side].clone();
+                let middle = Rational::from(&low + &high) / 2u32;
+                isolated[side] = if roots_in(&low, &middle) == 1 {
+                    (low, middle)
+                } else {
+                    (middle, high)
+                };
+            }
+        }
+    }
+    let mut samples = Vec::new();
+    if refinements > 0 {
+        for (low, high) in &mut isolated {
+            for _ in 0..refinements {
+                halvings += 1;
+                if halvings > SEARCH_HALVINGS {
+                    return None;
+                }
+                let middle = Rational::from(&*low + &*high) / 2u32;
+                if roots_in(low, &middle) == 1 {
+                    *high = middle;
+                } else {
+                    *low = middle;
+                }
+            }
+            samples.push(low.clone());
+            samples.push(high.clone());
+            samples.push(high.clone() + Rational::from(&*high - &*low));
+        }
+    }
+    if let Some((low, _)) = isolated.first() {
+        samples.push(Rational::from(low - 1u32));
+    }
+    for pair in isolated.windows(2) {
+        samples.push(Rational::from(&pair[0].1 + &pair[1].0) / 2u32);
+    }
+    if let Some((_, high)) = isolated.last() {
+        samples.push(Rational::from(high + 1u32));
+    }
+    for (_, high) in &isolated {
+        if evaluate(&p, high) == 0 {
+            samples.push(high.clone());
+        }
+    }
+    if isolated.is_empty() {
+        samples.push(Rational::new());
+    }
+    Some(samples)
+}
+
+/// What one search pass reads: the originals, the symbol sorts, the preferred values, the
+/// comparisons and their distinct atoms.
+struct Space<'a> {
+    nodes: &'a [RealNode],
+    roots: &'a [RealRoot],
+    sorts: &'a [RealSort],
+    preferred: &'a [RealEvalValue],
+    comparisons: Vec<(usize, Vec<Polynomial>)>,
+    atoms: Vec<Polynomial>,
+    clauses: Vec<usize>,
+    bits: usize,
+    completion: Option<&'a [Option<Polynomial>]>,
+    bounds: Option<Vec<(K, Polynomial)>>,
+}
+
+/// The conjuncts of the assertions, with every conjunction among them opened.
+pub(super) fn clauses(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    control: &CheckControl,
+) -> Option<Vec<usize>> {
+    control.poll().ok()?;
+    let mut clauses = Vec::new();
+    let mut pending = Vec::new();
+    for root in roots.iter().rev() {
+        control.poll().ok()?;
+        pending.extend(usize::try_from(root.node));
+    }
+    while let Some(id) = pending.pop() {
+        control.poll().ok()?;
+        match nodes.get(id) {
+            Some(node) if node.kind == K::And => {
+                for &child in node.args.iter().rev() {
+                    control.poll().ok()?;
+                    pending.extend(usize::try_from(child));
+                }
+            }
+            Some(_) => clauses.push(id),
+            None => {}
+        }
+    }
+    Some(clauses)
+}
+
+/// Whether the comparison `kind` holds of two operands whose difference has `sign`.
+fn holds(kind: K, sign: std::cmp::Ordering) -> Option<bool> {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    Some(match kind {
+        K::LessThan => sign == Less,
+        K::LessEqual => sign != Greater,
+        K::GreaterThan => sign == Greater,
+        K::GreaterEqual => sign != Less,
+        K::Equal => sign == Equal,
+        K::Distinct => sign != Equal,
+        _ => return None,
+    })
+}
+
+/// A value for every symbol that `accept` takes, found within the step cap of one of three passes.
+/// With at most `SEARCH_SYMBOLS` symbols, the first cuts each symbol's cells by the atoms the
+/// symbols before it decide, and the second by every atom over it with later symbols at their
+/// preferred values; `preferred` values are tried first. The third jumps from the preferred values.
+pub(super) fn search(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    sorts: &[RealSort],
+    preferred: &[RealEvalValue],
+    bits: usize,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    substitution::search(nodes, roots, sorts, preferred, bits, accept, control)
+        .or_else(|| search_raw(nodes, roots, sorts, preferred, bits, accept, control))
+}
+
+pub(super) fn search_substitution(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    sorts: &[RealSort],
+    preferred: &[RealEvalValue],
+    bits: usize,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    if sorts.len() > SEARCH_SYMBOLS + substitution::SUBSTITUTION_DEFINITIONS {
+        return None;
+    }
+    let active = control.within_work(EARLY_SUBSTITUTION_WORK);
+    substitution::search(nodes, roots, sorts, preferred, bits, accept, &active)
+}
+
+fn search_raw(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    sorts: &[RealSort],
+    preferred: &[RealEvalValue],
+    bits: usize,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    if preferred.len() != sorts.len()
+        || sorts
+            .iter()
+            .any(|sort| !matches!(sort, RealSort::Real | RealSort::Boolean))
+    {
+        return None;
+    }
+    let comparisons = comparisons(nodes, &polynomials(nodes, control)?);
+    let space = Space {
+        nodes,
+        roots,
+        sorts,
+        preferred,
+        atoms: atoms(&comparisons),
+        comparisons,
+        clauses: clauses(nodes, roots, control)?,
+        bits,
+        completion: None,
+        bounds: None,
+    };
+    let cylindrical = if sorts.len() <= SEARCH_SYMBOLS {
+        [false, true]
+            .into_iter()
+            .find_map(|widened| descend(&space, widened, accept, control))
+    } else {
+        None
+    };
+    cylindrical.or_else(|| jump(&space, accept, control))
+}
+
+/// The rational value of a Real symbol's value, zero for a Boolean one.
+fn number(value: &RealEvalValue) -> Option<Rational> {
+    match value {
+        RealEvalValue::Real(value) => Some(Rational::from((
+            value.numerator().clone(),
+            value.denominator().clone(),
+        ))),
+        RealEvalValue::Boolean(_) => Some(Rational::new()),
+        _ => None,
+    }
+}
+
+/// The clauses false or without a value under a full assignment, and every node beneath the
+/// `JUMP_CLAUSES` of them that follow the `turn`th.
+fn failing(space: &Space<'_>, truths: &[Option<Value>], turn: usize) -> (usize, Vec<bool>) {
+    let open: Vec<usize> = space
+        .clauses
+        .iter()
+        .copied()
+        .filter(|&id| !matches!(truths.get(id), Some(Some(Value::Truth(true)))))
+        .collect();
+    let mut beneath = vec![false; space.nodes.len()];
+    if !open.is_empty() {
+        for id in open
+            .iter()
+            .cycle()
+            .skip(turn % open.len())
+            .take(JUMP_CLAUSES)
+        {
+            beneath[*id] = true;
+        }
+    }
+    let count = open.len();
+    // Children precede their parents, so one descending sweep marks every node beneath.
+    for id in (0..space.nodes.len()).rev() {
+        if beneath[id] {
+            for &child in space.nodes[id].args.iter() {
+                if let Some(mark) = usize::try_from(child).ok().and_then(|c| beneath.get_mut(c)) {
+                    *mark = true;
+                }
+            }
+        }
+    }
+    (count, beneath)
+}
+
+/// A local search from the preferred values, as in cell-jump local search: each move sets one
+/// symbol of a false comparison beneath a few failing clauses to a sample point of a cell of that
+/// comparison's restriction to the symbol where it holds, or flips a Boolean symbol beneath one;
+/// the move leaving the fewest clauses failing wins, and a symbol that moved sits out `JUMP_TABU`
+/// moves. At most `SEARCH_STEPS` full assignments are evaluated.
+fn jump(
+    space: &Space<'_>,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    let fresh = vec![false; space.nodes.len()];
+    let mut evaluations = 0usize;
+    let mut assess = |assignment: &[RealEvalValue]| {
+        if space.bounds.is_some() {
+            control.poll().ok()?;
+        }
+        evaluations += 1;
+        (evaluations <= SEARCH_STEPS).then(|| {
+            values(
+                space.nodes,
+                &[],
+                &fresh,
+                &Default::default(),
+                assignment,
+                space.bits,
+            )
+        })
+    };
+    let mut current = space.preferred.to_vec();
+    let mut truths = assess(&current)?;
+    let mut rested: Vec<usize> = vec![0; space.sorts.len()];
+    let mut step = 0usize;
+    loop {
+        step += 1;
+        control.poll().ok()?;
+        let (count, beneath) = failing(space, &truths, step);
+        if count == 0 && accept(&current) {
+            return Some(current);
+        }
+        let numbers: Vec<Rational> = current.iter().map(number).collect::<Option<_>>()?;
+        let mut moves: Vec<(usize, RealEvalValue)> = Vec::new();
+        for (id, node) in space.nodes.iter().enumerate() {
+            if !beneath[id] {
+                continue;
+            }
+            if let K::Variable(symbol) = node.kind {
+                let symbol = usize::try_from(symbol).ok()?;
+                if let RealEvalValue::Boolean(truth) = current[symbol] {
+                    moves.push((symbol, RealEvalValue::Boolean(!truth)));
+                }
+            }
+        }
+        for (id, differences) in &space.comparisons {
+            if !beneath[*id] {
+                continue;
+            }
+            let kind = space.nodes[*id].kind;
+            let binary = differences.len() == 1 && space.nodes[*id].args.len() == 2;
+            let desired = match truths[*id] {
+                Some(Value::Truth(truth)) => Some(!truth),
+                _ => None,
+            };
+            for difference in differences {
+                for symbol in 0..space.sorts.len() {
+                    let Ok(name) = u32::try_from(symbol) else {
+                        break;
+                    };
+                    if space.sorts[symbol] != RealSort::Real || !difference.contains(name) {
+                        continue;
+                    }
+                    let Some(restricted) =
+                        parameter::restriction(space, difference, name, &numbers, control)
+                    else {
+                        continue;
+                    };
+                    let samples = parameter::samples(space, &restricted);
+                    // A negated comparison may need to become false.
+                    let kept = samples.into_iter().filter(|sample| {
+                        !binary
+                            || desired.is_none()
+                            || holds(kind, evaluate(&restricted, sample).cmp0()) == desired
+                    });
+                    for sample in kept {
+                        let (numerator, denominator) = sample.into_numer_denom();
+                        moves.push((
+                            symbol,
+                            RealEvalValue::Real(RealRational::from_parts(numerator, denominator)),
+                        ));
+                    }
+                }
+            }
+        }
+        let symbols: std::collections::BTreeSet<usize> =
+            moves.iter().map(|(symbol, _)| *symbol).collect();
+        for symbol in symbols {
+            control.poll().ok()?;
+            let mut together = vec![Rational::from(1)];
+            for atom in &space.atoms {
+                let Some(restricted) =
+                    parameter::restriction(space, atom, symbol as u32, &numbers, control)
+                else {
+                    continue;
+                };
+                if restricted.len() <= 1 {
+                    continue;
+                }
+                if together.len() + restricted.len() - 2 > parameter::cell_degree(space) {
+                    break;
+                }
+                together = product(&together, &restricted);
+            }
+            for sample in parameter::samples(space, &together) {
+                let (numerator, denominator) = sample.into_numer_denom();
+                moves.push((
+                    symbol,
+                    RealEvalValue::Real(RealRational::from_parts(numerator, denominator)),
+                ));
+            }
+        }
+        let mut best: Option<(usize, usize, RealEvalValue, Vec<Option<Value>>)> = None;
+        let mut next_available: Option<usize> = None;
+        for (symbol, value) in moves {
+            if current[symbol] == value {
+                continue;
+            }
+            if rested[symbol] > step {
+                next_available =
+                    Some(next_available.map_or(rested[symbol], |next| next.min(rested[symbol])));
+                continue;
+            }
+            let previous = std::mem::replace(&mut current[symbol], value);
+            let moved = assess(&current);
+            let value = std::mem::replace(&mut current[symbol], previous);
+            let moved = moved?;
+            let (left, _) = failing(space, &moved, 0);
+            if best.as_ref().is_none_or(|(fewest, ..)| left < *fewest) {
+                best = Some((left, symbol, value, moved));
+            }
+        }
+        let Some((_, symbol, value, moved)) = best else {
+            step = next_available?.saturating_sub(1);
+            continue;
+        };
+        current[symbol] = value;
+        truths = moved;
+        rested[symbol] = step + JUMP_TABU;
+    }
+}
+
+/// One depth-first pass over the symbols in table order.
+fn descend(
+    space: &Space<'_>,
+    widened: bool,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    let fresh = vec![false; space.nodes.len()];
+    let mut assigned: Vec<RealEvalValue> = Vec::with_capacity(space.sorts.len());
+    let mut steps = 0usize;
+    let mut stack: Vec<Vec<RealEvalValue>> = Vec::new();
+    loop {
+        control.poll().ok()?;
+        let level = assigned.len();
+        if stack.len() == level {
+            stack.push(
+                space
+                    .completion
+                    .map_or_else(
+                        || candidates(space, level, &assigned, widened),
+                        |completion| {
+                            parameter::candidates(space, completion, level, &assigned, control)
+                        },
+                    )
+                    .into_iter()
+                    .rev()
+                    .collect(),
+            );
+        }
+        let Some(value) = stack[level].pop() else {
+            stack.pop();
+            assigned.pop()?;
+            continue;
+        };
+        steps += 1;
+        if steps > SEARCH_STEPS {
+            return None;
+        }
+        assigned.push(value);
+        let truths = values(
+            space.nodes,
+            &[],
+            &fresh,
+            &Default::default(),
+            &assigned,
+            space.bits,
+        );
+        let falsified = space.roots.iter().any(|root| {
+            usize::try_from(root.node)
+                .ok()
+                .and_then(|node| truths.get(node))
+                .is_some_and(|truth| matches!(truth, Some(Value::Truth(false))))
+        });
+        if falsified {
+            assigned.pop();
+        } else if assigned.len() == space.sorts.len() {
+            if accept(&assigned) {
+                return Some(assigned);
+            }
+            assigned.pop();
+        }
+    }
+}
+
+/// The values to try for symbol `level`, the preferred one first.
+fn candidates(
+    space: &Space<'_>,
+    level: usize,
+    assigned: &[RealEvalValue],
+    widened: bool,
+) -> Vec<RealEvalValue> {
+    let (sorts, preferred, atoms, bits) = (space.sorts, space.preferred, &space.atoms, space.bits);
+    let first = preferred.get(level).cloned();
+    if sorts[level] == RealSort::Boolean {
+        let truth = matches!(first, Some(RealEvalValue::Boolean(true)));
+        return vec![
+            RealEvalValue::Boolean(truth),
+            RealEvalValue::Boolean(!truth),
+        ];
+    }
+    // Widened, symbols after this one stand at their preferred values, so that every atom over this
+    // symbol cuts its cells, not only those the symbols before it decide.
+    let numbers: Option<Vec<Rational>> = (0..sorts.len())
+        .map(|index| match index.cmp(&level) {
+            std::cmp::Ordering::Less => number(&assigned[index]),
+            std::cmp::Ordering::Equal => Some(Rational::new()),
+            std::cmp::Ordering::Greater => {
+                preferred.get(index).map_or(Some(Rational::new()), number)
+            }
+        })
+        .collect();
+    let mut points: Vec<Rational> = Vec::new();
+    if let Some(RealEvalValue::Real(value)) = &first {
+        points.push(Rational::from((
+            value.numerator().clone(),
+            value.denominator().clone(),
+        )));
+    }
+    if let Some(numbers) = numbers {
+        let symbol = u32::try_from(level).unwrap_or(u32::MAX);
+        let restricted: Vec<Vec<Rational>> = atoms
+            .iter()
+            .filter(|atom| {
+                if widened {
+                    atom.contains(symbol)
+                } else {
+                    atom.last_symbol() == Some(symbol)
+                }
+            })
+            .filter_map(|atom| atom.univariate(symbol, &numbers))
+            .filter(|p| p.len() > 1)
+            .collect();
+        let together = restricted
+            .iter()
+            .fold(vec![Rational::from(1)], |all, p| product(&all, p));
+        if let Some(samples) = cell_samples(&together, bits) {
+            let anchor = points.first().cloned().unwrap_or_default();
+            let mut samples = samples;
+            samples.sort_by(|a, b| {
+                Rational::from(a - &anchor)
+                    .abs()
+                    .cmp(&Rational::from(b - &anchor).abs())
+            });
+            points.extend(samples);
+        }
+    }
+    let mut seen: Vec<Rational> = Vec::new();
+    points
+        .into_iter()
+        .filter(|point| {
+            let fresh = !seen.contains(point);
+            seen.push(point.clone());
+            fresh
+        })
+        .map(|point| {
+            let (numerator, denominator) = point.into_numer_denom();
+            RealEvalValue::Real(RealRational::from_parts(numerator, denominator))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "nonlinear_model_search_tests.rs"]
+mod tests;
+
+#[path = "nonlinear_substitution.rs"]
+pub(super) mod substitution;
+
+#[path = "nonlinear_parameter_search.rs"]
+pub(super) mod parameter;
+
+#[path = "nonlinear_guard_search.rs"]
+pub(super) mod guards;

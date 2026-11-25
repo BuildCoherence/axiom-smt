@@ -1,0 +1,13 @@
+sort	U	u0
+sym	c0	U	
+sym	f0	U	U
+sym	f1	U	U
+sym	g0	U	U,U
+sym	p0	Bool	U
+sym	p1	Bool	U,U
+fact	c0	u0
+fact	f0	u0	u0
+fact	f1	u0	u0
+fact	g0	u0,u0	u0
+fact	p0	u0	true
+fact	p1	u0,u0	true

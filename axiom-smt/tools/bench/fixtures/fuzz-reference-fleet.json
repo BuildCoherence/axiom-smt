@@ -1,0 +1,30 @@
+{
+  "cvc5": {
+    "format": "smt2",
+    "binary_sha256": "4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8",
+    "arguments": [
+      "-L",
+      "smt2.6",
+      "--no-incremental",
+      "--no-type-checking",
+      "--no-interactive",
+      "--fp-exp",
+      "--use-portfolio",
+      "{input}"
+    ],
+    "source": "SMT-COMP 2026 cvc5 submission, retained M08 binary pin",
+    "role": "breadth",
+    "local_tracks": ["SingleQuery"],
+    "published_solvers": {
+      "SingleQuery": "cvc5",
+      "Incremental": "cvc5",
+      "ModelValidation": "cvc5",
+      "UnsatCore": "cvc5"
+    }
+  },
+  "z3": {
+    "binary_sha256": "7af73c0f3b7615729959f58b99544bbbe51b82b1661c21aa0f39dc312b0a408a",
+    "arguments": ["-smt2", "{input}"],
+    "source": "Official Z3Prover/z3 z3-5.3.0 release (commit 2e8d6ed), z3_solver-5.3.0.0-py3-none-manylinux_2_27_x86_64.whl sha256:b69e5ae0d82ecfc93cfdf19c4096daff479a1c59476590418d115b7f80d73a45; upstream CLI sha256:4da6a0f78424098b600a9112ebb9d8ce45de248a4913c26dd7d472e6dabef6d3; NixOS ELF interpreter/RPATH adaptation declared in reference-qualification-download.json"
+  }
+}

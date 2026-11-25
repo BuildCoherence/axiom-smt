@@ -1,0 +1,7 @@
+(declare-sort U0 0)
+(declare-const a1 U0)
+(declare-const a2 U0)
+(declare-const p3 Bool)
+(declare-fun f6 (U0 Bool U0) U0)
+(assert (not (= (f6 a1 (= a1 (ite p3 a2 a1)) a2) (f6 a1 true a2))))
+(check-sat-assuming ((not p3)))

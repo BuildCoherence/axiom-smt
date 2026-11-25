@@ -1,0 +1,6 @@
+(set-logic UFNRA)
+(declare-fun f (Real) Real)
+(declare-const x Real)
+(assert (= (f x) 1.5))
+(assert (= (f x) 1.50))
+(check-sat)

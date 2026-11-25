@@ -1,0 +1,8 @@
+n19-twosort-u3v3.o0	(exists ((x U)) (forall ((x U)) (p1 x x)))	true
+n19-twosort-u3v3.o1	(exists ((c0 U)) (p0 c0))	true
+n19-twosort-u3v3.o2	(forall ((c0 U)) (=> (p0 c0) (p0 (f0 c0))))	false
+n19-twosort-u3v3.o3	(forall ((x U)) (p0 u0))	true
+n19-twosort-u3v3.o4	(exists ((x U)) (p1 u0 u1))	false
+n19-twosort-u3v3.o5	(not (forall ((x U)) (p0 x)))	true
+n19-twosort-u3v3.o6	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false
+n19-twosort-u3v3.o7	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true

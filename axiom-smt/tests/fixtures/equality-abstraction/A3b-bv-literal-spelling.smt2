@@ -1,0 +1,7 @@
+(set-logic UFBVDT)
+(declare-fun g ((_ BitVec 8)) (_ BitVec 8))
+(declare-const v (_ BitVec 8))
+(assert (= (g v) #x01))
+(assert (= (g v) #b00000001))
+(assert (= (g v) (_ bv1 8)))
+(check-sat)

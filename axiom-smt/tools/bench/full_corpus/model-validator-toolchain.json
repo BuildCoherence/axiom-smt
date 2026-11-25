@@ -1,0 +1,42 @@
+{
+  "schema": "axiom-qf-uf-dolmen-toolchain-v3",
+  "source": {
+    "url": "https://github.com/SMT-COMP/dolmen/archive/871b9de26643052dfcfa5b47ee23785f0b983219.tar.gz",
+    "revision": "871b9de26643052dfcfa5b47ee23785f0b983219",
+    "sha256": "b6aff32797ec0809cdd7e5acd0923da68aae50dbec730dc0f70fce7646981214"
+  },
+  "executable": "dolmen",
+  "identity_file": "share/axiom-smt-verification/dolmen-source.json",
+  "version": {
+    "argv": ["--version"],
+    "exit": 0,
+    "stdout": "0.8.1\n",
+    "stderr": ""
+  },
+  "protocol": {
+    "argv": [
+      "--time=1h",
+      "--size=40G",
+      "--strict=false",
+      "--check-model=true",
+      "--report-style=minimal",
+      "--warn=-all",
+      "-r",
+      "{response}",
+      "{original}"
+    ],
+    "stdin_argv": [
+      "--time=1h",
+      "--size=40G",
+      "--strict=false",
+      "--check-model=true",
+      "--report-style=minimal",
+      "--warn=-all",
+      "{original}"
+    ],
+    "valid_exit": 0,
+    "invalid_exit": 6,
+    "timeout_exit": 2,
+    "invalid_report": "E:bad-model"
+  }
+}

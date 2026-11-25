@@ -1,0 +1,7 @@
+unsat
+(
+(define @t1 () (= a b))
+(assume @p1 @t1)
+(assume @p2 (not @t1))
+(step @p3 false :rule trust :premises (@p1) :args (false))
+)

@@ -1,0 +1,8 @@
+(declare-sort U2 0)
+(declare-const c8 U2)
+(declare-const c9 U2)
+(declare-const c10 U2)
+(assert (or false (= c8 c10) (= c8 c9)))
+(assert false)
+(check-sat)
+(check-sat)

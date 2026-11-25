@@ -1,0 +1,8 @@
+n32-single-u2-diag.o0	(not (forall ((x U)) (p0 x)))	true
+n32-single-u2-diag.o1	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false
+n32-single-u2-diag.o2	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n32-single-u2-diag.o3	(=> (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n32-single-u2-diag.o4	(xor (exists ((x U)) (p0 x)) (forall ((x U)) (p0 x)))	true
+n32-single-u2-diag.o5	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	false
+n32-single-u2-diag.o6	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	false
+n32-single-u2-diag.o7	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	false

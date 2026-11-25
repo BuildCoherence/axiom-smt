@@ -1,0 +1,100 @@
+{
+  "checker": {
+    "bytes": 24802352,
+    "path": "${AXIOM_SMT_STATE}/toolchains/alethe-toolchain-v1/bin/carcara-1.1.0",
+    "resolved_path": "${AXIOM_SMT_STATE}/toolchains/alethe-toolchain-v1/bin/carcara-1.1.0",
+    "sha256": "b8dbd7ae99fdef96c4c2ae57565ea2634d25b04c5f1420982781815244db69f8"
+  },
+  "checker_argv": [
+    "${AXIOM_SMT_STATE}/toolchains/alethe-toolchain-v1/bin/carcara-1.1.0",
+    "--no-color",
+    "check",
+    "--strict-parsing",
+    "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-carcara-selected-v1/producer.proof",
+    "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-certificate-selected-check-v1/original.smt2"
+  ],
+  "checker_dependencies": [
+    {
+      "bytes": 196968,
+      "path": "/nix/store/ab3753m6i7isgvzphlar0a8xb84gl96i-gcc-15.2.0-lib/lib/libgcc_s.so.1",
+      "resolved_path": "/nix/store/hbnbbbx1n96v1waiiaid9fmg4li4i1kp-gcc-15.2.0-libgcc/lib/libgcc_s.so.1",
+      "sha256": "528a3ea63aa4c25bf9ba5cd8d14c8bdeab3c5aaea16dc9cee00d50fdd8565a53"
+    },
+    {
+      "bytes": 263056,
+      "path": "/nix/store/jms7zxzm7w1whczwny5m3gkgdjghmi2r-glibc-2.42-51/lib/ld-linux-x86-64.so.2",
+      "resolved_path": "/nix/store/jms7zxzm7w1whczwny5m3gkgdjghmi2r-glibc-2.42-51/lib/ld-linux-x86-64.so.2",
+      "sha256": "a3ce808f6819bdf11cd31bd3fa8c04bf62801d91a578244602aa52bf2c914d39"
+    },
+    {
+      "bytes": 2413096,
+      "path": "/nix/store/jms7zxzm7w1whczwny5m3gkgdjghmi2r-glibc-2.42-51/lib/libc.so.6",
+      "resolved_path": "/nix/store/jms7zxzm7w1whczwny5m3gkgdjghmi2r-glibc-2.42-51/lib/libc.so.6",
+      "sha256": "d36febd0a5e404e6bb85ada21e2c6356e2dca08f4cf60eab38cbf1bdd80a0998"
+    },
+    {
+      "bytes": 263056,
+      "path": "/nix/store/jms7zxzm7w1whczwny5m3gkgdjghmi2r-glibc-2.42-51/lib64/ld-linux-x86-64.so.2",
+      "resolved_path": "/nix/store/jms7zxzm7w1whczwny5m3gkgdjghmi2r-glibc-2.42-51/lib/ld-linux-x86-64.so.2",
+      "sha256": "a3ce808f6819bdf11cd31bd3fa8c04bf62801d91a578244602aa52bf2c914d39"
+    }
+  ],
+  "checker_revision": "394edbb15ba95c47893f1d821fddde7e016af178",
+  "cleanup_rule": "owned checker scope empty and reaped before report",
+  "cwd": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-certificate-selected-check-v1/work",
+  "env": {
+    "LANG": "C",
+    "LC_ALL": "C",
+    "PATH": "/usr/bin:/bin"
+  },
+  "failure_rule": "any source, proof, stage, verdict, cap, identity, cleanup or audit mismatch is negative",
+  "historical": {
+    "negative_report": {
+      "path": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-carcara-selected-v1.audit.json",
+      "sha256": "d607a1c55c1253cd7f7624d64584f33608332e1934de5a44387074460c7acc07"
+    },
+    "original_producer_identity": "checkpoint-028-verit-carcara-selected-v1",
+    "producer_record": {
+      "path": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-carcara-selected-v1/producer.record",
+      "sha256": "da32c15cb15879c83d200f33f111465708546882293296f72ac84b5b28e114c2"
+    },
+    "source_reference": "${AXIOM_SMT_STATE}/jobs/qf-uf-checkpoint-reference-v1/payloads/non-incremental/QF_UF/NEQ/NEQ048_size8.smt2"
+  },
+  "identity": "checkpoint-028-verit-certificate-selected-check-v1",
+  "job_root": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-certificate-selected-check-v1",
+  "kind": "selected-certificate",
+  "limits": {
+    "checker_output_bytes": 67108864,
+    "combined_input_proof_bytes": 4294967296,
+    "cpu_seconds_each": 4800,
+    "memory_bytes_each": 30000000000,
+    "method_tree_bytes": 5368709120,
+    "physical_cores": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "scratch_bytes": 939520000,
+    "scratch_inodes": 8192,
+    "total_seconds": 2500,
+    "wall_seconds_each": 1200
+  },
+  "original": {
+    "bytes": 69955,
+    "device": 28,
+    "inode": 1591069,
+    "path": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-carcara-selected-v1/original.smt2",
+    "sha256": "c95a85b0e06e87148ce2b9fd48f4313e505f4b791f517127682ac85d3ab00d05"
+  },
+  "proof": {
+    "bytes": 1714324256,
+    "device": 28,
+    "inode": 1595280,
+    "path": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-verit-carcara-selected-v1/producer.proof",
+    "sha256": "03ad3df6ab532e254e41375243425dfec53b8f1464d1740868e67cc9965cc300"
+  },
+  "reservation_rule": "fresh O_EXCL root, ledger and external report; checker reads pinned source and proof only",
+  "schema": "axiom-verit-certificate-v1",
+  "toolchain_manifest_sha256": "46235aba251490ed7c1810817810c363b78ddbe4408329b1023c26aba5fbe332"
+}

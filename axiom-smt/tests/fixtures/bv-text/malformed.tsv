@@ -1,0 +1,166 @@
+(set-logic QF_BV)(assert (= (not) (not)))	Arity	28	33
+(set-logic QF_BV)(assert (= (and) (and)))	Arity	28	33
+(set-logic QF_BV)(assert (= (or) (or)))	Arity	28	32
+(set-logic QF_BV)(assert (= (xor) (xor)))	Arity	28	33
+(set-logic QF_BV)(assert (= (=>) (=>)))	Arity	28	32
+(set-logic QF_BV)(assert (= (=) (=)))	Arity	28	31
+(set-logic QF_BV)(assert (= (distinct) (distinct)))	Arity	28	38
+(set-logic QF_BV)(assert (= (ite) (ite)))	Arity	28	33
+(set-logic QF_BV)(assert (= (bvnot) (bvnot)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvneg) (bvneg)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvnego) (bvnego)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvand) (bvand)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvor) (bvor)))	Arity	28	34
+(set-logic QF_BV)(assert (= (bvxor) (bvxor)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvnand) (bvnand)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvnor) (bvnor)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvxnor) (bvxnor)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvadd) (bvadd)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvsub) (bvsub)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvmul) (bvmul)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvudiv) (bvudiv)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvurem) (bvurem)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvsdiv) (bvsdiv)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvsrem) (bvsrem)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvsmod) (bvsmod)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvshl) (bvshl)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvlshr) (bvlshr)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvashr) (bvashr)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvcomp) (bvcomp)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvult) (bvult)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvule) (bvule)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvugt) (bvugt)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvuge) (bvuge)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvslt) (bvslt)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvsle) (bvsle)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvsgt) (bvsgt)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvsge) (bvsge)))	Arity	28	35
+(set-logic QF_BV)(assert (= (bvuaddo) (bvuaddo)))	Arity	28	37
+(set-logic QF_BV)(assert (= (bvsaddo) (bvsaddo)))	Arity	28	37
+(set-logic QF_BV)(assert (= (bvusubo) (bvusubo)))	Arity	28	37
+(set-logic QF_BV)(assert (= (bvssubo) (bvssubo)))	Arity	28	37
+(set-logic QF_BV)(assert (= (bvumulo) (bvumulo)))	Arity	28	37
+(set-logic QF_BV)(assert (= (bvsmulo) (bvsmulo)))	Arity	28	37
+(set-logic QF_BV)(assert (= (bvsdivo) (bvsdivo)))	Arity	28	37
+(set-logic QF_BV)(assert (= (concat) (concat)))	Arity	28	36
+(set-logic QF_BV)(assert (= (bvand #b0 #b00) (bvand #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvor #b0 #b00) (bvor #b0 #b00)))	WidthMismatch	28	43
+(set-logic QF_BV)(assert (= (bvxor #b0 #b00) (bvxor #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvnand #b0 #b00) (bvnand #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvnor #b0 #b00) (bvnor #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvxnor #b0 #b00) (bvxnor #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvadd #b0 #b00) (bvadd #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsub #b0 #b00) (bvsub #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvmul #b0 #b00) (bvmul #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvudiv #b0 #b00) (bvudiv #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvurem #b0 #b00) (bvurem #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvsdiv #b0 #b00) (bvsdiv #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvsrem #b0 #b00) (bvsrem #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvsmod #b0 #b00) (bvsmod #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvshl #b0 #b00) (bvshl #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvlshr #b0 #b00) (bvlshr #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvashr #b0 #b00) (bvashr #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvcomp #b0 #b00) (bvcomp #b0 #b00)))	WidthMismatch	28	45
+(set-logic QF_BV)(assert (= (bvult #b0 #b00) (bvult #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvule #b0 #b00) (bvule #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvugt #b0 #b00) (bvugt #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvuge #b0 #b00) (bvuge #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvslt #b0 #b00) (bvslt #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsle #b0 #b00) (bvsle #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsgt #b0 #b00) (bvsgt #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsge #b0 #b00) (bvsge #b0 #b00)))	WidthMismatch	28	44
+(set-logic QF_BV)(assert (= (bvuaddo #b0 #b00) (bvuaddo #b0 #b00)))	WidthMismatch	28	46
+(set-logic QF_BV)(assert (= (bvsaddo #b0 #b00) (bvsaddo #b0 #b00)))	WidthMismatch	28	46
+(set-logic QF_BV)(assert (= (bvusubo #b0 #b00) (bvusubo #b0 #b00)))	WidthMismatch	28	46
+(set-logic QF_BV)(assert (= (bvssubo #b0 #b00) (bvssubo #b0 #b00)))	WidthMismatch	28	46
+(set-logic QF_BV)(assert (= (bvumulo #b0 #b00) (bvumulo #b0 #b00)))	WidthMismatch	28	46
+(set-logic QF_BV)(assert (= (bvsmulo #b0 #b00) (bvsmulo #b0 #b00)))	WidthMismatch	28	46
+(set-logic QF_BV)(assert (= (bvsdivo #b0 #b00) (bvsdivo #b0 #b00)))	WidthMismatch	28	46
+(set-logic QF_BV)(assert (= (bvnot true) (bvnot true)))	SortMismatch	28	40
+(set-logic QF_BV)(assert (= (bvneg true) (bvneg true)))	SortMismatch	28	40
+(set-logic QF_BV)(assert (= (bvnego true) (bvnego true)))	SortMismatch	28	41
+(set-logic QF_BV)(assert (= (bvand true #b0) (bvand true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvor true #b0) (bvor true #b0)))	SortMismatch	28	43
+(set-logic QF_BV)(assert (= (bvxor true #b0) (bvxor true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvnand true #b0) (bvnand true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvnor true #b0) (bvnor true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvxnor true #b0) (bvxnor true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvadd true #b0) (bvadd true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsub true #b0) (bvsub true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvmul true #b0) (bvmul true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvudiv true #b0) (bvudiv true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvurem true #b0) (bvurem true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvsdiv true #b0) (bvsdiv true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvsrem true #b0) (bvsrem true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvsmod true #b0) (bvsmod true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvshl true #b0) (bvshl true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvlshr true #b0) (bvlshr true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvashr true #b0) (bvashr true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvcomp true #b0) (bvcomp true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= (bvult true #b0) (bvult true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvule true #b0) (bvule true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvugt true #b0) (bvugt true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvuge true #b0) (bvuge true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvslt true #b0) (bvslt true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsle true #b0) (bvsle true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsgt true #b0) (bvsgt true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvsge true #b0) (bvsge true #b0)))	SortMismatch	28	44
+(set-logic QF_BV)(assert (= (bvuaddo true #b0) (bvuaddo true #b0)))	SortMismatch	28	46
+(set-logic QF_BV)(assert (= (bvsaddo true #b0) (bvsaddo true #b0)))	SortMismatch	28	46
+(set-logic QF_BV)(assert (= (bvusubo true #b0) (bvusubo true #b0)))	SortMismatch	28	46
+(set-logic QF_BV)(assert (= (bvssubo true #b0) (bvssubo true #b0)))	SortMismatch	28	46
+(set-logic QF_BV)(assert (= (bvumulo true #b0) (bvumulo true #b0)))	SortMismatch	28	46
+(set-logic QF_BV)(assert (= (bvsmulo true #b0) (bvsmulo true #b0)))	SortMismatch	28	46
+(set-logic QF_BV)(assert (= (bvsdivo true #b0) (bvsdivo true #b0)))	SortMismatch	28	46
+(set-logic QF_BV)(assert (= (concat true #b0) (concat true #b0)))	SortMismatch	28	45
+(set-logic QF_BV)(assert (= missing missing))	UnknownSymbol	28	35
+(set-logic QF_BV)(assert (= (_ bv2 1) (_ bv2 1)))	LiteralDoesNotFit	28	37
+(set-logic QF_BV)(assert (= (_ bv256 8) (_ bv256 8)))	LiteralDoesNotFit	28	39
+(set-logic QF_BV)(assert (= (_ bv1 0) (_ bv1 0)))	InvalidCount	35	36
+(set-logic QF_BV)(assert (= (ite #b0 true false) (ite #b0 true false)))	SortMismatch	28	48
+(set-logic QF_BV)(assert (= (ite true #b0 false) (ite true #b0 false)))	SortMismatch	28	48
+(set-logic QF_BV)(assert (= (not #b0) (not #b0)))	SortMismatch	28	37
+(set-logic QF_BV)(assert (= (and true #b0) (and true #b0)))	SortMismatch	28	42
+(set-logic QF_BV)(assert (= (= true #b0) (= true #b0)))	SortMismatch	28	40
+(set-logic QF_BV)(assert (= ((_ extract 0 1) #b00) ((_ extract 0 1) #b00)))	IndexOutOfRange	28	50
+(set-logic QF_BV)(assert (= ((_ extract 2 0) #b00) ((_ extract 2 0) #b00)))	IndexOutOfRange	28	50
+(set-logic QF_BV)(assert (= ((_ extract 1 2) #b00) ((_ extract 1 2) #b00)))	IndexOutOfRange	28	50
+(set-logic QF_BV)(assert (= ((_ extract 0 0) true) ((_ extract 0 0) true)))	SortMismatch	28	50
+(set-logic QF_BV)(assert (= ((_ repeat 0) #b0) ((_ repeat 0) #b0)))	InvalidCount	28	46
+(set-logic QF_BV)(assert (= ((_ extract 0) #b0) ((_ extract 0) #b0)))	Arity	29	42
+(set-logic QF_BV)(assert (= ((_ extract 0 0 0) #b0) ((_ extract 0 0 0) #b0)))	Arity	29	46
+(set-logic QF_BV)(assert (= ((_ zero_extend) #b0) ((_ zero_extend) #b0)))	Arity	29	44
+(set-logic QF_BV)(assert (= ((_ sign_extend 0 1) #b0) ((_ sign_extend 0 1) #b0)))	Arity	29	48
+(set-logic QF_BV)(assert (= ((_ rotate_left 0) #b0 #b0) ((_ rotate_left 0) #b0 #b0)))	Arity	28	55
+(set-logic QF_BV)(assert (= ((_ rotate_right -1) #b0) ((_ rotate_right -1) #b0)))	OutsideLogic	45	47
+(set-logic QF_BV)(assert (= ((_ repeat -1) #b0) ((_ repeat -1) #b0)))	OutsideLogic	39	41
+(set-logic QF_BV)(assert (= ((_ zero_extend true) #b0) ((_ zero_extend true) #b0)))	OutsideLogic	44	48
+(set-logic QF_BV)(assert (= (bv2nat #b0) (bv2nat #b0)))	OutsideLogic	29	35
+(set-logic QF_BV)(assert (= ((_ int2bv 1) 0) ((_ int2bv 1) 0)))	OutsideLogic	32	38
+(set-logic QF_BV)(assert (= (select #b0 #b0) (select #b0 #b0)))	OutsideLogic	29	35
+(set-logic QF_BV)(assert (= (forall ((x Bool)) x) (forall ((x Bool)) x)))	OutsideLogic	29	35
+(set-logic QF_BV)(assert (= (exists ((x Bool)) x) (exists ((x Bool)) x)))	OutsideLogic	29	35
+(set-logic QF_BV)(assert (= (foo #b0) (foo #b0)))	OutsideLogic	29	32
+(set-logic QF_BV)(assert (= (let ((x #b0) (x #b1)) x) (let ((x #b0) (x #b1)) x)))	DuplicateBinding	43	44
+(set-logic QF_BV)(assert (= (let ((x missing)) x) (let ((x missing)) x)))	UnknownSymbol	37	44
+(set-logic QF_BV)(declare-sort U 0)	OutsideLogic	18	30
+(set-logic QF_BV)(declare-const x Int)	OutsideLogic	34	37
+(set-logic QF_BV)(declare-const x (_ BitVec 0))	InvalidCount	44	45
+(set-logic QF_BV)(declare-fun f (Bool) Bool)	OutsideLogic	32	38
+(set-logic QF_BV)(push 1)	OutsideLogic	18	22
+(set-logic QF_BV)(pop 1)	OutsideLogic	18	21
+(set-logic QF_BV)(define-fun f ((x Bool)) Bool #b0)	SortMismatch	47	50
+(set-logic QF_BV)(declare-const x (_ BitVec 4294967296))	WidthOrCountDoesNotFit	44	54
+(set-logic QF_BV)(assert (= (= ((_ repeat 4294967296) #b0) #b0) (= ((_ repeat 4294967296) #b0) #b0)))	WidthOrCountDoesNotFit	42	52
+(set-logic QF_BV)(assert (= (= ((_ extract 4294967296 0) #b0) #b0) (= ((_ extract 4294967296 0) #b0) #b0)))	WidthOrCountDoesNotFit	43	53
+(set-logic QF_BV)(assert (= (= ((_ zero_extend 4294967295) #b0) #b0) (= ((_ zero_extend 4294967295) #b0) #b0)))	WidthOverflow	31	63
+(set-logic QF_BV)(assert (= (= (_ "bv1" 8) #x01) (= (_ "bv1" 8) #x01)))	OutsideLogic	34	39
+(set-logic QF_BV)(assert (= (= ("bvadd" #b0 #b0) #b0) (= ("bvadd" #b0 #b0) #b0)))	OutsideLogic	32	39
+(set-logic QF_BV)(assert (= (= ((_ "extract" 0 0) #b1) #b1) (= ((_ "extract" 0 0) #b1) #b1)))	OutsideLogic	35	44
+(set-logic QF_BV)(declare-const x "Bool")	OutsideLogic	34	40
+(set-logic QF_BV)(declare-const x (_ "BitVec" 1))	OutsideLogic	34	48
+(set-logic QF_BV)(assert (= (bvxnor #b0 #b1 #b0) (bvxnor #b0 #b1 #b0)))	Arity	28	48
+(set-logic QF_BV)(assert (= ((_ extract -1 0) #b0) ((_ extract -1 0) #b0)))	OutsideLogic	40	42
+(set-logic QF_BV)(assert (= ((_ extract 0 -1) #b0) ((_ extract 0 -1) #b0)))	OutsideLogic	42	44
+(set-logic QF_BV)(define-fun f ((p Bool)) Bool p)(assert (= (let ((f false)) (f true)) (let ((f false)) (f true))))	OutsideLogic	78	79
+(set-logic QF_BV)(define-fun f () Bool true)(assert (= (f) (f)))	Arity	55	58

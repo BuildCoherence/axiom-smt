@@ -1,0 +1,365 @@
+use super::*;
+use crate::command::execute;
+use crate::elaboration::elaborate;
+use crate::engine::bv_compose::census;
+use crate::reader::{ReadOutcome, SExpr, SExprReader};
+
+fn form(text: &str) -> SExpr {
+    let mut reader = SExprReader::new("bv-wire.smt2");
+    reader.feed(text.as_bytes()).unwrap();
+    reader.finish();
+    let ReadOutcome::Item(form) = reader.next_form().unwrap() else {
+        panic!("one form")
+    };
+    form
+}
+
+fn session() -> Session {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    let sort = session.bit_vector_sort(4).unwrap();
+    let declaration = session.declare("x", &[], sort).unwrap();
+    let x = session.apply(declaration, &[]).unwrap();
+    let one = session.bit_vector_literal("1", 4).unwrap();
+    let sum = session
+        .bit_vector_apply(crate::term::BitVectorOperator::Add, &[x, one])
+        .unwrap();
+    let two = session.bit_vector_literal("2", 4).unwrap();
+    let root = session.construct(Operator::Equal, &[sum, two]).unwrap();
+    session.assert(root, None).unwrap();
+    session
+}
+
+fn recovers(session: &mut Session) {
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Sat
+    );
+    let model = session.current_model_handle().unwrap();
+    let x = elaborate(session, form("x")).unwrap().term;
+    let value = session.get_value(model, x).unwrap();
+    assert_eq!(session.serialize_value(model, value).unwrap(), "#b0001");
+}
+
+#[test]
+fn integer_model_proposal_evaluates_the_capture_and_commits_no_answer() {
+    let mut session = session();
+    let x = elaborate(&mut session, form("x")).unwrap().term;
+    let sort = session.bit_vector_sort(4).unwrap();
+    let unused = session.declare("unused", &[], sort).unwrap();
+    let unused = session.apply(unused, &[]).unwrap();
+    let unused_bool = session
+        .declare("unused_bool", &[], session.bool_sort())
+        .unwrap();
+    let unused_bool = session.apply(unused_bool, &[]).unwrap();
+    let prepared = session
+        .prepare_controlled_query(&[], CheckLimits::default())
+        .unwrap();
+    let model = Session::propose_integer_model(prepared).unwrap().unwrap();
+    assert_eq!(
+        model
+            .bit_vector_text(model.value(x).unwrap())
+            .unwrap()
+            .unwrap(),
+        "#b0001"
+    );
+    assert!(session.current_model_handle().is_none());
+    let value = crate::model_eval::evaluate_current_term(&model, &session, unused).unwrap();
+    assert_eq!(model.bit_vector_text(value).unwrap().unwrap(), "#b0000");
+    let value = crate::model_eval::evaluate_current_term(&model, &session, unused_bool).unwrap();
+    assert_eq!(value.as_bool(), Some(false));
+    recovers(&mut session);
+}
+
+#[test]
+fn integer_model_proposal_withholds_false_or_malformed_models_and_checked_circuits() {
+    let mut session = session();
+    let prepared = session
+        .prepare_controlled_query(&[], CheckLimits::default())
+        .unwrap();
+    FAULT.set(Fault::MalformedModel);
+    let proposed = Session::propose_integer_model(prepared);
+    assert!(matches!(proposed, Err(ProducerFailure::Invalid(_))));
+    assert!(session.current_model_handle().is_none());
+    let prepared = session
+        .prepare_controlled_query(&[], CheckLimits::default())
+        .unwrap();
+    crate::engine::bv_compose::plant_public_template_fault();
+    assert!(Session::propose_integer_model(prepared).unwrap().is_none());
+    recovers(&mut session);
+
+    let mut boolean = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    let declaration = boolean.declare("b", &[], boolean.bool_sort()).unwrap();
+    let b = boolean.apply(declaration, &[]).unwrap();
+    boolean.assert(b, None).unwrap();
+    let prepared = boolean
+        .prepare_controlled_query(&[], CheckLimits::default())
+        .unwrap();
+    FAULT.set(Fault::FalseModel);
+    assert!(matches!(Session::propose_integer_model(prepared), Ok(None)));
+    assert!(boolean.current_model_handle().is_none());
+}
+
+#[test]
+fn integer_model_proposal_preserves_memory_stops_and_incomplete_capture() {
+    let mut session = session();
+    let mut prepared = session
+        .prepare_controlled_query(&[], CheckLimits::default())
+        .unwrap();
+    let PreparedCheckState::Ready(ready) = &mut prepared.state else {
+        panic!("ready capture")
+    };
+    ready
+        .control
+        .exhaust(crate::check_control::ResourceKind::Memory)
+        .unwrap_err();
+    assert!(matches!(
+        Session::propose_integer_model(prepared),
+        Err(ProducerFailure::Stopped(StopReason::ResourceExhausted(
+            crate::check_control::ResourceKind::Memory
+        )))
+    ));
+    let mut prepared = session
+        .prepare_controlled_query(&[], CheckLimits::default())
+        .unwrap();
+    prepared.state = PreparedCheckState::Incomplete;
+    assert!(Session::propose_integer_model(prepared).unwrap().is_none());
+    recovers(&mut session);
+}
+
+#[test]
+fn integer_model_proposal_never_refutes_and_keeps_cancellation() {
+    let mut session = session();
+    let falsehood = session.bool_const(false).unwrap();
+    session.assert(falsehood, None).unwrap();
+    let prepared = session
+        .prepare_controlled_query(&[], CheckLimits::default())
+        .unwrap();
+    assert!(Session::propose_integer_model(prepared).unwrap().is_none());
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Unsat
+    );
+    let cancellation = crate::query::CancellationToken::new();
+    cancellation.cancel();
+    let prepared = session
+        .prepare_controlled_query(
+            &[],
+            CheckLimits {
+                cancellation: Some(cancellation),
+                ..CheckLimits::default()
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        Session::propose_integer_model(prepared),
+        Err(ProducerFailure::Stopped(StopReason::Cancelled))
+    ));
+}
+
+#[test]
+fn model_proposal_failures_keep_artifacts_stops_and_refusals_distinct() {
+    use crate::engine::encode::bv_terminal::Reason;
+    let control = CheckControl::new(&CheckLimits::default());
+    assert!(matches!(
+        compose_error(
+            ComposeError::ModelProposal(Reason::Stopped(StopReason::Cancelled)),
+            &control
+        ),
+        Err(ProducerFailure::Stopped(StopReason::Cancelled))
+    ));
+    assert!(matches!(
+        compose_error(
+            ComposeError::ModelProposal(Reason::Artifact(ArtifactError::AnswerContextMismatch)),
+            &control
+        ),
+        Err(ProducerFailure::Invalid(FinalizeError::Artifact(
+            ArtifactError::AnswerContextMismatch
+        )))
+    ));
+    assert!(matches!(
+        compose_error(
+            ComposeError::ModelProposal(Reason::Certificate(
+                crate::certify::TransientCertificateFailure::MISSING_PAYLOAD
+            )),
+            &control
+        ),
+        Ok(FinalDecision::CertificateRejected)
+    ));
+    let Ok(FinalDecision::Proposed(proposed)) =
+        compose_error(ComposeError::ModelProposal(Reason::Incomplete), &control)
+    else {
+        panic!("incomplete proposal")
+    };
+    assert!(matches!(proposed.kind.status(), CheckStatus::Unknown(_)));
+}
+
+#[test]
+fn incorrect_bv_template_vetoes_publication_and_subsequent_valid_check_recovers() {
+    let mut session = session();
+    crate::engine::bv_compose::plant_public_template_fault();
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Unknown(UnknownReason::CertificateRejected)
+    );
+    assert!(session.current_model_handle().is_none());
+    recovers(&mut session);
+}
+
+#[test]
+fn alien_bv_scope_is_an_internal_artifact_error_and_subsequent_valid_check_recovers() {
+    let mut session = session();
+    FAULT.set(Fault::AlienScope);
+    assert_eq!(
+        session.check(&[], CheckLimits::default()),
+        Err(CheckError::Internal(CheckPhase::EncodingCheck))
+    );
+    assert!(session.current_model_handle().is_none());
+    recovers(&mut session);
+}
+
+#[test]
+fn malformed_completed_bv_model_is_an_internal_error_and_subsequent_valid_check_recovers() {
+    let mut session = session();
+    FAULT.set(Fault::MalformedModel);
+    assert_eq!(
+        session.check(&[], CheckLimits::default()),
+        Err(CheckError::Internal(CheckPhase::Model))
+    );
+    assert!(session.current_model_handle().is_none());
+    recovers(&mut session);
+}
+
+#[test]
+fn checked_bv_unsat_retains_lemma_evidence_and_exact_capture() {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    let falsehood = session.bool_const(false).unwrap();
+    session.assert(falsehood, None).unwrap();
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Unsat
+    );
+    let ResultKind::BitVectorUnsat(checked) = &session.current_result().unwrap().kind else {
+        panic!("checked BV UNSAT")
+    };
+    assert_eq!(checked.evidence, crate::certify::UnsatEvidenceLevel::Lemma);
+    assert!(checked.validate(&checked.snapshot).is_ok());
+    let foreign = Session::new()
+        .prepare_query(&[], CheckLimits::default())
+        .unwrap();
+    assert_eq!(
+        checked.validate(&foreign),
+        Err(ArtifactError::AnswerContextMismatch)
+    );
+}
+
+#[test]
+fn public_bit_vector_check_runs_elimination_and_checks_its_prefix() {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    for text in [
+        "(declare-const x (_ BitVec 1))",
+        "(declare-const y (_ BitVec 1))",
+        "(assert (= x y))",
+    ] {
+        execute(&mut session, form(text), CheckLimits::default()).unwrap();
+    }
+    census::start();
+    let status = session.check(&[], CheckLimits::default()).unwrap();
+    let counters = census::take();
+    assert_eq!(status, CheckStatus::Sat);
+    assert!(counters.bve_variables > 0);
+    assert!(counters.bve_prefix_checked);
+    assert!(!counters.bve_fallback);
+}
+
+fn eliminates(session: &mut Session) -> bool {
+    census::start();
+    let status = session.check(&[], CheckLimits::default()).unwrap();
+    let counters = census::take();
+    assert_eq!(status, CheckStatus::Sat);
+    counters.bve_prefix_checked
+}
+
+#[test]
+fn later_and_scoped_bit_vector_checks_skip_elimination() {
+    let declare = |session: &mut Session| {
+        for text in [
+            "(declare-const x (_ BitVec 1))",
+            "(declare-const y (_ BitVec 1))",
+            "(assert (= x y))",
+        ] {
+            execute(session, form(text), CheckLimits::default()).unwrap();
+        }
+    };
+    let config = || SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    };
+    let mut repeated = Session::try_with_config(config()).unwrap();
+    declare(&mut repeated);
+    assert!(eliminates(&mut repeated));
+    assert!(!eliminates(&mut repeated));
+    repeated.reset_with_config(config()).unwrap();
+    declare(&mut repeated);
+    assert!(eliminates(&mut repeated));
+    let mut scoped = Session::try_with_config(config()).unwrap();
+    scoped.push(1).unwrap();
+    declare(&mut scoped);
+    assert!(!eliminates(&mut scoped));
+}
+
+#[test]
+fn an_unsat_problem_unbound_to_the_query_is_rejected_and_a_bound_one_is_unsat() {
+    let mut session = session();
+    let zero = elaborate(&mut session, form("(= x #x0)")).unwrap().term;
+    session.assert(zero, None).unwrap();
+    FAULT.set(Fault::UnboundProblem);
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Unknown(UnknownReason::CertificateRejected)
+    );
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Unsat
+    );
+}
+
+/// An eliminating check parks its remains in the session; the next check frees them before it
+/// starts, and an incremental check, which skips elimination, parks nothing.
+#[test]
+fn eliminating_checks_park_their_remains_until_the_next_check() {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    for text in [
+        "(declare-const x (_ BitVec 1))",
+        "(declare-const y (_ BitVec 1))",
+        "(assert (= x y))",
+    ] {
+        execute(&mut session, form(text), CheckLimits::default()).unwrap();
+    }
+    assert!(!session.parked_remains());
+    assert!(eliminates(&mut session));
+    assert!(session.parked_remains());
+    for _ in 0..3 {
+        assert!(!eliminates(&mut session));
+        assert!(!session.parked_remains());
+    }
+}

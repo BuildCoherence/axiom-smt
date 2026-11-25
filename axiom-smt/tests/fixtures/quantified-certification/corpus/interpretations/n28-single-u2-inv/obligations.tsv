@@ -1,0 +1,8 @@
+n28-single-u2-inv.o0	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false
+n28-single-u2-inv.o1	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n28-single-u2-inv.o2	(=> (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n28-single-u2-inv.o3	(xor (exists ((x U)) (p0 x)) (forall ((x U)) (p0 x)))	true
+n28-single-u2-inv.o4	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n28-single-u2-inv.o5	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	false
+n28-single-u2-inv.o6	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	true
+n28-single-u2-inv.o7	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	false

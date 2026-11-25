@@ -1,0 +1,30 @@
+# cvc5 binary sha256 4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8
+# z3 binary sha256 4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb
+# form	script	cvc5	z3
+QF_DT function	(set-logic QF_DT)(declare-datatype D ((a) (b)))(declare-fun f (D) D)(check-sat)	error	error
+bare constructor declaration	(set-logic QF_DT)(declare-datatype D (a b))(check-sat)	error	sat
+legacy tester	(set-logic QF_DT)(declare-datatype D ((a) (b)))(declare-const x D)(assert (is-a x))(check-sat)	sat	sat
+wildcard	(set-logic QF_DT)(declare-datatype D ((a) (b)))(assert (match a ((_ true))))(check-sat)	error	sat
+nonuniform direct recursion	(set-logic QF_DT)(declare-datatypes ((L 1)) ((par (T) ((nil) (cons (hd T) (tl (L Bool)))))))(check-sat)	sat	sat
+nested prior constructor	(set-logic QF_DT)(declare-datatypes ((L 1)) ((par (T) ((nil) (cons (hd T) (tl (L T)))))))(declare-datatype D ((end) (next (children (L D)))))(check-sat)	sat	sat
+nested own constructor	(set-logic QF_DT)(declare-datatypes ((D 1)) ((par (T) ((end) (next (children (D (D T))))))))(check-sat)	sat	sat
+redundant cases	(set-logic QF_DT)(declare-datatype D ((a) (b)))(assert (match a ((x true) (a false) (b false))))(check-sat)	sat	sat
+selector other constructor	(set-logic QF_DT)(declare-datatype D ((a) (b (s Bool))))(assert (s a))(check-sat)	sat	sat
+ambiguous nullary	(set-logic QF_DT)(declare-datatypes ((L 1)) ((par (T) ((nil) (cons (hd T) (tl (L T)))))))(assert (= nil nil))(check-sat)	sat	error
+plain mutual	(set-logic QF_UFDT)(declare-datatypes ((A 0)(B 0)(C 0)) (((ac (ab B))) ((bc (bcf C))) ((cz)(cc (ca A)))))(check-sat)	sat	sat
+parametric mutual	(set-logic QF_UFDT)(declare-datatypes ((A 1)(B 1)(C 1)) ((par (T) ((ac (ab (B T))))) (par (T) ((bc (bcf (C T))))) (par (T) ((cz)(cc (ca (A T)))))))(check-sat)	sat	sat
+different arities	(set-logic QF_UFDT)(declare-datatypes ((A 0)(B 1)(C 2)) (((ac (ab (B Bool)))) (par (T) ((bc (bcf (C T Bool))))) (par (S T) ((cz)(cc (ca A))))))(check-sat)	sat	sat
+quoted constructor pattern	(set-logic QF_UFDT)(declare-datatype D ((a)(b (p Bool)(q D))))(declare-const x D)(assert (match x ((|a| true)((b h t) h))))(check-sat)	error	sat
+quoted binder pattern	(set-logic QF_UFDT)(declare-datatype D ((a)(b (p Bool)(q D))))(declare-const x D)(assert (match x ((a true)((b |h| t) |h|))))(check-sat)	error	sat
+plain pattern	(set-logic QF_UFDT)(declare-datatype D ((a)(b (p Bool)(q D))))(declare-const x D)(assert (match x ((a true)((b h t) h))))(check-sat)	sat	sat
+constructor-own-sort	(set-logic QF_UFDT)(declare-datatype D ((D)))(assert (= D D))(check-sat)	sat	sat
+constructor-other-sort	(set-logic QF_UFDT)(declare-sort U 0)(declare-datatype D ((U)))(assert (= U U))(check-sat)	sat	sat
+selector-sort	(set-logic QF_UFDT)(declare-sort U 0)(declare-datatype D ((d (U Bool))))(declare-const x D)(assert (U x))(check-sat)	sat	sat
+constructor-function	(set-logic QF_UFDT)(declare-fun c () Bool)(declare-datatype D ((c)))(check-sat)	sat	sat
+selector-function	(set-logic QF_UFDT)(declare-fun s (Bool) Bool)(declare-datatype D ((d (s Bool))))(check-sat)	sat	sat
+sort-existing-function	(set-logic QF_UFDT)(declare-const D Bool)(declare-datatype D ((d)))(assert D)(check-sat)	sat	sat
+function-existing-sort	(set-logic QF_UFDT)(declare-sort F 0)(declare-fun F (Bool) Bool)(assert (F true))(check-sat)	sat	sat
+constructor-core-sort	(set-logic QF_UFDT)(declare-datatype D ((Bool)))(assert (= Bool Bool))(check-sat)	sat	sat
+sort-core-function	(set-logic QF_UFDT)(declare-sort true 0)(declare-const x true)(assert (= x x))(check-sat)	sat	sat
+duplicate-group-constructor	(set-logic QF_UFDT)(declare-datatypes ((D 0)(E 0)) (((c)) ((c))))(check-sat)	sat	sat
+duplicate-group-selector	(set-logic QF_UFDT)(declare-datatypes ((D 0)(E 0)) (((d (s Bool))) ((e (s Bool)))))(check-sat)	sat	sat

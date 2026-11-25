@@ -1,0 +1,7 @@
+(set-logic QF_UFBVLIA)
+(declare-fun i () Int)
+(declare-fun s (Int) (_ BitVec 8))
+(assert (= ((_ int2bv 8) i) #xff))
+(assert (< i 0))
+(assert (= (s i) #x01))
+(check-sat)

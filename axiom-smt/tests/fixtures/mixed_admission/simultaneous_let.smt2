@@ -1,0 +1,5 @@
+(set-logic QF_UFBVLIA)
+(declare-fun s (Int) (_ BitVec 8))
+(assert (let ((x false) (y true)) (let ((x y) (y x)) x)))
+(assert (= (s 1) #x01))
+(check-sat)

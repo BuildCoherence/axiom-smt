@@ -1,0 +1,8 @@
+(declare-sort U0 0)
+(declare-const a1 U0)
+(declare-const p5 Bool)
+(declare-fun f7 (Bool Bool) Bool)
+(declare-fun f8 (Bool U0) U0)
+(define-fun m10 () U0 (f8 (not (not (f7 false false))) a1))
+(assert (= (f8 p5 a1) (ite (distinct m10 a1) (f8 (not (f7 false p5)) a1) a1)))
+(check-sat)

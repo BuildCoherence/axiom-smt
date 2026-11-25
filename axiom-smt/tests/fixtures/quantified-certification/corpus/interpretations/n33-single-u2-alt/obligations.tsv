@@ -1,0 +1,8 @@
+n33-single-u2-alt.o0	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	false
+n33-single-u2-alt.o1	(let ((x u0)) (forall ((x U)) (p0 x)))	false
+n33-single-u2-alt.o2	(forall ((x U)) (let ((x u0)) (p0 x)))	false
+n33-single-u2-alt.o3	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n33-single-u2-alt.o4	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	true
+n33-single-u2-alt.o5	(exists ((x U)) (= (g0 x (f0 x)) u0))	true
+n33-single-u2-alt.o6	(exists ((x U)) (= (f0 x) u0))	true
+n33-single-u2-alt.o7	(forall ((x U)) (=> (= x u0) (p0 x)))	false

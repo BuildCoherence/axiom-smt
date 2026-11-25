@@ -1,0 +1,7 @@
+file	sha256	expected_status	cvc5	z3
+eval-alternation-sat.smt2	d8761a4441cfb5bc2f2983ea7d0c85332d895c8cbccc8b55631ad259cd851f6e	sat	sat	sat
+eval-alternation-unsat.smt2	df17b6c046d261162f30e33e17e499059bf6bea64443e60e2051c0cdbd1d9eda	unsat	unsat	unsat
+eval-finite-sat.smt2	d272af805591e42822e753b1eb5ad42d6be768e57ee019be0f97cf14d49a180b	sat	sat	sat
+eval-finite-unsat.smt2	a766322319553d754d839bfabee9f6f3eced8923144d885a0983d23f2955257a	unsat	unsat	unsat
+eval-shadowing-sat.smt2	4af5c576550bd2c31487fef660517eb49f7f7d2d3b2943fb6c248ac18cfe0931	sat	sat	sat
+eval-shadowing-unsat.smt2	bad3e80106e5d08638009b99c1c77789e775006d62ff1871d2a4bf97fcab0b2f	unsat	unsat	unsat

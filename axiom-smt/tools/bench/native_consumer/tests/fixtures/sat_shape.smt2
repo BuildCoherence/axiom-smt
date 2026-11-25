@@ -1,0 +1,11 @@
+(set-logic QF_UF)
+(declare-sort U 0)
+(declare-const a U)
+(declare-const b U)
+(declare-fun f (U) U)
+(declare-fun p (Bool) Bool)
+(define-fun id ((x U)) U x)
+(define-fun flag () Bool (p true))
+(assert (! (= (ite flag (f (id a)) b) b) :named goal))
+(check-sat)
+

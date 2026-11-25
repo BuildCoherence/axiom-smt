@@ -1,0 +1,5 @@
+unsat
+(
+(declare-rule forged () :premises () :conclusion false)
+(step @forged false :rule forged)
+)

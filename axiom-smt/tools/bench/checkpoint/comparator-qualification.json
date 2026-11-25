@@ -1,0 +1,73 @@
+{
+  "schema": "axiom-qf-uf-comparator-qualification-v1",
+  "track": "SMT-COMP 2026 SingleQuery QF_UF",
+  "comparators": {
+    "yices2": {
+      "submission_url": "https://raw.githubusercontent.com/SMT-COMP/smt-comp.github.io/5180bbb7f291be79f32674adea8c384cf8f619ed/submissions/yices2.json",
+      "submission_sha256": "23ed6f112d2e0be3e8926043626d31216aac10bbbdbff845a3cf6eed518b8a00",
+      "archive_url": "https://zenodo.org/records/20639538/files/yices2-smtcomp-2026.zip",
+      "archive_sha256": "0d9ee518d59613d28172a85a7f056e829255e1b1b1e15ee5d2e02f4f392e4777",
+      "archive_bytes": 3531902,
+      "archive_member": "yices_smt2",
+      "executable_sha256": "a643da127cec5e392a271a0cbad84d54e4158816da6be96761f9c8763d484811",
+      "executable_bytes": 8845952,
+      "version": "Yices 2.7.0; revision 9b15ae34f35547131b9e9490315a7a37a73d6654; release/static; GMP 6.3.0",
+      "source_commit": "9b15ae34f35547131b9e9490315a7a37a73d6654",
+      "source_url": "https://codeload.github.com/SRI-CSL/yices2/tar.gz/9b15ae34f35547131b9e9490315a7a37a73d6654",
+      "source_archive_sha256": "81aac526761aaece67ea91e2b1dfa082dc69e1e50bb1ba6fc9307df114b1d7ad",
+      "license": "GPL-3.0-or-later; bundled LICENSE.txt SHA-256 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "license_file_sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+      "build_flags": "Entrant reports release/static; exact compiler flags unavailable in binary archive.",
+      "argv": ["{binary}", "{original_file}"],
+      "dynamic_loader": null,
+      "dynamic_dependencies": []
+    },
+    "opensmt": {
+      "submission_url": "https://raw.githubusercontent.com/SMT-COMP/smt-comp.github.io/a950a7b7c3c540a04309b1f308c8ea5c27042843/submissions/opensmt.json",
+      "submission_sha256": "40d8b0d1b17c8fb6082c7a434948f4a1d4cdc542370b4db3d8cad629203c59f9",
+      "archive_url": "https://zenodo.org/records/20624422/files/opensmt-x64-linux-static.tar.bz2",
+      "matching_upstream_release_url": "https://github.com/usi-verification-and-security/opensmt/releases/download/smtcomp2026/opensmt-x64-linux-static.tar.bz2",
+      "archive_sha256": "f63e84c110afc31be7de9933a5918aeb4b1c5c0da6c334aa4b6b8dafc3733e0a",
+      "archive_bytes": 1806141,
+      "archive_member": "opensmt",
+      "executable_sha256": "c9ae1acec6c8fe6194653d0e5de17eb1ded172391c1d776e2c0a0e9c526d048b",
+      "executable_bytes": 4946096,
+      "version": "smtcomp2026",
+      "source_commit": "9d34c41ba445c1485f5c40d4a4338a8c18c5edbb",
+      "source_url": "https://codeload.github.com/usi-verification-and-security/opensmt/tar.gz/9d34c41ba445c1485f5c40d4a4338a8c18c5edbb",
+      "source_archive_sha256": "a46076a2d39ae7b5aa5715dfe7647fb814da1876ad24ed6f3bf8b367e1d82c81",
+      "license": "MIT; source LICENSE SHA-256 4a2289003e2f046e097f9630b68c30a00efa7a81a6f8c98cfa61b8f047ec85ab",
+      "license_file_sha256": "4a2289003e2f046e097f9630b68c30a00efa7a81a6f8c98cfa61b8f047ec85ab",
+      "build_flags": "Tag ci/build_for_release.sh sets CMAKE_BUILD_TYPE=Release, PARALLEL=OFF, ENABLE_LINE_EDITING=FALSE; ci/build_maximally_static.sh sets MAXIMALLY_STATIC_BINARY=YES and CMAKE_EXE_LINKER_FLAGS=-static on Linux. Exact compiler and FLAGS environment for archived binary unavailable.",
+      "argv": ["{binary}", "{original_file}"],
+      "dynamic_loader": null,
+      "dynamic_dependencies": []
+    }
+  },
+  "adapter": {
+    "driver": "comparator_qualification.py",
+    "bounded_supervisor": "../run.py",
+    "solver_exec_shim": "../exec_solver.py",
+    "solver_output_rule": "One sat, unsat or unknown line with zero errors and zero exit for a completed status; any error or extra status is invalid.",
+    "solver_output_streams": "BenchExec tool.output combines solver stdout and stderr; runner.stdout and runner.stderr are stored separately.",
+    "limits": {
+      "physical_cores": [0, 1, 2, 3],
+      "wall_seconds": 3,
+      "cpu_seconds": 12,
+      "memory_bytes": 256000000,
+      "supervisor_deadline_seconds": 3,
+      "cleanup_seconds": 2
+    }
+  },
+  "fixtures": {
+    "sat": "0e1fd9f2e1074bd9c7deb6ab9732540264d23102bd3544a61b5e870df62ec54d",
+    "sat-model": "90e13f5245aa07c096d60355cbe5ed3d08680be3689581780e4c56b7100dbece",
+    "unsat": "56c7751ab0235a2467ffdca3112ef9f235443eb4c2d66272b5682fccf65eab97",
+    "malformed": "061325baf66706193e90d85314a442a26dd81a98c3794748cbab67bea772a4ed"
+  },
+  "validation": {
+    "tiny_sat": "The complete SMT-LIB model defines a, f, and p. Independent structural evaluation shows f(a)=a and p=true, satisfying both original assertions.",
+    "tiny_unsat": "Original assertions are (= a b) and its negation, a direct syntactic contradiction; neither solver emits a checked UNSAT certificate in this invocation.",
+    "population_requirement": "Validate every SAT result with independently replayed original-input model evidence where available; independently adjudicate UNSAT results by checked proof or sound reference agreement, and retain unknown/error/timeout separately. Source labels and SMT-COMP scrambled results are not oracles for original bytes."
+  }
+}

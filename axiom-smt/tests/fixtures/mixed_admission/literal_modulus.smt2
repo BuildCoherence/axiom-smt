@@ -1,0 +1,5 @@
+(set-logic QF_BVLRA)
+(declare-const r Real)
+(assert (= (_ bv256 8) #x00))
+(assert (> r 0.0))
+(check-sat)

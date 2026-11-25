@@ -1,0 +1,1 @@
+(set-logic QF_BVLRA)(declare-const r Real)(declare-const x (_ BitVec 16))(declare-const y (_ BitVec 16))(declare-const z (_ BitVec 16))(declare-const p Bool)(assert (> r 0.0))(assert (= x #x0000))(assert (= y #x0001))(push 1)(define-fun lt ((a (_ BitVec 16))(b (_ BitVec 16))) Bool (bvult a b))(assert (let ((w x)) (lt w y)))(check-sat)(pop 1)(check-sat)

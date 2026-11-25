@@ -1,0 +1,8 @@
+s017.o0	(forall ((x U)) (let ((x u0)) (p0 x)))	false
+s017.o1	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+s017.o2	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	true
+s017.o3	(exists ((x U)) (= (g0 x (f0 x)) u0))	true
+s017.o4	(exists ((x U)) (= (f0 x) u0))	true
+s017.o5	(forall ((x U)) (=> (= x u0) (p0 x)))	false
+s017.o6	(forall ((x U)) (p0 x))	false
+s017.o7	(exists ((x U)) (p0 x))	false

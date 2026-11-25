@@ -1,0 +1,4 @@
+sat
+((define-fun x () Bool false)
+ (define-fun unused () Bool false)
+ (define-fun f ((arg Bool)) Bool arg))

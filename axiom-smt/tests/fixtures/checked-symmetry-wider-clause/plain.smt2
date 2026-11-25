@@ -1,0 +1,7 @@
+(declare-sort U 0)(declare-const c0 U)(declare-const c1 U)(declare-const c2 U)(declare-const x U)(declare-fun g (U) U)
+(assert (= x c0))
+(assert (= x c1))
+(assert (= x c2))
+(assert (or (= (g x) c2) (= c0 (g x)) (= (g x) c1)))
+(assert (or (= c0 x) (= x c1) (= c2 x)))
+(check-sat)

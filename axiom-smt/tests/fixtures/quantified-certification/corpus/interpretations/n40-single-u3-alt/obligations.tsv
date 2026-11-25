@@ -1,0 +1,8 @@
+n40-single-u3-alt.o0	(forall ((x U)) (p0 u0))	false
+n40-single-u3-alt.o1	(exists ((x U)) (p1 u0 u1))	true
+n40-single-u3-alt.o2	(not (forall ((x U)) (p0 x)))	true
+n40-single-u3-alt.o3	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false
+n40-single-u3-alt.o4	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n40-single-u3-alt.o5	(=> (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n40-single-u3-alt.o6	(xor (exists ((x U)) (p0 x)) (forall ((x U)) (p0 x)))	true
+n40-single-u3-alt.o7	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true

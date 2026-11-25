@@ -1,0 +1,35 @@
+sort	U	u0,u1,u2
+sym	c0	U	
+sym	f0	U	U
+sym	f1	U	U
+sym	g0	U	U,U
+sym	p0	Bool	U
+sym	p1	Bool	U,U
+fact	c0	u2
+fact	f0	u0	u0
+fact	f0	u1	u0
+fact	f0	u2	u0
+fact	f1	u0	u0
+fact	f1	u1	u1
+fact	f1	u2	u2
+fact	g0	u0,u0	u0
+fact	g0	u0,u1	u1
+fact	g0	u0,u2	u2
+fact	g0	u1,u0	u0
+fact	g0	u1,u1	u1
+fact	g0	u1,u2	u2
+fact	g0	u2,u0	u0
+fact	g0	u2,u1	u1
+fact	g0	u2,u2	u2
+fact	p0	u0	true
+fact	p0	u1	true
+fact	p0	u2	true
+fact	p1	u0,u0	true
+fact	p1	u0,u1	true
+fact	p1	u0,u2	true
+fact	p1	u1,u0	false
+fact	p1	u1,u1	true
+fact	p1	u1,u2	false
+fact	p1	u2,u0	false
+fact	p1	u2,u1	false
+fact	p1	u2,u2	true

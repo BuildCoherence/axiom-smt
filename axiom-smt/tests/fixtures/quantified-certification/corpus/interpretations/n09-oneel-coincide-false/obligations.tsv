@@ -1,0 +1,8 @@
+n09-oneel-coincide-false.o0	(exists ((x U)) (= (f0 x) u0))	true
+n09-oneel-coincide-false.o1	(forall ((x U)) (=> (= x u0) (p0 x)))	false
+n09-oneel-coincide-false.o2	(forall ((x U)) (p0 x))	false
+n09-oneel-coincide-false.o3	(exists ((x U)) (p0 x))	false
+n09-oneel-coincide-false.o4	(forall ((x U) (y U)) (p1 x y))	false
+n09-oneel-coincide-false.o5	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	true
+n09-oneel-coincide-false.o6	(forall ((b Bool)) (=> b (p0 u0)))	false
+n09-oneel-coincide-false.o7	(forall ((x U)) (exists ((y U)) (p1 x y)))	false

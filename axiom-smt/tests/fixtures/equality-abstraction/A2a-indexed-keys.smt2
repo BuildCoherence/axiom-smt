@@ -1,0 +1,7 @@
+(set-logic UFBVDT)
+(declare-fun g ((_ BitVec 8)) Bool)
+(declare-const v (_ BitVec 8))
+(assert (not (= ((_ extract 3 0) v) ((_ extract 7 4) v))))
+(assert (not (= ((_ zero_extend 8) v) ((_ sign_extend 8) v))))
+(assert (not (= ((_ rotate_left 1) v) ((_ rotate_left 2) v))))
+(check-sat)

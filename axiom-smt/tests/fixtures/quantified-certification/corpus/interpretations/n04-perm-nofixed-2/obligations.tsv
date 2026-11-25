@@ -1,0 +1,8 @@
+n04-perm-nofixed-2.o0	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	false
+n04-perm-nofixed-2.o1	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	false
+n04-perm-nofixed-2.o2	(let ((x u0)) (forall ((x U)) (p0 x)))	false
+n04-perm-nofixed-2.o3	(forall ((x U)) (let ((x u0)) (p0 x)))	false
+n04-perm-nofixed-2.o4	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n04-perm-nofixed-2.o5	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	true
+n04-perm-nofixed-2.o6	(exists ((x U)) (= (g0 x (f0 x)) u0))	true
+n04-perm-nofixed-2.o7	(exists ((x U)) (= (f0 x) u0))	true

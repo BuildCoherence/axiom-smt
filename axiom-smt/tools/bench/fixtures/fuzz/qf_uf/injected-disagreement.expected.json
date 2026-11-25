@@ -1,0 +1,41 @@
+{
+  "schema": "axiom-qf-uf-fixture-v1",
+  "case": {
+    "generator": {
+      "name": "qf_uf",
+      "version": "1"
+    },
+    "index": 0,
+    "logic": "QF_UF",
+    "profile": "small",
+    "query_base64": "KHNldC1sb2dpYyBRRl9VRikKKGRlY2xhcmUtY29uc3QgYSBCb29sKQooYXNzZXJ0IHRydWUpCihhc3NlcnQgKD0gYSBhKSkKKGNoZWNrLXNhdCkKKGV4aXQpCg==",
+    "query_sha256": "f2bac131b2d63b7ba73e4149aca6998af9207fdce115b7758848311737472179",
+    "seed": 101
+  },
+  "candidate": {
+    "logical": "unsat",
+    "solver_id": "axiom",
+    "stderr_base64": "",
+    "stdout_base64": "dW5zYXQK"
+  },
+  "failure_class": "disagreement",
+  "minimized_sha256": "01f9c062c97b1df0a75f0bb16f2504682950c149a2c1a83d2b346cdca8eb8a15",
+  "original_sha256": "f2bac131b2d63b7ba73e4149aca6998af9207fdce115b7758848311737472179",
+  "references": {
+    "cvc5": {
+      "logical": "sat",
+      "stderr_base64": "",
+      "stdout_base64": "c2F0Cg=="
+    },
+    "z3": {
+      "logical": "sat",
+      "stderr_base64": "",
+      "stdout_base64": "c2F0Cg=="
+    }
+  },
+  "reproducer": {
+    "minimized_path": "injected-disagreement.min.smt2",
+    "minimized_query_base64": "KGRlY2xhcmUtY29uc3QgYSBCb29sKQooYXNzZXJ0ICg9IGEgYSkpCihjaGVjay1zYXQpCg==",
+    "original_path": "injected-disagreement.smt2"
+  }
+}

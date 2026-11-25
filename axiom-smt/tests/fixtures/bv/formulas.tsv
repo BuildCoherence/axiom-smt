@@ -1,0 +1,506 @@
+# format: bv-formula-vectors v1
+# widths: 1 2 3 4
+# operators: bvneg bvadd bvsub bvmul bvult bvule bvugt bvuge bvslt bvsle bvsgt bvsge bvuaddo bvsaddo bvusubo bvssubo bvumulo bvsmulo bvsdivo bvnego = distinct not and or xor => ite
+# rows: 490
+# columns: id vars formula expected witness count cvc5 z3
+# seed: 45327
+# tool_sha256: 2d133ce7cc750e29ea8e1984c43906ffae72bbf6ffef252bbbb0a064ad295ecb
+# cvc5_sha256: 4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8
+# cvc5_flags: -L smt2.6 --incremental --no-type-checking --no-interactive --use-portfolio
+# cvc5_version: cvc5 1.3.5.dev+smtcomp2026@6f2bc5606 [git 6f2bc5606 on branch smtcomp2026]
+# z3_sha256: 4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb
+# z3_flags: (none)
+# z3_version: Z3 version 4.17.0 - 64 bit
+# grammar: one row per formula; columns id vars formula expected witness count cvc5 z3; vars = space-separated name:width (width 1..4, <=3 vars); formula = ONE fully parenthesized prefix s-expression over the signature; a constant is (_ bvN w), a variable is its name; expected = sat|unsat; witness (sat only) = lexicographically smallest satisfying assignment, vars in declaration order, values 0..2^w-1, as space-separated name=value; count = number of satisfying assignments (0 for unsat)
+# semantics: SMT-LIB two's complement; unsigned 0..2^w-1; signed by top bit; modular add/sub/mul/neg; overflow predicates true iff the exact result does not fit; = is n-ary homogeneous, distinct is 2- or 3-ary over words; the 20 operator-level meanings are evaluate() in tools/bench/bv_reference_vectors.py
+id	vars	formula	expected	witness	count	cvc5	z3
+named-ult-diff	a:1 b:1	(xor (bvult a b) (and (not (= a (_ bv1 1))) (= b (_ bv1 1))))	unsat		0	ok	ok
+named-ult-agree	a:1 b:1	(= (bvult a b) (and (not (= a (_ bv1 1))) (= b (_ bv1 1))))	sat	a=0 b=0	4	ok	ok
+named-slt-diff	a:1 b:1	(xor (bvslt a b) (and (= a (_ bv1 1)) (not (= b (_ bv1 1)))))	unsat		0	ok	ok
+named-slt-agree	a:1 b:1	(= (bvslt a b) (and (= a (_ bv1 1)) (not (= b (_ bv1 1)))))	sat	a=0 b=0	4	ok	ok
+named-ule-diff	a:1 b:1	(xor (bvule a b) (or (not (= a (_ bv1 1))) (= b (_ bv1 1))))	unsat		0	ok	ok
+named-ule-agree	a:1 b:1	(= (bvule a b) (or (not (= a (_ bv1 1))) (= b (_ bv1 1))))	sat	a=0 b=0	4	ok	ok
+named-sle-diff	a:1 b:1	(xor (bvsle a b) (or (= a (_ bv1 1)) (not (= b (_ bv1 1)))))	unsat		0	ok	ok
+named-sle-agree	a:1 b:1	(= (bvsle a b) (or (= a (_ bv1 1)) (not (= b (_ bv1 1)))))	sat	a=0 b=0	4	ok	ok
+named-uaddo-diff	a:1 b:1	(xor (bvuaddo a b) (and (= a (_ bv1 1)) (= b (_ bv1 1))))	unsat		0	ok	ok
+named-uaddo-agree	a:1 b:1	(= (bvuaddo a b) (and (= a (_ bv1 1)) (= b (_ bv1 1))))	sat	a=0 b=0	4	ok	ok
+named-saddo-diff	a:1 b:1	(xor (bvsaddo a b) (and (= a (_ bv1 1)) (= b (_ bv1 1))))	unsat		0	ok	ok
+named-saddo-agree	a:1 b:1	(= (bvsaddo a b) (and (= a (_ bv1 1)) (= b (_ bv1 1))))	sat	a=0 b=0	4	ok	ok
+named-usubo-diff	a:1 b:1	(xor (bvusubo a b) (and (not (= a (_ bv1 1))) (= b (_ bv1 1))))	unsat		0	ok	ok
+named-usubo-agree	a:1 b:1	(= (bvusubo a b) (and (not (= a (_ bv1 1))) (= b (_ bv1 1))))	sat	a=0 b=0	4	ok	ok
+named-ssubo-diff	a:1 b:1	(xor (bvssubo a b) (and (not (= a (_ bv1 1))) (= b (_ bv1 1))))	unsat		0	ok	ok
+named-ssubo-agree	a:1 b:1	(= (bvssubo a b) (and (not (= a (_ bv1 1))) (= b (_ bv1 1))))	sat	a=0 b=0	4	ok	ok
+named-add-diff	a:1 b:1	(xor (= (bvadd a b) (_ bv1 1)) (xor (= a (_ bv1 1)) (= b (_ bv1 1))))	unsat		0	ok	ok
+named-add-agree	a:1 b:1	(= (= (bvadd a b) (_ bv1 1)) (xor (= a (_ bv1 1)) (= b (_ bv1 1))))	sat	a=0 b=0	4	ok	ok
+named-nego-diff	a:1	(xor (bvnego a) (= a (_ bv1 1)))	unsat		0	ok	ok
+named-nego-agree	a:1	(= (bvnego a) (= a (_ bv1 1)))	sat	a=0	2	ok	ok
+named-distinct3-w1	x:1 y:1 z:1	(distinct x y z)	unsat		0	ok	ok
+named-distinct3-w2	x:2 y:2 z:2	(distinct x y z)	sat	x=0 y=1 z=2	24	ok	ok
+named-pwdist-w1	x:1 y:1 z:1	(and (distinct x y) (distinct x z) (distinct y z))	unsat		0	ok	ok
+named-xplus1-w1	x:1	(= (bvadd x (_ bv1 1)) x)	unsat		0	ok	ok
+named-xplus1-w2	x:2	(= (bvadd x (_ bv1 2)) x)	unsat		0	ok	ok
+named-xplus1-w3	x:3	(= (bvadd x (_ bv1 3)) x)	unsat		0	ok	ok
+named-xplus1-w4	x:4	(= (bvadd x (_ bv1 4)) x)	unsat		0	ok	ok
+named-xmul2-w2	x:2	(= (bvmul x (_ bv2 2)) (_ bv1 2))	unsat		0	ok	ok
+named-xmul2-w3	x:3	(= (bvmul x (_ bv2 3)) (_ bv1 3))	unsat		0	ok	ok
+named-xmul2-w4	x:4	(= (bvmul x (_ bv2 4)) (_ bv1 4))	unsat		0	ok	ok
+named-negzero-w1	x:1	(and (bvslt x (_ bv0 1)) (= x (_ bv0 1)))	unsat		0	ok	ok
+named-sdivo-w1	x:1 y:1	(bvsdivo x y)	sat	x=1 y=1	1	ok	ok
+named-mul15-w4	x:4 y:4	(and (= (bvmul x y) (_ bv15 4)) (bvugt x (_ bv1 4)) (bvugt y (_ bv1 4)) (not (bvumulo x y)))	sat	x=3 y=5	2	ok	ok
+named-xsq2-w4	x:4	(and (= (bvmul x x) (_ bv2 4)) (not (bvumulo x x)))	unsat		0	ok	ok
+seeded-0001	a:3	(= a (_ bv4 3))	sat	a=4	1	ok	ok
+seeded-0002	a:4 b:1 c:3	(and (= a (_ bv12 4)) (= b (_ bv0 1)) (= c (_ bv6 3)))	sat	a=12 b=0 c=6	1	ok	ok
+seeded-0003	a:4 b:1 c:1	(and (= a (_ bv6 4)) (= b (_ bv1 1)) (= c (_ bv1 1)))	sat	a=6 b=1 c=1	1	ok	ok
+seeded-0004	a:1 b:1 c:1	(and (= a (_ bv0 1)) (= b (_ bv0 1)) (= c (_ bv0 1)))	sat	a=0 b=0 c=0	1	ok	ok
+seeded-0005	a:2	(= a (_ bv2 2))	sat	a=2	1	ok	ok
+seeded-0006	a:2 b:3 c:3	(and (= a (_ bv3 2)) (= b (_ bv1 3)) (= c (_ bv1 3)))	sat	a=3 b=1 c=1	1	ok	ok
+seeded-0007	a:2	(= a (_ bv1 2))	sat	a=1	1	ok	ok
+seeded-0008	a:3 b:4	(and (= a (_ bv0 3)) (= b (_ bv1 4)))	sat	a=0 b=1	1	ok	ok
+seeded-0009	a:1 b:1	(and (= a (_ bv1 1)) (= b (_ bv1 1)))	sat	a=1 b=1	1	ok	ok
+seeded-0010	a:4 b:2 c:3	(and (= a (_ bv8 4)) (= b (_ bv3 2)) (= c (_ bv3 3)))	sat	a=8 b=3 c=3	1	ok	ok
+seeded-0011	a:4 b:1	(and (= a (_ bv7 4)) (= b (_ bv0 1)))	sat	a=7 b=0	1	ok	ok
+seeded-0012	a:4 b:3	(and (= a (_ bv10 4)) (= b (_ bv0 3)))	sat	a=10 b=0	1	ok	ok
+seeded-0013	a:1 b:3 c:2	(and (= a (_ bv0 1)) (= b (_ bv0 3)) (= c (_ bv1 2)))	sat	a=0 b=0 c=1	1	ok	ok
+seeded-0014	a:2	(= a (_ bv0 2))	sat	a=0	1	ok	ok
+seeded-0015	a:1	(= a (_ bv0 1))	sat	a=0	1	ok	ok
+seeded-0016	a:4 b:1 c:1	(and (= a (_ bv3 4)) (= b (_ bv1 1)) (= c (_ bv0 1)))	sat	a=3 b=1 c=0	1	ok	ok
+seeded-0017	a:4	(= a (_ bv12 4))	sat	a=12	1	ok	ok
+seeded-0018	a:2 b:1	(and (= a (_ bv0 2)) (= b (_ bv1 1)))	sat	a=0 b=1	1	ok	ok
+seeded-0019	a:4 b:1	(and (= a (_ bv7 4)) (= b (_ bv1 1)))	sat	a=7 b=1	1	ok	ok
+seeded-0020	a:3	(= a (_ bv4 3))	sat	a=4	1	ok	ok
+seeded-0021	a:2 b:3	(and (= a (_ bv0 2)) (= b (_ bv2 3)))	sat	a=0 b=2	1	ok	ok
+seeded-0022	a:1 b:1 c:3	(and (= a (_ bv0 1)) (= b (_ bv1 1)) (= c (_ bv7 3)))	sat	a=0 b=1 c=7	1	ok	ok
+seeded-0023	a:1 b:1 c:2	(and (= a (_ bv0 1)) (= b (_ bv0 1)) (= c (_ bv2 2)))	sat	a=0 b=0 c=2	1	ok	ok
+seeded-0024	a:1 b:3 c:3	(and (= a (_ bv1 1)) (= b (_ bv3 3)) (= c (_ bv7 3)))	sat	a=1 b=3 c=7	1	ok	ok
+seeded-0025	a:1 b:1 c:1	(and (= a (_ bv1 1)) (= b (_ bv1 1)) (= c (_ bv1 1)))	sat	a=1 b=1 c=1	1	ok	ok
+seeded-0026	a:3 b:3	(and (= a (_ bv6 3)) (= b (_ bv1 3)))	sat	a=6 b=1	1	ok	ok
+seeded-0027	a:4 b:2 c:1	(and (= a (_ bv13 4)) (= b (_ bv3 2)) (= c (_ bv0 1)))	sat	a=13 b=3 c=0	1	ok	ok
+seeded-0028	a:1 b:4	(and (= a (_ bv1 1)) (= b (_ bv1 4)))	sat	a=1 b=1	1	ok	ok
+seeded-0029	a:1	(= a (_ bv0 1))	sat	a=0	1	ok	ok
+seeded-0030	a:1 b:2	(and (= a (_ bv1 1)) (= b (_ bv2 2)))	sat	a=1 b=2	1	ok	ok
+seeded-0031	a:4	(= a (_ bv10 4))	sat	a=10	1	ok	ok
+seeded-0032	a:3 b:4	(and (= a (_ bv1 3)) (= b (_ bv10 4)))	sat	a=1 b=10	1	ok	ok
+seeded-0033	a:2 b:4 c:3	(and (= a (_ bv3 2)) (= b (_ bv14 4)) (= c (_ bv3 3)))	sat	a=3 b=14 c=3	1	ok	ok
+seeded-0034	a:1	(= a (_ bv0 1))	sat	a=0	1	ok	ok
+seeded-0035	a:3 b:4 c:1	(and (= a (_ bv4 3)) (= b (_ bv12 4)) (= c (_ bv1 1)))	sat	a=4 b=12 c=1	1	ok	ok
+seeded-0036	a:4	(= a (_ bv13 4))	sat	a=13	1	ok	ok
+seeded-0037	a:4 b:2	(and (= a (_ bv13 4)) (= b (_ bv2 2)))	sat	a=13 b=2	1	ok	ok
+seeded-0038	a:2 b:2 c:3	(and (= a (_ bv2 2)) (= b (_ bv0 2)) (= c (_ bv0 3)))	sat	a=2 b=0 c=0	1	ok	ok
+seeded-0039	a:3 b:2	(and (= a (_ bv4 3)) (= b (_ bv0 2)))	sat	a=4 b=0	1	ok	ok
+seeded-0040	a:3 b:2	(bvnego (bvneg (bvadd (_ bv2 2) (_ bv2 2))))	unsat		0	ok	ok
+seeded-0041	a:4 b:3 c:3	(not (bvsdivo c (_ bv3 3)))	sat	a=0 b=0 c=0	1024	ok	ok
+seeded-0042	a:1 b:4 c:3	(distinct (bvneg (bvmul (bvmul (_ bv11 4) b) (bvadd b b))) (bvmul (bvsub (bvadd b (_ bv14 4)) (bvsub b b)) (bvsub (bvmul (_ bv10 4) b) (bvsub b (_ bv15 4)))) (bvneg (bvneg (bvneg (_ bv15 4)))))	sat	a=0 b=0 c=0	224	ok	ok
+seeded-0043	a:1 b:2	(bvsge (bvsub (_ bv0 2) b) (bvneg (_ bv2 2)))	sat	a=0 b=0	8	ok	ok
+seeded-0044	a:3	(xor (bvugt (bvneg (bvneg (_ bv5 3))) (bvadd (bvsub a (_ bv0 3)) (bvneg a))) (bvssubo (bvadd (bvsub a a) (bvmul (_ bv2 3) a)) (bvmul (bvneg a) (bvsub (_ bv3 3) a))))	sat	a=0	5	ok	ok
+seeded-0045	a:4 b:1	(not (bvule (bvmul b b) (bvneg (_ bv1 1))))	unsat		0	ok	ok
+seeded-0046	a:2	(bvnego (bvmul (bvneg (bvneg (_ bv1 2))) (bvneg (bvsub a a))))	unsat		0	ok	ok
+seeded-0047	a:4 b:1 c:1	(ite (distinct (bvmul (bvneg (_ bv1 1)) (bvmul c b)) (bvmul (bvneg (_ bv1 1)) (bvsub (_ bv1 1) c)) (bvsub (bvsub b b) (bvmul (_ bv0 1) (_ bv1 1)))) (and (bvsaddo (bvsub (_ bv1 1) c) (bvadd c b)) (bvuaddo (bvneg c) (bvneg c))) (xor (bvsdivo (bvsub b c) (bvadd (_ bv1 1) b)) (bvnego (bvmul a a))))	sat	a=0 b=0 c=1	16	ok	ok
+seeded-0048	a:2 b:3	(bvslt (bvsub (bvneg b) (bvsub (_ bv0 3) b)) (bvmul (bvmul (_ bv0 3) b) (bvsub b b)))	unsat		0	ok	ok
+seeded-0049	a:2 b:3 c:2	(bvslt (bvmul (bvadd (_ bv1 2) c) (bvsub (_ bv2 2) a)) (bvadd (bvadd c c) (bvmul a (_ bv1 2))))	sat	a=0 b=0 c=0	48	ok	ok
+seeded-0050	a:2	(bvugt (bvsub (_ bv1 2) a) (bvmul a a))	sat	a=0	3	ok	ok
+seeded-0051	a:1 b:1 c:1	(bvsdivo (bvadd (bvsub (bvneg a) (bvneg b)) (bvneg (bvadd c b))) (bvneg (bvsub (bvadd c b) (bvmul (_ bv1 1) c))))	sat	a=0 b=1 c=1	2	ok	ok
+seeded-0052	a:4 b:1	(bvuge (bvadd (bvsub (bvmul b (_ bv1 1)) (bvsub b (_ bv1 1))) (bvneg (bvsub (_ bv0 1) b))) (bvmul (bvmul (bvneg (_ bv1 1)) (bvadd (_ bv0 1) (_ bv0 1))) (bvneg (bvneg (_ bv0 1)))))	sat	a=0 b=0	32	ok	ok
+seeded-0053	a:1 b:3	(bvsmulo (bvneg (bvmul (bvadd a (_ bv1 1)) (bvneg (_ bv0 1)))) (bvneg (bvneg (bvadd a (_ bv0 1)))))	unsat		0	ok	ok
+seeded-0054	a:2	(bvssubo (bvmul a (_ bv1 2)) (bvsub a (_ bv2 2)))	sat	a=0	2	ok	ok
+seeded-0055	a:2 b:4	(not (bvugt (bvneg (bvmul a (_ bv3 2))) (bvneg (bvsub (_ bv0 2) (_ bv0 2)))))	sat	a=0 b=0	16	ok	ok
+seeded-0056	a:3 b:4	(bvsaddo (bvmul a a) (bvmul a a))	sat	a=2 b=0	32	ok	ok
+seeded-0057	a:3	(bvusubo (bvsub (bvneg (_ bv4 3)) (bvsub (_ bv0 3) (_ bv3 3))) (bvneg (bvsub a a)))	unsat		0	ok	ok
+seeded-0058	a:3	(and (bvsmulo (bvneg (bvsub a a)) (bvadd (bvsub (_ bv5 3) a) (bvneg a))) (and (not (bvule (_ bv2 3) a)) (bvuaddo (bvadd a (_ bv5 3)) (bvsub (_ bv3 3) (_ bv2 3)))))	unsat		0	ok	ok
+seeded-0059	a:4	(not (bvssubo (_ bv15 4) (_ bv9 4)))	sat	a=0	16	ok	ok
+seeded-0060	a:2 b:3	(= (bvneg (_ bv1 2)) (bvmul a a))	unsat		0	ok	ok
+seeded-0061	a:2	(= (bvneg (bvsub a a)) (bvneg (bvadd a (_ bv0 2))))	sat	a=0	1	ok	ok
+seeded-0062	a:2	(bvsaddo (bvneg (bvadd (bvsub (_ bv1 2) a) (bvmul a a))) (bvneg (bvsub (bvsub (_ bv2 2) a) (bvneg (_ bv1 2)))))	sat	a=1	1	ok	ok
+seeded-0063	a:3 b:1	(bvsge (bvadd a a) (bvmul a (_ bv4 3)))	sat	a=0 b=0	12	ok	ok
+seeded-0064	a:1	(bvumulo (bvsub a (_ bv1 1)) (bvmul a a))	unsat		0	ok	ok
+seeded-0065	a:3 b:3	(or (bvsle (bvadd b a) (bvmul b b)) (bvumulo (bvsub a b) (bvmul (_ bv2 3) (_ bv1 3))))	sat	a=0 b=0	48	ok	ok
+seeded-0066	a:4 b:1 c:1	(bvumulo (bvneg (bvadd (_ bv0 1) b)) (bvsub (bvneg b) (bvmul (_ bv0 1) b)))	unsat		0	ok	ok
+seeded-0067	a:4	(distinct (bvadd (_ bv9 4) a) (bvsub (_ bv3 4) a))	sat	a=0	14	ok	ok
+seeded-0068	a:2	(bvssubo (bvneg (bvneg (_ bv0 2))) (bvadd (bvmul (_ bv2 2) (_ bv3 2)) (bvmul a (_ bv1 2))))	sat	a=0	1	ok	ok
+seeded-0069	a:1 b:2 c:1	(bvult (bvneg (bvadd (bvsub (_ bv1 1) c) (bvadd c (_ bv0 1)))) (bvmul (bvsub (bvneg (_ bv1 1)) (bvadd (_ bv1 1) (_ bv0 1))) (bvsub (bvneg (_ bv0 1)) (bvmul (_ bv1 1) c))))	unsat		0	ok	ok
+seeded-0070	a:1 b:2 c:4	(bvsge (bvmul (bvmul (bvadd a a) (bvadd a a)) (bvadd (bvmul (_ bv1 1) a) (bvadd a a))) (bvneg (bvneg (bvneg (_ bv0 1)))))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0071	a:2	(bvsle (bvneg (bvneg (bvsub (_ bv1 2) a))) (bvneg (bvneg (bvneg (_ bv1 2)))))	sat	a=2	2	ok	ok
+seeded-0072	a:2 b:1 c:2	(bvslt (bvadd (bvneg c) (bvsub a (_ bv0 2))) (bvneg (bvsub c (_ bv3 2))))	sat	a=0 b=0 c=2	12	ok	ok
+seeded-0073	a:4 b:2	(bvsaddo (bvneg (bvneg (bvneg a))) (bvadd (bvmul (bvadd a a) (bvneg a)) (bvadd (bvmul a a) (bvmul a a))))	unsat		0	ok	ok
+seeded-0074	a:4	(bvsle (bvsub (bvadd a a) (bvsub a a)) (bvmul (bvsub a a) (bvadd a a)))	sat	a=0	10	ok	ok
+seeded-0075	a:1	(bvuaddo (bvneg (bvsub (bvadd (_ bv1 1) a) (bvsub (_ bv0 1) a))) (bvmul (bvneg (bvsub (_ bv1 1) a)) (bvneg (bvsub a a))))	unsat		0	ok	ok
+seeded-0076	a:1	(distinct (bvsub (_ bv1 1) (_ bv0 1)) (bvadd a (_ bv1 1)) (bvneg (_ bv0 1)))	unsat		0	ok	ok
+seeded-0077	a:2	(bvult (bvmul (_ bv1 2) a) (bvsub (_ bv3 2) a))	sat	a=0	2	ok	ok
+seeded-0078	a:2	(distinct (bvmul (bvadd (bvsub (_ bv0 2) (_ bv3 2)) (bvadd a a)) (bvneg (bvmul (_ bv2 2) (_ bv1 2)))) (bvmul (bvadd (bvneg (_ bv3 2)) (bvsub (_ bv2 2) (_ bv1 2))) (bvneg (bvmul a a))))	sat	a=0	2	ok	ok
+seeded-0079	a:3	(=> (bvsge (bvsub (_ bv2 3) a) (bvneg a)) (bvuaddo (bvadd (_ bv6 3) (_ bv7 3)) (bvadd a (_ bv6 3))))	sat	a=0	5	ok	ok
+seeded-0080	a:2	(bvult (bvmul (bvadd (bvmul a a) (bvneg a)) (bvneg (bvmul (_ bv2 2) (_ bv1 2)))) (bvsub (bvadd (bvneg a) (bvneg a)) (bvadd (bvadd a (_ bv1 2)) (bvneg a))))	sat	a=0	4	ok	ok
+seeded-0081	a:2 b:4	(bvult (bvneg a) (bvadd (_ bv3 2) (_ bv3 2)))	sat	a=0 b=0	32	ok	ok
+seeded-0082	a:4 b:2 c:4	(bvssubo (bvsub (bvneg (bvneg c)) (bvsub (bvneg (_ bv4 4)) (bvsub (_ bv0 4) (_ bv12 4)))) (bvneg (bvsub (bvadd (_ bv10 4) (_ bv1 4)) (bvsub c a))))	sat	a=0 b=0 c=0	256	ok	ok
+seeded-0083	a:1 b:3	(or (bvsaddo (bvmul (bvneg b) (bvneg (_ bv5 3))) (bvadd (bvadd b b) (bvadd b b))) (bvnego (bvmul (bvsub a a) (bvneg a))))	sat	a=0 b=1	4	ok	ok
+seeded-0084	a:2	(bvuaddo (bvneg a) (bvsub (_ bv0 2) a))	sat	a=1	2	ok	ok
+seeded-0085	a:2 b:2	(bvsaddo (bvneg (bvadd b a)) (bvsub (bvmul (_ bv0 2) (_ bv2 2)) (bvsub b b)))	unsat		0	ok	ok
+seeded-0086	a:2	(bvuaddo (bvmul (bvmul (_ bv3 2) (_ bv3 2)) (bvadd a a)) (bvneg (bvsub (_ bv0 2) (_ bv2 2))))	sat	a=1	2	ok	ok
+seeded-0087	a:1 b:4 c:2	(bvusubo (bvadd (bvsub a a) (bvadd (_ bv0 1) (_ bv0 1))) (bvsub (bvneg a) (bvsub (_ bv1 1) a)))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0088	a:1 b:1 c:2	(bvsge (bvmul b (_ bv1 1)) (bvneg b))	sat	a=0 b=0 c=0	16	ok	ok
+seeded-0089	a:1 b:1 c:4	(not (bvusubo b a))	sat	a=0 b=0 c=0	48	ok	ok
+seeded-0090	a:4 b:1 c:2	(bvnego (bvsub (bvsub (bvmul a a) (bvmul a (_ bv11 4))) (bvsub (bvmul a a) (bvadd a a))))	sat	a=8 b=0 c=0	8	ok	ok
+seeded-0091	a:3 b:3	(or (bvnego (_ bv5 3)) (bvsdivo a (_ bv5 3)))	unsat		0	ok	ok
+seeded-0092	a:1 b:1	(not (and (ite (bvuaddo (_ bv1 1) (_ bv0 1)) (bvsdivo a b) (bvsgt b b)) (bvusubo (bvadd b (_ bv1 1)) (bvadd b (_ bv0 1)))))	sat	a=0 b=0	4	ok	ok
+seeded-0093	a:1 b:1 c:4	(bvslt (bvneg (bvneg (_ bv1 1))) (bvmul (bvsub b a) (bvadd (_ bv1 1) a)))	sat	a=0 b=0 c=0	48	ok	ok
+seeded-0094	a:4 b:1	(bvusubo (bvadd (bvneg (bvneg (_ bv1 1))) (bvadd (bvadd b (_ bv0 1)) (bvadd b b))) (bvneg (bvadd (bvadd (_ bv0 1) b) (bvadd (_ bv0 1) b))))	unsat		0	ok	ok
+seeded-0095	a:4	(xor (xor (bvsaddo (_ bv4 4) a) (bvuge a a)) (bvuaddo (bvmul a (_ bv8 4)) (bvneg (_ bv6 4))))	sat	a=0	8	ok	ok
+seeded-0096	a:1 b:2	(= (bvadd (bvmul (bvmul a (_ bv1 1)) (bvneg a)) (bvsub (bvadd (_ bv1 1) (_ bv0 1)) (bvadd a a))) (bvadd (bvneg (bvmul (_ bv0 1) (_ bv0 1))) (bvmul (bvadd (_ bv0 1) (_ bv1 1)) (bvmul (_ bv1 1) (_ bv1 1)))))	sat	a=0 b=0	4	ok	ok
+seeded-0097	a:2	(bvuge (bvneg (_ bv0 2)) (bvadd a (_ bv1 2)))	sat	a=3	1	ok	ok
+seeded-0098	a:4	(bvsge (bvsub (bvadd (bvsub a (_ bv10 4)) (bvadd a a)) (bvsub (bvmul a a) (bvmul a a))) (bvneg (bvneg (bvadd a a))))	sat	a=0	9	ok	ok
+seeded-0099	a:3 b:1 c:3	(bvule (bvsub b b) (bvadd b b))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0100	a:3 b:1	(bvsge (bvsub (bvmul (bvadd b b) (bvneg b)) (bvneg (bvmul (_ bv1 1) (_ bv1 1)))) (bvsub (bvneg (bvsub b b)) (bvadd (bvneg (_ bv1 1)) (bvmul (_ bv0 1) b))))	sat	a=0 b=0	16	ok	ok
+seeded-0101	a:1 b:2 c:3	(bvsmulo (bvadd (bvsub (_ bv5 3) (_ bv3 3)) (bvsub c (_ bv7 3))) (bvmul (bvadd c c) (bvadd c (_ bv6 3))))	sat	a=0 b=0 c=1	16	ok	ok
+seeded-0102	a:4 b:3	(bvuge (bvadd (bvadd (bvsub b b) (bvsub b (_ bv0 3))) (bvsub (bvadd b (_ bv0 3)) (bvadd (_ bv0 3) (_ bv2 3)))) (bvsub (bvadd (bvneg (_ bv4 3)) (bvsub b (_ bv0 3))) (bvneg (bvadd b (_ bv0 3)))))	sat	a=0 b=0	96	ok	ok
+seeded-0103	a:2 b:3	(bvule (bvsub (bvadd a a) (bvadd (_ bv2 2) (_ bv1 2))) (bvadd (bvsub a a) (bvneg a)))	sat	a=1 b=0	16	ok	ok
+seeded-0104	a:1 b:3	(bvsmulo (bvsub (bvneg (bvsub (_ bv6 3) b)) (bvadd (bvneg b) (bvneg b))) (bvneg (bvneg (bvneg b))))	sat	a=0 b=3	6	ok	ok
+seeded-0105	a:3 b:1	(bvsge (bvneg b) (bvadd b b))	sat	a=0 b=0	8	ok	ok
+seeded-0106	a:3 b:3	(bvslt (bvadd (_ bv6 3) b) (bvneg (_ bv3 3)))	sat	a=0 b=6	8	ok	ok
+seeded-0107	a:3 b:2 c:4	(ite (and (=> (bvssubo (_ bv4 3) (_ bv6 3)) (bvusubo (_ bv6 3) a)) (bvuge (bvsub c (_ bv1 4)) (bvneg c))) (= (and (bvugt (_ bv13 4) c) (bvult b b)) (bvuge (bvneg (_ bv1 2)) (bvadd (_ bv3 2) b))) (bvsle (bvneg (bvneg (_ bv1 2))) (bvadd (bvmul (_ bv0 2) b) (bvsub b (_ bv3 2)))))	sat	a=0 b=0 c=1	64	ok	ok
+seeded-0108	a:3 b:4	(bvusubo (bvneg (bvmul (bvmul b b) (bvsub (_ bv8 4) b))) (bvsub (bvmul (bvadd b (_ bv14 4)) (bvadd b b)) (bvadd (bvadd (_ bv4 4) b) (bvneg (_ bv4 4)))))	sat	a=0 b=1	64	ok	ok
+seeded-0109	a:2 b:1 c:1	(ite (bvumulo (bvneg (bvsub c c)) (bvadd (bvneg b) (bvadd c b))) (and (bvuaddo (bvmul c (_ bv1 1)) (bvneg b)) (bvusubo (bvneg a) (bvsub (_ bv2 2) a))) (bvsmulo (bvmul (bvmul a (_ bv1 2)) (bvmul a a)) (bvadd (bvneg a) (bvmul a (_ bv3 2)))))	sat	a=3 b=0 c=0	4	ok	ok
+seeded-0110	a:2 b:2	(distinct (bvsub (bvsub b a) (bvneg b)) (bvadd (bvneg (_ bv1 2)) (bvsub (_ bv1 2) a)) (bvsub (bvadd (_ bv0 2) b) (bvadd b a)))	unsat		0	ok	ok
+seeded-0111	a:4 b:1	(bvnego (bvmul (_ bv0 1) b))	unsat		0	ok	ok
+seeded-0112	a:2 b:2 c:3	(bvsle (bvneg (_ bv6 3)) (bvneg c))	sat	a=0 b=0 c=5	32	ok	ok
+seeded-0113	a:4 b:4 c:3	(ite (bvssubo (_ bv3 4) (_ bv14 4)) (bvsdivo a a) (bvsle a a))	sat	a=0 b=0 c=0	2048	ok	ok
+seeded-0114	a:4 b:4	(= (bvsub (bvsub (_ bv6 4) (_ bv5 4)) (bvsub b (_ bv10 4))) (bvsub (bvneg a) (bvsub (_ bv12 4) (_ bv1 4))))	sat	a=0 b=6	16	ok	ok
+seeded-0115	a:4 b:3 c:3	(bvuge (bvsub (_ bv1 3) (_ bv0 3)) (bvsub (_ bv3 3) c))	sat	a=0 b=0 c=2	256	ok	ok
+seeded-0116	a:3 b:1 c:4	(bvnego (bvmul (bvadd (_ bv15 4) c) (bvmul c c)))	sat	a=0 b=0 c=9	16	ok	ok
+seeded-0117	a:2 b:1 c:3	(bvsmulo (bvneg (bvneg (bvadd a a))) (bvneg (bvneg (bvadd a a))))	sat	a=1 b=0 c=0	32	ok	ok
+seeded-0118	a:1 b:4 c:3	(bvsmulo (bvneg (_ bv5 4)) (bvsub b b))	unsat		0	ok	ok
+seeded-0119	a:2 b:4	(bvsaddo (bvmul (bvadd a (_ bv2 2)) (bvneg (_ bv0 2))) (bvneg (bvadd a a)))	unsat		0	ok	ok
+seeded-0120	a:2 b:2 c:4	(bvssubo (bvadd (bvneg (_ bv0 2)) (bvsub a b)) (bvneg (bvmul b (_ bv2 2))))	sat	a=0 b=3 c=0	64	ok	ok
+seeded-0121	a:1	(and (bvusubo (bvsub (_ bv0 1) a) (bvadd (_ bv1 1) a)) (bvugt (bvsub (_ bv1 1) (_ bv1 1)) (bvsub (_ bv0 1) a)))	unsat		0	ok	ok
+seeded-0122	a:2	(bvsdivo (bvsub (bvadd (bvadd a (_ bv1 2)) (bvmul a (_ bv3 2))) (bvsub (bvmul a a) (bvmul a (_ bv2 2)))) (bvneg (bvmul (bvmul a (_ bv0 2)) (bvsub (_ bv3 2) a))))	unsat		0	ok	ok
+seeded-0123	a:1	(bvsle (bvneg (bvadd (bvsub (_ bv1 1) a) (bvmul (_ bv1 1) a))) (bvsub (bvneg (bvmul a (_ bv0 1))) (bvadd (bvadd a a) (bvadd a a))))	sat	a=0	2	ok	ok
+seeded-0124	a:3	(bvumulo (bvsub (bvsub (bvadd (_ bv0 3) a) (bvadd a a)) (bvsub (bvmul a a) (bvmul (_ bv1 3) (_ bv3 3)))) (bvmul (bvmul (bvsub a (_ bv3 3)) (bvsub (_ bv3 3) a)) (bvmul (bvneg a) (bvadd a (_ bv3 3)))))	sat	a=2	2	ok	ok
+seeded-0125	a:4 b:1 c:2	(= (or (bvsaddo (bvadd (_ bv1 1) (_ bv0 1)) (bvsub (_ bv0 1) b)) (or (bvslt (_ bv3 2) c) (bvule b b))) (bvsgt (bvmul (bvneg b) (bvadd b (_ bv1 1))) (bvadd (bvsub b b) (bvsub b b))) (and (bvsdivo (bvadd (_ bv2 2) (_ bv1 2)) (bvadd (_ bv2 2) c)) (bvuge (bvadd b b) (bvneg (_ bv1 1)))))	unsat		0	ok	ok
+seeded-0126	a:2	(ite (bvule a (_ bv3 2)) (bvuge a a) (bvsle a (_ bv0 2)))	sat	a=0	4	ok	ok
+seeded-0127	a:2	(bvult (bvmul (_ bv1 2) (_ bv3 2)) (bvneg (_ bv0 2)))	unsat		0	ok	ok
+seeded-0128	a:2 b:2 c:3	(bvult (bvsub (bvadd (_ bv0 2) (_ bv0 2)) (bvadd (_ bv3 2) (_ bv1 2))) (bvadd (bvsub a b) (bvmul a (_ bv0 2))))	sat	a=0 b=1 c=0	96	ok	ok
+seeded-0129	a:1 b:4	(bvsgt (bvsub a a) (bvmul a a))	sat	a=1 b=0	16	ok	ok
+seeded-0130	a:2 b:1 c:3	(or (bvult (bvneg a) (bvsub a a)) (bvugt (bvneg (_ bv1 1)) (bvadd (_ bv1 1) b)))	sat	a=0 b=1 c=0	32	ok	ok
+seeded-0131	a:4 b:3	(bvssubo (bvsub (_ bv14 4) (_ bv14 4)) (bvneg a))	sat	a=8 b=0	8	ok	ok
+seeded-0132	a:2 b:1 c:3	(bvult (bvsub (bvsub (_ bv0 2) a) (bvmul (_ bv3 2) (_ bv3 2))) (bvsub (bvneg a) (bvadd a (_ bv0 2))))	sat	a=3 b=0 c=0	16	ok	ok
+seeded-0133	a:4	(=> (=> (ite (bvsmulo (_ bv9 4) a) (bvsmulo a (_ bv2 4)) (bvuge a (_ bv11 4))) (distinct (bvmul (_ bv4 4) a) (bvadd a a))) (distinct (bvsub (bvsub a a) (bvsub a (_ bv4 4))) (bvneg (bvmul (_ bv10 4) a))))	sat	a=0	15	ok	ok
+seeded-0134	a:2	(ite (bvumulo a a) (bvssubo a (_ bv0 2)) (bvssubo a a))	unsat		0	ok	ok
+seeded-0135	a:4 b:4 c:2	(bvslt (bvadd (_ bv0 2) (_ bv1 2)) (bvadd (_ bv1 2) c))	unsat		0	ok	ok
+seeded-0136	a:2 b:2	(=> (bvuaddo b (_ bv0 2)) (bvult a (_ bv0 2)))	sat	a=0 b=0	16	ok	ok
+seeded-0137	a:3 b:1	(bvule (bvmul (_ bv6 3) (_ bv0 3)) (bvadd a (_ bv5 3)))	sat	a=0 b=0	16	ok	ok
+seeded-0138	a:1	(distinct (bvadd (_ bv1 1) a) (bvneg a))	sat	a=0	2	ok	ok
+seeded-0139	a:2 b:3	(bvumulo (bvneg (bvmul (_ bv3 3) (_ bv2 3))) (bvsub (bvsub b (_ bv5 3)) (bvneg b)))	sat	a=0 b=1	16	ok	ok
+seeded-0140	a:1	(bvugt (bvmul (bvneg (bvneg a)) (bvsub (bvadd (_ bv1 1) (_ bv0 1)) (bvneg a))) (bvmul (bvsub (bvsub (_ bv0 1) (_ bv1 1)) (bvneg a)) (bvadd (bvneg a) (bvadd (_ bv0 1) (_ bv1 1)))))	unsat		0	ok	ok
+seeded-0141	a:2	(bvsmulo (bvneg (bvmul (bvadd a (_ bv3 2)) (bvmul (_ bv0 2) a))) (bvmul (bvadd (bvneg a) (bvneg a)) (bvsub (bvadd a a) (bvadd a (_ bv0 2)))))	unsat		0	ok	ok
+seeded-0142	a:1	(bvugt (bvmul (bvneg (bvadd (_ bv0 1) a)) (bvmul (bvadd (_ bv0 1) a) (bvsub (_ bv1 1) (_ bv0 1)))) (bvadd (bvneg (bvmul a (_ bv1 1))) (bvmul (bvneg a) (bvadd (_ bv0 1) a))))	sat	a=1	1	ok	ok
+seeded-0143	a:3	(bvuaddo (bvadd (bvadd (_ bv2 3) a) (bvneg (_ bv4 3))) (bvsub (bvneg a) (bvmul a a)))	sat	a=1	2	ok	ok
+seeded-0144	a:1 b:4 c:4	(ite (bvuaddo (bvadd b c) (bvsub c (_ bv3 4))) (bvugt (bvmul c (_ bv9 4)) (bvadd (_ bv6 4) (_ bv6 4))) (bvuaddo (bvneg (_ bv11 4)) (bvneg b)))	sat	a=0 b=0 c=14	118	ok	ok
+seeded-0145	a:1	(bvnego (bvneg (bvsub (_ bv1 1) a)))	sat	a=0	1	ok	ok
+seeded-0146	a:4	(bvsdivo (bvadd (_ bv2 4) a) (bvmul a (_ bv4 4)))	unsat		0	ok	ok
+seeded-0147	a:1	(or (=> (or (bvslt (_ bv0 1) a) (bvule a a)) (bvuge (bvsub (_ bv0 1) (_ bv1 1)) (bvneg (_ bv0 1)))) (bvumulo (bvsub (bvmul (_ bv1 1) (_ bv1 1)) (bvsub (_ bv1 1) a)) (bvsub (bvneg (_ bv0 1)) (bvneg (_ bv1 1)))))	sat	a=0	2	ok	ok
+seeded-0148	a:1 b:3 c:2	(bvsmulo (bvsub (bvmul (bvsub (_ bv1 3) (_ bv1 3)) (bvsub (_ bv4 3) b)) (bvneg (bvmul (_ bv7 3) b))) (bvneg (bvmul (bvadd (_ bv0 3) b) (bvsub b b))))	unsat		0	ok	ok
+seeded-0149	a:4 b:4	(bvsaddo (bvmul (bvneg b) (bvsub a a)) (bvsub (bvmul a b) (bvadd (_ bv6 4) a)))	unsat		0	ok	ok
+seeded-0150	a:3	(bvsgt (bvneg (bvneg (bvsub (_ bv0 3) a))) (bvadd (bvneg (bvadd (_ bv0 3) (_ bv2 3))) (bvneg (bvmul a a))))	sat	a=0	4	ok	ok
+seeded-0151	a:4 b:1 c:3	(distinct (bvadd (bvneg b) (bvmul b (_ bv1 1))) (bvsub (bvneg b) (bvneg (_ bv1 1))))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0152	a:1 b:1	(bvsaddo (bvneg a) (bvsub b b))	unsat		0	ok	ok
+seeded-0153	a:3 b:2	(not (bvsmulo b b))	sat	a=0 b=0	24	ok	ok
+seeded-0154	a:3	(= (bvsub (bvneg (bvadd (_ bv4 3) a)) (bvsub (bvneg (_ bv6 3)) (bvadd (_ bv7 3) a))) (bvsub (bvadd (bvsub a a) (bvmul (_ bv1 3) a)) (bvneg (bvmul a a))))	unsat		0	ok	ok
+seeded-0155	a:4 b:2 c:4	(bvule (bvadd (bvneg (bvadd c c)) (bvneg (bvneg (_ bv10 4)))) (bvneg (bvneg (bvneg (_ bv5 4)))))	sat	a=0 b=0 c=0	768	ok	ok
+seeded-0156	a:2	(bvuaddo (bvsub (bvmul (bvsub (_ bv1 2) a) (bvadd (_ bv0 2) a)) (bvmul (bvadd (_ bv0 2) a) (bvadd a a))) (bvadd (bvneg (bvsub (_ bv0 2) (_ bv3 2))) (bvneg (bvneg (_ bv1 2)))))	unsat		0	ok	ok
+seeded-0157	a:2	(bvult (bvsub (bvmul (_ bv3 2) a) (bvneg (_ bv1 2))) (bvsub (bvsub a a) (bvsub a a)))	unsat		0	ok	ok
+seeded-0158	a:2 b:2	(ite (bvsmulo a (_ bv3 2)) (bvsle b a) (bvslt a a))	sat	a=2 b=2	1	ok	ok
+seeded-0159	a:1 b:1 c:1	(=> (bvsle b b) (bvsaddo c b))	sat	a=0 b=1 c=1	2	ok	ok
+seeded-0160	a:3 b:4 c:3	(not (bvumulo (bvneg c) (bvneg (_ bv1 3))))	sat	a=0 b=0 c=0	256	ok	ok
+seeded-0161	a:1 b:3 c:3	(=> (bvult (_ bv5 3) (_ bv3 3)) (bvsmulo b c))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0162	a:1 b:3 c:1	(bvusubo (bvmul b b) (bvsub b b))	unsat		0	ok	ok
+seeded-0163	a:2 b:3 c:1	(and (bvsdivo (bvneg a) (bvsub a (_ bv0 2))) (bvusubo (bvsub b b) (bvneg (_ bv3 3))))	unsat		0	ok	ok
+seeded-0164	a:2	(xor (bvsge (bvneg a) (bvsub (_ bv3 2) a)) (bvsmulo (bvneg a) (bvadd (_ bv0 2) (_ bv2 2))))	sat	a=0	3	ok	ok
+seeded-0165	a:2	(bvnego (bvmul (bvadd a a) (bvadd (_ bv2 2) (_ bv2 2))))	unsat		0	ok	ok
+seeded-0166	a:4 b:2	(bvsle (bvadd (bvadd a a) (bvsub (_ bv15 4) a)) (bvsub (bvneg (_ bv10 4)) (bvadd a a)))	sat	a=0 b=0	32	ok	ok
+seeded-0167	a:1	(bvsdivo (bvmul (bvmul (bvadd a (_ bv1 1)) (bvmul a (_ bv1 1))) (bvmul (bvsub a (_ bv0 1)) (bvmul (_ bv0 1) a))) (bvmul (bvadd (bvmul (_ bv1 1) a) (bvsub a (_ bv1 1))) (bvadd (bvsub a a) (bvsub a a))))	unsat		0	ok	ok
+seeded-0168	a:2 b:1 c:1	(bvsle (bvadd (bvmul b b) (bvmul b (_ bv0 1))) (bvneg (bvneg (_ bv1 1))))	sat	a=0 b=1 c=0	8	ok	ok
+seeded-0169	a:3	(bvuge (bvsub a a) (bvadd (_ bv1 3) (_ bv0 3)))	unsat		0	ok	ok
+seeded-0170	a:3 b:1	(not (bvslt (bvsub (bvadd b b) (bvadd b (_ bv0 1))) (bvadd (bvsub b (_ bv1 1)) (bvmul b b))))	sat	a=0 b=0	16	ok	ok
+seeded-0171	a:1	(bvsle (bvsub (bvneg (bvsub (_ bv1 1) (_ bv0 1))) (bvmul (bvadd (_ bv1 1) a) (bvadd (_ bv0 1) a))) (bvneg (bvadd (bvadd a a) (bvmul a a))))	sat	a=0	2	ok	ok
+seeded-0172	a:1	(bvslt (bvadd (bvneg (bvneg a)) (bvsub (bvadd a a) (bvneg a))) (bvneg (bvsub (bvmul a a) (bvneg (_ bv0 1)))))	unsat		0	ok	ok
+seeded-0173	a:3	(bvsaddo (bvadd (bvneg (bvmul (_ bv1 3) a)) (bvneg (bvmul (_ bv6 3) a))) (bvmul (bvadd (bvmul a a) (bvmul (_ bv5 3) a)) (bvadd (bvadd (_ bv4 3) a) (bvadd (_ bv5 3) a))))	sat	a=4	3	ok	ok
+seeded-0174	a:3 b:4	(bvugt (bvmul (bvneg a) (bvneg a)) (bvneg (bvsub a (_ bv2 3))))	sat	a=2 b=0	16	ok	ok
+seeded-0175	a:1 b:4 c:4	(=> (not (bvsgt (_ bv15 4) b)) (bvsmulo (bvneg c) (bvmul b b)))	sat	a=0 b=2 c=3	324	ok	ok
+seeded-0176	a:2 b:1 c:2	(bvnego (bvneg (bvadd (_ bv0 2) c)))	sat	a=0 b=0 c=2	8	ok	ok
+seeded-0177	a:2 b:1 c:1	(bvslt (bvadd (bvadd (bvneg c) (bvneg (_ bv1 1))) (bvneg (bvadd (_ bv1 1) (_ bv0 1)))) (bvsub (bvsub (bvmul (_ bv1 1) (_ bv1 1)) (bvsub c c)) (bvsub (bvsub b b) (bvneg b))))	sat	a=0 b=1 c=1	4	ok	ok
+seeded-0178	a:2 b:2 c:2	(=> (bvsmulo (_ bv1 2) a) (bvule (_ bv3 2) b))	sat	a=0 b=0 c=0	64	ok	ok
+seeded-0179	a:4 b:2	(xor (bvssubo (_ bv13 4) a) (bvnego b))	sat	a=0 b=2	20	ok	ok
+seeded-0180	a:3 b:3 c:2	(bvsmulo (bvneg (bvadd a b)) (bvadd (bvmul b b) (bvsub (_ bv4 3) b)))	sat	a=0 b=1 c=0	112	ok	ok
+seeded-0181	a:2 b:1 c:2	(bvsgt (bvneg (bvneg (bvmul (_ bv1 2) (_ bv1 2)))) (bvneg (bvsub (bvmul c c) (bvsub (_ bv0 2) (_ bv2 2)))))	sat	a=0 b=0 c=0	16	ok	ok
+seeded-0182	a:4	(bvult (bvneg a) (bvadd a a))	sat	a=6	7	ok	ok
+seeded-0183	a:2	(or (bvsgt (bvneg (bvsub a a)) (bvadd (bvsub a a) (bvmul (_ bv3 2) (_ bv2 2)))) (or (= (bvsub a a) (bvsub (_ bv1 2) (_ bv2 2))) (bvumulo (bvadd (_ bv2 2) a) (bvmul a (_ bv3 2)))))	sat	a=0	4	ok	ok
+seeded-0184	a:2	(and (=> (bvsdivo (bvmul a (_ bv3 2)) (bvsub (_ bv0 2) a)) (bvnego (bvneg (_ bv3 2)))) (bvult (bvneg (bvmul a a)) (bvadd (bvadd a (_ bv2 2)) (bvadd (_ bv3 2) a))))	sat	a=0	2	ok	ok
+seeded-0185	a:3 b:2 c:1	(bvssubo (bvsub a (_ bv5 3)) (bvsub (_ bv2 3) (_ bv3 3)))	sat	a=0 b=0 c=0	8	ok	ok
+seeded-0186	a:2	(ite (bvsge (bvmul (_ bv1 2) a) (bvneg a)) (bvsaddo (bvadd (_ bv2 2) a) (bvneg (_ bv0 2))) (bvult (bvadd a a) (bvmul a a)))	unsat		0	ok	ok
+seeded-0187	a:4 b:1 c:4	(bvsle (bvsub a a) (bvsub a c))	sat	a=0 b=0 c=0	256	ok	ok
+seeded-0188	a:2	(xor (bvule a (_ bv1 2)) (bvuge (_ bv1 2) a))	unsat		0	ok	ok
+seeded-0189	a:1 b:2	(bvsgt (bvneg (bvsub (bvadd b (_ bv2 2)) (bvsub b b))) (bvsub (bvneg (bvneg (_ bv2 2))) (bvadd (bvadd (_ bv1 2) b) (bvadd (_ bv3 2) b))))	sat	a=0 b=1	4	ok	ok
+seeded-0190	a:3 b:4	(bvult (bvmul (bvmul (bvneg a) (bvmul a a)) (bvneg (bvmul (_ bv0 3) (_ bv2 3)))) (bvneg (bvadd (bvneg a) (bvmul a (_ bv6 3)))))	sat	a=1 b=0	112	ok	ok
+seeded-0191	a:1 b:3	(bvsle (bvadd (bvmul (bvadd (_ bv4 3) (_ bv1 3)) (bvadd b b)) (bvsub (bvsub (_ bv2 3) (_ bv6 3)) (bvneg b))) (bvneg (bvadd (bvneg b) (bvadd (_ bv6 3) (_ bv4 3)))))	sat	a=0 b=0	10	ok	ok
+seeded-0192	a:2 b:2	(ite (= (bvsle (bvadd (_ bv3 2) b) (bvsub (_ bv2 2) a)) (bvsgt (bvadd a (_ bv1 2)) (bvmul b a))) (bvugt (bvadd (bvmul (_ bv2 2) (_ bv3 2)) (bvadd (_ bv3 2) a)) (bvsub (bvneg a) (bvneg a))) (bvuge (bvmul (bvmul a b) (bvadd b b)) (bvmul (bvneg (_ bv2 2)) (bvneg b))))	sat	a=0 b=0	15	ok	ok
+seeded-0193	a:4 b:1	(bvult (bvneg (bvmul (bvsub b b) (bvadd b b))) (bvsub (bvmul (bvsub b (_ bv0 1)) (bvadd b (_ bv0 1))) (bvneg (bvmul (_ bv0 1) b))))	sat	a=0 b=1	16	ok	ok
+seeded-0194	a:4	(= (bvadd (bvmul (bvneg a) (bvmul (_ bv3 4) a)) (bvmul (bvadd a a) (bvmul a (_ bv4 4)))) (bvadd (bvneg (bvmul a a)) (bvmul (bvsub a a) (bvneg (_ bv7 4)))))	sat	a=0	4	ok	ok
+seeded-0195	a:3 b:2	(bvuaddo (bvneg (bvmul b b)) (bvsub (bvneg b) (bvadd b (_ bv2 2))))	unsat		0	ok	ok
+seeded-0196	a:1 b:2	(bvsle (bvsub (bvneg b) (bvneg (_ bv3 2))) (bvadd (bvsub (_ bv2 2) b) (bvsub b (_ bv2 2))))	sat	a=0 b=0	6	ok	ok
+seeded-0197	a:4	(bvult (bvsub a a) (bvmul a (_ bv1 4)))	sat	a=1	15	ok	ok
+seeded-0198	a:2	(and (ite (bvuge (_ bv2 2) (_ bv0 2)) (bvuaddo a a) (bvsmulo a a)) (bvsge (bvmul a (_ bv2 2)) (bvmul a a)))	sat	a=2	1	ok	ok
+seeded-0199	a:3 b:1	(and (bvsge (bvmul (bvneg (_ bv0 1)) (bvsub (_ bv1 1) (_ bv1 1))) (bvadd (bvsub (_ bv1 1) b) (bvneg (_ bv1 1)))) (ite (bvuaddo (bvadd b b) (bvadd b b)) (and (bvsaddo a (_ bv3 3)) (bvule (_ bv0 1) b)) (bvssubo (bvsub (_ bv1 1) b) (bvadd b b))))	unsat		0	ok	ok
+seeded-0200	a:1 b:1	(bvult (bvneg (bvneg a)) (bvadd (bvadd a (_ bv0 1)) (bvsub a (_ bv1 1))))	sat	a=0 b=0	2	ok	ok
+seeded-0201	a:1 b:3 c:4	(distinct (bvsub (bvadd (bvneg b) (bvadd b b)) (bvadd (bvmul (_ bv0 3) b) (bvadd b b))) (bvsub (bvsub (bvsub b b) (bvsub b (_ bv4 3))) (bvadd (bvneg b) (bvadd (_ bv4 3) b))))	unsat		0	ok	ok
+seeded-0202	a:2	(bvule (bvneg (bvmul (bvadd a a) (bvadd (_ bv3 2) (_ bv0 2)))) (bvsub (bvmul (bvmul a a) (bvmul a a)) (bvadd (bvadd a a) (bvneg a))))	sat	a=0	3	ok	ok
+seeded-0203	a:1	(bvumulo (bvmul a (_ bv1 1)) (bvadd (_ bv1 1) a))	unsat		0	ok	ok
+seeded-0204	a:1 b:2 c:3	(bvsmulo (bvmul (bvadd (_ bv1 2) b) (bvmul b (_ bv2 2))) (bvsub (bvmul b b) (bvneg b)))	unsat		0	ok	ok
+seeded-0205	a:4 b:4	(bvnego (bvmul (bvneg (_ bv11 4)) (bvneg (_ bv12 4))))	unsat		0	ok	ok
+seeded-0206	a:3	(bvumulo (bvsub (_ bv1 3) a) (bvneg a))	sat	a=2	4	ok	ok
+seeded-0207	a:1 b:2 c:4	(bvuge (bvmul (bvadd (bvadd (_ bv0 1) a) (bvneg (_ bv0 1))) (bvadd (bvneg (_ bv1 1)) (bvsub (_ bv1 1) a))) (bvsub (bvneg (bvmul a (_ bv0 1))) (bvsub (bvadd a a) (bvsub a a))))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0208	a:1 b:1 c:2	(bvuaddo (bvneg (bvmul (bvsub b b) (bvmul (_ bv0 1) b))) (bvadd (bvmul (bvadd b (_ bv1 1)) (bvmul b a)) (bvsub (bvadd b a) (bvsub b (_ bv0 1)))))	unsat		0	ok	ok
+seeded-0209	a:1 b:2	(bvsdivo (bvsub (_ bv1 1) a) (bvadd a (_ bv0 1)))	unsat		0	ok	ok
+seeded-0210	a:3 b:4	(bvsle (bvneg (bvneg (_ bv5 3))) (bvsub (bvneg (_ bv1 3)) (bvmul a (_ bv1 3))))	sat	a=0 b=0	112	ok	ok
+seeded-0211	a:4	(or (bvnego (bvsub a a)) (= (bvsmulo a a) (bvsgt (_ bv5 4) (_ bv0 4))))	sat	a=3	11	ok	ok
+seeded-0212	a:4	(bvsge (bvmul (bvneg a) (bvmul a a)) (bvneg (bvmul a a)))	sat	a=0	7	ok	ok
+seeded-0213	a:2 b:1 c:3	(and (bvnego (bvsub a (_ bv2 2))) (bvuge (bvadd b (_ bv1 1)) (bvadd b b)))	sat	a=0 b=0 c=0	16	ok	ok
+seeded-0214	a:4	(and (bvult (bvadd a (_ bv15 4)) (bvmul (_ bv0 4) a)) (xor (bvuaddo (_ bv7 4) a) (bvsgt (_ bv5 4) a)))	unsat		0	ok	ok
+seeded-0215	a:3 b:4 c:1	(bvuaddo (bvneg (bvsub (_ bv4 3) a)) (bvmul (bvneg a) (bvneg (_ bv0 3))))	unsat		0	ok	ok
+seeded-0216	a:2	(or (bvssubo (_ bv3 2) (_ bv2 2)) (bvult a (_ bv2 2)))	sat	a=0	2	ok	ok
+seeded-0217	a:3	(=> (bvsle a (_ bv2 3)) (bvsle (_ bv4 3) (_ bv6 3)))	sat	a=0	8	ok	ok
+seeded-0218	a:2 b:1 c:1	(xor (bvsle b c) (bvule c b))	unsat		0	ok	ok
+seeded-0219	a:1	(bvnego (bvmul (bvadd (_ bv0 1) a) (bvadd a (_ bv1 1))))	unsat		0	ok	ok
+seeded-0220	a:2 b:2	(bvsaddo (bvmul (bvadd (bvadd b b) (bvadd b b)) (bvsub (bvadd (_ bv1 2) (_ bv3 2)) (bvmul a a))) (bvmul (bvsub (bvadd a (_ bv1 2)) (bvsub (_ bv1 2) (_ bv3 2))) (bvneg (bvmul (_ bv1 2) b))))	unsat		0	ok	ok
+seeded-0221	a:1 b:3 c:1	(bvnego (bvmul (_ bv0 1) a))	unsat		0	ok	ok
+seeded-0222	a:4	(bvsgt (bvadd (bvadd (bvsub a a) (bvmul (_ bv13 4) (_ bv13 4))) (bvadd (bvmul a a) (bvneg a))) (bvsub (bvadd (bvsub (_ bv1 4) a) (bvsub (_ bv14 4) (_ bv8 4))) (bvmul (bvmul a a) (bvneg a))))	sat	a=4	6	ok	ok
+seeded-0223	a:2 b:3	(bvssubo (bvsub (bvmul a a) (bvsub a (_ bv3 2))) (bvmul (bvadd a a) (bvmul a a)))	sat	a=3 b=0	8	ok	ok
+seeded-0224	a:3 b:1 c:1	(bvsaddo (bvadd (bvsub (_ bv1 1) b) (bvneg c)) (bvadd (bvmul (_ bv0 1) (_ bv1 1)) (bvneg b)))	sat	a=0 b=1 c=1	8	ok	ok
+seeded-0225	a:3	(=> (bvuaddo (bvneg (bvmul a a)) (bvmul (bvmul a a) (bvmul a a))) (bvssubo (bvadd (bvmul (_ bv4 3) (_ bv5 3)) (bvneg a)) (bvadd (bvmul (_ bv3 3) a) (bvmul (_ bv1 3) (_ bv3 3)))))	sat	a=0	6	ok	ok
+seeded-0226	a:1 b:1	(distinct (bvsub b a) (bvmul (_ bv0 1) a) (bvsub a a))	unsat		0	ok	ok
+seeded-0227	a:1	(bvusubo (bvsub a (_ bv1 1)) (bvneg a))	sat	a=1	1	ok	ok
+seeded-0228	a:1	(bvsge (bvmul (bvsub (bvmul (_ bv0 1) a) (bvsub a a)) (bvadd (bvsub a (_ bv1 1)) (bvmul a (_ bv1 1)))) (bvadd (bvsub (bvneg a) (bvneg a)) (bvneg (bvneg (_ bv1 1)))))	sat	a=0	2	ok	ok
+seeded-0229	a:2 b:4	(=> (bvsdivo (bvadd a (_ bv1 2)) (bvadd a (_ bv3 2))) (distinct (bvneg (_ bv8 4)) (bvsub b b) (bvmul b b)))	sat	a=0 b=0	64	ok	ok
+seeded-0230	a:3 b:1 c:3	(bvuaddo (bvadd (bvsub b b) (bvadd b b)) (bvadd (bvsub b (_ bv1 1)) (bvneg (_ bv0 1))))	unsat		0	ok	ok
+seeded-0231	a:3 b:1	(and (bvnego (bvadd a (_ bv6 3))) (bvsge (bvneg a) (bvmul (_ bv0 3) a)))	sat	a=6 b=0	2	ok	ok
+seeded-0232	a:2 b:1 c:1	(bvsdivo (bvsub (_ bv0 1) b) (bvadd c (_ bv1 1)))	sat	a=0 b=1 c=0	4	ok	ok
+seeded-0233	a:2 b:3	(bvult (bvadd (bvneg a) (bvmul a a)) (bvsub (bvsub a (_ bv3 2)) (bvsub a a)))	sat	a=0 b=0	24	ok	ok
+seeded-0234	a:3 b:1	(bvsge (bvsub b b) (bvadd b (_ bv0 1)))	sat	a=0 b=0	16	ok	ok
+seeded-0235	a:2 b:2	(= (bvule (_ bv2 2) b) (bvuge a b))	sat	a=0 b=1	4	ok	ok
+seeded-0236	a:2 b:1	(or (bvule (_ bv0 1) b) (bvugt (_ bv1 2) a))	sat	a=0 b=0	8	ok	ok
+seeded-0237	a:2	(or (bvuge (bvadd (bvadd a (_ bv3 2)) (bvneg (_ bv2 2))) (bvmul (bvmul (_ bv0 2) (_ bv2 2)) (bvsub a a))) (bvsaddo (bvmul (bvmul (_ bv1 2) a) (bvneg a)) (bvneg (bvadd a (_ bv2 2)))))	sat	a=0	4	ok	ok
+seeded-0238	a:1 b:1 c:3	(bvssubo (bvneg (bvmul (bvadd (_ bv5 3) (_ bv0 3)) (bvsub c (_ bv4 3)))) (bvmul (bvadd (bvsub c (_ bv4 3)) (bvneg (_ bv4 3))) (bvsub (bvadd c c) (bvmul c c))))	sat	a=0 b=0 c=5	4	ok	ok
+seeded-0239	a:3 b:3 c:2	(bvuge (bvadd c c) (bvneg c))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0240	a:3 b:2	(distinct (bvmul a a) (bvadd a (_ bv6 3)) (bvsub a a))	sat	a=1 b=0	12	ok	ok
+seeded-0241	a:1 b:2 c:4	(= (xor (bvumulo b b) (bvslt (_ bv12 4) c)) (bvnego (bvmul a a)))	sat	a=0 b=0 c=8	64	ok	ok
+seeded-0242	a:3	(bvsmulo (bvsub (bvneg a) (bvsub a (_ bv7 3))) (bvneg (bvsub (_ bv7 3) (_ bv6 3))))	unsat		0	ok	ok
+seeded-0243	a:1 b:1	(xor (bvsmulo (_ bv0 1) a) (bvult (_ bv1 1) (_ bv1 1)))	unsat		0	ok	ok
+seeded-0244	a:2 b:1	(bvnego (bvsub (bvneg (_ bv0 1)) (bvsub b (_ bv0 1))))	sat	a=0 b=1	4	ok	ok
+seeded-0245	a:2	(bvugt (bvneg (bvadd (_ bv0 2) (_ bv2 2))) (bvmul (bvadd a (_ bv0 2)) (bvmul a a)))	sat	a=0	3	ok	ok
+seeded-0246	a:3	(xor (bvuaddo a a) (bvuaddo a (_ bv5 3)))	sat	a=3	1	ok	ok
+seeded-0247	a:1 b:3 c:3	(not (bvuaddo (_ bv6 3) c))	sat	a=0 b=0 c=0	32	ok	ok
+seeded-0248	a:4 b:4 c:3	(xor (bvult (_ bv0 4) b) (bvsmulo (_ bv3 4) b))	sat	a=0 b=1 c=0	512	ok	ok
+seeded-0249	a:3 b:4 c:3	(bvule (bvadd (bvsub (bvneg c) (bvmul (_ bv3 3) a)) (bvsub (bvmul (_ bv3 3) a) (bvsub a (_ bv3 3)))) (bvneg (bvmul (bvneg (_ bv3 3)) (bvmul (_ bv7 3) (_ bv1 3)))))	sat	a=0 b=0 c=0	768	ok	ok
+seeded-0250	a:3 b:4	(distinct (bvneg (bvneg (bvadd a a))) (bvneg (bvneg (bvsub a a))) (bvadd (bvmul (bvneg (_ bv0 3)) (bvmul (_ bv4 3) (_ bv3 3))) (bvmul (bvadd (_ bv2 3) a) (bvneg a))))	sat	a=1 b=0	64	ok	ok
+seeded-0251	a:2 b:3	(ite (bvult b b) (bvule (_ bv0 2) a) (bvult b (_ bv5 3)))	sat	a=0 b=0	20	ok	ok
+seeded-0252	a:2 b:1	(ite (bvsge (bvsub (bvadd (_ bv1 1) (_ bv1 1)) (bvmul (_ bv0 1) b)) (bvmul (bvsub b b) (bvmul b b))) (bvule (bvadd (bvsub b b) (bvmul b (_ bv1 1))) (bvmul (bvneg b) (bvmul (_ bv0 1) (_ bv0 1)))) (bvsaddo (bvsub (bvsub b (_ bv1 1)) (bvmul b (_ bv1 1))) (bvneg (bvmul b (_ bv0 1)))))	sat	a=0 b=0	4	ok	ok
+seeded-0253	a:4	(= (distinct (bvadd a a) (bvneg a) (bvsub a a)) (xor (bvule a a) (bvsmulo (_ bv2 4) a)))	sat	a=1	8	ok	ok
+seeded-0254	a:4	(bvslt (bvsub (bvsub (_ bv4 4) a) (bvsub (_ bv10 4) (_ bv10 4))) (bvneg (bvsub (_ bv3 4) a)))	sat	a=4	8	ok	ok
+seeded-0255	a:3	(xor (bvslt (bvadd a a) (bvsub (_ bv1 3) a)) (bvsgt (bvsub a a) (bvsub a (_ bv0 3))))	sat	a=0	4	ok	ok
+seeded-0256	a:4	(bvule (bvadd (bvneg (_ bv15 4)) (bvmul a a)) (bvsub (bvsub a (_ bv12 4)) (bvsub a a)))	sat	a=0	11	ok	ok
+seeded-0257	a:3 b:1 c:1	(ite (xor (distinct (bvmul (_ bv2 3) (_ bv4 3)) (bvmul a a) (bvmul a a)) (bvnego (bvadd c c))) (bvsdivo (bvmul (bvneg b) (bvmul b (_ bv1 1))) (bvsub (bvneg b) (bvadd b b))) (bvssubo (bvmul (bvsub b (_ bv1 1)) (bvsub b b)) (bvsub (bvneg b) (bvneg (_ bv1 1)))))	sat	a=0 b=0 c=0	16	ok	ok
+seeded-0258	a:2	(bvsdivo (bvsub (bvneg (bvmul (_ bv0 2) a)) (bvsub (bvmul a (_ bv2 2)) (bvsub (_ bv0 2) a))) (bvsub (bvmul (bvadd a (_ bv1 2)) (bvneg a)) (bvsub (bvsub a (_ bv2 2)) (bvsub a a))))	unsat		0	ok	ok
+seeded-0259	a:3	(bvsaddo (bvadd (bvmul a a) (bvadd a (_ bv7 3))) (bvsub (bvmul a a) (bvmul (_ bv2 3) a)))	sat	a=3	1	ok	ok
+seeded-0260	a:4	(bvsgt (bvmul a a) (bvneg (_ bv14 4)))	sat	a=2	4	ok	ok
+seeded-0261	a:3 b:3 c:4	(bvsgt (bvneg a) (bvsub (_ bv5 3) (_ bv4 3)))	sat	a=5 b=0 c=0	256	ok	ok
+seeded-0262	a:2	(bvslt (bvneg a) (bvsub a a))	sat	a=1	2	ok	ok
+seeded-0263	a:1 b:3 c:1	(and (bvsle (_ bv2 3) b) (bvsaddo a a))	sat	a=1 b=2 c=0	4	ok	ok
+seeded-0264	a:1	(bvuge (bvadd a a) (bvadd a (_ bv1 1)))	sat	a=1	1	ok	ok
+seeded-0265	a:1	(bvsmulo (bvneg (bvneg (_ bv1 1))) (bvadd (bvneg a) (bvneg (_ bv0 1))))	sat	a=1	1	ok	ok
+seeded-0266	a:3	(bvumulo (bvadd a (_ bv2 3)) (bvneg (_ bv5 3)))	sat	a=1	5	ok	ok
+seeded-0267	a:3 b:1	(xor (bvsgt a (_ bv3 3)) (bvsgt (_ bv3 3) a))	sat	a=0 b=0	14	ok	ok
+seeded-0268	a:1 b:3 c:1	(bvsle (bvmul (bvsub (bvsub c c) (bvadd (_ bv0 1) a)) (bvsub (bvmul (_ bv0 1) c) (bvmul (_ bv0 1) a))) (bvneg (bvadd (bvadd (_ bv1 1) a) (bvsub c a))))	sat	a=0 b=0 c=1	16	ok	ok
+seeded-0269	a:2	(or (not (bvule (_ bv3 2) a)) (bvslt (bvmul (_ bv0 2) a) (bvneg a)))	sat	a=0	4	ok	ok
+seeded-0270	a:1 b:2	(bvsaddo (bvadd (bvadd b (_ bv2 2)) (bvadd b b)) (bvadd (bvneg b) (bvsub (_ bv3 2) b)))	sat	a=0 b=0	4	ok	ok
+seeded-0271	a:2 b:1 c:2	(bvslt (bvsub (bvmul (_ bv1 1) b) (bvsub b b)) (bvneg (bvsub b (_ bv1 1))))	sat	a=0 b=1 c=0	16	ok	ok
+seeded-0272	a:3	(bvnego (bvmul (bvsub (_ bv1 3) a) (bvneg a)))	sat	a=4	2	ok	ok
+seeded-0273	a:4 b:2 c:3	(not (bvnego (bvneg (_ bv14 4))))	sat	a=0 b=0 c=0	512	ok	ok
+seeded-0274	a:2	(bvslt (bvsub (bvneg a) (bvneg (_ bv3 2))) (bvadd (bvadd a a) (bvadd a a)))	sat	a=0	2	ok	ok
+seeded-0275	a:4 b:3 c:3	(bvslt (bvsub a (_ bv14 4)) (bvmul a (_ bv13 4)))	sat	a=3 b=0 c=0	512	ok	ok
+seeded-0276	a:2 b:2 c:3	(bvsle (bvneg (bvadd (bvmul (_ bv0 2) b) (bvmul a (_ bv1 2)))) (bvadd (bvmul (bvsub a b) (bvadd b (_ bv0 2))) (bvsub (bvneg a) (bvmul (_ bv2 2) (_ bv1 2)))))	sat	a=0 b=1 c=0	96	ok	ok
+seeded-0277	a:2 b:4	(ite (and (bvsmulo (bvmul b b) (bvsub b b)) (bvuaddo (bvmul (_ bv0 2) (_ bv1 2)) (bvneg (_ bv1 2)))) (bvslt (bvadd (bvneg b) (bvneg (_ bv3 4))) (bvadd (bvneg b) (bvneg b))) (or (bvugt (bvsub a (_ bv2 2)) (bvadd (_ bv1 2) a)) (= (bvadd (_ bv1 2) a) (bvneg a))))	sat	a=0 b=0	48	ok	ok
+seeded-0278	a:2 b:1	(bvule (bvsub (_ bv3 2) a) (bvsub a (_ bv3 2)))	sat	a=1 b=0	6	ok	ok
+seeded-0279	a:4 b:4 c:2	(bvsgt (bvadd (bvneg c) (bvneg (_ bv2 2))) (bvsub (bvsub c (_ bv1 2)) (bvadd c c)))	sat	a=0 b=0 c=1	256	ok	ok
+seeded-0280	a:4 b:1	(bvuaddo (bvsub (_ bv14 4) (_ bv5 4)) (bvmul a (_ bv4 4)))	sat	a=2 b=0	16	ok	ok
+seeded-0281	a:2 b:1	(bvsle (bvadd (_ bv0 1) b) (bvneg (_ bv0 1)))	sat	a=0 b=0	8	ok	ok
+seeded-0282	a:4 b:4	(xor (bvsdivo (_ bv12 4) b) (bvusubo b (_ bv9 4)))	sat	a=0 b=0	144	ok	ok
+seeded-0283	a:1	(bvusubo (bvadd (bvsub a (_ bv1 1)) (bvadd a a)) (bvmul (bvneg (_ bv1 1)) (bvmul (_ bv1 1) (_ bv1 1))))	sat	a=1	1	ok	ok
+seeded-0284	a:1	(bvsdivo (bvneg (_ bv1 1)) (bvneg a))	sat	a=1	1	ok	ok
+seeded-0285	a:2	(bvule (bvsub (bvsub a a) (bvsub (_ bv3 2) a)) (bvsub (bvadd a a) (bvadd a a)))	sat	a=3	1	ok	ok
+seeded-0286	a:1 b:3	(bvslt (bvneg (_ bv6 3)) (bvsub b (_ bv3 3)))	sat	a=0 b=6	2	ok	ok
+seeded-0287	a:2 b:2	(and (bvult (bvsub b b) (bvmul (_ bv0 2) a)) (distinct (bvsub a b) (bvsub (_ bv3 2) (_ bv0 2)) (bvneg (_ bv1 2))))	unsat		0	ok	ok
+seeded-0288	a:3 b:2	(bvult (bvmul (_ bv1 2) b) (bvsub b b))	unsat		0	ok	ok
+seeded-0289	a:1 b:1 c:4	(bvumulo (bvmul (bvadd (bvadd b (_ bv0 1)) (bvadd (_ bv1 1) (_ bv0 1))) (bvsub (bvneg b) (bvadd (_ bv0 1) a))) (bvsub (bvadd (bvadd a (_ bv0 1)) (bvsub a (_ bv1 1))) (bvsub (bvmul (_ bv0 1) (_ bv1 1)) (bvneg (_ bv1 1)))))	unsat		0	ok	ok
+seeded-0290	a:4 b:2 c:4	(bvsle (bvadd (bvsub (bvadd (_ bv12 4) (_ bv9 4)) (bvsub a a)) (bvadd (bvneg a) (bvneg a))) (bvsub (bvsub (bvadd c c) (bvmul (_ bv9 4) (_ bv9 4))) (bvneg (bvneg (_ bv1 4)))))	sat	a=0 b=0 c=4	448	ok	ok
+seeded-0291	a:1 b:3 c:1	(ite (ite (bvsle (bvneg (_ bv0 1)) (bvsub c c)) (ite (bvslt (_ bv2 3) b) (bvsle (_ bv0 1) (_ bv1 1)) (bvule c c)) (bvsmulo (bvneg c) (bvmul c (_ bv1 1)))) (bvslt (bvmul (bvsub a c) (bvadd a a)) (bvneg (bvsub a c))) (bvslt (bvneg (bvadd (_ bv0 1) (_ bv1 1))) (bvadd (bvmul a a) (bvneg c))))	sat	a=0 b=3 c=0	2	ok	ok
+seeded-0292	a:1	(=> (bvslt (bvmul (bvadd (_ bv1 1) a) (bvneg a)) (bvmul (bvsub a a) (bvneg a))) (distinct (bvsub (bvneg (_ bv0 1)) (bvneg a)) (bvsub (bvmul a a) (bvmul a a))))	sat	a=0	2	ok	ok
+seeded-0293	a:4 b:4 c:2	(bvumulo (bvmul (_ bv2 2) c) (bvsub c (_ bv3 2)))	sat	a=0 b=0 c=1	256	ok	ok
+seeded-0294	a:2	(distinct (bvmul (_ bv2 2) (_ bv3 2)) (bvneg a) (bvneg a))	unsat		0	ok	ok
+seeded-0295	a:2 b:2	(bvuaddo (bvsub (bvsub (bvneg b) (bvmul b b)) (bvadd (bvadd a b) (bvsub a a))) (bvmul (bvsub (bvmul b a) (bvneg (_ bv0 2))) (bvadd (bvadd (_ bv3 2) b) (bvsub b a))))	sat	a=2 b=1	4	ok	ok
+seeded-0296	a:2	(= (bvmul (bvsub a (_ bv0 2)) (bvmul (_ bv0 2) a)) (bvsub (bvmul a a) (bvneg (_ bv1 2))))	unsat		0	ok	ok
+seeded-0297	a:4	(not (bvsmulo (bvneg a) (bvsub a a)))	sat	a=0	16	ok	ok
+seeded-0298	a:3 b:4 c:2	(bvslt (bvneg (bvadd (bvadd c (_ bv0 2)) (bvadd c c))) (bvadd (bvadd (bvneg (_ bv0 2)) (bvneg (_ bv3 2))) (bvmul (bvadd c (_ bv1 2)) (bvsub (_ bv0 2) c))))	sat	a=0 b=0 c=0	384	ok	ok
+seeded-0299	a:1 b:3	(bvusubo (bvadd (bvadd (_ bv2 3) b) (bvmul b b)) (bvadd (bvneg b) (bvadd (_ bv2 3) b)))	sat	a=0 b=2	4	ok	ok
+seeded-0300	a:3 b:2 c:3	(bvuaddo (bvadd (bvmul (bvadd (_ bv3 2) (_ bv1 2)) (bvneg (_ bv2 2))) (bvneg (bvsub (_ bv3 2) b))) (bvsub (bvadd (bvadd (_ bv2 2) b) (bvneg (_ bv3 2))) (bvsub (bvadd b b) (bvadd (_ bv3 2) (_ bv1 2)))))	sat	a=0 b=0 c=0	192	ok	ok
+seeded-0301	a:4	(bvsle (bvadd a a) (bvmul (_ bv10 4) (_ bv6 4)))	sat	a=4	6	ok	ok
+seeded-0302	a:3 b:3	(or (bvuaddo (bvsub b (_ bv6 3)) (bvadd a b)) (bvslt (bvmul a a) (bvsub b a)))	sat	a=0 b=1	44	ok	ok
+seeded-0303	a:4 b:1 c:4	(or (bvsaddo (bvsub a c) (bvadd (_ bv4 4) c)) (=> (bvult (_ bv1 1) b) (bvsge (_ bv0 1) b)))	sat	a=0 b=0 c=0	512	ok	ok
+seeded-0304	a:2 b:2 c:3	(not (= (bvadd (bvadd c c) (bvmul (_ bv6 3) c)) (bvadd (bvadd (_ bv2 3) c) (bvsub c (_ bv3 3)))))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0305	a:2 b:2 c:3	(bvsgt (bvmul b b) (bvneg (_ bv2 2)))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0306	a:2 b:4	(bvsle (bvadd (_ bv3 2) (_ bv2 2)) (bvmul a (_ bv1 2)))	sat	a=1 b=0	16	ok	ok
+seeded-0307	a:4 b:4 c:2	(ite (bvuge (bvmul (bvadd (_ bv0 4) a) (bvadd a (_ bv3 4))) (bvneg (bvadd b (_ bv6 4)))) (or (bvssubo (bvneg (_ bv12 4)) (bvsub (_ bv10 4) (_ bv7 4))) (xor (bvsmulo (_ bv3 2) c) (bvule c c))) (bvsge (bvadd (bvmul (_ bv9 4) a) (bvneg a)) (bvsub (bvmul b b) (bvadd a a))))	sat	a=0 b=0 c=0	536	ok	ok
+seeded-0308	a:3	(bvusubo (bvneg a) (bvadd (_ bv1 3) a))	sat	a=0	4	ok	ok
+seeded-0309	a:4	(bvuaddo (bvneg (_ bv7 4)) (bvadd (_ bv3 4) (_ bv1 4)))	unsat		0	ok	ok
+seeded-0310	a:4	(or (bvnego (bvadd a a)) (bvsge (bvsub (_ bv5 4) (_ bv15 4)) (bvsub a (_ bv3 4))))	sat	a=0	15	ok	ok
+seeded-0311	a:4 b:3 c:2	(or (bvssubo (bvneg (_ bv3 2)) (bvadd c c)) (xor (bvumulo (_ bv0 2) c) (bvsgt c c)))	sat	a=0 b=0 c=1	256	ok	ok
+seeded-0312	a:4 b:1 c:2	(=> (bvsdivo (bvmul c c) (bvmul c (_ bv2 2))) (or (bvsaddo a (_ bv8 4)) (bvugt (_ bv0 1) b)))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0313	a:4 b:3 c:4	(= (bvsdivo (bvsub (bvadd b (_ bv2 3)) (bvsub (_ bv3 3) (_ bv5 3))) (bvmul (bvmul b (_ bv5 3)) (bvsub (_ bv5 3) b))) (distinct (bvadd (bvsub (_ bv11 4) c) (bvmul (_ bv1 4) (_ bv5 4))) (bvneg (bvneg c))))	sat	a=0 b=0 c=0	256	ok	ok
+seeded-0314	a:3 b:1 c:2	(= (bvadd b b) (bvneg b))	sat	a=0 b=0 c=0	32	ok	ok
+seeded-0315	a:4	(bvusubo (bvneg (bvadd a (_ bv9 4))) (bvsub (bvmul a a) (bvneg a)))	sat	a=2	8	ok	ok
+seeded-0316	a:4	(bvuaddo (bvmul (bvmul (_ bv10 4) (_ bv14 4)) (bvneg (_ bv2 4))) (bvmul (bvadd (_ bv11 4) (_ bv4 4)) (bvmul a a)))	sat	a=1	8	ok	ok
+seeded-0317	a:3 b:3 c:2	(bvuge (bvsub (_ bv3 3) (_ bv0 3)) (bvsub (_ bv5 3) b))	sat	a=0 b=2 c=0	128	ok	ok
+seeded-0318	a:1 b:4 c:3	(or (bvumulo (bvneg (bvadd (_ bv1 1) (_ bv1 1))) (bvneg (bvsub a a))) (bvule (bvadd (bvadd c (_ bv0 3)) (bvmul c c)) (bvneg (bvadd c c))))	sat	a=0 b=0 c=0	160	ok	ok
+seeded-0319	a:4 b:4	(bvule (bvneg (bvmul b b)) (bvadd (bvadd b (_ bv2 4)) (bvmul (_ bv1 4) (_ bv0 4))))	sat	a=0 b=0	128	ok	ok
+seeded-0320	a:2 b:1 c:3	(not (bvumulo (bvadd (_ bv3 3) (_ bv3 3)) (bvadd c c)))	sat	a=0 b=0 c=0	16	ok	ok
+seeded-0321	a:4 b:2	(bvslt (bvsub (bvmul (bvmul b b) (bvmul b b)) (bvneg (bvneg b))) (bvadd (bvneg (bvmul b b)) (bvneg (bvmul b b))))	sat	a=0 b=2	16	ok	ok
+seeded-0322	a:3 b:1 c:4	(bvugt (bvmul c c) (bvmul c (_ bv7 4)))	sat	a=0 b=0 c=3	48	ok	ok
+seeded-0323	a:2	(distinct (bvsub (bvneg a) (bvsub (_ bv2 2) a)) (bvadd (bvmul a a) (bvmul a a)) (bvmul (bvadd a a) (bvmul a a)))	unsat		0	ok	ok
+seeded-0324	a:3 b:1 c:3	(bvsaddo (bvmul a c) (bvmul c (_ bv5 3)))	sat	a=1 b=0 c=2	32	ok	ok
+seeded-0325	a:1 b:1 c:2	(bvsge (bvmul (_ bv3 2) c) (bvadd c (_ bv3 2)))	sat	a=0 b=0 c=0	8	ok	ok
+seeded-0326	a:2 b:1 c:4	(bvsle (bvsub (bvsub (bvsub c c) (bvneg c)) (bvneg (bvsub c (_ bv2 4)))) (bvsub (bvadd (bvsub (_ bv11 4) c) (bvsub (_ bv2 4) c)) (bvadd (bvsub c c) (bvadd c (_ bv4 4)))))	sat	a=0 b=0 c=1	72	ok	ok
+seeded-0327	a:3	(= (bvmul (_ bv5 3) (_ bv3 3)) (bvmul a (_ bv7 3)) (bvadd a a))	unsat		0	ok	ok
+seeded-0328	a:1	(bvsdivo (bvsub (bvmul (bvadd (_ bv1 1) (_ bv0 1)) (bvneg a)) (bvsub (bvadd a a) (bvadd (_ bv0 1) (_ bv1 1)))) (bvneg (bvadd (bvmul a a) (bvneg a))))	unsat		0	ok	ok
+seeded-0329	a:1	(bvsge (bvsub (bvneg (bvsub (_ bv0 1) (_ bv0 1))) (bvneg (bvadd (_ bv0 1) a))) (bvmul (bvadd (bvneg (_ bv1 1)) (bvmul a a)) (bvsub (bvsub (_ bv1 1) a) (bvmul a (_ bv0 1)))))	sat	a=0	1	ok	ok
+seeded-0330	a:4 b:3	(bvumulo (bvsub (bvmul (bvmul (_ bv3 4) a) (bvneg a)) (bvadd (bvneg (_ bv10 4)) (bvneg (_ bv4 4)))) (bvmul (bvadd (bvmul a a) (bvsub (_ bv6 4) a)) (bvneg (bvsub (_ bv6 4) (_ bv2 4)))))	sat	a=0 b=0	64	ok	ok
+seeded-0331	a:4 b:3 c:1	(or (not (bvumulo (_ bv2 4) a)) (bvusubo (bvmul c c) (bvadd c c)))	sat	a=0 b=0 c=0	128	ok	ok
+seeded-0332	a:4	(bvusubo (bvneg (bvsub (bvsub (_ bv1 4) a) (bvmul a a))) (bvmul (bvneg (bvmul a a)) (bvneg (bvsub (_ bv3 4) a))))	sat	a=1	7	ok	ok
+seeded-0333	a:2 b:2	(bvsle (bvneg (bvadd (bvadd (_ bv3 2) (_ bv0 2)) (bvmul (_ bv0 2) (_ bv2 2)))) (bvadd (bvsub (bvsub (_ bv3 2) a) (bvsub a b)) (bvmul (bvmul a b) (bvsub a (_ bv3 2)))))	sat	a=0 b=2	4	ok	ok
+seeded-0334	a:4 b:4 c:4	(or (bvslt b c) (bvslt c (_ bv10 4)))	sat	a=0 b=0 c=1	2416	ok	ok
+seeded-0335	a:1 b:1 c:2	(bvugt (bvmul c c) (bvmul (_ bv3 2) c))	unsat		0	ok	ok
+seeded-0336	a:3 b:2 c:3	(=> (=> (bvnego c) (bvsmulo (_ bv2 2) (_ bv1 2))) (bvumulo (bvmul b b) (bvneg (_ bv3 2))))	sat	a=0 b=0 c=4	32	ok	ok
+seeded-0337	a:3 b:2 c:3	(bvsle (bvsub (bvmul a (_ bv6 3)) (bvadd (_ bv5 3) c)) (bvneg (bvadd (_ bv0 3) (_ bv6 3))))	sat	a=0 b=0 c=1	224	ok	ok
+seeded-0338	a:1 b:3	(bvslt (bvsub (bvadd (bvmul b b) (bvmul b b)) (bvsub (bvneg (_ bv0 3)) (bvneg (_ bv3 3)))) (bvsub (bvadd (bvneg b) (bvneg b)) (bvsub (bvmul b (_ bv0 3)) (bvneg b))))	sat	a=0 b=0	10	ok	ok
+seeded-0339	a:1 b:2 c:3	(or (bvusubo a a) (bvuge (_ bv4 3) c))	sat	a=0 b=0 c=0	40	ok	ok
+seeded-0340	a:1 b:2	(bvumulo (bvneg (bvadd (bvadd a (_ bv1 1)) (bvsub a (_ bv1 1)))) (bvmul (bvneg (bvneg a)) (bvadd (bvmul a a) (bvsub (_ bv0 1) (_ bv1 1)))))	unsat		0	ok	ok
+seeded-0341	a:2	(and (bvsle (bvsub (bvadd a a) (bvmul a a)) (bvadd (bvsub (_ bv2 2) a) (bvmul a a))) (xor (bvule (bvneg a) (bvsub (_ bv3 2) (_ bv2 2))) (not (bvule a a))))	unsat		0	ok	ok
+seeded-0342	a:3 b:3 c:4	(= (bvnego a) (bvsaddo a a) (bvsle (_ bv2 3) b))	sat	a=0 b=0 c=0	416	ok	ok
+seeded-0343	a:4 b:2	(bvugt (bvmul (bvsub a a) (bvsub a a)) (bvmul (bvsub a (_ bv6 4)) (bvadd a (_ bv11 4))))	unsat		0	ok	ok
+seeded-0344	a:4 b:3	(bvumulo (bvmul (bvsub (bvsub b b) (bvneg b)) (bvsub (bvmul (_ bv5 3) b) (bvmul (_ bv1 3) b))) (bvadd (bvsub (bvadd b b) (bvneg (_ bv6 3))) (bvsub (bvmul (_ bv5 3) (_ bv2 3)) (bvsub b (_ bv4 3)))))	sat	a=0 b=1	48	ok	ok
+seeded-0345	a:1 b:3 c:3	(not (bvusubo (bvmul (_ bv6 3) c) (bvadd c b)))	sat	a=0 b=0 c=0	64	ok	ok
+seeded-0346	a:3	(bvsmulo (bvadd a a) (bvsub a a))	unsat		0	ok	ok
+seeded-0347	a:4 b:4 c:3	(not (bvumulo (_ bv11 4) b))	sat	a=0 b=0 c=0	256	ok	ok
+seeded-0348	a:1 b:1	(=> (or (bvugt b (_ bv0 1)) (bvsaddo b a)) (bvsle (bvneg b) (bvsub (_ bv0 1) b)))	sat	a=0 b=0	4	ok	ok
+seeded-0349	a:4	(bvule (bvsub (_ bv8 4) (_ bv4 4)) (bvsub a a))	unsat		0	ok	ok
+seeded-0350	a:3 b:4	(bvsge (bvsub (_ bv7 3) (_ bv0 3)) (bvneg a))	sat	a=1 b=0	64	ok	ok
+seeded-0351	a:4 b:2 c:2	(bvuaddo (bvmul (bvsub a a) (bvmul a a)) (bvmul (bvadd (_ bv10 4) (_ bv6 4)) (bvadd a a)))	unsat		0	ok	ok
+seeded-0352	a:3 b:4	(xor (or (bvult b b) (bvuaddo b b)) (ite (bvssubo a (_ bv5 3)) (bvugt (_ bv10 4) b) (bvnego a)))	sat	a=0 b=8	82	ok	ok
+seeded-0353	a:3 b:4 c:1	(= (distinct (bvadd (bvmul a (_ bv2 3)) (bvneg a)) (bvsub (bvsub a a) (bvsub a (_ bv3 3)))) (distinct (bvmul (bvadd c (_ bv1 1)) (bvmul c c)) (bvneg (bvneg c))) (bvugt (bvadd (bvsub (_ bv1 3) a) (bvmul a a)) (bvadd (bvsub a (_ bv5 3)) (bvneg (_ bv3 3)))))	sat	a=0 b=0 c=1	80	ok	ok
+seeded-0354	a:2	(= (bvuaddo (bvneg a) (bvmul a (_ bv0 2))) (= (bvsmulo a a) (bvugt (_ bv1 2) a) (bvsaddo a (_ bv2 2))) (bvsle (bvneg a) (bvadd (_ bv1 2) (_ bv0 2))))	unsat		0	ok	ok
+seeded-0355	a:2 b:4 c:2	(and (not (bvsgt (bvsub (_ bv1 4) b) (bvneg b))) (bvsmulo (bvneg (bvsub (_ bv3 2) (_ bv1 2))) (bvsub (bvneg c) (bvmul (_ bv1 2) c))))	sat	a=0 b=9 c=1	8	ok	ok
+seeded-0356	a:1 b:1 c:4	(bvsaddo (bvneg (bvmul b a)) (bvmul (bvmul a (_ bv0 1)) (bvadd b a)))	unsat		0	ok	ok
+seeded-0357	a:4	(= (bvult (_ bv2 4) a) (bvuaddo a a) (bvsaddo a a))	sat	a=0	7	ok	ok
+seeded-0358	a:4	(bvusubo (bvsub (bvneg a) (bvneg (_ bv0 4))) (bvmul (bvneg a) (bvneg (_ bv6 4))))	sat	a=5	7	ok	ok
+seeded-0359	a:2 b:4 c:1	(and (bvsdivo (bvsub (_ bv1 2) a) (bvneg a)) (bvnego (bvsub (_ bv13 4) (_ bv12 4))))	unsat		0	ok	ok
+seeded-0360	a:1	(bvsaddo (bvmul (bvneg a) (bvsub (_ bv1 1) a)) (bvmul (bvmul a a) (bvmul a a)))	unsat		0	ok	ok
+seeded-0361	a:1 b:1	(bvumulo (bvsub (bvadd b (_ bv1 1)) (bvsub a a)) (bvsub (bvsub (_ bv1 1) b) (bvneg a)))	unsat		0	ok	ok
+seeded-0362	a:1	(bvsmulo (bvadd a (_ bv1 1)) (bvsub a (_ bv0 1)))	unsat		0	ok	ok
+seeded-0363	a:2	(not (xor (bvusubo a a) (bvslt a a)))	sat	a=0	4	ok	ok
+seeded-0364	a:2 b:3 c:3	(bvsaddo (bvsub (bvmul b b) (bvsub c (_ bv5 3))) (bvmul (bvadd (_ bv3 3) b) (bvmul c b)))	sat	a=0 b=1 c=1	48	ok	ok
+seeded-0365	a:1 b:2	(bvsdivo (bvsub (_ bv0 2) b) (bvsub b (_ bv2 2)))	unsat		0	ok	ok
+seeded-0366	a:4	(bvule (bvsub (bvadd a (_ bv9 4)) (bvneg (_ bv10 4))) (bvneg (bvadd a a)))	sat	a=1	8	ok	ok
+seeded-0367	a:1	(bvule (bvadd (bvmul a (_ bv1 1)) (bvneg a)) (bvmul (bvadd a a) (bvsub a (_ bv0 1))))	sat	a=0	2	ok	ok
+seeded-0368	a:1 b:2 c:1	(bvslt (bvadd (bvadd a (_ bv1 1)) (bvneg a)) (bvadd (bvadd c (_ bv0 1)) (bvadd (_ bv0 1) (_ bv1 1))))	sat	a=0 b=0 c=1	8	ok	ok
+seeded-0369	a:1 b:2 c:2	(bvugt (bvadd (bvmul c (_ bv1 2)) (bvneg (_ bv3 2))) (bvsub (bvneg c) (bvadd b (_ bv2 2))))	sat	a=0 b=0 c=1	12	ok	ok
+seeded-0370	a:4 b:3	(bvsge (bvmul (_ bv3 4) a) (bvadd a (_ bv7 4)))	sat	a=1 b=0	64	ok	ok
+seeded-0371	a:4	(bvuaddo (bvmul (bvneg (_ bv6 4)) (bvadd a a)) (bvadd (bvneg a) (bvneg a)))	sat	a=1	6	ok	ok
+seeded-0372	a:1 b:3 c:1	(distinct (bvadd (bvsub (bvneg (_ bv1 1)) (bvsub c c)) (bvsub (bvsub (_ bv1 1) c) (bvmul c (_ bv1 1)))) (bvsub (bvneg (bvneg (_ bv0 1))) (bvneg (bvsub c (_ bv0 1)))) (bvmul (bvadd (bvneg (_ bv0 1)) (bvadd c a)) (bvneg (bvadd a a))))	unsat		0	ok	ok
+seeded-0373	a:2 b:2	(bvsge (bvmul (bvneg (_ bv1 2)) (bvsub (_ bv3 2) a)) (bvneg (bvmul a (_ bv1 2))))	sat	a=0 b=0	8	ok	ok
+seeded-0374	a:4 b:4	(= (bvsub (bvsub a a) (bvmul a b)) (bvneg (bvsub b (_ bv10 4))))	sat	a=0 b=10	16	ok	ok
+seeded-0375	a:3 b:2	(bvsmulo (bvmul (bvsub (bvneg (_ bv2 3)) (bvsub (_ bv7 3) (_ bv4 3))) (bvmul (bvneg (_ bv6 3)) (bvneg a))) (bvneg (bvsub (bvsub a (_ bv7 3)) (bvadd (_ bv1 3) a))))	unsat		0	ok	ok
+seeded-0376	a:3 b:2	(bvuge (bvneg a) (bvadd a (_ bv4 3)))	sat	a=1 b=0	20	ok	ok
+seeded-0377	a:4 b:3 c:3	(and (bvuge (bvsub (bvsub a (_ bv13 4)) (bvneg a)) (bvmul (bvmul a (_ bv4 4)) (bvmul a (_ bv10 4)))) (bvslt (bvneg (bvmul a (_ bv4 4))) (bvsub (bvmul a a) (bvsub a a))))	sat	a=2 b=0 c=0	256	ok	ok
+seeded-0378	a:2 b:2	(bvuge (bvmul (bvsub (bvadd a b) (bvmul (_ bv3 2) b)) (bvmul (bvmul a (_ bv0 2)) (bvadd b b))) (bvmul (bvsub (bvneg (_ bv3 2)) (bvneg a)) (bvadd (bvneg b) (bvsub (_ bv2 2) b))))	sat	a=0 b=1	12	ok	ok
+seeded-0379	a:3	(xor (bvssubo (bvmul a a) (bvmul (_ bv4 3) (_ bv0 3))) (bvuge (bvneg a) (bvneg (_ bv2 3))))	sat	a=1	2	ok	ok
+seeded-0380	a:2 b:4	(bvsaddo (bvsub (bvneg b) (bvsub (_ bv5 4) b)) (bvmul (bvneg (_ bv8 4)) (bvsub b (_ bv2 4))))	sat	a=0 b=1	32	ok	ok
+seeded-0381	a:1 b:4 c:1	(bvugt (bvsub (bvmul (bvsub b (_ bv13 4)) (bvmul (_ bv7 4) (_ bv8 4))) (bvneg (bvmul b (_ bv5 4)))) (bvneg (bvsub (bvadd b (_ bv3 4)) (bvneg b))))	sat	a=0 b=3 c=0	28	ok	ok
+seeded-0382	a:1	(bvnego (bvsub (bvneg (bvneg a)) (bvmul (bvmul a a) (bvadd a a))))	sat	a=1	1	ok	ok
+seeded-0383	a:3 b:2	(and (and (=> (bvnego a) (bvult a a)) (bvslt (bvmul a a) (bvmul a (_ bv0 3)))) (bvusubo (bvadd (bvmul b (_ bv1 2)) (bvneg b)) (bvsub (bvneg (_ bv3 2)) (bvadd b (_ bv2 2)))))	sat	a=2 b=0	6	ok	ok
+seeded-0384	a:4	(bvuaddo (bvmul (_ bv7 4) a) (bvsub a a))	unsat		0	ok	ok
+seeded-0385	a:3 b:2 c:4	(bvsmulo (bvneg (bvsub b (_ bv1 2))) (bvmul (bvneg (_ bv2 2)) (bvadd b b)))	unsat		0	ok	ok
+seeded-0386	a:1 b:1 c:3	(and (or (bvuge (_ bv0 1) a) (bvugt (_ bv1 3) c)) (= (bvneg (_ bv5 3)) (bvmul c c)))	unsat		0	ok	ok
+seeded-0387	a:4 b:3 c:1	(not (bvsmulo (bvmul c (_ bv1 1)) (bvsub c c)))	sat	a=0 b=0 c=0	256	ok	ok
+seeded-0388	a:2 b:2 c:1	(= (bvnego (bvsub (bvsub c (_ bv1 1)) (bvneg c))) (bvuaddo (bvadd (bvsub a b) (bvneg (_ bv2 2))) (bvneg (bvneg b))))	sat	a=0 b=3 c=0	12	ok	ok
+seeded-0389	a:2 b:1 c:1	(bvusubo (bvneg a) (bvadd (_ bv3 2) a))	sat	a=0 b=0 c=0	8	ok	ok
+seeded-0390	a:1 b:3 c:4	(ite (bvnego (bvadd (_ bv0 1) (_ bv1 1))) (bvusubo (bvneg (_ bv6 3)) (bvmul (_ bv5 3) (_ bv0 3))) (bvumulo (bvsub (_ bv12 4) (_ bv9 4)) (bvadd c c)))	unsat		0	ok	ok
+seeded-0391	a:2	(bvumulo (bvsub (bvneg (_ bv3 2)) (bvadd (_ bv1 2) a)) (bvmul (bvsub a (_ bv0 2)) (bvsub a a)))	unsat		0	ok	ok
+seeded-0392	a:1	(xor (bvsaddo (bvadd (bvmul a a) (bvadd (_ bv0 1) (_ bv0 1))) (bvsub (bvadd a (_ bv1 1)) (bvneg (_ bv0 1)))) (= (bvmul (bvadd (_ bv0 1) (_ bv1 1)) (bvsub a a)) (bvneg (bvadd a (_ bv0 1))) (bvmul (bvsub (_ bv1 1) (_ bv0 1)) (bvneg a))))	sat	a=0	1	ok	ok
+seeded-0393	a:4	(distinct (bvneg (bvadd a (_ bv14 4))) (bvsub (bvneg a) (bvmul (_ bv15 4) a)) (bvsub (bvmul (_ bv15 4) a) (bvneg a)))	unsat		0	ok	ok
+seeded-0394	a:2	(bvuaddo (bvmul (bvadd (bvsub a (_ bv3 2)) (bvadd (_ bv2 2) (_ bv1 2))) (bvsub (bvneg (_ bv3 2)) (bvmul (_ bv1 2) a))) (bvsub (bvmul (bvmul a (_ bv2 2)) (bvmul a a)) (bvadd (bvneg (_ bv2 2)) (bvsub a (_ bv3 2)))))	sat	a=2	1	ok	ok
+seeded-0395	a:4 b:3 c:2	(bvult (bvmul b b) (bvneg b))	sat	a=0 b=1 c=0	320	ok	ok
+seeded-0396	a:3	(distinct (bvsub (bvsub (bvsub a (_ bv2 3)) (bvadd (_ bv3 3) a)) (bvmul (bvneg (_ bv1 3)) (bvsub a a))) (bvadd (bvmul (bvsub a (_ bv4 3)) (bvadd a a)) (bvsub (bvsub a a) (bvmul (_ bv0 3) a))))	sat	a=0	8	ok	ok
+seeded-0397	a:4	(bvsdivo (bvsub a (_ bv8 4)) (bvneg (_ bv10 4)))	unsat		0	ok	ok
+seeded-0398	a:3 b:2	(bvsdivo (bvmul b (_ bv1 2)) (bvneg b))	unsat		0	ok	ok
+seeded-0399	a:2	(or (ite (bvult a a) (bvsmulo a (_ bv2 2)) (bvuge a a)) (bvsaddo (bvadd a a) (bvsub (_ bv3 2) a)))	sat	a=0	4	ok	ok
+seeded-0400	a:2 b:3 c:2	(bvuaddo (bvsub (bvadd a (_ bv1 2)) (bvmul a c)) (bvneg (bvmul c (_ bv3 2))))	sat	a=0 b=0 c=3	48	ok	ok
+seeded-0401	a:1 b:4	(=> (bvsle (_ bv0 1) (_ bv1 1)) (bvsgt b b))	sat	a=0 b=0	32	ok	ok
+seeded-0402	a:1 b:4	(not (bvule a a))	unsat		0	ok	ok
+seeded-0403	a:2	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0404	a:1 b:3	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0405	a:4	(bvult a a)	unsat		0	ok	ok
+seeded-0406	a:1 b:4	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0407	a:1	(bvult a a)	unsat		0	ok	ok
+seeded-0408	a:4 b:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0409	a:3 b:1	(bvult a a)	unsat		0	ok	ok
+seeded-0410	a:1	(not (bvule a a))	unsat		0	ok	ok
+seeded-0411	a:2	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0412	a:2 b:1	(not (bvule a a))	unsat		0	ok	ok
+seeded-0413	a:2 b:2	(bvult a a)	unsat		0	ok	ok
+seeded-0414	a:3 b:1	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0415	a:2 b:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0416	a:1	(not (bvule a a))	unsat		0	ok	ok
+seeded-0417	a:4 b:4	(not (bvule a a))	unsat		0	ok	ok
+seeded-0418	a:2 b:2 c:1	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0419	a:4 b:3 c:4	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0420	a:2 b:2	(bvslt a a)	unsat		0	ok	ok
+seeded-0421	a:4	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0422	a:1 b:2 c:4	(bvult a a)	unsat		0	ok	ok
+seeded-0423	a:2 b:1	(not (bvule a a))	unsat		0	ok	ok
+seeded-0424	a:1	(bvult a a)	unsat		0	ok	ok
+seeded-0425	a:2	(not (bvule a a))	unsat		0	ok	ok
+seeded-0426	a:2 b:1 c:2	(not (bvule a a))	unsat		0	ok	ok
+seeded-0427	a:3 b:1 c:2	(bvslt a a)	unsat		0	ok	ok
+seeded-0428	a:4 b:2 c:4	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0429	a:4 b:3 c:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0430	a:1 b:4 c:1	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0431	a:1 b:4 c:1	(bvult a a)	unsat		0	ok	ok
+seeded-0432	a:1 b:2	(bvslt a a)	unsat		0	ok	ok
+seeded-0433	a:3 b:4 c:3	(bvult a a)	unsat		0	ok	ok
+seeded-0434	a:4 b:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0435	a:4 b:1	(bvult a a)	unsat		0	ok	ok
+seeded-0436	a:2 b:4 c:2	(not (bvule a a))	unsat		0	ok	ok
+seeded-0437	a:1	(not (bvule a a))	unsat		0	ok	ok
+seeded-0438	a:4 b:3	(not (bvule a a))	unsat		0	ok	ok
+seeded-0439	a:3 b:2	(not (bvule a a))	unsat		0	ok	ok
+seeded-0440	a:2	(bvult a a)	unsat		0	ok	ok
+seeded-0441	a:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0442	a:2 b:3 c:1	(bvult a a)	unsat		0	ok	ok
+seeded-0443	a:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0444	a:1 b:4 c:3	(bvult a a)	unsat		0	ok	ok
+seeded-0445	a:4 b:3 c:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0446	a:2	(not (bvule a a))	unsat		0	ok	ok
+seeded-0447	a:3 b:4	(bvslt a a)	unsat		0	ok	ok
+seeded-0448	a:2	(not (bvule a a))	unsat		0	ok	ok
+seeded-0449	a:1 b:1	(bvslt a a)	unsat		0	ok	ok
+seeded-0450	a:3	(not (bvule a a))	unsat		0	ok	ok
+seeded-0451	a:2 b:3 c:3	(bvslt a a)	unsat		0	ok	ok
+seeded-0452	a:2 b:4	(not (bvule a a))	unsat		0	ok	ok
+seeded-0453	a:4 b:2 c:1	(not (bvule a a))	unsat		0	ok	ok
+seeded-0454	a:2	(not (bvuge a a))	unsat		0	ok	ok
+seeded-0455	a:3 b:2	(not (bvule a a))	unsat		0	ok	ok
+seeded-0456	a:4 b:4 c:3	(bvult a a)	unsat		0	ok	ok

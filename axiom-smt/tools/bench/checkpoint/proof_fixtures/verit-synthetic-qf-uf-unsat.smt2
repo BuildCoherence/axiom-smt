@@ -1,0 +1,7 @@
+(set-logic QF_UF)
+(declare-sort U 0)
+(declare-fun c () U)
+(declare-fun p (U) Bool)
+(assert (let ((?v_0 (p c))) (and ?v_0 (not ?v_0))))
+(check-sat)
+(exit)

@@ -1,0 +1,72 @@
+{
+  "schema": "axiom-reference-adjudication-v1",
+  "profile": "bool-heavy",
+  "seed": 7305,
+  "cases": [
+    {
+      "index": 299,
+      "expected": "unsat",
+      "reference_split": "pinned z3-BooledASS-base sat; cvc5 and Axiom SMT unsat",
+      "adjudication": "Equality is symmetric: the second assertion equates p11 with (= a3 (ite p10 a3 a2)). The two f13 applications in the first assertion therefore have identical arguments. Their asserted disequality is false. Assertion reordering preserves this contradiction."
+    },
+    {
+      "index": 573,
+      "expected": "unsat",
+      "reference_split": "pinned z3-BooledASS-base sat; cvc5 and Axiom SMT unsat",
+      "adjudication": "The assumption p5 makes (ite p5 a1 a2) equal a1. The Boolean argument (= a1 (ite p5 a1 a2)) is true. The first minimized assertion thus demands that (f11 true b3) differ from itself."
+    },
+    {
+      "profile": "bool-heavy",
+      "seed": 7504,
+      "index": 5417,
+      "expected": "unsat",
+      "reference_split": "pinned z3-BooledASS-base sat; cvc5 and Axiom SMT unsat",
+      "adjudication": "In the minimized query, f13(false)=b5 and f13(p12)!=b5 force p12=true. The last equality argument (= a1 (ite p12 a1 a3)) is then true, forcing f13(true)=b5 and contradicting f13(p12)!=b5. In the original, assumptions p9 and p10 make q=(ite p9 p11 p7)=p11. The asserted equalities make f13(p11)=b5. The asserted disequality then forces p12!=p11; the implication q => f13(p12)=b5 forces p11=false and p12=true. The final assertion gives f13(true)=f13(p8), so p8=true. The negated xor assertion, whose implication operand is true, forces a3!=a1. The remaining f13 equality thus identifies f13(false) with f13(true), contradicting their disequality."
+    },
+    {
+      "profile": "incremental",
+      "seed": 7509,
+      "index": 4702,
+      "expected": "unsat",
+      "reference_split": "pinned z3-BooledASS-base sat; cvc5 and Axiom SMT unsat",
+      "adjudication": "The assumption (not p3) makes (ite p3 a2 a1) equal a1, so (= a1 (ite p3 a2 a1)) is true. Both f6 applications have identical ordered arguments and cannot differ. The original uses the tautology (=> p4 p4) for its other Boolean argument, so its first check has the same contradiction. The later original checks use p3=true or no p3 assumption and are satisfiable; pinned cvc5 independently returns unsat, sat, sat, sat for the complete original.",
+      "original_expected": ["unsat", "sat", "sat", "sat"]
+    },
+    {
+      "profile": "mixed",
+      "seed": 7501,
+      "index": 4052,
+      "expected": "unsat",
+      "reference_split": "pinned z3-BooledASS-base sat; cvc5 and Axiom SMT unsat",
+      "adjudication": "Equality is symmetric: the asserted equality equates p6 with (= a1 (ite p7 a1 a3)). Both f11 applications therefore have identical Boolean arguments. Their asserted disequality is false. This contradiction occurs in the original and minimized queries, and survives assertion reordering in both base fixtures."
+    },
+    {
+      "profile": "small",
+      "seed": 7507,
+      "index": 2429,
+      "expected": "unsat",
+      "reference_split": "pinned z3-BooledASS-base sat; cvc5 and Axiom SMT unsat",
+      "adjudication": "In the minimized query, the asserted Boolean equality makes (= (ite p5 a2 a1) a2) false. Equality symmetry makes (= a2 (ite p5 a2 a1)) false too. Expanding m10 therefore gives identical f7(false,a1) applications in the asserted disequality. In the original, assumption (not p5) and the equality assertion make both Boolean arguments false; m10(a2,false) expands to f7(false,a2) on both sides. Assertion reordering in the base fixtures preserves these contradictions."
+    }
+  ],
+  "fixtures": {
+    "z3-split-7305-299-base.minimized.smt2": "e2c6d9d98b259168f767691ffed193ad42071f4c3e38447d63a8ba2a75666738",
+    "z3-split-7305-299-base.original.smt2": "80e9515abc49ba605ac33e89ebf44e85266caa1e89a954dd00e3aa8a324e1fbf",
+    "z3-split-7305-299-minimized.smt2": "286c4a031d0567d60167674525bc116bbcbddba5f4a35f4935808eac2b3301a6",
+    "z3-split-7305-299-original.smt2": "e4870fcdc93c5f890ae5d2924188f3cf634a735da6b698871dd19b39d4bd6ab0",
+    "z3-split-7305-573-minimized.smt2": "a71b1454e72ff54b818cea673213240b681c0bfe7fc5deb6c6d4578308d56b5e",
+    "z3-split-7305-573-original.smt2": "78421e631966d09f782b525b3b48dedbc289bc105c118e2056bc58bf369cf841",
+    "z3-split-7504-5417-original.smt2": "cd6d0cba0afe769b6cf994c64a2ed9eec51c2e7a539a62981f20bb5383dcdfd3",
+    "z3-split-7504-5417-minimized.smt2": "628ed197775f751e0be122fc7bf82c8765a4313040e8d3d339a05a0f42659798",
+    "z3-split-7509-4702-original.smt2": "74ad3857baaf79f1230c9696011b3939d4df1ef7f9711e1f9375eff21e8f7d2b",
+    "z3-split-7509-4702-minimized.smt2": "9f209b6aae514ce1e7ff7560fe19f658dcfdccee015540ae84ab64912d924a98",
+    "z3-split-7501-4052-original.smt2": "c6e7ef436879d4f8d072027e3bb01bd1d2b7a6c5b6b755b17eb235aeb2e0fddf",
+    "z3-split-7501-4052-minimized.smt2": "4c1caf620796dc92339ff0db96f5cd3557954550e5104e89d1b2d951f0e560f9",
+    "z3-split-7501-4052-base.original.smt2": "74c3324159c2569003883a861d8fd9aef5d6d5af5d7b97a70a04ec87b1e836e5",
+    "z3-split-7501-4052-base.minimized.smt2": "0b5995f23f7d83e50501f6b18da6ae07578d384f6f94fb1feb3a2e32005b7631",
+    "z3-split-7507-2429-original.smt2": "edfde0d07dbc8d62cb1705d20a5691cb1d4e7b05a3eacfd2eac93110294e3b49",
+    "z3-split-7507-2429-minimized.smt2": "c42efe10c65a9a11e9a9d48142e71ed09480d1b8bfcafbbe6c98b5dc790f86fc",
+    "z3-split-7507-2429-base.original.smt2": "56ff196f0aa683434a1eb81ad29338155a9191ad957fd8e48b9111e72e587894",
+    "z3-split-7507-2429-base.minimized.smt2": "13751dadbc849e478ca3526c0f0a6c0fc2348712c403d21505c99edf6a5d8b09"
+  }
+}

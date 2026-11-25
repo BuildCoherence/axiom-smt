@@ -1,0 +1,150 @@
+use super::*;
+
+pub(in super::super) const NARROW_WIDTH: u32 = 4;
+
+pub(in super::super) type Interval = (Option<Rational>, Option<Rational>);
+
+fn constants(
+    original: &Originals,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<Option<refinement::Value>>, String> {
+    meter
+        .take(original.nodes.len())
+        .map_err(|reason| format!("{reason:?}"))?;
+    Ok(refinement::values(
+        &original.nodes,
+        &[],
+        &vec![false; original.nodes.len()],
+        &HashMap::new(),
+        &[],
+        meter.bits,
+    ))
+}
+
+fn variable_intervals(
+    original: &Originals,
+    constants: &[Option<refinement::Value>],
+    meter: &mut Meter<'_>,
+) -> Result<Vec<Interval>, String> {
+    let clauses = search::clauses(&original.nodes, &original.roots, meter.control)
+        .ok_or_else(|| "integer factor bounds stopped".to_string())?;
+    meter
+        .take(original.symbols.len())
+        .map_err(|reason| format!("{reason:?}"))?;
+    let mut intervals = vec![(None, None); original.symbols.len()];
+    for id in clauses {
+        meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+        let node = &original.nodes[id];
+        let (node, negated) = if node.kind == K::Not && node.args.len() == 1 {
+            (&original.nodes[node.args[0] as usize], true)
+        } else {
+            (node, false)
+        };
+        let kind = match (node.kind, negated) {
+            (K::LessThan, true) => K::GreaterEqual,
+            (K::LessEqual, true) => K::GreaterThan,
+            (K::GreaterThan, true) => K::LessEqual,
+            (K::GreaterEqual, true) => K::LessThan,
+            (kind, false)
+                if matches!(
+                    kind,
+                    K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual | K::Equal
+                ) =>
+            {
+                kind
+            }
+            _ => continue,
+        };
+        let &[left, right] = node.args.as_ref() else {
+            continue;
+        };
+        for (variable, constant, reversed) in [(left, right, false), (right, left, true)] {
+            let K::Variable(symbol) = original.nodes[variable as usize].kind else {
+                continue;
+            };
+            let Some(refinement::Value::Number(value)) = constants[constant as usize].as_ref()
+            else {
+                continue;
+            };
+            if *value.denom() != 1 {
+                continue;
+            }
+            let kind = match (kind, reversed) {
+                (K::LessThan, true) => K::GreaterThan,
+                (K::LessEqual, true) => K::GreaterEqual,
+                (K::GreaterThan, true) => K::LessThan,
+                (K::GreaterEqual, true) => K::LessEqual,
+                _ => kind,
+            };
+            let lower = match kind {
+                K::GreaterThan => Some(value.clone() + 1),
+                K::GreaterEqual | K::Equal => Some(value.clone()),
+                _ => None,
+            };
+            let upper = match kind {
+                K::LessThan => Some(value.clone() - 1),
+                K::LessEqual | K::Equal => Some(value.clone()),
+                _ => None,
+            };
+            let (low, high) = &mut intervals[symbol as usize];
+            if let Some(value) = lower {
+                if low.as_ref().is_none_or(|previous| value > *previous) {
+                    *low = Some(value);
+                }
+            }
+            if let Some(value) = upper {
+                if high.as_ref().is_none_or(|previous| value < *previous) {
+                    *high = Some(value);
+                }
+            }
+        }
+    }
+    Ok(intervals)
+}
+
+pub(in super::super) fn intervals(
+    original: &Originals,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<Interval>, String> {
+    let constants = constants(original, meter)?;
+    variable_intervals(original, &constants, meter)
+}
+
+pub(super) fn narrow(original: &Originals, meter: &mut Meter<'_>) -> Result<Vec<bool>, String> {
+    let constants = constants(original, meter)?;
+    let intervals = variable_intervals(original, &constants, meter)?;
+    let symbols: Vec<_> = intervals
+        .into_iter()
+        .map(|(low, high)| {
+            low.zip(high)
+                .is_some_and(|(low, high)| low <= high && high - low <= NARROW_WIDTH)
+        })
+        .collect();
+    let mut narrow = Vec::with_capacity(original.nodes.len());
+    for node in &original.nodes {
+        meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+        let bounded = match node.kind {
+            K::Variable(symbol) => symbols[symbol as usize],
+            K::UnaryMinus if node.args.len() == 1 => narrow[node.args[0] as usize],
+            K::Add | K::Sub | K::Mul => {
+                meter
+                    .take(node.args.len())
+                    .map_err(|reason| format!("{reason:?}"))?;
+                let mut variables = 0;
+                let mut compatible = true;
+                for &arg in &node.args {
+                    if narrow[arg as usize] {
+                        variables += 1;
+                    } else {
+                        compatible &= matches!(constants[arg as usize].as_ref(),
+                            Some(refinement::Value::Number(value)) if node.kind != K::Mul || value == &1 || value == &-1);
+                    }
+                }
+                compatible && variables == 1
+            }
+            _ => false,
+        };
+        narrow.push(bounded);
+    }
+    Ok(narrow)
+}

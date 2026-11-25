@@ -1,0 +1,8 @@
+n34-single-u3-half.o0	(forall ((x U)) (p0 x))	false
+n34-single-u3-half.o1	(exists ((x U)) (p0 x))	true
+n34-single-u3-half.o2	(forall ((x U) (y U)) (p1 x y))	false
+n34-single-u3-half.o3	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	false
+n34-single-u3-half.o4	(forall ((b Bool)) (=> b (p0 u0)))	true
+n34-single-u3-half.o5	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n34-single-u3-half.o6	(exists ((y U)) (forall ((x U)) (p1 x y)))	false
+n34-single-u3-half.o7	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	false

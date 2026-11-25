@@ -1,0 +1,8 @@
+n38-single-u3-mixed.o0	(forall ((x U)) (=> (= x u0) (p0 x)))	false
+n38-single-u3-mixed.o1	(forall ((x U)) (p0 x))	false
+n38-single-u3-mixed.o2	(exists ((x U)) (p0 x))	true
+n38-single-u3-mixed.o3	(forall ((x U) (y U)) (p1 x y))	false
+n38-single-u3-mixed.o4	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	false
+n38-single-u3-mixed.o5	(forall ((b Bool)) (=> b (p0 u0)))	false
+n38-single-u3-mixed.o6	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n38-single-u3-mixed.o7	(exists ((y U)) (forall ((x U)) (p1 x y)))	false

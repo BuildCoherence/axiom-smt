@@ -1,0 +1,8 @@
+s053.o0	(and (exists ((x U)) (p0 x)) (forall ((x U)) (not (p0 x))))	false
+s053.o1	(or (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+s053.o2	(=> (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+s053.o3	(xor (exists ((x U)) (p0 x)) (forall ((x U)) (p0 x)))	false
+s053.o4	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+s053.o5	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	true
+s053.o6	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	true
+s053.o7	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	true

@@ -1,0 +1,8 @@
+n30-single-u2-cycle.o0	(exists ((x U)) (p0 x))	true
+n30-single-u2-cycle.o1	(forall ((x U) (y U)) (p1 x y))	false
+n30-single-u2-cycle.o2	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	false
+n30-single-u2-cycle.o3	(forall ((b Bool)) (=> b (p0 u0)))	true
+n30-single-u2-cycle.o4	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n30-single-u2-cycle.o5	(exists ((y U)) (forall ((x U)) (p1 x y)))	true
+n30-single-u2-cycle.o6	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	false
+n30-single-u2-cycle.o7	(exists ((x U)) (forall ((y U)) (exists ((z U)) (or (= x z) (not (= y z))))))	true

@@ -1,0 +1,8 @@
+n12-twosort-u1v2.o0	(ite (p0 u0) (forall ((x U)) (p0 x)) (exists ((x U)) (p0 x)))	true
+n12-twosort-u1v2.o1	(= (forall ((x U)) (p0 x)) (exists ((y U)) (p0 y)))	true
+n12-twosort-u1v2.o2	(= (forall ((x U)) (exists ((y U)) (p1 x y))) (exists ((y U)) (forall ((x U)) (p1 x y))))	true
+n12-twosort-u1v2.o3	(let ((b (forall ((x U)) (p0 x)))) (or b (p0 u0)))	true
+n12-twosort-u1v2.o4	(let ((x u0)) (forall ((x U)) (p0 x)))	true
+n12-twosort-u1v2.o5	(forall ((x U)) (let ((x u0)) (p0 x)))	true
+n12-twosort-u1v2.o6	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n12-twosort-u1v2.o7	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	true

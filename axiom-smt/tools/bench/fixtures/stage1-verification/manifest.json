@@ -1,0 +1,47 @@
+{
+  "schema": "axiom-stage1-verification-fixtures-v1",
+  "dolmen": {
+    "original": {
+      "path": "total-model.smt2",
+      "sha256": "9ea250998bdd2a53d33a49c18dc5d41ec25b1aceace0f21a9aeecc90fa930e2e"
+    },
+    "valid_model": {
+      "path": "total-model.rsmt2",
+      "sha256": "292894f5d648bbe37d701576aaf32ed662d7f0b3479dd66c04c46da68400e6bc"
+    },
+    "invalid_model": {
+      "path": "bad-total-model.rsmt2",
+      "sha256": "8a7e2207891c06c79c4098f8cfad3d885c67e55827e101e9c9f94eafddb0c712"
+    }
+  },
+  "trace_executor": {
+    "passing": {
+      "path": "incremental.trace",
+      "sha256": "3695793afe868d4b5dcbf714c01349279e162a41b3572d7dd2a924b2935ae997"
+    },
+    "wrong_status": {
+      "path": "incremental-bad-status.trace",
+      "sha256": "b5da571852c3d4f184b5769cf761351c319d3aacb774f5092a5be06902601999"
+    }
+  },
+  "injection": {
+    "bad_certificate": {
+      "path": "injection/qf-uf-unsat.smt2",
+      "sha256": "56eb7f45f144d8331fe5701a79cf60901fdc434b591f18211187d36c15c71523"
+    },
+    "bad_sat_model": {
+      "path": "injection/qf-uf-sat.smt2",
+      "sha256": "a80297dde58f77ea943da5436d93ad9e0494a578128d86b7c622dc8f8c8aa8e9"
+    },
+    "caught_panic": {
+      "path": "injection/check-panic.smt2",
+      "sha256": "4d7668f08e85e1cca5b71edd2cf213f1b0b034a579602a885d82ffa736972b94"
+    }
+  },
+  "stale_check_context": {
+    "trace": {
+      "path": "stale-check-context.smt2",
+      "sha256": "b051d9b60fcde59cf691ded0c77d1b55c0c4b11025b34f63983a18c051996779"
+    }
+  }
+}

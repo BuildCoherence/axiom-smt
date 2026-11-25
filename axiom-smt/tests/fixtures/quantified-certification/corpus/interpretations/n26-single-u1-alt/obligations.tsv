@@ -1,0 +1,8 @@
+n26-single-u1-alt.o0	(forall ((x U) (y U)) (p1 x y))	true
+n26-single-u1-alt.o1	(forall ((x U) (y U) (z U)) (or (p1 x y) (= y z)))	true
+n26-single-u1-alt.o2	(forall ((b Bool)) (=> b (p0 u0)))	false
+n26-single-u1-alt.o3	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n26-single-u1-alt.o4	(exists ((y U)) (forall ((x U)) (p1 x y)))	true
+n26-single-u1-alt.o5	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	true
+n26-single-u1-alt.o6	(exists ((x U)) (forall ((y U)) (exists ((z U)) (or (= x z) (not (= y z))))))	true
+n26-single-u1-alt.o7	(forall ((x U)) (forall ((x U)) (=> (= x (f0 x)) (p0 x))))	false

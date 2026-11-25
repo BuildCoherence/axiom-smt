@@ -1,0 +1,6 @@
+(declare-const p7 Bool)
+(declare-const p9 Bool)
+(declare-fun f10 (Bool Bool Bool) Bool)
+(define-fun m18 ((x0 Bool) (x1 Bool)) Bool (f10 false (= true x0) (f10 false false x0)))
+(assert (m18 (and p9 p7) true))
+(check-sat)

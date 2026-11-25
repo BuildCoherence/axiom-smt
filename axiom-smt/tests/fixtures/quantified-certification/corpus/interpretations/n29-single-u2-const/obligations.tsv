@@ -1,0 +1,8 @@
+n29-single-u2-const.o0	(let ((x u0)) (forall ((x U)) (p0 x)))	true
+n29-single-u2-const.o1	(forall ((x U)) (let ((x u0)) (p0 x)))	true
+n29-single-u2-const.o2	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n29-single-u2-const.o3	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	false
+n29-single-u2-const.o4	(exists ((x U)) (= (g0 x (f0 x)) u0))	true
+n29-single-u2-const.o5	(exists ((x U)) (= (f0 x) u0))	true
+n29-single-u2-const.o6	(forall ((x U)) (=> (= x u0) (p0 x)))	true
+n29-single-u2-const.o7	(forall ((x U)) (p0 x))	true

@@ -1,0 +1,7 @@
+(set-logic UFNIA)
+(declare-fun h (Bool) Int)
+(declare-const a Int)
+(assert (distinct (h true) (h false)))
+(assert (forall ((b Bool)) (or (= (h b) (h true)) (= (h b) (h false)))))
+(assert (exists ((i Int)) (and (not (= (h true) i)) (not (= (h false) i)))))
+(check-sat)

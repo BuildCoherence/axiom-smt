@@ -1,0 +1,345 @@
+track	logic	admitted	entered	fixtures_passed	fixtures_total	selected	executed	decided	wrong	models_valid	models_total	cores_valid	cores_total	unconfirmed	warning	reason	evidence
+SingleQuery	ABV	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/ABV/result.json
+SingleQuery	ABVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/ABVFP/result.json
+SingleQuery	ABVFPLRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/ABVFPLRA/result.json
+SingleQuery	ALIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/ALIA/result.json
+SingleQuery	ANIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/ANIA/result.json
+SingleQuery	AUFBV	yes	yes	2	2	10	10	7	0	0	0	0	0	1	non-incremental/AUFBV/20210301-Alive2-partial-undef/sqlite3/762_sqlite3.smt2: reference undetermined (1 responses)		cells/SingleQuery/AUFBV/result.json
+SingleQuery	AUFBVDTLIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFBVDTLIA/result.json
+SingleQuery	AUFBVDTNIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFBVDTNIA/result.json
+SingleQuery	AUFBVDTNIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFBVDTNIRA/result.json
+SingleQuery	AUFBVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/AUFBVFP/result.json
+SingleQuery	AUFBVFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/AUFBVFPDTNIRA/result.json
+SingleQuery	AUFDTLIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFDTLIA/result.json
+SingleQuery	AUFDTLIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFDTLIRA/result.json
+SingleQuery	AUFDTNIRA	yes	yes	2	2	10	10	1	0	0	0	0	0	0			cells/SingleQuery/AUFDTNIRA/result.json
+SingleQuery	AUFFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/AUFFPDTNIRA/result.json
+SingleQuery	AUFLIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFLIA/result.json
+SingleQuery	AUFLIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFLIRA/result.json
+SingleQuery	AUFNIA	yes	yes	2	2	3	3	0	0	0	0	0	0	0			cells/SingleQuery/AUFNIA/result.json
+SingleQuery	AUFNIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/AUFNIRA/result.json
+SingleQuery	BV	yes	yes	2	2	10	10	8	0	0	0	0	0	0			cells/SingleQuery/BV/result.json
+SingleQuery	BVFP	yes	yes	2	2	10	10	3	0	0	0	0	0	0			cells/SingleQuery/BVFP/result.json
+SingleQuery	BVFPLRA	yes	yes	2	2	10	10	2	0	0	0	0	0	0			cells/SingleQuery/BVFPLRA/result.json
+SingleQuery	FP	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/FP/result.json
+SingleQuery	FPLRA	yes	yes	2	2	10	10	4	0	0	0	0	0	0			cells/SingleQuery/FPLRA/result.json
+SingleQuery	LIA	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/LIA/result.json
+SingleQuery	LRA	yes	yes	2	2	10	10	1	0	0	0	0	0	0			cells/SingleQuery/LRA/result.json
+SingleQuery	NIA	yes	yes	2	2	10	10	4	0	0	0	0	0	0			cells/SingleQuery/NIA/result.json
+SingleQuery	NRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/NRA/result.json
+SingleQuery	QF_ABV	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_ABV/result.json
+SingleQuery	QF_ABVFP	yes	yes	2	2	10	10	4	0	0	0	0	0	0			cells/SingleQuery/QF_ABVFP/result.json
+SingleQuery	QF_ABVFPLRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/QF_ABVFPLRA/result.json
+SingleQuery	QF_ALIA	yes	yes	2	2	10	10	4	0	0	0	0	0	0			cells/SingleQuery/QF_ALIA/result.json
+SingleQuery	QF_ANIA	yes	yes	2	2	10	10	4	0	0	0	0	0	0			cells/SingleQuery/QF_ANIA/result.json
+SingleQuery	QF_AUFBV	yes	yes	2	2	10	10	9	0	0	0	0	0	0			cells/SingleQuery/QF_AUFBV/result.json
+SingleQuery	QF_AUFBVFP	yes	yes	2	2	1	1	0	0	0	0	0	0	0			cells/SingleQuery/QF_AUFBVFP/result.json
+SingleQuery	QF_AUFLIA	yes	yes	2	2	10	10	8	0	0	0	0	0	0			cells/SingleQuery/QF_AUFLIA/result.json
+SingleQuery	QF_AUFNIA	yes	yes	2	2	9	9	0	0	0	0	0	0	0			cells/SingleQuery/QF_AUFNIA/result.json
+SingleQuery	QF_AX	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_AX/result.json
+SingleQuery	QF_BV	yes	yes	2	2	10	10	8	0	0	0	0	0	0			cells/SingleQuery/QF_BV/result.json
+SingleQuery	QF_BVFP	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/QF_BVFP/result.json
+SingleQuery	QF_BVFPLRA	yes	yes	2	2	10	10	7	0	0	0	0	0	0			cells/SingleQuery/QF_BVFPLRA/result.json
+SingleQuery	QF_DT	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_DT/result.json
+SingleQuery	QF_FP	yes	yes	2	2	10	10	6	0	0	0	0	0	0			cells/SingleQuery/QF_FP/result.json
+SingleQuery	QF_FPLRA	yes	yes	2	2	10	10	9	0	0	0	0	0	0			cells/SingleQuery/QF_FPLRA/result.json
+SingleQuery	QF_IDL	yes	yes	2	2	10	10	7	0	0	0	0	0	0			cells/SingleQuery/QF_IDL/result.json
+SingleQuery	QF_LIA	yes	yes	2	2	10	10	6	0	0	0	0	0	0			cells/SingleQuery/QF_LIA/result.json
+SingleQuery	QF_LIRA	yes	yes	2	2	7	7	3	0	0	0	0	0	0			cells/SingleQuery/QF_LIRA/result.json
+SingleQuery	QF_LRA	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_LRA/result.json
+SingleQuery	QF_NIA	yes	yes	2	2	10	10	9	0	0	0	0	0	0			cells/SingleQuery/QF_NIA/result.json
+SingleQuery	QF_NIRA	yes	yes	2	2	2	2	0	0	0	0	0	0	0			cells/SingleQuery/QF_NIRA/result.json
+SingleQuery	QF_NRA	yes	yes	2	2	10	10	9	0	0	0	0	0	0			cells/SingleQuery/QF_NRA/result.json
+SingleQuery	QF_RDL	yes	yes	2	2	10	10	9	0	0	0	0	0	0			cells/SingleQuery/QF_RDL/result.json
+SingleQuery	QF_S	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/QF_S/result.json
+SingleQuery	QF_SLIA	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_SLIA/result.json
+SingleQuery	QF_SNIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/QF_SNIA/result.json
+SingleQuery	QF_UF	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_UF/result.json
+SingleQuery	QF_UFBV	yes	yes	2	2	10	10	4	0	0	0	0	0	0			cells/SingleQuery/QF_UFBV/result.json
+SingleQuery	QF_UFBVDT	yes	yes	2	2	10	10	1	0	0	0	0	0	0			cells/SingleQuery/QF_UFBVDT/result.json
+SingleQuery	QF_UFDT	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_UFDT/result.json
+SingleQuery	QF_UFDTLIA	yes	yes	2	2	10	10	1	0	0	0	0	0	0			cells/SingleQuery/QF_UFDTLIA/result.json
+SingleQuery	QF_UFDTLIRA	yes	yes	2	2	9	9	7	0	0	0	0	0	0			cells/SingleQuery/QF_UFDTLIRA/result.json
+SingleQuery	QF_UFDTNIA	yes	yes	2	2	10	10	1	0	0	0	0	0	0			cells/SingleQuery/QF_UFDTNIA/result.json
+SingleQuery	QF_UFFP	yes	yes	2	2	0	0	0	0	0	0	0	0	0			cells/SingleQuery/QF_UFFP/result.json
+SingleQuery	QF_UFFPDTNIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/QF_UFFPDTNIRA/result.json
+SingleQuery	QF_UFIDL	yes	yes	2	2	10	10	6	0	0	0	0	0	0			cells/SingleQuery/QF_UFIDL/result.json
+SingleQuery	QF_UFLIA	yes	yes	2	2	10	10	5	0	0	0	0	0	0			cells/SingleQuery/QF_UFLIA/result.json
+SingleQuery	QF_UFLRA	yes	yes	2	2	10	10	10	0	0	0	0	0	0			cells/SingleQuery/QF_UFLRA/result.json
+SingleQuery	QF_UFNIA	yes	yes	2	2	10	10	5	0	0	0	0	0	0			cells/SingleQuery/QF_UFNIA/result.json
+SingleQuery	QF_UFNRA	yes	yes	2	2	10	10	1	0	0	0	0	0	0			cells/SingleQuery/QF_UFNRA/result.json
+SingleQuery	UF	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UF/result.json
+SingleQuery	UFBV	yes	yes	2	2	10	10	3	0	0	0	0	0	3	non-incremental/UFBV/20210301-Alive2-partial-undef/oggenc/369_oggenc.smt2: reference undetermined (1 responses); non-incremental/UFBV/20210301-Alive2-partial-undef/sqlite3/783_sqlite3.smt2: reference undetermined (1 responses); non-incremental/UFBV/20210301-Alive2-partial-undef/sqlite3/808_sqlite3.smt2: reference undetermined (1 responses)		cells/SingleQuery/UFBV/result.json
+SingleQuery	UFBVDT	yes	yes	2	2	1	1	0	0	0	0	0	0	0			cells/SingleQuery/UFBVDT/result.json
+SingleQuery	UFBVDTLIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFBVDTLIA/result.json
+SingleQuery	UFBVDTNIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFBVDTNIA/result.json
+SingleQuery	UFBVDTNIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFBVDTNIRA/result.json
+SingleQuery	UFBVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/UFBVFP/result.json
+SingleQuery	UFBVFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/UFBVFPDTNIRA/result.json
+SingleQuery	UFBVLIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFBVLIA/result.json
+SingleQuery	UFDT	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFDT/result.json
+SingleQuery	UFDTLIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFDTLIA/result.json
+SingleQuery	UFDTLIRA	yes	yes	2	2	10	10	3	0	0	0	0	0	0			cells/SingleQuery/UFDTLIRA/result.json
+SingleQuery	UFDTNIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFDTNIA/result.json
+SingleQuery	UFDTNIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFDTNIRA/result.json
+SingleQuery	UFFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/SingleQuery/UFFPDTNIRA/result.json
+SingleQuery	UFIDL	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFIDL/result.json
+SingleQuery	UFLIA	yes	yes	2	2	10	10	3	0	0	0	0	0	0			cells/SingleQuery/UFLIA/result.json
+SingleQuery	UFLRA	yes	yes	2	2	7	7	2	0	0	0	0	0	0			cells/SingleQuery/UFLRA/result.json
+SingleQuery	UFNIA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFNIA/result.json
+SingleQuery	UFNIRA	yes	yes	2	2	10	10	0	0	0	0	0	0	0			cells/SingleQuery/UFNIRA/result.json
+Incremental	ABVFPLRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Incremental/ABVFPLRA/result.json
+Incremental	ALIA	yes	yes	0	0	10	10	11778	0	0	0	0	0	0			cells/Incremental/ALIA/result.json
+Incremental	ANIA	yes	yes	0	0	3	3	439	0	0	0	0	0	0			cells/Incremental/ANIA/result.json
+Incremental	AUFNIRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Incremental/AUFNIRA/result.json
+Incremental	BV	yes	yes	0	0	10	10	4028	0	0	0	0	0	0			cells/Incremental/BV/result.json
+Incremental	BVFP	yes	yes	0	0	1	1	80	0	0	0	0	0	0			cells/Incremental/BVFP/result.json
+Incremental	BVFPLRA	yes	yes	0	0	9	9	911	0	0	0	0	0	10	incremental/BVFPLRA/20170501-Heizmann-UltimateAutomizer/inv_square_true-unreach-call.c.smt2: reference undetermined (10 responses)		cells/Incremental/BVFPLRA/result.json
+Incremental	LIA	yes	yes	0	0	6	6	5913	0	0	0	0	0	0			cells/Incremental/LIA/result.json
+Incremental	LRA	yes	yes	0	0	5	5	4283	0	0	0	0	0	0			cells/Incremental/LRA/result.json
+Incremental	QF_ABV	yes	yes	0	0	10	10	15	0	0	0	0	0	0			cells/Incremental/QF_ABV/result.json
+Incremental	QF_ABVFP	yes	yes	0	0	10	10	25	0	0	0	0	0	0			cells/Incremental/QF_ABVFP/result.json
+Incremental	QF_ABVFPLRA	yes	yes	0	0	7	7	577	0	0	0	0	0	0			cells/Incremental/QF_ABVFPLRA/result.json
+Incremental	QF_ALIA	yes	yes	0	0	10	10	19362	0	0	0	0	0	0			cells/Incremental/QF_ALIA/result.json
+Incremental	QF_ANIA	yes	yes	0	0	5	5	693	0	0	0	0	0	0			cells/Incremental/QF_ANIA/result.json
+Incremental	QF_AUFBV	yes	yes	0	0	10	10	12	0	0	0	0	0	0			cells/Incremental/QF_AUFBV/result.json
+Incremental	QF_AUFBVLIA	yes	yes	0	0	10	10	11	0	0	0	0	0	0			cells/Incremental/QF_AUFBVLIA/result.json
+Incremental	QF_AUFBVNIA	yes	yes	0	0	10	10	9	0	0	0	0	0	0			cells/Incremental/QF_AUFBVNIA/result.json
+Incremental	QF_AUFLIA	yes	yes	0	0	10	10	233	0	0	0	0	0	0			cells/Incremental/QF_AUFLIA/result.json
+Incremental	QF_BV	yes	yes	0	0	10	10	14	0	0	0	0	0	0			cells/Incremental/QF_BV/result.json
+Incremental	QF_BVFP	yes	yes	0	0	10	10	8	0	0	0	0	0	0			cells/Incremental/QF_BVFP/result.json
+Incremental	QF_BVFPLRA	yes	yes	0	0	10	10	100	0	0	0	0	0	0			cells/Incremental/QF_BVFPLRA/result.json
+Incremental	QF_BVLRA	yes	yes	0	0	10	10	20	0	0	0	0	0	0			cells/Incremental/QF_BVLRA/result.json
+Incremental	QF_FP	yes	yes	0	0	10	10	18	0	0	0	0	0	0			cells/Incremental/QF_FP/result.json
+Incremental	QF_LIA	yes	yes	0	0	10	10	612	0	0	0	0	0	0			cells/Incremental/QF_LIA/result.json
+Incremental	QF_LRA	yes	yes	0	0	10	9	164	0	0	0	0	0	0	incremental/QF_LRA/hybrid_networks/fisher_ring_20_3.inter.ind_k100.smt2: preparation failed (exit -11)		cells/Incremental/QF_LRA/result.json
+Incremental	QF_NIA	yes	yes	0	0	10	10	101	0	0	0	0	0	50	incremental/QF_NIA/20250318-BohanLi/Stroeder_15__ChenFlurMukhopadhyay-SAS2012-Ex4.01_true-termination.c__p22124_terminationG_0.smt2: reference undetermined (10 responses); incremental/QF_NIA/20250318-BohanLi/From_T2__matmul.t2__p2658_terminationG_0.smt2: reference undetermined (10 responses); incremental/QF_NIA/20250318-BohanLi/Stroeder_15__4NestedWith3Variables_true-termination.c__p20247_terminationG_0.smt2: reference undetermined (10 responses); incremental/QF_NIA/20250318-BohanLi/From_T2__janne_complex.t2__p2127_terminationG_0.smt2: reference undetermined (10 responses); incremental/QF_NIA/20250318-BohanLi/Stroeder_15__ChenFlurMukhopadhyay-SAS2012-Ex3.06_false-termination.c__p21912_terminationG_0.smt2: reference undetermined (10 responses)		cells/Incremental/QF_NIA/result.json
+Incremental	QF_UF	yes	yes	0	0	10	10	29	0	0	0	0	0	0			cells/Incremental/QF_UF/result.json
+Incremental	QF_UFBV	yes	yes	0	0	10	10	20	0	0	0	0	0	0			cells/Incremental/QF_UFBV/result.json
+Incremental	QF_UFBVLIA	yes	yes	0	0	10	10	16	0	0	0	0	0	0			cells/Incremental/QF_UFBVLIA/result.json
+Incremental	QF_UFFP	yes	yes	0	0	1	1	0	0	0	0	0	0	0			cells/Incremental/QF_UFFP/result.json
+Incremental	QF_UFLIA	yes	yes	0	0	10	10	13	0	0	0	0	0	0			cells/Incremental/QF_UFLIA/result.json
+Incremental	QF_UFLRA	yes	yes	0	0	10	10	20	0	0	0	0	0	0			cells/Incremental/QF_UFLRA/result.json
+Incremental	QF_UFNIA	yes	yes	0	0	10	10	31	0	0	0	0	0	0			cells/Incremental/QF_UFNIA/result.json
+Incremental	QF_UFNRA	yes	yes	0	0	1	1	6	0	0	0	0	0	0			cells/Incremental/QF_UFNRA/result.json
+Incremental	UF	yes	yes	0	0	10	10	20	0	0	0	0	0	0			cells/Incremental/UF/result.json
+Incremental	UFDTNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Incremental/UFDTNIA/result.json
+Incremental	UFLRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Incremental/UFLRA/result.json
+Incremental	UFNIA	yes	yes	0	0	10	10	10	0	0	0	0	0	0			cells/Incremental/UFNIA/result.json
+Incremental	UFNRA	yes	yes	0	0	4	4	1	0	0	0	0	0	0			cells/Incremental/UFNRA/result.json
+ModelValidation	QF_ABV	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_ABV/result.json
+ModelValidation	QF_ABVFP	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_ABVFP/result.json
+ModelValidation	QF_ABVFPLRA	yes	yes	1	1	10	10	0	0	0	0	0	0	0			cells/ModelValidation/QF_ABVFPLRA/result.json
+ModelValidation	QF_ALIA	yes	yes	1	1	10	10	4	0	4	4	0	0	0			cells/ModelValidation/QF_ALIA/result.json
+ModelValidation	QF_ANIA	yes	yes	1	1	10	10	5	0	5	5	0	0	0			cells/ModelValidation/QF_ANIA/result.json
+ModelValidation	QF_AUFBV	yes	yes	1	1	10	10	9	0	9	9	0	0	0			cells/ModelValidation/QF_AUFBV/result.json
+ModelValidation	QF_AUFBVFP	yes	yes	1	1	1	1	0	0	0	0	0	0	0			cells/ModelValidation/QF_AUFBVFP/result.json
+ModelValidation	QF_AUFLIA	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_AUFLIA/result.json
+ModelValidation	QF_AUFNIA	yes	yes	1	1	5	5	0	0	0	0	0	0	0			cells/ModelValidation/QF_AUFNIA/result.json
+ModelValidation	QF_AX	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_AX/result.json
+ModelValidation	QF_BV	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_BV/result.json
+ModelValidation	QF_BVFP	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_BVFP/result.json
+ModelValidation	QF_BVFPLRA	yes	yes	1	1	10	10	7	0	7	7	0	0	0			cells/ModelValidation/QF_BVFPLRA/result.json
+ModelValidation	QF_DT	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_DT/result.json
+ModelValidation	QF_FP	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_FP/result.json
+ModelValidation	QF_FPLRA	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_FPLRA/result.json
+ModelValidation	QF_IDL	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_IDL/result.json
+ModelValidation	QF_LIA	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_LIA/result.json
+ModelValidation	QF_LIRA	yes	yes	1	1	1	1	0	0	0	0	0	0	0			cells/ModelValidation/QF_LIRA/result.json
+ModelValidation	QF_LRA	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_LRA/result.json
+ModelValidation	QF_NIA	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_NIA/result.json
+ModelValidation	QF_NIRA	yes	yes	1	1	0	0	0	0	0	0	0	0	0			cells/ModelValidation/QF_NIRA/result.json
+ModelValidation	QF_NRA	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_NRA/result.json
+ModelValidation	QF_RDL	yes	yes	1	1	10	10	7	0	7	7	0	0	0			cells/ModelValidation/QF_RDL/result.json
+ModelValidation	QF_UF	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_UF/result.json
+ModelValidation	QF_UFBV	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_UFBV/result.json
+ModelValidation	QF_UFBVDT	yes	yes	1	1	10	10	1	0	1	1	0	0	0			cells/ModelValidation/QF_UFBVDT/result.json
+ModelValidation	QF_UFDT	yes	yes	1	1	10	10	9	0	9	9	0	0	0			cells/ModelValidation/QF_UFDT/result.json
+ModelValidation	QF_UFDTLIA	yes	yes	1	1	10	10	1	0	1	1	0	0	0			cells/ModelValidation/QF_UFDTLIA/result.json
+ModelValidation	QF_UFDTLIRA	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_UFDTLIRA/result.json
+ModelValidation	QF_UFDTNIA	yes	yes	1	1	10	10	1	0	1	1	0	0	0			cells/ModelValidation/QF_UFDTNIA/result.json
+ModelValidation	QF_UFFP	yes	yes	1	1	0	0	0	0	0	0	0	0	0			cells/ModelValidation/QF_UFFP/result.json
+ModelValidation	QF_UFFPDTNIRA	yes	yes	1	1	10	10	0	0	0	0	0	0	0			cells/ModelValidation/QF_UFFPDTNIRA/result.json
+ModelValidation	QF_UFIDL	yes	yes	1	1	10	10	10	0	10	10	0	0	0			cells/ModelValidation/QF_UFIDL/result.json
+ModelValidation	QF_UFLIA	yes	yes	1	1	10	10	8	0	8	8	0	0	0			cells/ModelValidation/QF_UFLIA/result.json
+ModelValidation	QF_UFLRA	yes	yes	1	1	10	10	9	0	9	9	0	0	0			cells/ModelValidation/QF_UFLRA/result.json
+ModelValidation	QF_UFNIA	yes	yes	1	1	10	10	8	0	8	8	0	0	0			cells/ModelValidation/QF_UFNIA/result.json
+ModelValidation	QF_UFNRA	yes	yes	1	1	10	10	2	0	2	2	0	0	0			cells/ModelValidation/QF_UFNRA/result.json
+UnsatCore	ABV	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/ABV/result.json
+UnsatCore	ABVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/ABVFP/result.json
+UnsatCore	ABVFPLRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/ABVFPLRA/result.json
+UnsatCore	ALIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/ALIA/result.json
+UnsatCore	ANIA	yes	yes	0	0	6	6	0	0	0	0	0	0	0			cells/UnsatCore/ANIA/result.json
+UnsatCore	AUFBV	yes	yes	0	0	1	1	0	0	0	0	0	0	0			cells/UnsatCore/AUFBV/result.json
+UnsatCore	AUFBVDTLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/AUFBVDTLIA/result.json
+UnsatCore	AUFBVDTNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/AUFBVDTNIA/result.json
+UnsatCore	AUFBVDTNIRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/AUFBVDTNIRA/result.json
+UnsatCore	AUFBVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/AUFBVFP/result.json
+UnsatCore	AUFBVFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/AUFBVFPDTNIRA/result.json
+UnsatCore	AUFDTLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/AUFDTLIA/result.json
+UnsatCore	AUFDTLIRA	yes	yes	0	0	10	10	2	0	0	0	2	2	0			cells/UnsatCore/AUFDTLIRA/result.json
+UnsatCore	AUFDTNIRA	yes	yes	0	0	10	10	3	0	0	0	3	3	0			cells/UnsatCore/AUFDTNIRA/result.json
+UnsatCore	AUFFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/AUFFPDTNIRA/result.json
+UnsatCore	AUFLIA	yes	yes	0	0	10	10	7	0	0	0	7	7	0			cells/UnsatCore/AUFLIA/result.json
+UnsatCore	AUFLIRA	yes	yes	0	0	10	10	2	0	0	0	2	2	0			cells/UnsatCore/AUFLIRA/result.json
+UnsatCore	AUFNIA	yes	yes	0	0	3	3	0	0	0	0	0	0	0			cells/UnsatCore/AUFNIA/result.json
+UnsatCore	AUFNIRA	yes	yes	0	0	10	10	4	0	0	0	4	4	0			cells/UnsatCore/AUFNIRA/result.json
+UnsatCore	BV	yes	yes	0	0	10	10	3	0	0	0	3	3	0			cells/UnsatCore/BV/result.json
+UnsatCore	BVFP	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/BVFP/result.json
+UnsatCore	BVFPLRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/BVFPLRA/result.json
+UnsatCore	FP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/FP/result.json
+UnsatCore	FPLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/FPLRA/result.json
+UnsatCore	LIA	yes	yes	0	0	10	10	5	0	0	0	5	5	0			cells/UnsatCore/LIA/result.json
+UnsatCore	LRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/LRA/result.json
+UnsatCore	NIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/NIA/result.json
+UnsatCore	NRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/NRA/result.json
+UnsatCore	QF_ABV	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_ABV/result.json
+UnsatCore	QF_ABVFP	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_ABVFP/result.json
+UnsatCore	QF_ABVFPLRA	yes	yes	0	0	2	2	0	0	0	0	0	0	0			cells/UnsatCore/QF_ABVFPLRA/result.json
+UnsatCore	QF_ALIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_ALIA/result.json
+UnsatCore	QF_ANIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_ANIA/result.json
+UnsatCore	QF_AUFBV	yes	yes	0	0	10	10	7	0	0	0	7	7	0			cells/UnsatCore/QF_AUFBV/result.json
+UnsatCore	QF_AUFBVFP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/QF_AUFBVFP/result.json
+UnsatCore	QF_AUFLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_AUFLIA/result.json
+UnsatCore	QF_AUFNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_AUFNIA/result.json
+UnsatCore	QF_AX	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_AX/result.json
+UnsatCore	QF_BV	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_BV/result.json
+UnsatCore	QF_BVFP	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_BVFP/result.json
+UnsatCore	QF_BVFPLRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_BVFPLRA/result.json
+UnsatCore	QF_DT	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_DT/result.json
+UnsatCore	QF_FP	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_FP/result.json
+UnsatCore	QF_FPLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/QF_FPLRA/result.json
+UnsatCore	QF_IDL	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_IDL/result.json
+UnsatCore	QF_LIA	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_LIA/result.json
+UnsatCore	QF_LIRA	yes	yes	0	0	5	5	3	0	0	0	3	3	0			cells/UnsatCore/QF_LIRA/result.json
+UnsatCore	QF_LRA	yes	yes	0	0	10	10	7	0	0	0	7	7	0			cells/UnsatCore/QF_LRA/result.json
+UnsatCore	QF_NIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_NIA/result.json
+UnsatCore	QF_NIRA	yes	yes	0	0	2	2	0	0	0	0	0	0	0			cells/UnsatCore/QF_NIRA/result.json
+UnsatCore	QF_NRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_NRA/result.json
+UnsatCore	QF_RDL	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/QF_RDL/result.json
+UnsatCore	QF_S	yes	yes	0	0	10	6	6	0	0	0	6	6	0	non-incremental/QF_S/20250403-rna/rna-unsat/benchmark_0002.smt2: preparation failed (exit 1); non-incremental/QF_S/20250403-rna/rna-unsat/benchmark_0004.smt2: preparation failed (exit 1); non-incremental/QF_S/20250403-rna/rna-unsat/benchmark_0005.smt2: preparation failed (exit 1); non-incremental/QF_S/20250403-rna/rna-unsat/benchmark_0006.smt2: preparation failed (exit 1)		cells/UnsatCore/QF_S/result.json
+UnsatCore	QF_SLIA	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_SLIA/result.json
+UnsatCore	QF_SNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/QF_SNIA/result.json
+UnsatCore	QF_UF	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_UF/result.json
+UnsatCore	QF_UFBV	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_UFBV/result.json
+UnsatCore	QF_UFBVDT	yes	yes	0	0	5	5	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFBVDT/result.json
+UnsatCore	QF_UFDT	yes	yes	0	0	10	10	7	0	0	0	7	7	0			cells/UnsatCore/QF_UFDT/result.json
+UnsatCore	QF_UFDTLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFDTLIA/result.json
+UnsatCore	QF_UFDTLIRA	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/QF_UFDTLIRA/result.json
+UnsatCore	QF_UFDTNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFDTNIA/result.json
+UnsatCore	QF_UFFP	yes	yes	0	0	2	2	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFFP/result.json
+UnsatCore	QF_UFFPDTNIRA	yes	yes	0	0	4	4	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFFPDTNIRA/result.json
+UnsatCore	QF_UFIDL	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFIDL/result.json
+UnsatCore	QF_UFLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFLIA/result.json
+UnsatCore	QF_UFLRA	yes	yes	0	0	10	10	4	0	0	0	4	4	0			cells/UnsatCore/QF_UFLRA/result.json
+UnsatCore	QF_UFNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFNIA/result.json
+UnsatCore	QF_UFNRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/QF_UFNRA/result.json
+UnsatCore	UF	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/UF/result.json
+UnsatCore	UFBV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/UFBV/result.json
+UnsatCore	UFBVDT	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/UFBVDT/result.json
+UnsatCore	UFBVDTLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/UFBVDTLIA/result.json
+UnsatCore	UFBVDTNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/UFBVDTNIA/result.json
+UnsatCore	UFBVDTNIRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/UFBVDTNIRA/result.json
+UnsatCore	UFBVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/UFBVFP/result.json
+UnsatCore	UFBVFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/UFBVFPDTNIRA/result.json
+UnsatCore	UFBVLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/UnsatCore/UFBVLIA/result.json
+UnsatCore	UFDT	yes	yes	0	0	10	10	7	0	0	0	7	7	0			cells/UnsatCore/UFDT/result.json
+UnsatCore	UFDTLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/UFDTLIA/result.json
+UnsatCore	UFDTLIRA	yes	yes	0	0	10	10	6	0	0	0	6	6	0			cells/UnsatCore/UFDTLIRA/result.json
+UnsatCore	UFDTNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/UFDTNIA/result.json
+UnsatCore	UFDTNIRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/UFDTNIRA/result.json
+UnsatCore	UFFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/UnsatCore/UFFPDTNIRA/result.json
+UnsatCore	UFIDL	yes	yes	0	0	10	10	2	0	0	0	2	2	0			cells/UnsatCore/UFIDL/result.json
+UnsatCore	UFLIA	yes	yes	0	0	10	10	9	0	0	0	7	9	2	non-incremental/UFLIA/sledgehammer/TwoSquares/smtlib.598309.smt2: core unconfirmed by reference; non-incremental/UFLIA/sledgehammer/TwoSquares/smtlib.688149.smt2: core unconfirmed by reference		cells/UnsatCore/UFLIA/result.json
+UnsatCore	UFLRA	yes	yes	0	0	10	10	10	0	0	0	10	10	0			cells/UnsatCore/UFLRA/result.json
+UnsatCore	UFNIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/UnsatCore/UFNIA/result.json
+UnsatCore	UFNIRA	yes	yes	0	0	10	10	1	0	0	0	1	1	0			cells/UnsatCore/UFNIRA/result.json
+Parallel	ABV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/ABV/result.json
+Parallel	ABVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/ABVFP/result.json
+Parallel	ABVFPLRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/ABVFPLRA/result.json
+Parallel	ALIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/ALIA/result.json
+Parallel	ANIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/ANIA/result.json
+Parallel	AUFBV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFBV/result.json
+Parallel	AUFBVDTLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFBVDTLIA/result.json
+Parallel	AUFBVDTNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFBVDTNIA/result.json
+Parallel	AUFBVDTNIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFBVDTNIRA/result.json
+Parallel	AUFBVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/AUFBVFP/result.json
+Parallel	AUFBVFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/AUFBVFPDTNIRA/result.json
+Parallel	AUFDTLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFDTLIA/result.json
+Parallel	AUFDTLIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFDTLIRA/result.json
+Parallel	AUFDTNIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFDTNIRA/result.json
+Parallel	AUFFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/AUFFPDTNIRA/result.json
+Parallel	AUFLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFLIA/result.json
+Parallel	AUFLIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFLIRA/result.json
+Parallel	AUFNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFNIA/result.json
+Parallel	AUFNIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/AUFNIRA/result.json
+Parallel	BV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/BV/result.json
+Parallel	BVFP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/BVFP/result.json
+Parallel	BVFPLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/BVFPLRA/result.json
+Parallel	FP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/FP/result.json
+Parallel	FPLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/FPLRA/result.json
+Parallel	LIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/LIA/result.json
+Parallel	LRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/LRA/result.json
+Parallel	NIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/NIA/result.json
+Parallel	NRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/NRA/result.json
+Parallel	QF_ABV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_ABV/result.json
+Parallel	QF_ABVFP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_ABVFP/result.json
+Parallel	QF_ABVFPLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_ABVFPLRA/result.json
+Parallel	QF_ALIA	yes	yes	0	0	6	6	0	0	0	0	0	0	0			cells/Parallel/QF_ALIA/result.json
+Parallel	QF_ANIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_ANIA/result.json
+Parallel	QF_AUFBV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_AUFBV/result.json
+Parallel	QF_AUFBVFP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_AUFBVFP/result.json
+Parallel	QF_AUFLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_AUFLIA/result.json
+Parallel	QF_AUFNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_AUFNIA/result.json
+Parallel	QF_AX	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_AX/result.json
+Parallel	QF_BV	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_BV/result.json
+Parallel	QF_BVFP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_BVFP/result.json
+Parallel	QF_BVFPLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_BVFPLRA/result.json
+Parallel	QF_DT	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_DT/result.json
+Parallel	QF_FP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_FP/result.json
+Parallel	QF_FPLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_FPLRA/result.json
+Parallel	QF_IDL	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_IDL/result.json
+Parallel	QF_LIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_LIA/result.json
+Parallel	QF_LIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_LIRA/result.json
+Parallel	QF_LRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_LRA/result.json
+Parallel	QF_NIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_NIA/result.json
+Parallel	QF_NIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_NIRA/result.json
+Parallel	QF_NRA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_NRA/result.json
+Parallel	QF_RDL	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_RDL/result.json
+Parallel	QF_S	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_S/result.json
+Parallel	QF_SLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_SLIA/result.json
+Parallel	QF_SNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_SNIA/result.json
+Parallel	QF_UF	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UF/result.json
+Parallel	QF_UFBV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFBV/result.json
+Parallel	QF_UFBVDT	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFBVDT/result.json
+Parallel	QF_UFDT	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFDT/result.json
+Parallel	QF_UFDTLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFDTLIA/result.json
+Parallel	QF_UFDTLIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFDTLIRA/result.json
+Parallel	QF_UFDTNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFDTNIA/result.json
+Parallel	QF_UFFP	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFFP/result.json
+Parallel	QF_UFFPDTNIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFFPDTNIRA/result.json
+Parallel	QF_UFIDL	yes	yes	0	0	10	10	3	0	0	0	0	0	0			cells/Parallel/QF_UFIDL/result.json
+Parallel	QF_UFLIA	yes	yes	0	0	10	10	0	0	0	0	0	0	0			cells/Parallel/QF_UFLIA/result.json
+Parallel	QF_UFLRA	yes	yes	0	0	6	6	0	0	0	0	0	0	0			cells/Parallel/QF_UFLRA/result.json
+Parallel	QF_UFNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFNIA/result.json
+Parallel	QF_UFNRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/QF_UFNRA/result.json
+Parallel	UF	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UF/result.json
+Parallel	UFBV	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFBV/result.json
+Parallel	UFBVDT	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFBVDT/result.json
+Parallel	UFBVDTLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFBVDTLIA/result.json
+Parallel	UFBVDTNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFBVDTNIA/result.json
+Parallel	UFBVDTNIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFBVDTNIRA/result.json
+Parallel	UFBVFP	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/UFBVFP/result.json
+Parallel	UFBVFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/UFBVFPDTNIRA/result.json
+Parallel	UFBVLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFBVLIA/result.json
+Parallel	UFDT	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFDT/result.json
+Parallel	UFDTLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFDTLIA/result.json
+Parallel	UFDTLIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFDTLIRA/result.json
+Parallel	UFDTNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFDTNIA/result.json
+Parallel	UFDTNIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFDTNIRA/result.json
+Parallel	UFFPDTNIRA	no	no	0	0	0	0	0	0	0	0	0	0	0		unsupported logic	cells/Parallel/UFFPDTNIRA/result.json
+Parallel	UFIDL	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFIDL/result.json
+Parallel	UFLIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFLIA/result.json
+Parallel	UFLRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFLRA/result.json
+Parallel	UFNIA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFNIA/result.json
+Parallel	UFNIRA	yes	yes	0	0	0	0	0	0	0	0	0	0	0			cells/Parallel/UFNIRA/result.json

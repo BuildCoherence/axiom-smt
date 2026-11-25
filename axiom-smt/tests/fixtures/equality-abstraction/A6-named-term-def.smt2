@@ -1,0 +1,8 @@
+(set-logic UFNIA)
+(declare-fun f (Int) Int)
+(declare-const x Int)
+(declare-const y Int)
+(assert (or (! (> (f x) 0) :named p) (! (< (f y) 0) :named q)))
+(assert (not p))
+(assert q)
+(check-sat)

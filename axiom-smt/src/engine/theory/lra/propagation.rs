@@ -1,0 +1,384 @@
+use super::*;
+use crate::certify::real_arithmetic::RealArithmeticEvidence;
+use crate::check_control::{CheckControl, StopReason};
+#[cfg(test)]
+use crate::engine::lra::atoms::table::AtomTable;
+use crate::engine::lra::atoms::table::Bound;
+use crate::engine::lra::tableau::Side;
+use crate::engine::theory::causal;
+use crate::engine::theory::{TheoryWitnessEvidence, TheoryWitnessRecord};
+
+pub(super) const REASON_TAG: u32 = 1 << 30;
+const MAX_FORM_TERMS: usize = 64;
+const MAX_COEFFICIENT_BITS: u64 = 4096;
+const OPTIONAL_WORK: usize = 16_000_000;
+const MAX_REASONS: usize = 65_536;
+
+pub(in crate::engine::theory) fn is_propagation_key(key: ExplanationKey) -> bool {
+    key.0 & (REASON_TAG | (1 << 31)) == REASON_TAG
+}
+
+struct Reason {
+    key: ExplanationKey,
+    target: Lit,
+    antecedents: Vec<Lit>,
+    evidence: RealArithmeticEvidence,
+}
+
+pub(super) struct Proposal {
+    pub(super) target: Literal,
+    pub(super) premises: Vec<(u32, ExactRational)>,
+}
+
+pub(in crate::engine::theory) struct BoundPropagation {
+    indexed: usize,
+    by_variable: FxHashMap<u32, Vec<u32>>,
+    by_literal: FxHashMap<u32, Vec<u32>>,
+    cursor: usize,
+    remaining: usize,
+    issued: u32,
+    reasons: Vec<Reason>,
+    by_key: FxHashMap<ExplanationKey, usize>,
+    marks: Vec<usize>,
+}
+
+fn supported(bound: &Bound) -> bool {
+    bound.terms.len() <= MAX_FORM_TERMS
+        && bound.value.significant_bits() <= MAX_COEFFICIENT_BITS
+        && bound
+            .terms
+            .iter()
+            .all(|(_, coefficient)| coefficient.significant_bits() <= MAX_COEFFICIENT_BITS)
+}
+
+fn contradicts(left: &Bound, right: &Bound) -> bool {
+    if left.variable != right.variable || left.side == right.side {
+        return false;
+    }
+    let (upper, lower) = if left.side == Side::Upper {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    #[cfg(all(test, feature = "certify"))]
+    if test_fault::INCLUSIVE_ENDPOINT.with(std::cell::Cell::get) {
+        return upper.value <= lower.value;
+    }
+    upper.value < lower.value || (upper.value == lower.value && (upper.strict || lower.strict))
+}
+
+#[cfg(all(test, feature = "certify"))]
+pub(super) mod test_fault {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub(super) static INCLUSIVE_ENDPOINT: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(crate) struct InclusiveEndpoint(bool);
+
+    impl Drop for InclusiveEndpoint {
+        fn drop(&mut self) {
+            INCLUSIVE_ENDPOINT.with(|enabled| enabled.set(self.0));
+        }
+    }
+
+    pub(crate) fn inclusive_endpoint() -> InclusiveEndpoint {
+        InclusiveEndpoint(INCLUSIVE_ENDPOINT.with(|enabled| enabled.replace(true)))
+    }
+}
+
+impl BoundPropagation {
+    fn new() -> Self {
+        #[cfg(test)]
+        let remaining = super::join::policy_test::optional_work().min(OPTIONAL_WORK);
+        #[cfg(not(test))]
+        let remaining = OPTIONAL_WORK;
+        Self {
+            indexed: 0,
+            by_variable: FxHashMap::default(),
+            by_literal: FxHashMap::default(),
+            cursor: 0,
+            remaining,
+            issued: 0,
+            reasons: Vec::new(),
+            by_key: FxHashMap::default(),
+            marks: Vec::new(),
+        }
+    }
+
+    fn spend(&mut self, work: usize, control: &CheckControl) -> bool {
+        if work > self.remaining {
+            self.remaining = 0;
+            return false;
+        }
+        self.remaining -= work;
+        control.account_work(work);
+        true
+    }
+
+    fn proposals(
+        &mut self,
+        solver: &AtomSolver,
+        control: &CheckControl,
+    ) -> Result<Vec<Proposal>, StopReason> {
+        let table = solver.table();
+        while self.indexed < table.bound_count() {
+            control.poll()?;
+            let tag = u32::try_from(self.indexed).expect("bound capacity");
+            let bound = table.bound(tag).expect("indexed bound");
+            if !self.spend(bound.terms.len() + 1, control) {
+                return Ok(Vec::new());
+            }
+            self.indexed += 1;
+            if supported(bound) {
+                if let Some(variable) = bound.variable {
+                    self.by_variable.entry(variable).or_default().push(tag);
+                }
+                self.by_literal
+                    .entry(bound.literal.0)
+                    .or_default()
+                    .push(tag);
+            }
+        }
+        let mut proposals = Vec::new();
+        let mut targets = BTreeSet::new();
+        while self.cursor < solver.assertion_order().len() {
+            let literal = solver.assertion_order()[self.cursor];
+            self.cursor += 1;
+            let tags = self.by_literal.get(&literal.0).cloned().unwrap_or_default();
+            for tag in tags {
+                let premise = table.bound(tag).expect("premise bound");
+                let Some(variable) = premise.variable else {
+                    continue;
+                };
+                for index in 0..self.by_variable[&variable].len() {
+                    let other = self.by_variable[&variable][index];
+                    control.poll()?;
+                    if !self.spend(1, control) {
+                        return Ok(proposals);
+                    }
+                    let negated = table.bound(other).expect("target bound");
+                    let target = negated.literal.complement();
+                    if target != literal && contradicts(premise, negated) && targets.insert(target)
+                    {
+                        proposals.push(Proposal {
+                            target,
+                            premises: vec![(tag, rational(1)), (other, rational(1))],
+                        });
+                        if proposals.len() == MAX_REASONS - self.issued as usize {
+                            return Ok(proposals);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(proposals)
+    }
+
+    fn insert(
+        &mut self,
+        target: Lit,
+        antecedents: Vec<Lit>,
+        evidence: RealArithmeticEvidence,
+    ) -> ExplanationKey {
+        assert!(self.issued < u32::try_from(MAX_REASONS).unwrap());
+        let key = ExplanationKey(REASON_TAG | self.issued);
+        self.issued += 1;
+        self.by_key.insert(key, self.reasons.len());
+        self.reasons.push(Reason {
+            key,
+            target,
+            antecedents,
+            evidence,
+        });
+        key
+    }
+
+    pub(super) fn explain(&self, key: ExplanationKey, out: &mut Vec<Lit>) {
+        let reason = &self.reasons[*self
+            .by_key
+            .get(&key)
+            .expect("live bound propagation reason")];
+        out.extend_from_slice(&reason.antecedents);
+    }
+
+    pub(in crate::engine::theory) fn witness(
+        &self,
+        owner: PluginId,
+        binding: Rc<causal::Binding>,
+        clause: &[Lit],
+    ) -> Option<TheoryWitnessRecord> {
+        let reason = self.reasons.get(*self.by_key.get(&binding.reason)?)?;
+        let emitted: Vec<_> = std::iter::once(reason.target)
+            .chain(reason.antecedents.iter().map(|&lit| !lit))
+            .collect();
+        if !binding.matches(owner, reason.key, &emitted) {
+            return None;
+        }
+        let record = TheoryWitnessRecord {
+            owner,
+            explanation: Some(reason.key),
+            emitted_clause: emitted.clone(),
+            clause: emitted,
+            permutation: (0..reason.antecedents.len() + 1).collect(),
+            evidence: TheoryWitnessEvidence::ArithmeticPropagation {
+                evidence: Box::new(reason.evidence.clone()),
+                binding,
+                target: reason.target,
+            },
+        };
+        record.for_consumption(clause)
+    }
+
+    pub(super) fn push(&mut self) {
+        self.marks.push(self.reasons.len());
+    }
+
+    pub(super) fn pop(&mut self, count: usize, assertions: usize) {
+        if count == 0 {
+            return;
+        }
+        let keep = self.marks.len() - count;
+        for reason in self.reasons.drain(self.marks[keep]..) {
+            assert!(self.by_key.remove(&reason.key).is_some());
+        }
+        self.marks.truncate(keep);
+        self.cursor = self.cursor.min(assertions);
+    }
+}
+
+impl LraPlugin {
+    pub(super) fn enable_checked_bound_propagation(&mut self) {
+        assert!(self.checked.is_some());
+        assert!(self.input.integer_vars.is_empty() && !self.integer_mode);
+        assert!(!self.solver.uses_difference());
+        assert_eq!(self.solver.levels(), 0);
+        assert!(self.propagation.is_none());
+        self.propagation = Some(Box::new(BoundPropagation::new()));
+    }
+
+    pub(super) fn propagate_registered_bounds(
+        &mut self,
+        cx: &mut PluginCtx<'_, '_>,
+    ) -> Option<PluginCheck> {
+        let mut state = self.propagation.take()?;
+        assert!(self.checked.is_some() && !self.solver.uses_difference());
+        let result = self.propagate_registered_bounds_active(&mut state, cx);
+        self.propagation = Some(state);
+        result
+    }
+
+    fn propagate_registered_bounds_active(
+        &mut self,
+        state: &mut BoundPropagation,
+        cx: &mut PluginCtx<'_, '_>,
+    ) -> Option<PluginCheck> {
+        if state.issued as usize == MAX_REASONS || state.remaining == 0 {
+            return None;
+        }
+        let proposals = match state.proposals(&self.solver, cx.check_control()) {
+            Ok(proposals) => proposals,
+            Err(reason) => return Some(self.certificate_stop(reason)),
+        };
+        let mut progress = false;
+        for proposal in proposals {
+            if state.issued as usize == MAX_REASONS {
+                break;
+            }
+            let Some(&positive) = self.physical.get(&proposal.target.atom()) else {
+                continue;
+            };
+            let target = if proposal.target.positive() {
+                positive
+            } else {
+                !positive
+            };
+            if cx.value(target).is_true() {
+                continue;
+            }
+            let mut antecedents = Vec::new();
+            let mut cost = 1;
+            for (tag, _) in &proposal.premises {
+                let bound = self.solver.table().bound(*tag).expect("proposal bound");
+                cost += 1 + usize::try_from(bound.value.significant_bits() / 64).unwrap();
+                cost += bound
+                    .terms
+                    .iter()
+                    .map(|(_, coefficient)| {
+                        1 + usize::try_from(coefficient.significant_bits() / 64).unwrap()
+                    })
+                    .sum::<usize>();
+                if bound.literal != proposal.target.complement() {
+                    assert!(self.solver.asserted().contains(&bound.literal));
+                    let premise = self.physical(bound.literal);
+                    assert!(cx.value(premise).is_true());
+                    if !antecedents.contains(&premise) {
+                        antecedents.push(premise);
+                    }
+                }
+            }
+            assert!(!antecedents.contains(&target) && !antecedents.contains(&!target));
+            if !state.spend(cost, cx.check_control()) {
+                break;
+            }
+            let physical: Vec<_> = std::iter::once(target)
+                .chain(antecedents.iter().map(|&lit| !lit))
+                .collect();
+            let mut checked = self.checked.take().expect("checked bound propagation");
+            let evidence =
+                checked.propagation(self, proposal.target, &proposal.premises, &physical);
+            self.checked = Some(checked);
+            let evidence = match evidence {
+                Ok(evidence) => evidence,
+                Err(reason) => return Some(self.certificate_stop(reason)),
+            };
+            #[cfg(test)]
+            if crate::engine::recompute_switch::gate_farkas_recheck() {
+                recheck_proposal(self.solver.table(), &proposal);
+            }
+            let key = state.insert(target, antecedents, evidence);
+            cx.propagate(target, key);
+            progress = true;
+        }
+        progress.then_some(PluginCheck::Progress)
+    }
+}
+
+#[cfg(test)]
+fn recheck_proposal(table: &AtomTable, proposal: &Proposal) {
+    let mut fresh = AtomTable::new(table.problem_variables()).unwrap();
+    for atom in 0..table.atom_count() {
+        let literal = Literal(u32::try_from(atom).unwrap() * 2);
+        assert_eq!(
+            fresh
+                .intern_normalized(table.normalized(literal).unwrap())
+                .unwrap(),
+            literal
+        );
+    }
+    let mut solver = AtomSolver::new(fresh);
+    let mut literals = BTreeSet::new();
+    for (tag, _) in &proposal.premises {
+        literals.insert(table.bound(*tag).unwrap().literal);
+    }
+    for literal in literals {
+        solver.assert(literal).unwrap();
+    }
+    let Check::Conflict { explanation, .. } = solver
+        .check(
+            &CheckControl::new(&crate::query::CheckLimits::default()),
+            10_000,
+        )
+        .unwrap()
+    else {
+        panic!("propagation premises and negated target must be inconsistent");
+    };
+    assert!(crate::engine::lra::atoms::tests::accepts(
+        &solver,
+        &explanation
+    ));
+}
+
+#[cfg(test)]
+mod tests;

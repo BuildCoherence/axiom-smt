@@ -1,0 +1,4653 @@
+# format: bv-shape-vectors v1
+# widths: 1 2 3 4 31 32 33 63 64 65 257 1024
+# operators: concat bvnot bvand bvor bvxor bvnand bvnor bvxnor bvcomp extract repeat zext sext rotl rotr
+# rows: 4638
+# columns: operator width params operands expected cvc5 z3
+# tool_sha256: cd8add2cf73e327c00c58dc1a56a37af0a82786417b0e1c4afe14fede80af98d
+# cvc5_sha256: 4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8
+# cvc5_flags: -L smt2.6 --incremental --no-type-checking --no-interactive --use-portfolio
+# cvc5_version: cvc5 1.3.5.dev+smtcomp2026@6f2bc5606 [git 6f2bc5606 on branch smtcomp2026]
+# z3_sha256: 4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb
+# z3_flags: (none)
+# z3_version: Z3 version 4.17.0 - 64 bit
+# expansions: none; every operator is a standard QF_BV symbol
+# semantics: SMT-LIB two's complement; unsigned 0..2^w-1; bit 0 is the least significant bit; concat puts its second argument in the low part; extract i j returns bits j..i; rotations by n modulo the width; evaluator is evaluate() in tools/bench/bv_shape_vectors.py
+operator	width	params	operands	expected	cvc5	z3
+bvnot	1		0	1	ok	ok
+bvnot	1		1	0	ok	ok
+bvnot	2		0	3	ok	ok
+bvnot	2		1	2	ok	ok
+bvnot	2		2	1	ok	ok
+bvnot	2		3	0	ok	ok
+bvnot	3		0	7	ok	ok
+bvnot	3		1	6	ok	ok
+bvnot	3		2	5	ok	ok
+bvnot	3		3	4	ok	ok
+bvnot	3		4	3	ok	ok
+bvnot	3		5	2	ok	ok
+bvnot	3		6	1	ok	ok
+bvnot	3		7	0	ok	ok
+bvnot	4		0	15	ok	ok
+bvnot	4		1	14	ok	ok
+bvnot	4		2	13	ok	ok
+bvnot	4		3	12	ok	ok
+bvnot	4		4	11	ok	ok
+bvnot	4		5	10	ok	ok
+bvnot	4		6	9	ok	ok
+bvnot	4		7	8	ok	ok
+bvnot	4		8	7	ok	ok
+bvnot	4		9	6	ok	ok
+bvnot	4		10	5	ok	ok
+bvnot	4		11	4	ok	ok
+bvnot	4		12	3	ok	ok
+bvnot	4		13	2	ok	ok
+bvnot	4		14	1	ok	ok
+bvnot	4		15	0	ok	ok
+bvand	1		0,0	0	ok	ok
+bvand	1		0,1	0	ok	ok
+bvand	1		1,0	0	ok	ok
+bvand	1		1,1	1	ok	ok
+bvand	2		0,0	0	ok	ok
+bvand	2		0,1	0	ok	ok
+bvand	2		0,2	0	ok	ok
+bvand	2		0,3	0	ok	ok
+bvand	2		1,0	0	ok	ok
+bvand	2		1,1	1	ok	ok
+bvand	2		1,2	0	ok	ok
+bvand	2		1,3	1	ok	ok
+bvand	2		2,0	0	ok	ok
+bvand	2		2,1	0	ok	ok
+bvand	2		2,2	2	ok	ok
+bvand	2		2,3	2	ok	ok
+bvand	2		3,0	0	ok	ok
+bvand	2		3,1	1	ok	ok
+bvand	2		3,2	2	ok	ok
+bvand	2		3,3	3	ok	ok
+bvand	3		0,0	0	ok	ok
+bvand	3		0,1	0	ok	ok
+bvand	3		0,2	0	ok	ok
+bvand	3		0,3	0	ok	ok
+bvand	3		0,4	0	ok	ok
+bvand	3		0,5	0	ok	ok
+bvand	3		0,6	0	ok	ok
+bvand	3		0,7	0	ok	ok
+bvand	3		1,0	0	ok	ok
+bvand	3		1,1	1	ok	ok
+bvand	3		1,2	0	ok	ok
+bvand	3		1,3	1	ok	ok
+bvand	3		1,4	0	ok	ok
+bvand	3		1,5	1	ok	ok
+bvand	3		1,6	0	ok	ok
+bvand	3		1,7	1	ok	ok
+bvand	3		2,0	0	ok	ok
+bvand	3		2,1	0	ok	ok
+bvand	3		2,2	2	ok	ok
+bvand	3		2,3	2	ok	ok
+bvand	3		2,4	0	ok	ok
+bvand	3		2,5	0	ok	ok
+bvand	3		2,6	2	ok	ok
+bvand	3		2,7	2	ok	ok
+bvand	3		3,0	0	ok	ok
+bvand	3		3,1	1	ok	ok
+bvand	3		3,2	2	ok	ok
+bvand	3		3,3	3	ok	ok
+bvand	3		3,4	0	ok	ok
+bvand	3		3,5	1	ok	ok
+bvand	3		3,6	2	ok	ok
+bvand	3		3,7	3	ok	ok
+bvand	3		4,0	0	ok	ok
+bvand	3		4,1	0	ok	ok
+bvand	3		4,2	0	ok	ok
+bvand	3		4,3	0	ok	ok
+bvand	3		4,4	4	ok	ok
+bvand	3		4,5	4	ok	ok
+bvand	3		4,6	4	ok	ok
+bvand	3		4,7	4	ok	ok
+bvand	3		5,0	0	ok	ok
+bvand	3		5,1	1	ok	ok
+bvand	3		5,2	0	ok	ok
+bvand	3		5,3	1	ok	ok
+bvand	3		5,4	4	ok	ok
+bvand	3		5,5	5	ok	ok
+bvand	3		5,6	4	ok	ok
+bvand	3		5,7	5	ok	ok
+bvand	3		6,0	0	ok	ok
+bvand	3		6,1	0	ok	ok
+bvand	3		6,2	2	ok	ok
+bvand	3		6,3	2	ok	ok
+bvand	3		6,4	4	ok	ok
+bvand	3		6,5	4	ok	ok
+bvand	3		6,6	6	ok	ok
+bvand	3		6,7	6	ok	ok
+bvand	3		7,0	0	ok	ok
+bvand	3		7,1	1	ok	ok
+bvand	3		7,2	2	ok	ok
+bvand	3		7,3	3	ok	ok
+bvand	3		7,4	4	ok	ok
+bvand	3		7,5	5	ok	ok
+bvand	3		7,6	6	ok	ok
+bvand	3		7,7	7	ok	ok
+bvand	4		0,0	0	ok	ok
+bvand	4		0,1	0	ok	ok
+bvand	4		0,2	0	ok	ok
+bvand	4		0,3	0	ok	ok
+bvand	4		0,4	0	ok	ok
+bvand	4		0,5	0	ok	ok
+bvand	4		0,6	0	ok	ok
+bvand	4		0,7	0	ok	ok
+bvand	4		0,8	0	ok	ok
+bvand	4		0,9	0	ok	ok
+bvand	4		0,10	0	ok	ok
+bvand	4		0,11	0	ok	ok
+bvand	4		0,12	0	ok	ok
+bvand	4		0,13	0	ok	ok
+bvand	4		0,14	0	ok	ok
+bvand	4		0,15	0	ok	ok
+bvand	4		1,0	0	ok	ok
+bvand	4		1,1	1	ok	ok
+bvand	4		1,2	0	ok	ok
+bvand	4		1,3	1	ok	ok
+bvand	4		1,4	0	ok	ok
+bvand	4		1,5	1	ok	ok
+bvand	4		1,6	0	ok	ok
+bvand	4		1,7	1	ok	ok
+bvand	4		1,8	0	ok	ok
+bvand	4		1,9	1	ok	ok
+bvand	4		1,10	0	ok	ok
+bvand	4		1,11	1	ok	ok
+bvand	4		1,12	0	ok	ok
+bvand	4		1,13	1	ok	ok
+bvand	4		1,14	0	ok	ok
+bvand	4		1,15	1	ok	ok
+bvand	4		2,0	0	ok	ok
+bvand	4		2,1	0	ok	ok
+bvand	4		2,2	2	ok	ok
+bvand	4		2,3	2	ok	ok
+bvand	4		2,4	0	ok	ok
+bvand	4		2,5	0	ok	ok
+bvand	4		2,6	2	ok	ok
+bvand	4		2,7	2	ok	ok
+bvand	4		2,8	0	ok	ok
+bvand	4		2,9	0	ok	ok
+bvand	4		2,10	2	ok	ok
+bvand	4		2,11	2	ok	ok
+bvand	4		2,12	0	ok	ok
+bvand	4		2,13	0	ok	ok
+bvand	4		2,14	2	ok	ok
+bvand	4		2,15	2	ok	ok
+bvand	4		3,0	0	ok	ok
+bvand	4		3,1	1	ok	ok
+bvand	4		3,2	2	ok	ok
+bvand	4		3,3	3	ok	ok
+bvand	4		3,4	0	ok	ok
+bvand	4		3,5	1	ok	ok
+bvand	4		3,6	2	ok	ok
+bvand	4		3,7	3	ok	ok
+bvand	4		3,8	0	ok	ok
+bvand	4		3,9	1	ok	ok
+bvand	4		3,10	2	ok	ok
+bvand	4		3,11	3	ok	ok
+bvand	4		3,12	0	ok	ok
+bvand	4		3,13	1	ok	ok
+bvand	4		3,14	2	ok	ok
+bvand	4		3,15	3	ok	ok
+bvand	4		4,0	0	ok	ok
+bvand	4		4,1	0	ok	ok
+bvand	4		4,2	0	ok	ok
+bvand	4		4,3	0	ok	ok
+bvand	4		4,4	4	ok	ok
+bvand	4		4,5	4	ok	ok
+bvand	4		4,6	4	ok	ok
+bvand	4		4,7	4	ok	ok
+bvand	4		4,8	0	ok	ok
+bvand	4		4,9	0	ok	ok
+bvand	4		4,10	0	ok	ok
+bvand	4		4,11	0	ok	ok
+bvand	4		4,12	4	ok	ok
+bvand	4		4,13	4	ok	ok
+bvand	4		4,14	4	ok	ok
+bvand	4		4,15	4	ok	ok
+bvand	4		5,0	0	ok	ok
+bvand	4		5,1	1	ok	ok
+bvand	4		5,2	0	ok	ok
+bvand	4		5,3	1	ok	ok
+bvand	4		5,4	4	ok	ok
+bvand	4		5,5	5	ok	ok
+bvand	4		5,6	4	ok	ok
+bvand	4		5,7	5	ok	ok
+bvand	4		5,8	0	ok	ok
+bvand	4		5,9	1	ok	ok
+bvand	4		5,10	0	ok	ok
+bvand	4		5,11	1	ok	ok
+bvand	4		5,12	4	ok	ok
+bvand	4		5,13	5	ok	ok
+bvand	4		5,14	4	ok	ok
+bvand	4		5,15	5	ok	ok
+bvand	4		6,0	0	ok	ok
+bvand	4		6,1	0	ok	ok
+bvand	4		6,2	2	ok	ok
+bvand	4		6,3	2	ok	ok
+bvand	4		6,4	4	ok	ok
+bvand	4		6,5	4	ok	ok
+bvand	4		6,6	6	ok	ok
+bvand	4		6,7	6	ok	ok
+bvand	4		6,8	0	ok	ok
+bvand	4		6,9	0	ok	ok
+bvand	4		6,10	2	ok	ok
+bvand	4		6,11	2	ok	ok
+bvand	4		6,12	4	ok	ok
+bvand	4		6,13	4	ok	ok
+bvand	4		6,14	6	ok	ok
+bvand	4		6,15	6	ok	ok
+bvand	4		7,0	0	ok	ok
+bvand	4		7,1	1	ok	ok
+bvand	4		7,2	2	ok	ok
+bvand	4		7,3	3	ok	ok
+bvand	4		7,4	4	ok	ok
+bvand	4		7,5	5	ok	ok
+bvand	4		7,6	6	ok	ok
+bvand	4		7,7	7	ok	ok
+bvand	4		7,8	0	ok	ok
+bvand	4		7,9	1	ok	ok
+bvand	4		7,10	2	ok	ok
+bvand	4		7,11	3	ok	ok
+bvand	4		7,12	4	ok	ok
+bvand	4		7,13	5	ok	ok
+bvand	4		7,14	6	ok	ok
+bvand	4		7,15	7	ok	ok
+bvand	4		8,0	0	ok	ok
+bvand	4		8,1	0	ok	ok
+bvand	4		8,2	0	ok	ok
+bvand	4		8,3	0	ok	ok
+bvand	4		8,4	0	ok	ok
+bvand	4		8,5	0	ok	ok
+bvand	4		8,6	0	ok	ok
+bvand	4		8,7	0	ok	ok
+bvand	4		8,8	8	ok	ok
+bvand	4		8,9	8	ok	ok
+bvand	4		8,10	8	ok	ok
+bvand	4		8,11	8	ok	ok
+bvand	4		8,12	8	ok	ok
+bvand	4		8,13	8	ok	ok
+bvand	4		8,14	8	ok	ok
+bvand	4		8,15	8	ok	ok
+bvand	4		9,0	0	ok	ok
+bvand	4		9,1	1	ok	ok
+bvand	4		9,2	0	ok	ok
+bvand	4		9,3	1	ok	ok
+bvand	4		9,4	0	ok	ok
+bvand	4		9,5	1	ok	ok
+bvand	4		9,6	0	ok	ok
+bvand	4		9,7	1	ok	ok
+bvand	4		9,8	8	ok	ok
+bvand	4		9,9	9	ok	ok
+bvand	4		9,10	8	ok	ok
+bvand	4		9,11	9	ok	ok
+bvand	4		9,12	8	ok	ok
+bvand	4		9,13	9	ok	ok
+bvand	4		9,14	8	ok	ok
+bvand	4		9,15	9	ok	ok
+bvand	4		10,0	0	ok	ok
+bvand	4		10,1	0	ok	ok
+bvand	4		10,2	2	ok	ok
+bvand	4		10,3	2	ok	ok
+bvand	4		10,4	0	ok	ok
+bvand	4		10,5	0	ok	ok
+bvand	4		10,6	2	ok	ok
+bvand	4		10,7	2	ok	ok
+bvand	4		10,8	8	ok	ok
+bvand	4		10,9	8	ok	ok
+bvand	4		10,10	10	ok	ok
+bvand	4		10,11	10	ok	ok
+bvand	4		10,12	8	ok	ok
+bvand	4		10,13	8	ok	ok
+bvand	4		10,14	10	ok	ok
+bvand	4		10,15	10	ok	ok
+bvand	4		11,0	0	ok	ok
+bvand	4		11,1	1	ok	ok
+bvand	4		11,2	2	ok	ok
+bvand	4		11,3	3	ok	ok
+bvand	4		11,4	0	ok	ok
+bvand	4		11,5	1	ok	ok
+bvand	4		11,6	2	ok	ok
+bvand	4		11,7	3	ok	ok
+bvand	4		11,8	8	ok	ok
+bvand	4		11,9	9	ok	ok
+bvand	4		11,10	10	ok	ok
+bvand	4		11,11	11	ok	ok
+bvand	4		11,12	8	ok	ok
+bvand	4		11,13	9	ok	ok
+bvand	4		11,14	10	ok	ok
+bvand	4		11,15	11	ok	ok
+bvand	4		12,0	0	ok	ok
+bvand	4		12,1	0	ok	ok
+bvand	4		12,2	0	ok	ok
+bvand	4		12,3	0	ok	ok
+bvand	4		12,4	4	ok	ok
+bvand	4		12,5	4	ok	ok
+bvand	4		12,6	4	ok	ok
+bvand	4		12,7	4	ok	ok
+bvand	4		12,8	8	ok	ok
+bvand	4		12,9	8	ok	ok
+bvand	4		12,10	8	ok	ok
+bvand	4		12,11	8	ok	ok
+bvand	4		12,12	12	ok	ok
+bvand	4		12,13	12	ok	ok
+bvand	4		12,14	12	ok	ok
+bvand	4		12,15	12	ok	ok
+bvand	4		13,0	0	ok	ok
+bvand	4		13,1	1	ok	ok
+bvand	4		13,2	0	ok	ok
+bvand	4		13,3	1	ok	ok
+bvand	4		13,4	4	ok	ok
+bvand	4		13,5	5	ok	ok
+bvand	4		13,6	4	ok	ok
+bvand	4		13,7	5	ok	ok
+bvand	4		13,8	8	ok	ok
+bvand	4		13,9	9	ok	ok
+bvand	4		13,10	8	ok	ok
+bvand	4		13,11	9	ok	ok
+bvand	4		13,12	12	ok	ok
+bvand	4		13,13	13	ok	ok
+bvand	4		13,14	12	ok	ok
+bvand	4		13,15	13	ok	ok
+bvand	4		14,0	0	ok	ok
+bvand	4		14,1	0	ok	ok
+bvand	4		14,2	2	ok	ok
+bvand	4		14,3	2	ok	ok
+bvand	4		14,4	4	ok	ok
+bvand	4		14,5	4	ok	ok
+bvand	4		14,6	6	ok	ok
+bvand	4		14,7	6	ok	ok
+bvand	4		14,8	8	ok	ok
+bvand	4		14,9	8	ok	ok
+bvand	4		14,10	10	ok	ok
+bvand	4		14,11	10	ok	ok
+bvand	4		14,12	12	ok	ok
+bvand	4		14,13	12	ok	ok
+bvand	4		14,14	14	ok	ok
+bvand	4		14,15	14	ok	ok
+bvand	4		15,0	0	ok	ok
+bvand	4		15,1	1	ok	ok
+bvand	4		15,2	2	ok	ok
+bvand	4		15,3	3	ok	ok
+bvand	4		15,4	4	ok	ok
+bvand	4		15,5	5	ok	ok
+bvand	4		15,6	6	ok	ok
+bvand	4		15,7	7	ok	ok
+bvand	4		15,8	8	ok	ok
+bvand	4		15,9	9	ok	ok
+bvand	4		15,10	10	ok	ok
+bvand	4		15,11	11	ok	ok
+bvand	4		15,12	12	ok	ok
+bvand	4		15,13	13	ok	ok
+bvand	4		15,14	14	ok	ok
+bvand	4		15,15	15	ok	ok
+bvor	1		0,0	0	ok	ok
+bvor	1		0,1	1	ok	ok
+bvor	1		1,0	1	ok	ok
+bvor	1		1,1	1	ok	ok
+bvor	2		0,0	0	ok	ok
+bvor	2		0,1	1	ok	ok
+bvor	2		0,2	2	ok	ok
+bvor	2		0,3	3	ok	ok
+bvor	2		1,0	1	ok	ok
+bvor	2		1,1	1	ok	ok
+bvor	2		1,2	3	ok	ok
+bvor	2		1,3	3	ok	ok
+bvor	2		2,0	2	ok	ok
+bvor	2		2,1	3	ok	ok
+bvor	2		2,2	2	ok	ok
+bvor	2		2,3	3	ok	ok
+bvor	2		3,0	3	ok	ok
+bvor	2		3,1	3	ok	ok
+bvor	2		3,2	3	ok	ok
+bvor	2		3,3	3	ok	ok
+bvor	3		0,0	0	ok	ok
+bvor	3		0,1	1	ok	ok
+bvor	3		0,2	2	ok	ok
+bvor	3		0,3	3	ok	ok
+bvor	3		0,4	4	ok	ok
+bvor	3		0,5	5	ok	ok
+bvor	3		0,6	6	ok	ok
+bvor	3		0,7	7	ok	ok
+bvor	3		1,0	1	ok	ok
+bvor	3		1,1	1	ok	ok
+bvor	3		1,2	3	ok	ok
+bvor	3		1,3	3	ok	ok
+bvor	3		1,4	5	ok	ok
+bvor	3		1,5	5	ok	ok
+bvor	3		1,6	7	ok	ok
+bvor	3		1,7	7	ok	ok
+bvor	3		2,0	2	ok	ok
+bvor	3		2,1	3	ok	ok
+bvor	3		2,2	2	ok	ok
+bvor	3		2,3	3	ok	ok
+bvor	3		2,4	6	ok	ok
+bvor	3		2,5	7	ok	ok
+bvor	3		2,6	6	ok	ok
+bvor	3		2,7	7	ok	ok
+bvor	3		3,0	3	ok	ok
+bvor	3		3,1	3	ok	ok
+bvor	3		3,2	3	ok	ok
+bvor	3		3,3	3	ok	ok
+bvor	3		3,4	7	ok	ok
+bvor	3		3,5	7	ok	ok
+bvor	3		3,6	7	ok	ok
+bvor	3		3,7	7	ok	ok
+bvor	3		4,0	4	ok	ok
+bvor	3		4,1	5	ok	ok
+bvor	3		4,2	6	ok	ok
+bvor	3		4,3	7	ok	ok
+bvor	3		4,4	4	ok	ok
+bvor	3		4,5	5	ok	ok
+bvor	3		4,6	6	ok	ok
+bvor	3		4,7	7	ok	ok
+bvor	3		5,0	5	ok	ok
+bvor	3		5,1	5	ok	ok
+bvor	3		5,2	7	ok	ok
+bvor	3		5,3	7	ok	ok
+bvor	3		5,4	5	ok	ok
+bvor	3		5,5	5	ok	ok
+bvor	3		5,6	7	ok	ok
+bvor	3		5,7	7	ok	ok
+bvor	3		6,0	6	ok	ok
+bvor	3		6,1	7	ok	ok
+bvor	3		6,2	6	ok	ok
+bvor	3		6,3	7	ok	ok
+bvor	3		6,4	6	ok	ok
+bvor	3		6,5	7	ok	ok
+bvor	3		6,6	6	ok	ok
+bvor	3		6,7	7	ok	ok
+bvor	3		7,0	7	ok	ok
+bvor	3		7,1	7	ok	ok
+bvor	3		7,2	7	ok	ok
+bvor	3		7,3	7	ok	ok
+bvor	3		7,4	7	ok	ok
+bvor	3		7,5	7	ok	ok
+bvor	3		7,6	7	ok	ok
+bvor	3		7,7	7	ok	ok
+bvor	4		0,0	0	ok	ok
+bvor	4		0,1	1	ok	ok
+bvor	4		0,2	2	ok	ok
+bvor	4		0,3	3	ok	ok
+bvor	4		0,4	4	ok	ok
+bvor	4		0,5	5	ok	ok
+bvor	4		0,6	6	ok	ok
+bvor	4		0,7	7	ok	ok
+bvor	4		0,8	8	ok	ok
+bvor	4		0,9	9	ok	ok
+bvor	4		0,10	10	ok	ok
+bvor	4		0,11	11	ok	ok
+bvor	4		0,12	12	ok	ok
+bvor	4		0,13	13	ok	ok
+bvor	4		0,14	14	ok	ok
+bvor	4		0,15	15	ok	ok
+bvor	4		1,0	1	ok	ok
+bvor	4		1,1	1	ok	ok
+bvor	4		1,2	3	ok	ok
+bvor	4		1,3	3	ok	ok
+bvor	4		1,4	5	ok	ok
+bvor	4		1,5	5	ok	ok
+bvor	4		1,6	7	ok	ok
+bvor	4		1,7	7	ok	ok
+bvor	4		1,8	9	ok	ok
+bvor	4		1,9	9	ok	ok
+bvor	4		1,10	11	ok	ok
+bvor	4		1,11	11	ok	ok
+bvor	4		1,12	13	ok	ok
+bvor	4		1,13	13	ok	ok
+bvor	4		1,14	15	ok	ok
+bvor	4		1,15	15	ok	ok
+bvor	4		2,0	2	ok	ok
+bvor	4		2,1	3	ok	ok
+bvor	4		2,2	2	ok	ok
+bvor	4		2,3	3	ok	ok
+bvor	4		2,4	6	ok	ok
+bvor	4		2,5	7	ok	ok
+bvor	4		2,6	6	ok	ok
+bvor	4		2,7	7	ok	ok
+bvor	4		2,8	10	ok	ok
+bvor	4		2,9	11	ok	ok
+bvor	4		2,10	10	ok	ok
+bvor	4		2,11	11	ok	ok
+bvor	4		2,12	14	ok	ok
+bvor	4		2,13	15	ok	ok
+bvor	4		2,14	14	ok	ok
+bvor	4		2,15	15	ok	ok
+bvor	4		3,0	3	ok	ok
+bvor	4		3,1	3	ok	ok
+bvor	4		3,2	3	ok	ok
+bvor	4		3,3	3	ok	ok
+bvor	4		3,4	7	ok	ok
+bvor	4		3,5	7	ok	ok
+bvor	4		3,6	7	ok	ok
+bvor	4		3,7	7	ok	ok
+bvor	4		3,8	11	ok	ok
+bvor	4		3,9	11	ok	ok
+bvor	4		3,10	11	ok	ok
+bvor	4		3,11	11	ok	ok
+bvor	4		3,12	15	ok	ok
+bvor	4		3,13	15	ok	ok
+bvor	4		3,14	15	ok	ok
+bvor	4		3,15	15	ok	ok
+bvor	4		4,0	4	ok	ok
+bvor	4		4,1	5	ok	ok
+bvor	4		4,2	6	ok	ok
+bvor	4		4,3	7	ok	ok
+bvor	4		4,4	4	ok	ok
+bvor	4		4,5	5	ok	ok
+bvor	4		4,6	6	ok	ok
+bvor	4		4,7	7	ok	ok
+bvor	4		4,8	12	ok	ok
+bvor	4		4,9	13	ok	ok
+bvor	4		4,10	14	ok	ok
+bvor	4		4,11	15	ok	ok
+bvor	4		4,12	12	ok	ok
+bvor	4		4,13	13	ok	ok
+bvor	4		4,14	14	ok	ok
+bvor	4		4,15	15	ok	ok
+bvor	4		5,0	5	ok	ok
+bvor	4		5,1	5	ok	ok
+bvor	4		5,2	7	ok	ok
+bvor	4		5,3	7	ok	ok
+bvor	4		5,4	5	ok	ok
+bvor	4		5,5	5	ok	ok
+bvor	4		5,6	7	ok	ok
+bvor	4		5,7	7	ok	ok
+bvor	4		5,8	13	ok	ok
+bvor	4		5,9	13	ok	ok
+bvor	4		5,10	15	ok	ok
+bvor	4		5,11	15	ok	ok
+bvor	4		5,12	13	ok	ok
+bvor	4		5,13	13	ok	ok
+bvor	4		5,14	15	ok	ok
+bvor	4		5,15	15	ok	ok
+bvor	4		6,0	6	ok	ok
+bvor	4		6,1	7	ok	ok
+bvor	4		6,2	6	ok	ok
+bvor	4		6,3	7	ok	ok
+bvor	4		6,4	6	ok	ok
+bvor	4		6,5	7	ok	ok
+bvor	4		6,6	6	ok	ok
+bvor	4		6,7	7	ok	ok
+bvor	4		6,8	14	ok	ok
+bvor	4		6,9	15	ok	ok
+bvor	4		6,10	14	ok	ok
+bvor	4		6,11	15	ok	ok
+bvor	4		6,12	14	ok	ok
+bvor	4		6,13	15	ok	ok
+bvor	4		6,14	14	ok	ok
+bvor	4		6,15	15	ok	ok
+bvor	4		7,0	7	ok	ok
+bvor	4		7,1	7	ok	ok
+bvor	4		7,2	7	ok	ok
+bvor	4		7,3	7	ok	ok
+bvor	4		7,4	7	ok	ok
+bvor	4		7,5	7	ok	ok
+bvor	4		7,6	7	ok	ok
+bvor	4		7,7	7	ok	ok
+bvor	4		7,8	15	ok	ok
+bvor	4		7,9	15	ok	ok
+bvor	4		7,10	15	ok	ok
+bvor	4		7,11	15	ok	ok
+bvor	4		7,12	15	ok	ok
+bvor	4		7,13	15	ok	ok
+bvor	4		7,14	15	ok	ok
+bvor	4		7,15	15	ok	ok
+bvor	4		8,0	8	ok	ok
+bvor	4		8,1	9	ok	ok
+bvor	4		8,2	10	ok	ok
+bvor	4		8,3	11	ok	ok
+bvor	4		8,4	12	ok	ok
+bvor	4		8,5	13	ok	ok
+bvor	4		8,6	14	ok	ok
+bvor	4		8,7	15	ok	ok
+bvor	4		8,8	8	ok	ok
+bvor	4		8,9	9	ok	ok
+bvor	4		8,10	10	ok	ok
+bvor	4		8,11	11	ok	ok
+bvor	4		8,12	12	ok	ok
+bvor	4		8,13	13	ok	ok
+bvor	4		8,14	14	ok	ok
+bvor	4		8,15	15	ok	ok
+bvor	4		9,0	9	ok	ok
+bvor	4		9,1	9	ok	ok
+bvor	4		9,2	11	ok	ok
+bvor	4		9,3	11	ok	ok
+bvor	4		9,4	13	ok	ok
+bvor	4		9,5	13	ok	ok
+bvor	4		9,6	15	ok	ok
+bvor	4		9,7	15	ok	ok
+bvor	4		9,8	9	ok	ok
+bvor	4		9,9	9	ok	ok
+bvor	4		9,10	11	ok	ok
+bvor	4		9,11	11	ok	ok
+bvor	4		9,12	13	ok	ok
+bvor	4		9,13	13	ok	ok
+bvor	4		9,14	15	ok	ok
+bvor	4		9,15	15	ok	ok
+bvor	4		10,0	10	ok	ok
+bvor	4		10,1	11	ok	ok
+bvor	4		10,2	10	ok	ok
+bvor	4		10,3	11	ok	ok
+bvor	4		10,4	14	ok	ok
+bvor	4		10,5	15	ok	ok
+bvor	4		10,6	14	ok	ok
+bvor	4		10,7	15	ok	ok
+bvor	4		10,8	10	ok	ok
+bvor	4		10,9	11	ok	ok
+bvor	4		10,10	10	ok	ok
+bvor	4		10,11	11	ok	ok
+bvor	4		10,12	14	ok	ok
+bvor	4		10,13	15	ok	ok
+bvor	4		10,14	14	ok	ok
+bvor	4		10,15	15	ok	ok
+bvor	4		11,0	11	ok	ok
+bvor	4		11,1	11	ok	ok
+bvor	4		11,2	11	ok	ok
+bvor	4		11,3	11	ok	ok
+bvor	4		11,4	15	ok	ok
+bvor	4		11,5	15	ok	ok
+bvor	4		11,6	15	ok	ok
+bvor	4		11,7	15	ok	ok
+bvor	4		11,8	11	ok	ok
+bvor	4		11,9	11	ok	ok
+bvor	4		11,10	11	ok	ok
+bvor	4		11,11	11	ok	ok
+bvor	4		11,12	15	ok	ok
+bvor	4		11,13	15	ok	ok
+bvor	4		11,14	15	ok	ok
+bvor	4		11,15	15	ok	ok
+bvor	4		12,0	12	ok	ok
+bvor	4		12,1	13	ok	ok
+bvor	4		12,2	14	ok	ok
+bvor	4		12,3	15	ok	ok
+bvor	4		12,4	12	ok	ok
+bvor	4		12,5	13	ok	ok
+bvor	4		12,6	14	ok	ok
+bvor	4		12,7	15	ok	ok
+bvor	4		12,8	12	ok	ok
+bvor	4		12,9	13	ok	ok
+bvor	4		12,10	14	ok	ok
+bvor	4		12,11	15	ok	ok
+bvor	4		12,12	12	ok	ok
+bvor	4		12,13	13	ok	ok
+bvor	4		12,14	14	ok	ok
+bvor	4		12,15	15	ok	ok
+bvor	4		13,0	13	ok	ok
+bvor	4		13,1	13	ok	ok
+bvor	4		13,2	15	ok	ok
+bvor	4		13,3	15	ok	ok
+bvor	4		13,4	13	ok	ok
+bvor	4		13,5	13	ok	ok
+bvor	4		13,6	15	ok	ok
+bvor	4		13,7	15	ok	ok
+bvor	4		13,8	13	ok	ok
+bvor	4		13,9	13	ok	ok
+bvor	4		13,10	15	ok	ok
+bvor	4		13,11	15	ok	ok
+bvor	4		13,12	13	ok	ok
+bvor	4		13,13	13	ok	ok
+bvor	4		13,14	15	ok	ok
+bvor	4		13,15	15	ok	ok
+bvor	4		14,0	14	ok	ok
+bvor	4		14,1	15	ok	ok
+bvor	4		14,2	14	ok	ok
+bvor	4		14,3	15	ok	ok
+bvor	4		14,4	14	ok	ok
+bvor	4		14,5	15	ok	ok
+bvor	4		14,6	14	ok	ok
+bvor	4		14,7	15	ok	ok
+bvor	4		14,8	14	ok	ok
+bvor	4		14,9	15	ok	ok
+bvor	4		14,10	14	ok	ok
+bvor	4		14,11	15	ok	ok
+bvor	4		14,12	14	ok	ok
+bvor	4		14,13	15	ok	ok
+bvor	4		14,14	14	ok	ok
+bvor	4		14,15	15	ok	ok
+bvor	4		15,0	15	ok	ok
+bvor	4		15,1	15	ok	ok
+bvor	4		15,2	15	ok	ok
+bvor	4		15,3	15	ok	ok
+bvor	4		15,4	15	ok	ok
+bvor	4		15,5	15	ok	ok
+bvor	4		15,6	15	ok	ok
+bvor	4		15,7	15	ok	ok
+bvor	4		15,8	15	ok	ok
+bvor	4		15,9	15	ok	ok
+bvor	4		15,10	15	ok	ok
+bvor	4		15,11	15	ok	ok
+bvor	4		15,12	15	ok	ok
+bvor	4		15,13	15	ok	ok
+bvor	4		15,14	15	ok	ok
+bvor	4		15,15	15	ok	ok
+bvxor	1		0,0	0	ok	ok
+bvxor	1		0,1	1	ok	ok
+bvxor	1		1,0	1	ok	ok
+bvxor	1		1,1	0	ok	ok
+bvxor	2		0,0	0	ok	ok
+bvxor	2		0,1	1	ok	ok
+bvxor	2		0,2	2	ok	ok
+bvxor	2		0,3	3	ok	ok
+bvxor	2		1,0	1	ok	ok
+bvxor	2		1,1	0	ok	ok
+bvxor	2		1,2	3	ok	ok
+bvxor	2		1,3	2	ok	ok
+bvxor	2		2,0	2	ok	ok
+bvxor	2		2,1	3	ok	ok
+bvxor	2		2,2	0	ok	ok
+bvxor	2		2,3	1	ok	ok
+bvxor	2		3,0	3	ok	ok
+bvxor	2		3,1	2	ok	ok
+bvxor	2		3,2	1	ok	ok
+bvxor	2		3,3	0	ok	ok
+bvxor	3		0,0	0	ok	ok
+bvxor	3		0,1	1	ok	ok
+bvxor	3		0,2	2	ok	ok
+bvxor	3		0,3	3	ok	ok
+bvxor	3		0,4	4	ok	ok
+bvxor	3		0,5	5	ok	ok
+bvxor	3		0,6	6	ok	ok
+bvxor	3		0,7	7	ok	ok
+bvxor	3		1,0	1	ok	ok
+bvxor	3		1,1	0	ok	ok
+bvxor	3		1,2	3	ok	ok
+bvxor	3		1,3	2	ok	ok
+bvxor	3		1,4	5	ok	ok
+bvxor	3		1,5	4	ok	ok
+bvxor	3		1,6	7	ok	ok
+bvxor	3		1,7	6	ok	ok
+bvxor	3		2,0	2	ok	ok
+bvxor	3		2,1	3	ok	ok
+bvxor	3		2,2	0	ok	ok
+bvxor	3		2,3	1	ok	ok
+bvxor	3		2,4	6	ok	ok
+bvxor	3		2,5	7	ok	ok
+bvxor	3		2,6	4	ok	ok
+bvxor	3		2,7	5	ok	ok
+bvxor	3		3,0	3	ok	ok
+bvxor	3		3,1	2	ok	ok
+bvxor	3		3,2	1	ok	ok
+bvxor	3		3,3	0	ok	ok
+bvxor	3		3,4	7	ok	ok
+bvxor	3		3,5	6	ok	ok
+bvxor	3		3,6	5	ok	ok
+bvxor	3		3,7	4	ok	ok
+bvxor	3		4,0	4	ok	ok
+bvxor	3		4,1	5	ok	ok
+bvxor	3		4,2	6	ok	ok
+bvxor	3		4,3	7	ok	ok
+bvxor	3		4,4	0	ok	ok
+bvxor	3		4,5	1	ok	ok
+bvxor	3		4,6	2	ok	ok
+bvxor	3		4,7	3	ok	ok
+bvxor	3		5,0	5	ok	ok
+bvxor	3		5,1	4	ok	ok
+bvxor	3		5,2	7	ok	ok
+bvxor	3		5,3	6	ok	ok
+bvxor	3		5,4	1	ok	ok
+bvxor	3		5,5	0	ok	ok
+bvxor	3		5,6	3	ok	ok
+bvxor	3		5,7	2	ok	ok
+bvxor	3		6,0	6	ok	ok
+bvxor	3		6,1	7	ok	ok
+bvxor	3		6,2	4	ok	ok
+bvxor	3		6,3	5	ok	ok
+bvxor	3		6,4	2	ok	ok
+bvxor	3		6,5	3	ok	ok
+bvxor	3		6,6	0	ok	ok
+bvxor	3		6,7	1	ok	ok
+bvxor	3		7,0	7	ok	ok
+bvxor	3		7,1	6	ok	ok
+bvxor	3		7,2	5	ok	ok
+bvxor	3		7,3	4	ok	ok
+bvxor	3		7,4	3	ok	ok
+bvxor	3		7,5	2	ok	ok
+bvxor	3		7,6	1	ok	ok
+bvxor	3		7,7	0	ok	ok
+bvxor	4		0,0	0	ok	ok
+bvxor	4		0,1	1	ok	ok
+bvxor	4		0,2	2	ok	ok
+bvxor	4		0,3	3	ok	ok
+bvxor	4		0,4	4	ok	ok
+bvxor	4		0,5	5	ok	ok
+bvxor	4		0,6	6	ok	ok
+bvxor	4		0,7	7	ok	ok
+bvxor	4		0,8	8	ok	ok
+bvxor	4		0,9	9	ok	ok
+bvxor	4		0,10	10	ok	ok
+bvxor	4		0,11	11	ok	ok
+bvxor	4		0,12	12	ok	ok
+bvxor	4		0,13	13	ok	ok
+bvxor	4		0,14	14	ok	ok
+bvxor	4		0,15	15	ok	ok
+bvxor	4		1,0	1	ok	ok
+bvxor	4		1,1	0	ok	ok
+bvxor	4		1,2	3	ok	ok
+bvxor	4		1,3	2	ok	ok
+bvxor	4		1,4	5	ok	ok
+bvxor	4		1,5	4	ok	ok
+bvxor	4		1,6	7	ok	ok
+bvxor	4		1,7	6	ok	ok
+bvxor	4		1,8	9	ok	ok
+bvxor	4		1,9	8	ok	ok
+bvxor	4		1,10	11	ok	ok
+bvxor	4		1,11	10	ok	ok
+bvxor	4		1,12	13	ok	ok
+bvxor	4		1,13	12	ok	ok
+bvxor	4		1,14	15	ok	ok
+bvxor	4		1,15	14	ok	ok
+bvxor	4		2,0	2	ok	ok
+bvxor	4		2,1	3	ok	ok
+bvxor	4		2,2	0	ok	ok
+bvxor	4		2,3	1	ok	ok
+bvxor	4		2,4	6	ok	ok
+bvxor	4		2,5	7	ok	ok
+bvxor	4		2,6	4	ok	ok
+bvxor	4		2,7	5	ok	ok
+bvxor	4		2,8	10	ok	ok
+bvxor	4		2,9	11	ok	ok
+bvxor	4		2,10	8	ok	ok
+bvxor	4		2,11	9	ok	ok
+bvxor	4		2,12	14	ok	ok
+bvxor	4		2,13	15	ok	ok
+bvxor	4		2,14	12	ok	ok
+bvxor	4		2,15	13	ok	ok
+bvxor	4		3,0	3	ok	ok
+bvxor	4		3,1	2	ok	ok
+bvxor	4		3,2	1	ok	ok
+bvxor	4		3,3	0	ok	ok
+bvxor	4		3,4	7	ok	ok
+bvxor	4		3,5	6	ok	ok
+bvxor	4		3,6	5	ok	ok
+bvxor	4		3,7	4	ok	ok
+bvxor	4		3,8	11	ok	ok
+bvxor	4		3,9	10	ok	ok
+bvxor	4		3,10	9	ok	ok
+bvxor	4		3,11	8	ok	ok
+bvxor	4		3,12	15	ok	ok
+bvxor	4		3,13	14	ok	ok
+bvxor	4		3,14	13	ok	ok
+bvxor	4		3,15	12	ok	ok
+bvxor	4		4,0	4	ok	ok
+bvxor	4		4,1	5	ok	ok
+bvxor	4		4,2	6	ok	ok
+bvxor	4		4,3	7	ok	ok
+bvxor	4		4,4	0	ok	ok
+bvxor	4		4,5	1	ok	ok
+bvxor	4		4,6	2	ok	ok
+bvxor	4		4,7	3	ok	ok
+bvxor	4		4,8	12	ok	ok
+bvxor	4		4,9	13	ok	ok
+bvxor	4		4,10	14	ok	ok
+bvxor	4		4,11	15	ok	ok
+bvxor	4		4,12	8	ok	ok
+bvxor	4		4,13	9	ok	ok
+bvxor	4		4,14	10	ok	ok
+bvxor	4		4,15	11	ok	ok
+bvxor	4		5,0	5	ok	ok
+bvxor	4		5,1	4	ok	ok
+bvxor	4		5,2	7	ok	ok
+bvxor	4		5,3	6	ok	ok
+bvxor	4		5,4	1	ok	ok
+bvxor	4		5,5	0	ok	ok
+bvxor	4		5,6	3	ok	ok
+bvxor	4		5,7	2	ok	ok
+bvxor	4		5,8	13	ok	ok
+bvxor	4		5,9	12	ok	ok
+bvxor	4		5,10	15	ok	ok
+bvxor	4		5,11	14	ok	ok
+bvxor	4		5,12	9	ok	ok
+bvxor	4		5,13	8	ok	ok
+bvxor	4		5,14	11	ok	ok
+bvxor	4		5,15	10	ok	ok
+bvxor	4		6,0	6	ok	ok
+bvxor	4		6,1	7	ok	ok
+bvxor	4		6,2	4	ok	ok
+bvxor	4		6,3	5	ok	ok
+bvxor	4		6,4	2	ok	ok
+bvxor	4		6,5	3	ok	ok
+bvxor	4		6,6	0	ok	ok
+bvxor	4		6,7	1	ok	ok
+bvxor	4		6,8	14	ok	ok
+bvxor	4		6,9	15	ok	ok
+bvxor	4		6,10	12	ok	ok
+bvxor	4		6,11	13	ok	ok
+bvxor	4		6,12	10	ok	ok
+bvxor	4		6,13	11	ok	ok
+bvxor	4		6,14	8	ok	ok
+bvxor	4		6,15	9	ok	ok
+bvxor	4		7,0	7	ok	ok
+bvxor	4		7,1	6	ok	ok
+bvxor	4		7,2	5	ok	ok
+bvxor	4		7,3	4	ok	ok
+bvxor	4		7,4	3	ok	ok
+bvxor	4		7,5	2	ok	ok
+bvxor	4		7,6	1	ok	ok
+bvxor	4		7,7	0	ok	ok
+bvxor	4		7,8	15	ok	ok
+bvxor	4		7,9	14	ok	ok
+bvxor	4		7,10	13	ok	ok
+bvxor	4		7,11	12	ok	ok
+bvxor	4		7,12	11	ok	ok
+bvxor	4		7,13	10	ok	ok
+bvxor	4		7,14	9	ok	ok
+bvxor	4		7,15	8	ok	ok
+bvxor	4		8,0	8	ok	ok
+bvxor	4		8,1	9	ok	ok
+bvxor	4		8,2	10	ok	ok
+bvxor	4		8,3	11	ok	ok
+bvxor	4		8,4	12	ok	ok
+bvxor	4		8,5	13	ok	ok
+bvxor	4		8,6	14	ok	ok
+bvxor	4		8,7	15	ok	ok
+bvxor	4		8,8	0	ok	ok
+bvxor	4		8,9	1	ok	ok
+bvxor	4		8,10	2	ok	ok
+bvxor	4		8,11	3	ok	ok
+bvxor	4		8,12	4	ok	ok
+bvxor	4		8,13	5	ok	ok
+bvxor	4		8,14	6	ok	ok
+bvxor	4		8,15	7	ok	ok
+bvxor	4		9,0	9	ok	ok
+bvxor	4		9,1	8	ok	ok
+bvxor	4		9,2	11	ok	ok
+bvxor	4		9,3	10	ok	ok
+bvxor	4		9,4	13	ok	ok
+bvxor	4		9,5	12	ok	ok
+bvxor	4		9,6	15	ok	ok
+bvxor	4		9,7	14	ok	ok
+bvxor	4		9,8	1	ok	ok
+bvxor	4		9,9	0	ok	ok
+bvxor	4		9,10	3	ok	ok
+bvxor	4		9,11	2	ok	ok
+bvxor	4		9,12	5	ok	ok
+bvxor	4		9,13	4	ok	ok
+bvxor	4		9,14	7	ok	ok
+bvxor	4		9,15	6	ok	ok
+bvxor	4		10,0	10	ok	ok
+bvxor	4		10,1	11	ok	ok
+bvxor	4		10,2	8	ok	ok
+bvxor	4		10,3	9	ok	ok
+bvxor	4		10,4	14	ok	ok
+bvxor	4		10,5	15	ok	ok
+bvxor	4		10,6	12	ok	ok
+bvxor	4		10,7	13	ok	ok
+bvxor	4		10,8	2	ok	ok
+bvxor	4		10,9	3	ok	ok
+bvxor	4		10,10	0	ok	ok
+bvxor	4		10,11	1	ok	ok
+bvxor	4		10,12	6	ok	ok
+bvxor	4		10,13	7	ok	ok
+bvxor	4		10,14	4	ok	ok
+bvxor	4		10,15	5	ok	ok
+bvxor	4		11,0	11	ok	ok
+bvxor	4		11,1	10	ok	ok
+bvxor	4		11,2	9	ok	ok
+bvxor	4		11,3	8	ok	ok
+bvxor	4		11,4	15	ok	ok
+bvxor	4		11,5	14	ok	ok
+bvxor	4		11,6	13	ok	ok
+bvxor	4		11,7	12	ok	ok
+bvxor	4		11,8	3	ok	ok
+bvxor	4		11,9	2	ok	ok
+bvxor	4		11,10	1	ok	ok
+bvxor	4		11,11	0	ok	ok
+bvxor	4		11,12	7	ok	ok
+bvxor	4		11,13	6	ok	ok
+bvxor	4		11,14	5	ok	ok
+bvxor	4		11,15	4	ok	ok
+bvxor	4		12,0	12	ok	ok
+bvxor	4		12,1	13	ok	ok
+bvxor	4		12,2	14	ok	ok
+bvxor	4		12,3	15	ok	ok
+bvxor	4		12,4	8	ok	ok
+bvxor	4		12,5	9	ok	ok
+bvxor	4		12,6	10	ok	ok
+bvxor	4		12,7	11	ok	ok
+bvxor	4		12,8	4	ok	ok
+bvxor	4		12,9	5	ok	ok
+bvxor	4		12,10	6	ok	ok
+bvxor	4		12,11	7	ok	ok
+bvxor	4		12,12	0	ok	ok
+bvxor	4		12,13	1	ok	ok
+bvxor	4		12,14	2	ok	ok
+bvxor	4		12,15	3	ok	ok
+bvxor	4		13,0	13	ok	ok
+bvxor	4		13,1	12	ok	ok
+bvxor	4		13,2	15	ok	ok
+bvxor	4		13,3	14	ok	ok
+bvxor	4		13,4	9	ok	ok
+bvxor	4		13,5	8	ok	ok
+bvxor	4		13,6	11	ok	ok
+bvxor	4		13,7	10	ok	ok
+bvxor	4		13,8	5	ok	ok
+bvxor	4		13,9	4	ok	ok
+bvxor	4		13,10	7	ok	ok
+bvxor	4		13,11	6	ok	ok
+bvxor	4		13,12	1	ok	ok
+bvxor	4		13,13	0	ok	ok
+bvxor	4		13,14	3	ok	ok
+bvxor	4		13,15	2	ok	ok
+bvxor	4		14,0	14	ok	ok
+bvxor	4		14,1	15	ok	ok
+bvxor	4		14,2	12	ok	ok
+bvxor	4		14,3	13	ok	ok
+bvxor	4		14,4	10	ok	ok
+bvxor	4		14,5	11	ok	ok
+bvxor	4		14,6	8	ok	ok
+bvxor	4		14,7	9	ok	ok
+bvxor	4		14,8	6	ok	ok
+bvxor	4		14,9	7	ok	ok
+bvxor	4		14,10	4	ok	ok
+bvxor	4		14,11	5	ok	ok
+bvxor	4		14,12	2	ok	ok
+bvxor	4		14,13	3	ok	ok
+bvxor	4		14,14	0	ok	ok
+bvxor	4		14,15	1	ok	ok
+bvxor	4		15,0	15	ok	ok
+bvxor	4		15,1	14	ok	ok
+bvxor	4		15,2	13	ok	ok
+bvxor	4		15,3	12	ok	ok
+bvxor	4		15,4	11	ok	ok
+bvxor	4		15,5	10	ok	ok
+bvxor	4		15,6	9	ok	ok
+bvxor	4		15,7	8	ok	ok
+bvxor	4		15,8	7	ok	ok
+bvxor	4		15,9	6	ok	ok
+bvxor	4		15,10	5	ok	ok
+bvxor	4		15,11	4	ok	ok
+bvxor	4		15,12	3	ok	ok
+bvxor	4		15,13	2	ok	ok
+bvxor	4		15,14	1	ok	ok
+bvxor	4		15,15	0	ok	ok
+bvnand	1		0,0	1	ok	ok
+bvnand	1		0,1	1	ok	ok
+bvnand	1		1,0	1	ok	ok
+bvnand	1		1,1	0	ok	ok
+bvnand	2		0,0	3	ok	ok
+bvnand	2		0,1	3	ok	ok
+bvnand	2		0,2	3	ok	ok
+bvnand	2		0,3	3	ok	ok
+bvnand	2		1,0	3	ok	ok
+bvnand	2		1,1	2	ok	ok
+bvnand	2		1,2	3	ok	ok
+bvnand	2		1,3	2	ok	ok
+bvnand	2		2,0	3	ok	ok
+bvnand	2		2,1	3	ok	ok
+bvnand	2		2,2	1	ok	ok
+bvnand	2		2,3	1	ok	ok
+bvnand	2		3,0	3	ok	ok
+bvnand	2		3,1	2	ok	ok
+bvnand	2		3,2	1	ok	ok
+bvnand	2		3,3	0	ok	ok
+bvnand	3		0,0	7	ok	ok
+bvnand	3		0,1	7	ok	ok
+bvnand	3		0,2	7	ok	ok
+bvnand	3		0,3	7	ok	ok
+bvnand	3		0,4	7	ok	ok
+bvnand	3		0,5	7	ok	ok
+bvnand	3		0,6	7	ok	ok
+bvnand	3		0,7	7	ok	ok
+bvnand	3		1,0	7	ok	ok
+bvnand	3		1,1	6	ok	ok
+bvnand	3		1,2	7	ok	ok
+bvnand	3		1,3	6	ok	ok
+bvnand	3		1,4	7	ok	ok
+bvnand	3		1,5	6	ok	ok
+bvnand	3		1,6	7	ok	ok
+bvnand	3		1,7	6	ok	ok
+bvnand	3		2,0	7	ok	ok
+bvnand	3		2,1	7	ok	ok
+bvnand	3		2,2	5	ok	ok
+bvnand	3		2,3	5	ok	ok
+bvnand	3		2,4	7	ok	ok
+bvnand	3		2,5	7	ok	ok
+bvnand	3		2,6	5	ok	ok
+bvnand	3		2,7	5	ok	ok
+bvnand	3		3,0	7	ok	ok
+bvnand	3		3,1	6	ok	ok
+bvnand	3		3,2	5	ok	ok
+bvnand	3		3,3	4	ok	ok
+bvnand	3		3,4	7	ok	ok
+bvnand	3		3,5	6	ok	ok
+bvnand	3		3,6	5	ok	ok
+bvnand	3		3,7	4	ok	ok
+bvnand	3		4,0	7	ok	ok
+bvnand	3		4,1	7	ok	ok
+bvnand	3		4,2	7	ok	ok
+bvnand	3		4,3	7	ok	ok
+bvnand	3		4,4	3	ok	ok
+bvnand	3		4,5	3	ok	ok
+bvnand	3		4,6	3	ok	ok
+bvnand	3		4,7	3	ok	ok
+bvnand	3		5,0	7	ok	ok
+bvnand	3		5,1	6	ok	ok
+bvnand	3		5,2	7	ok	ok
+bvnand	3		5,3	6	ok	ok
+bvnand	3		5,4	3	ok	ok
+bvnand	3		5,5	2	ok	ok
+bvnand	3		5,6	3	ok	ok
+bvnand	3		5,7	2	ok	ok
+bvnand	3		6,0	7	ok	ok
+bvnand	3		6,1	7	ok	ok
+bvnand	3		6,2	5	ok	ok
+bvnand	3		6,3	5	ok	ok
+bvnand	3		6,4	3	ok	ok
+bvnand	3		6,5	3	ok	ok
+bvnand	3		6,6	1	ok	ok
+bvnand	3		6,7	1	ok	ok
+bvnand	3		7,0	7	ok	ok
+bvnand	3		7,1	6	ok	ok
+bvnand	3		7,2	5	ok	ok
+bvnand	3		7,3	4	ok	ok
+bvnand	3		7,4	3	ok	ok
+bvnand	3		7,5	2	ok	ok
+bvnand	3		7,6	1	ok	ok
+bvnand	3		7,7	0	ok	ok
+bvnand	4		0,0	15	ok	ok
+bvnand	4		0,1	15	ok	ok
+bvnand	4		0,2	15	ok	ok
+bvnand	4		0,3	15	ok	ok
+bvnand	4		0,4	15	ok	ok
+bvnand	4		0,5	15	ok	ok
+bvnand	4		0,6	15	ok	ok
+bvnand	4		0,7	15	ok	ok
+bvnand	4		0,8	15	ok	ok
+bvnand	4		0,9	15	ok	ok
+bvnand	4		0,10	15	ok	ok
+bvnand	4		0,11	15	ok	ok
+bvnand	4		0,12	15	ok	ok
+bvnand	4		0,13	15	ok	ok
+bvnand	4		0,14	15	ok	ok
+bvnand	4		0,15	15	ok	ok
+bvnand	4		1,0	15	ok	ok
+bvnand	4		1,1	14	ok	ok
+bvnand	4		1,2	15	ok	ok
+bvnand	4		1,3	14	ok	ok
+bvnand	4		1,4	15	ok	ok
+bvnand	4		1,5	14	ok	ok
+bvnand	4		1,6	15	ok	ok
+bvnand	4		1,7	14	ok	ok
+bvnand	4		1,8	15	ok	ok
+bvnand	4		1,9	14	ok	ok
+bvnand	4		1,10	15	ok	ok
+bvnand	4		1,11	14	ok	ok
+bvnand	4		1,12	15	ok	ok
+bvnand	4		1,13	14	ok	ok
+bvnand	4		1,14	15	ok	ok
+bvnand	4		1,15	14	ok	ok
+bvnand	4		2,0	15	ok	ok
+bvnand	4		2,1	15	ok	ok
+bvnand	4		2,2	13	ok	ok
+bvnand	4		2,3	13	ok	ok
+bvnand	4		2,4	15	ok	ok
+bvnand	4		2,5	15	ok	ok
+bvnand	4		2,6	13	ok	ok
+bvnand	4		2,7	13	ok	ok
+bvnand	4		2,8	15	ok	ok
+bvnand	4		2,9	15	ok	ok
+bvnand	4		2,10	13	ok	ok
+bvnand	4		2,11	13	ok	ok
+bvnand	4		2,12	15	ok	ok
+bvnand	4		2,13	15	ok	ok
+bvnand	4		2,14	13	ok	ok
+bvnand	4		2,15	13	ok	ok
+bvnand	4		3,0	15	ok	ok
+bvnand	4		3,1	14	ok	ok
+bvnand	4		3,2	13	ok	ok
+bvnand	4		3,3	12	ok	ok
+bvnand	4		3,4	15	ok	ok
+bvnand	4		3,5	14	ok	ok
+bvnand	4		3,6	13	ok	ok
+bvnand	4		3,7	12	ok	ok
+bvnand	4		3,8	15	ok	ok
+bvnand	4		3,9	14	ok	ok
+bvnand	4		3,10	13	ok	ok
+bvnand	4		3,11	12	ok	ok
+bvnand	4		3,12	15	ok	ok
+bvnand	4		3,13	14	ok	ok
+bvnand	4		3,14	13	ok	ok
+bvnand	4		3,15	12	ok	ok
+bvnand	4		4,0	15	ok	ok
+bvnand	4		4,1	15	ok	ok
+bvnand	4		4,2	15	ok	ok
+bvnand	4		4,3	15	ok	ok
+bvnand	4		4,4	11	ok	ok
+bvnand	4		4,5	11	ok	ok
+bvnand	4		4,6	11	ok	ok
+bvnand	4		4,7	11	ok	ok
+bvnand	4		4,8	15	ok	ok
+bvnand	4		4,9	15	ok	ok
+bvnand	4		4,10	15	ok	ok
+bvnand	4		4,11	15	ok	ok
+bvnand	4		4,12	11	ok	ok
+bvnand	4		4,13	11	ok	ok
+bvnand	4		4,14	11	ok	ok
+bvnand	4		4,15	11	ok	ok
+bvnand	4		5,0	15	ok	ok
+bvnand	4		5,1	14	ok	ok
+bvnand	4		5,2	15	ok	ok
+bvnand	4		5,3	14	ok	ok
+bvnand	4		5,4	11	ok	ok
+bvnand	4		5,5	10	ok	ok
+bvnand	4		5,6	11	ok	ok
+bvnand	4		5,7	10	ok	ok
+bvnand	4		5,8	15	ok	ok
+bvnand	4		5,9	14	ok	ok
+bvnand	4		5,10	15	ok	ok
+bvnand	4		5,11	14	ok	ok
+bvnand	4		5,12	11	ok	ok
+bvnand	4		5,13	10	ok	ok
+bvnand	4		5,14	11	ok	ok
+bvnand	4		5,15	10	ok	ok
+bvnand	4		6,0	15	ok	ok
+bvnand	4		6,1	15	ok	ok
+bvnand	4		6,2	13	ok	ok
+bvnand	4		6,3	13	ok	ok
+bvnand	4		6,4	11	ok	ok
+bvnand	4		6,5	11	ok	ok
+bvnand	4		6,6	9	ok	ok
+bvnand	4		6,7	9	ok	ok
+bvnand	4		6,8	15	ok	ok
+bvnand	4		6,9	15	ok	ok
+bvnand	4		6,10	13	ok	ok
+bvnand	4		6,11	13	ok	ok
+bvnand	4		6,12	11	ok	ok
+bvnand	4		6,13	11	ok	ok
+bvnand	4		6,14	9	ok	ok
+bvnand	4		6,15	9	ok	ok
+bvnand	4		7,0	15	ok	ok
+bvnand	4		7,1	14	ok	ok
+bvnand	4		7,2	13	ok	ok
+bvnand	4		7,3	12	ok	ok
+bvnand	4		7,4	11	ok	ok
+bvnand	4		7,5	10	ok	ok
+bvnand	4		7,6	9	ok	ok
+bvnand	4		7,7	8	ok	ok
+bvnand	4		7,8	15	ok	ok
+bvnand	4		7,9	14	ok	ok
+bvnand	4		7,10	13	ok	ok
+bvnand	4		7,11	12	ok	ok
+bvnand	4		7,12	11	ok	ok
+bvnand	4		7,13	10	ok	ok
+bvnand	4		7,14	9	ok	ok
+bvnand	4		7,15	8	ok	ok
+bvnand	4		8,0	15	ok	ok
+bvnand	4		8,1	15	ok	ok
+bvnand	4		8,2	15	ok	ok
+bvnand	4		8,3	15	ok	ok
+bvnand	4		8,4	15	ok	ok
+bvnand	4		8,5	15	ok	ok
+bvnand	4		8,6	15	ok	ok
+bvnand	4		8,7	15	ok	ok
+bvnand	4		8,8	7	ok	ok
+bvnand	4		8,9	7	ok	ok
+bvnand	4		8,10	7	ok	ok
+bvnand	4		8,11	7	ok	ok
+bvnand	4		8,12	7	ok	ok
+bvnand	4		8,13	7	ok	ok
+bvnand	4		8,14	7	ok	ok
+bvnand	4		8,15	7	ok	ok
+bvnand	4		9,0	15	ok	ok
+bvnand	4		9,1	14	ok	ok
+bvnand	4		9,2	15	ok	ok
+bvnand	4		9,3	14	ok	ok
+bvnand	4		9,4	15	ok	ok
+bvnand	4		9,5	14	ok	ok
+bvnand	4		9,6	15	ok	ok
+bvnand	4		9,7	14	ok	ok
+bvnand	4		9,8	7	ok	ok
+bvnand	4		9,9	6	ok	ok
+bvnand	4		9,10	7	ok	ok
+bvnand	4		9,11	6	ok	ok
+bvnand	4		9,12	7	ok	ok
+bvnand	4		9,13	6	ok	ok
+bvnand	4		9,14	7	ok	ok
+bvnand	4		9,15	6	ok	ok
+bvnand	4		10,0	15	ok	ok
+bvnand	4		10,1	15	ok	ok
+bvnand	4		10,2	13	ok	ok
+bvnand	4		10,3	13	ok	ok
+bvnand	4		10,4	15	ok	ok
+bvnand	4		10,5	15	ok	ok
+bvnand	4		10,6	13	ok	ok
+bvnand	4		10,7	13	ok	ok
+bvnand	4		10,8	7	ok	ok
+bvnand	4		10,9	7	ok	ok
+bvnand	4		10,10	5	ok	ok
+bvnand	4		10,11	5	ok	ok
+bvnand	4		10,12	7	ok	ok
+bvnand	4		10,13	7	ok	ok
+bvnand	4		10,14	5	ok	ok
+bvnand	4		10,15	5	ok	ok
+bvnand	4		11,0	15	ok	ok
+bvnand	4		11,1	14	ok	ok
+bvnand	4		11,2	13	ok	ok
+bvnand	4		11,3	12	ok	ok
+bvnand	4		11,4	15	ok	ok
+bvnand	4		11,5	14	ok	ok
+bvnand	4		11,6	13	ok	ok
+bvnand	4		11,7	12	ok	ok
+bvnand	4		11,8	7	ok	ok
+bvnand	4		11,9	6	ok	ok
+bvnand	4		11,10	5	ok	ok
+bvnand	4		11,11	4	ok	ok
+bvnand	4		11,12	7	ok	ok
+bvnand	4		11,13	6	ok	ok
+bvnand	4		11,14	5	ok	ok
+bvnand	4		11,15	4	ok	ok
+bvnand	4		12,0	15	ok	ok
+bvnand	4		12,1	15	ok	ok
+bvnand	4		12,2	15	ok	ok
+bvnand	4		12,3	15	ok	ok
+bvnand	4		12,4	11	ok	ok
+bvnand	4		12,5	11	ok	ok
+bvnand	4		12,6	11	ok	ok
+bvnand	4		12,7	11	ok	ok
+bvnand	4		12,8	7	ok	ok
+bvnand	4		12,9	7	ok	ok
+bvnand	4		12,10	7	ok	ok
+bvnand	4		12,11	7	ok	ok
+bvnand	4		12,12	3	ok	ok
+bvnand	4		12,13	3	ok	ok
+bvnand	4		12,14	3	ok	ok
+bvnand	4		12,15	3	ok	ok
+bvnand	4		13,0	15	ok	ok
+bvnand	4		13,1	14	ok	ok
+bvnand	4		13,2	15	ok	ok
+bvnand	4		13,3	14	ok	ok
+bvnand	4		13,4	11	ok	ok
+bvnand	4		13,5	10	ok	ok
+bvnand	4		13,6	11	ok	ok
+bvnand	4		13,7	10	ok	ok
+bvnand	4		13,8	7	ok	ok
+bvnand	4		13,9	6	ok	ok
+bvnand	4		13,10	7	ok	ok
+bvnand	4		13,11	6	ok	ok
+bvnand	4		13,12	3	ok	ok
+bvnand	4		13,13	2	ok	ok
+bvnand	4		13,14	3	ok	ok
+bvnand	4		13,15	2	ok	ok
+bvnand	4		14,0	15	ok	ok
+bvnand	4		14,1	15	ok	ok
+bvnand	4		14,2	13	ok	ok
+bvnand	4		14,3	13	ok	ok
+bvnand	4		14,4	11	ok	ok
+bvnand	4		14,5	11	ok	ok
+bvnand	4		14,6	9	ok	ok
+bvnand	4		14,7	9	ok	ok
+bvnand	4		14,8	7	ok	ok
+bvnand	4		14,9	7	ok	ok
+bvnand	4		14,10	5	ok	ok
+bvnand	4		14,11	5	ok	ok
+bvnand	4		14,12	3	ok	ok
+bvnand	4		14,13	3	ok	ok
+bvnand	4		14,14	1	ok	ok
+bvnand	4		14,15	1	ok	ok
+bvnand	4		15,0	15	ok	ok
+bvnand	4		15,1	14	ok	ok
+bvnand	4		15,2	13	ok	ok
+bvnand	4		15,3	12	ok	ok
+bvnand	4		15,4	11	ok	ok
+bvnand	4		15,5	10	ok	ok
+bvnand	4		15,6	9	ok	ok
+bvnand	4		15,7	8	ok	ok
+bvnand	4		15,8	7	ok	ok
+bvnand	4		15,9	6	ok	ok
+bvnand	4		15,10	5	ok	ok
+bvnand	4		15,11	4	ok	ok
+bvnand	4		15,12	3	ok	ok
+bvnand	4		15,13	2	ok	ok
+bvnand	4		15,14	1	ok	ok
+bvnand	4		15,15	0	ok	ok
+bvnor	1		0,0	1	ok	ok
+bvnor	1		0,1	0	ok	ok
+bvnor	1		1,0	0	ok	ok
+bvnor	1		1,1	0	ok	ok
+bvnor	2		0,0	3	ok	ok
+bvnor	2		0,1	2	ok	ok
+bvnor	2		0,2	1	ok	ok
+bvnor	2		0,3	0	ok	ok
+bvnor	2		1,0	2	ok	ok
+bvnor	2		1,1	2	ok	ok
+bvnor	2		1,2	0	ok	ok
+bvnor	2		1,3	0	ok	ok
+bvnor	2		2,0	1	ok	ok
+bvnor	2		2,1	0	ok	ok
+bvnor	2		2,2	1	ok	ok
+bvnor	2		2,3	0	ok	ok
+bvnor	2		3,0	0	ok	ok
+bvnor	2		3,1	0	ok	ok
+bvnor	2		3,2	0	ok	ok
+bvnor	2		3,3	0	ok	ok
+bvnor	3		0,0	7	ok	ok
+bvnor	3		0,1	6	ok	ok
+bvnor	3		0,2	5	ok	ok
+bvnor	3		0,3	4	ok	ok
+bvnor	3		0,4	3	ok	ok
+bvnor	3		0,5	2	ok	ok
+bvnor	3		0,6	1	ok	ok
+bvnor	3		0,7	0	ok	ok
+bvnor	3		1,0	6	ok	ok
+bvnor	3		1,1	6	ok	ok
+bvnor	3		1,2	4	ok	ok
+bvnor	3		1,3	4	ok	ok
+bvnor	3		1,4	2	ok	ok
+bvnor	3		1,5	2	ok	ok
+bvnor	3		1,6	0	ok	ok
+bvnor	3		1,7	0	ok	ok
+bvnor	3		2,0	5	ok	ok
+bvnor	3		2,1	4	ok	ok
+bvnor	3		2,2	5	ok	ok
+bvnor	3		2,3	4	ok	ok
+bvnor	3		2,4	1	ok	ok
+bvnor	3		2,5	0	ok	ok
+bvnor	3		2,6	1	ok	ok
+bvnor	3		2,7	0	ok	ok
+bvnor	3		3,0	4	ok	ok
+bvnor	3		3,1	4	ok	ok
+bvnor	3		3,2	4	ok	ok
+bvnor	3		3,3	4	ok	ok
+bvnor	3		3,4	0	ok	ok
+bvnor	3		3,5	0	ok	ok
+bvnor	3		3,6	0	ok	ok
+bvnor	3		3,7	0	ok	ok
+bvnor	3		4,0	3	ok	ok
+bvnor	3		4,1	2	ok	ok
+bvnor	3		4,2	1	ok	ok
+bvnor	3		4,3	0	ok	ok
+bvnor	3		4,4	3	ok	ok
+bvnor	3		4,5	2	ok	ok
+bvnor	3		4,6	1	ok	ok
+bvnor	3		4,7	0	ok	ok
+bvnor	3		5,0	2	ok	ok
+bvnor	3		5,1	2	ok	ok
+bvnor	3		5,2	0	ok	ok
+bvnor	3		5,3	0	ok	ok
+bvnor	3		5,4	2	ok	ok
+bvnor	3		5,5	2	ok	ok
+bvnor	3		5,6	0	ok	ok
+bvnor	3		5,7	0	ok	ok
+bvnor	3		6,0	1	ok	ok
+bvnor	3		6,1	0	ok	ok
+bvnor	3		6,2	1	ok	ok
+bvnor	3		6,3	0	ok	ok
+bvnor	3		6,4	1	ok	ok
+bvnor	3		6,5	0	ok	ok
+bvnor	3		6,6	1	ok	ok
+bvnor	3		6,7	0	ok	ok
+bvnor	3		7,0	0	ok	ok
+bvnor	3		7,1	0	ok	ok
+bvnor	3		7,2	0	ok	ok
+bvnor	3		7,3	0	ok	ok
+bvnor	3		7,4	0	ok	ok
+bvnor	3		7,5	0	ok	ok
+bvnor	3		7,6	0	ok	ok
+bvnor	3		7,7	0	ok	ok
+bvnor	4		0,0	15	ok	ok
+bvnor	4		0,1	14	ok	ok
+bvnor	4		0,2	13	ok	ok
+bvnor	4		0,3	12	ok	ok
+bvnor	4		0,4	11	ok	ok
+bvnor	4		0,5	10	ok	ok
+bvnor	4		0,6	9	ok	ok
+bvnor	4		0,7	8	ok	ok
+bvnor	4		0,8	7	ok	ok
+bvnor	4		0,9	6	ok	ok
+bvnor	4		0,10	5	ok	ok
+bvnor	4		0,11	4	ok	ok
+bvnor	4		0,12	3	ok	ok
+bvnor	4		0,13	2	ok	ok
+bvnor	4		0,14	1	ok	ok
+bvnor	4		0,15	0	ok	ok
+bvnor	4		1,0	14	ok	ok
+bvnor	4		1,1	14	ok	ok
+bvnor	4		1,2	12	ok	ok
+bvnor	4		1,3	12	ok	ok
+bvnor	4		1,4	10	ok	ok
+bvnor	4		1,5	10	ok	ok
+bvnor	4		1,6	8	ok	ok
+bvnor	4		1,7	8	ok	ok
+bvnor	4		1,8	6	ok	ok
+bvnor	4		1,9	6	ok	ok
+bvnor	4		1,10	4	ok	ok
+bvnor	4		1,11	4	ok	ok
+bvnor	4		1,12	2	ok	ok
+bvnor	4		1,13	2	ok	ok
+bvnor	4		1,14	0	ok	ok
+bvnor	4		1,15	0	ok	ok
+bvnor	4		2,0	13	ok	ok
+bvnor	4		2,1	12	ok	ok
+bvnor	4		2,2	13	ok	ok
+bvnor	4		2,3	12	ok	ok
+bvnor	4		2,4	9	ok	ok
+bvnor	4		2,5	8	ok	ok
+bvnor	4		2,6	9	ok	ok
+bvnor	4		2,7	8	ok	ok
+bvnor	4		2,8	5	ok	ok
+bvnor	4		2,9	4	ok	ok
+bvnor	4		2,10	5	ok	ok
+bvnor	4		2,11	4	ok	ok
+bvnor	4		2,12	1	ok	ok
+bvnor	4		2,13	0	ok	ok
+bvnor	4		2,14	1	ok	ok
+bvnor	4		2,15	0	ok	ok
+bvnor	4		3,0	12	ok	ok
+bvnor	4		3,1	12	ok	ok
+bvnor	4		3,2	12	ok	ok
+bvnor	4		3,3	12	ok	ok
+bvnor	4		3,4	8	ok	ok
+bvnor	4		3,5	8	ok	ok
+bvnor	4		3,6	8	ok	ok
+bvnor	4		3,7	8	ok	ok
+bvnor	4		3,8	4	ok	ok
+bvnor	4		3,9	4	ok	ok
+bvnor	4		3,10	4	ok	ok
+bvnor	4		3,11	4	ok	ok
+bvnor	4		3,12	0	ok	ok
+bvnor	4		3,13	0	ok	ok
+bvnor	4		3,14	0	ok	ok
+bvnor	4		3,15	0	ok	ok
+bvnor	4		4,0	11	ok	ok
+bvnor	4		4,1	10	ok	ok
+bvnor	4		4,2	9	ok	ok
+bvnor	4		4,3	8	ok	ok
+bvnor	4		4,4	11	ok	ok
+bvnor	4		4,5	10	ok	ok
+bvnor	4		4,6	9	ok	ok
+bvnor	4		4,7	8	ok	ok
+bvnor	4		4,8	3	ok	ok
+bvnor	4		4,9	2	ok	ok
+bvnor	4		4,10	1	ok	ok
+bvnor	4		4,11	0	ok	ok
+bvnor	4		4,12	3	ok	ok
+bvnor	4		4,13	2	ok	ok
+bvnor	4		4,14	1	ok	ok
+bvnor	4		4,15	0	ok	ok
+bvnor	4		5,0	10	ok	ok
+bvnor	4		5,1	10	ok	ok
+bvnor	4		5,2	8	ok	ok
+bvnor	4		5,3	8	ok	ok
+bvnor	4		5,4	10	ok	ok
+bvnor	4		5,5	10	ok	ok
+bvnor	4		5,6	8	ok	ok
+bvnor	4		5,7	8	ok	ok
+bvnor	4		5,8	2	ok	ok
+bvnor	4		5,9	2	ok	ok
+bvnor	4		5,10	0	ok	ok
+bvnor	4		5,11	0	ok	ok
+bvnor	4		5,12	2	ok	ok
+bvnor	4		5,13	2	ok	ok
+bvnor	4		5,14	0	ok	ok
+bvnor	4		5,15	0	ok	ok
+bvnor	4		6,0	9	ok	ok
+bvnor	4		6,1	8	ok	ok
+bvnor	4		6,2	9	ok	ok
+bvnor	4		6,3	8	ok	ok
+bvnor	4		6,4	9	ok	ok
+bvnor	4		6,5	8	ok	ok
+bvnor	4		6,6	9	ok	ok
+bvnor	4		6,7	8	ok	ok
+bvnor	4		6,8	1	ok	ok
+bvnor	4		6,9	0	ok	ok
+bvnor	4		6,10	1	ok	ok
+bvnor	4		6,11	0	ok	ok
+bvnor	4		6,12	1	ok	ok
+bvnor	4		6,13	0	ok	ok
+bvnor	4		6,14	1	ok	ok
+bvnor	4		6,15	0	ok	ok
+bvnor	4		7,0	8	ok	ok
+bvnor	4		7,1	8	ok	ok
+bvnor	4		7,2	8	ok	ok
+bvnor	4		7,3	8	ok	ok
+bvnor	4		7,4	8	ok	ok
+bvnor	4		7,5	8	ok	ok
+bvnor	4		7,6	8	ok	ok
+bvnor	4		7,7	8	ok	ok
+bvnor	4		7,8	0	ok	ok
+bvnor	4		7,9	0	ok	ok
+bvnor	4		7,10	0	ok	ok
+bvnor	4		7,11	0	ok	ok
+bvnor	4		7,12	0	ok	ok
+bvnor	4		7,13	0	ok	ok
+bvnor	4		7,14	0	ok	ok
+bvnor	4		7,15	0	ok	ok
+bvnor	4		8,0	7	ok	ok
+bvnor	4		8,1	6	ok	ok
+bvnor	4		8,2	5	ok	ok
+bvnor	4		8,3	4	ok	ok
+bvnor	4		8,4	3	ok	ok
+bvnor	4		8,5	2	ok	ok
+bvnor	4		8,6	1	ok	ok
+bvnor	4		8,7	0	ok	ok
+bvnor	4		8,8	7	ok	ok
+bvnor	4		8,9	6	ok	ok
+bvnor	4		8,10	5	ok	ok
+bvnor	4		8,11	4	ok	ok
+bvnor	4		8,12	3	ok	ok
+bvnor	4		8,13	2	ok	ok
+bvnor	4		8,14	1	ok	ok
+bvnor	4		8,15	0	ok	ok
+bvnor	4		9,0	6	ok	ok
+bvnor	4		9,1	6	ok	ok
+bvnor	4		9,2	4	ok	ok
+bvnor	4		9,3	4	ok	ok
+bvnor	4		9,4	2	ok	ok
+bvnor	4		9,5	2	ok	ok
+bvnor	4		9,6	0	ok	ok
+bvnor	4		9,7	0	ok	ok
+bvnor	4		9,8	6	ok	ok
+bvnor	4		9,9	6	ok	ok
+bvnor	4		9,10	4	ok	ok
+bvnor	4		9,11	4	ok	ok
+bvnor	4		9,12	2	ok	ok
+bvnor	4		9,13	2	ok	ok
+bvnor	4		9,14	0	ok	ok
+bvnor	4		9,15	0	ok	ok
+bvnor	4		10,0	5	ok	ok
+bvnor	4		10,1	4	ok	ok
+bvnor	4		10,2	5	ok	ok
+bvnor	4		10,3	4	ok	ok
+bvnor	4		10,4	1	ok	ok
+bvnor	4		10,5	0	ok	ok
+bvnor	4		10,6	1	ok	ok
+bvnor	4		10,7	0	ok	ok
+bvnor	4		10,8	5	ok	ok
+bvnor	4		10,9	4	ok	ok
+bvnor	4		10,10	5	ok	ok
+bvnor	4		10,11	4	ok	ok
+bvnor	4		10,12	1	ok	ok
+bvnor	4		10,13	0	ok	ok
+bvnor	4		10,14	1	ok	ok
+bvnor	4		10,15	0	ok	ok
+bvnor	4		11,0	4	ok	ok
+bvnor	4		11,1	4	ok	ok
+bvnor	4		11,2	4	ok	ok
+bvnor	4		11,3	4	ok	ok
+bvnor	4		11,4	0	ok	ok
+bvnor	4		11,5	0	ok	ok
+bvnor	4		11,6	0	ok	ok
+bvnor	4		11,7	0	ok	ok
+bvnor	4		11,8	4	ok	ok
+bvnor	4		11,9	4	ok	ok
+bvnor	4		11,10	4	ok	ok
+bvnor	4		11,11	4	ok	ok
+bvnor	4		11,12	0	ok	ok
+bvnor	4		11,13	0	ok	ok
+bvnor	4		11,14	0	ok	ok
+bvnor	4		11,15	0	ok	ok
+bvnor	4		12,0	3	ok	ok
+bvnor	4		12,1	2	ok	ok
+bvnor	4		12,2	1	ok	ok
+bvnor	4		12,3	0	ok	ok
+bvnor	4		12,4	3	ok	ok
+bvnor	4		12,5	2	ok	ok
+bvnor	4		12,6	1	ok	ok
+bvnor	4		12,7	0	ok	ok
+bvnor	4		12,8	3	ok	ok
+bvnor	4		12,9	2	ok	ok
+bvnor	4		12,10	1	ok	ok
+bvnor	4		12,11	0	ok	ok
+bvnor	4		12,12	3	ok	ok
+bvnor	4		12,13	2	ok	ok
+bvnor	4		12,14	1	ok	ok
+bvnor	4		12,15	0	ok	ok
+bvnor	4		13,0	2	ok	ok
+bvnor	4		13,1	2	ok	ok
+bvnor	4		13,2	0	ok	ok
+bvnor	4		13,3	0	ok	ok
+bvnor	4		13,4	2	ok	ok
+bvnor	4		13,5	2	ok	ok
+bvnor	4		13,6	0	ok	ok
+bvnor	4		13,7	0	ok	ok
+bvnor	4		13,8	2	ok	ok
+bvnor	4		13,9	2	ok	ok
+bvnor	4		13,10	0	ok	ok
+bvnor	4		13,11	0	ok	ok
+bvnor	4		13,12	2	ok	ok
+bvnor	4		13,13	2	ok	ok
+bvnor	4		13,14	0	ok	ok
+bvnor	4		13,15	0	ok	ok
+bvnor	4		14,0	1	ok	ok
+bvnor	4		14,1	0	ok	ok
+bvnor	4		14,2	1	ok	ok
+bvnor	4		14,3	0	ok	ok
+bvnor	4		14,4	1	ok	ok
+bvnor	4		14,5	0	ok	ok
+bvnor	4		14,6	1	ok	ok
+bvnor	4		14,7	0	ok	ok
+bvnor	4		14,8	1	ok	ok
+bvnor	4		14,9	0	ok	ok
+bvnor	4		14,10	1	ok	ok
+bvnor	4		14,11	0	ok	ok
+bvnor	4		14,12	1	ok	ok
+bvnor	4		14,13	0	ok	ok
+bvnor	4		14,14	1	ok	ok
+bvnor	4		14,15	0	ok	ok
+bvnor	4		15,0	0	ok	ok
+bvnor	4		15,1	0	ok	ok
+bvnor	4		15,2	0	ok	ok
+bvnor	4		15,3	0	ok	ok
+bvnor	4		15,4	0	ok	ok
+bvnor	4		15,5	0	ok	ok
+bvnor	4		15,6	0	ok	ok
+bvnor	4		15,7	0	ok	ok
+bvnor	4		15,8	0	ok	ok
+bvnor	4		15,9	0	ok	ok
+bvnor	4		15,10	0	ok	ok
+bvnor	4		15,11	0	ok	ok
+bvnor	4		15,12	0	ok	ok
+bvnor	4		15,13	0	ok	ok
+bvnor	4		15,14	0	ok	ok
+bvnor	4		15,15	0	ok	ok
+bvxnor	1		0,0	1	ok	ok
+bvxnor	1		0,1	0	ok	ok
+bvxnor	1		1,0	0	ok	ok
+bvxnor	1		1,1	1	ok	ok
+bvxnor	2		0,0	3	ok	ok
+bvxnor	2		0,1	2	ok	ok
+bvxnor	2		0,2	1	ok	ok
+bvxnor	2		0,3	0	ok	ok
+bvxnor	2		1,0	2	ok	ok
+bvxnor	2		1,1	3	ok	ok
+bvxnor	2		1,2	0	ok	ok
+bvxnor	2		1,3	1	ok	ok
+bvxnor	2		2,0	1	ok	ok
+bvxnor	2		2,1	0	ok	ok
+bvxnor	2		2,2	3	ok	ok
+bvxnor	2		2,3	2	ok	ok
+bvxnor	2		3,0	0	ok	ok
+bvxnor	2		3,1	1	ok	ok
+bvxnor	2		3,2	2	ok	ok
+bvxnor	2		3,3	3	ok	ok
+bvxnor	3		0,0	7	ok	ok
+bvxnor	3		0,1	6	ok	ok
+bvxnor	3		0,2	5	ok	ok
+bvxnor	3		0,3	4	ok	ok
+bvxnor	3		0,4	3	ok	ok
+bvxnor	3		0,5	2	ok	ok
+bvxnor	3		0,6	1	ok	ok
+bvxnor	3		0,7	0	ok	ok
+bvxnor	3		1,0	6	ok	ok
+bvxnor	3		1,1	7	ok	ok
+bvxnor	3		1,2	4	ok	ok
+bvxnor	3		1,3	5	ok	ok
+bvxnor	3		1,4	2	ok	ok
+bvxnor	3		1,5	3	ok	ok
+bvxnor	3		1,6	0	ok	ok
+bvxnor	3		1,7	1	ok	ok
+bvxnor	3		2,0	5	ok	ok
+bvxnor	3		2,1	4	ok	ok
+bvxnor	3		2,2	7	ok	ok
+bvxnor	3		2,3	6	ok	ok
+bvxnor	3		2,4	1	ok	ok
+bvxnor	3		2,5	0	ok	ok
+bvxnor	3		2,6	3	ok	ok
+bvxnor	3		2,7	2	ok	ok
+bvxnor	3		3,0	4	ok	ok
+bvxnor	3		3,1	5	ok	ok
+bvxnor	3		3,2	6	ok	ok
+bvxnor	3		3,3	7	ok	ok
+bvxnor	3		3,4	0	ok	ok
+bvxnor	3		3,5	1	ok	ok
+bvxnor	3		3,6	2	ok	ok
+bvxnor	3		3,7	3	ok	ok
+bvxnor	3		4,0	3	ok	ok
+bvxnor	3		4,1	2	ok	ok
+bvxnor	3		4,2	1	ok	ok
+bvxnor	3		4,3	0	ok	ok
+bvxnor	3		4,4	7	ok	ok
+bvxnor	3		4,5	6	ok	ok
+bvxnor	3		4,6	5	ok	ok
+bvxnor	3		4,7	4	ok	ok
+bvxnor	3		5,0	2	ok	ok
+bvxnor	3		5,1	3	ok	ok
+bvxnor	3		5,2	0	ok	ok
+bvxnor	3		5,3	1	ok	ok
+bvxnor	3		5,4	6	ok	ok
+bvxnor	3		5,5	7	ok	ok
+bvxnor	3		5,6	4	ok	ok
+bvxnor	3		5,7	5	ok	ok
+bvxnor	3		6,0	1	ok	ok
+bvxnor	3		6,1	0	ok	ok
+bvxnor	3		6,2	3	ok	ok
+bvxnor	3		6,3	2	ok	ok
+bvxnor	3		6,4	5	ok	ok
+bvxnor	3		6,5	4	ok	ok
+bvxnor	3		6,6	7	ok	ok
+bvxnor	3		6,7	6	ok	ok
+bvxnor	3		7,0	0	ok	ok
+bvxnor	3		7,1	1	ok	ok
+bvxnor	3		7,2	2	ok	ok
+bvxnor	3		7,3	3	ok	ok
+bvxnor	3		7,4	4	ok	ok
+bvxnor	3		7,5	5	ok	ok
+bvxnor	3		7,6	6	ok	ok
+bvxnor	3		7,7	7	ok	ok
+bvxnor	4		0,0	15	ok	ok
+bvxnor	4		0,1	14	ok	ok
+bvxnor	4		0,2	13	ok	ok
+bvxnor	4		0,3	12	ok	ok
+bvxnor	4		0,4	11	ok	ok
+bvxnor	4		0,5	10	ok	ok
+bvxnor	4		0,6	9	ok	ok
+bvxnor	4		0,7	8	ok	ok
+bvxnor	4		0,8	7	ok	ok
+bvxnor	4		0,9	6	ok	ok
+bvxnor	4		0,10	5	ok	ok
+bvxnor	4		0,11	4	ok	ok
+bvxnor	4		0,12	3	ok	ok
+bvxnor	4		0,13	2	ok	ok
+bvxnor	4		0,14	1	ok	ok
+bvxnor	4		0,15	0	ok	ok
+bvxnor	4		1,0	14	ok	ok
+bvxnor	4		1,1	15	ok	ok
+bvxnor	4		1,2	12	ok	ok
+bvxnor	4		1,3	13	ok	ok
+bvxnor	4		1,4	10	ok	ok
+bvxnor	4		1,5	11	ok	ok
+bvxnor	4		1,6	8	ok	ok
+bvxnor	4		1,7	9	ok	ok
+bvxnor	4		1,8	6	ok	ok
+bvxnor	4		1,9	7	ok	ok
+bvxnor	4		1,10	4	ok	ok
+bvxnor	4		1,11	5	ok	ok
+bvxnor	4		1,12	2	ok	ok
+bvxnor	4		1,13	3	ok	ok
+bvxnor	4		1,14	0	ok	ok
+bvxnor	4		1,15	1	ok	ok
+bvxnor	4		2,0	13	ok	ok
+bvxnor	4		2,1	12	ok	ok
+bvxnor	4		2,2	15	ok	ok
+bvxnor	4		2,3	14	ok	ok
+bvxnor	4		2,4	9	ok	ok
+bvxnor	4		2,5	8	ok	ok
+bvxnor	4		2,6	11	ok	ok
+bvxnor	4		2,7	10	ok	ok
+bvxnor	4		2,8	5	ok	ok
+bvxnor	4		2,9	4	ok	ok
+bvxnor	4		2,10	7	ok	ok
+bvxnor	4		2,11	6	ok	ok
+bvxnor	4		2,12	1	ok	ok
+bvxnor	4		2,13	0	ok	ok
+bvxnor	4		2,14	3	ok	ok
+bvxnor	4		2,15	2	ok	ok
+bvxnor	4		3,0	12	ok	ok
+bvxnor	4		3,1	13	ok	ok
+bvxnor	4		3,2	14	ok	ok
+bvxnor	4		3,3	15	ok	ok
+bvxnor	4		3,4	8	ok	ok
+bvxnor	4		3,5	9	ok	ok
+bvxnor	4		3,6	10	ok	ok
+bvxnor	4		3,7	11	ok	ok
+bvxnor	4		3,8	4	ok	ok
+bvxnor	4		3,9	5	ok	ok
+bvxnor	4		3,10	6	ok	ok
+bvxnor	4		3,11	7	ok	ok
+bvxnor	4		3,12	0	ok	ok
+bvxnor	4		3,13	1	ok	ok
+bvxnor	4		3,14	2	ok	ok
+bvxnor	4		3,15	3	ok	ok
+bvxnor	4		4,0	11	ok	ok
+bvxnor	4		4,1	10	ok	ok
+bvxnor	4		4,2	9	ok	ok
+bvxnor	4		4,3	8	ok	ok
+bvxnor	4		4,4	15	ok	ok
+bvxnor	4		4,5	14	ok	ok
+bvxnor	4		4,6	13	ok	ok
+bvxnor	4		4,7	12	ok	ok
+bvxnor	4		4,8	3	ok	ok
+bvxnor	4		4,9	2	ok	ok
+bvxnor	4		4,10	1	ok	ok
+bvxnor	4		4,11	0	ok	ok
+bvxnor	4		4,12	7	ok	ok
+bvxnor	4		4,13	6	ok	ok
+bvxnor	4		4,14	5	ok	ok
+bvxnor	4		4,15	4	ok	ok
+bvxnor	4		5,0	10	ok	ok
+bvxnor	4		5,1	11	ok	ok
+bvxnor	4		5,2	8	ok	ok
+bvxnor	4		5,3	9	ok	ok
+bvxnor	4		5,4	14	ok	ok
+bvxnor	4		5,5	15	ok	ok
+bvxnor	4		5,6	12	ok	ok
+bvxnor	4		5,7	13	ok	ok
+bvxnor	4		5,8	2	ok	ok
+bvxnor	4		5,9	3	ok	ok
+bvxnor	4		5,10	0	ok	ok
+bvxnor	4		5,11	1	ok	ok
+bvxnor	4		5,12	6	ok	ok
+bvxnor	4		5,13	7	ok	ok
+bvxnor	4		5,14	4	ok	ok
+bvxnor	4		5,15	5	ok	ok
+bvxnor	4		6,0	9	ok	ok
+bvxnor	4		6,1	8	ok	ok
+bvxnor	4		6,2	11	ok	ok
+bvxnor	4		6,3	10	ok	ok
+bvxnor	4		6,4	13	ok	ok
+bvxnor	4		6,5	12	ok	ok
+bvxnor	4		6,6	15	ok	ok
+bvxnor	4		6,7	14	ok	ok
+bvxnor	4		6,8	1	ok	ok
+bvxnor	4		6,9	0	ok	ok
+bvxnor	4		6,10	3	ok	ok
+bvxnor	4		6,11	2	ok	ok
+bvxnor	4		6,12	5	ok	ok
+bvxnor	4		6,13	4	ok	ok
+bvxnor	4		6,14	7	ok	ok
+bvxnor	4		6,15	6	ok	ok
+bvxnor	4		7,0	8	ok	ok
+bvxnor	4		7,1	9	ok	ok
+bvxnor	4		7,2	10	ok	ok
+bvxnor	4		7,3	11	ok	ok
+bvxnor	4		7,4	12	ok	ok
+bvxnor	4		7,5	13	ok	ok
+bvxnor	4		7,6	14	ok	ok
+bvxnor	4		7,7	15	ok	ok
+bvxnor	4		7,8	0	ok	ok
+bvxnor	4		7,9	1	ok	ok
+bvxnor	4		7,10	2	ok	ok
+bvxnor	4		7,11	3	ok	ok
+bvxnor	4		7,12	4	ok	ok
+bvxnor	4		7,13	5	ok	ok
+bvxnor	4		7,14	6	ok	ok
+bvxnor	4		7,15	7	ok	ok
+bvxnor	4		8,0	7	ok	ok
+bvxnor	4		8,1	6	ok	ok
+bvxnor	4		8,2	5	ok	ok
+bvxnor	4		8,3	4	ok	ok
+bvxnor	4		8,4	3	ok	ok
+bvxnor	4		8,5	2	ok	ok
+bvxnor	4		8,6	1	ok	ok
+bvxnor	4		8,7	0	ok	ok
+bvxnor	4		8,8	15	ok	ok
+bvxnor	4		8,9	14	ok	ok
+bvxnor	4		8,10	13	ok	ok
+bvxnor	4		8,11	12	ok	ok
+bvxnor	4		8,12	11	ok	ok
+bvxnor	4		8,13	10	ok	ok
+bvxnor	4		8,14	9	ok	ok
+bvxnor	4		8,15	8	ok	ok
+bvxnor	4		9,0	6	ok	ok
+bvxnor	4		9,1	7	ok	ok
+bvxnor	4		9,2	4	ok	ok
+bvxnor	4		9,3	5	ok	ok
+bvxnor	4		9,4	2	ok	ok
+bvxnor	4		9,5	3	ok	ok
+bvxnor	4		9,6	0	ok	ok
+bvxnor	4		9,7	1	ok	ok
+bvxnor	4		9,8	14	ok	ok
+bvxnor	4		9,9	15	ok	ok
+bvxnor	4		9,10	12	ok	ok
+bvxnor	4		9,11	13	ok	ok
+bvxnor	4		9,12	10	ok	ok
+bvxnor	4		9,13	11	ok	ok
+bvxnor	4		9,14	8	ok	ok
+bvxnor	4		9,15	9	ok	ok
+bvxnor	4		10,0	5	ok	ok
+bvxnor	4		10,1	4	ok	ok
+bvxnor	4		10,2	7	ok	ok
+bvxnor	4		10,3	6	ok	ok
+bvxnor	4		10,4	1	ok	ok
+bvxnor	4		10,5	0	ok	ok
+bvxnor	4		10,6	3	ok	ok
+bvxnor	4		10,7	2	ok	ok
+bvxnor	4		10,8	13	ok	ok
+bvxnor	4		10,9	12	ok	ok
+bvxnor	4		10,10	15	ok	ok
+bvxnor	4		10,11	14	ok	ok
+bvxnor	4		10,12	9	ok	ok
+bvxnor	4		10,13	8	ok	ok
+bvxnor	4		10,14	11	ok	ok
+bvxnor	4		10,15	10	ok	ok
+bvxnor	4		11,0	4	ok	ok
+bvxnor	4		11,1	5	ok	ok
+bvxnor	4		11,2	6	ok	ok
+bvxnor	4		11,3	7	ok	ok
+bvxnor	4		11,4	0	ok	ok
+bvxnor	4		11,5	1	ok	ok
+bvxnor	4		11,6	2	ok	ok
+bvxnor	4		11,7	3	ok	ok
+bvxnor	4		11,8	12	ok	ok
+bvxnor	4		11,9	13	ok	ok
+bvxnor	4		11,10	14	ok	ok
+bvxnor	4		11,11	15	ok	ok
+bvxnor	4		11,12	8	ok	ok
+bvxnor	4		11,13	9	ok	ok
+bvxnor	4		11,14	10	ok	ok
+bvxnor	4		11,15	11	ok	ok
+bvxnor	4		12,0	3	ok	ok
+bvxnor	4		12,1	2	ok	ok
+bvxnor	4		12,2	1	ok	ok
+bvxnor	4		12,3	0	ok	ok
+bvxnor	4		12,4	7	ok	ok
+bvxnor	4		12,5	6	ok	ok
+bvxnor	4		12,6	5	ok	ok
+bvxnor	4		12,7	4	ok	ok
+bvxnor	4		12,8	11	ok	ok
+bvxnor	4		12,9	10	ok	ok
+bvxnor	4		12,10	9	ok	ok
+bvxnor	4		12,11	8	ok	ok
+bvxnor	4		12,12	15	ok	ok
+bvxnor	4		12,13	14	ok	ok
+bvxnor	4		12,14	13	ok	ok
+bvxnor	4		12,15	12	ok	ok
+bvxnor	4		13,0	2	ok	ok
+bvxnor	4		13,1	3	ok	ok
+bvxnor	4		13,2	0	ok	ok
+bvxnor	4		13,3	1	ok	ok
+bvxnor	4		13,4	6	ok	ok
+bvxnor	4		13,5	7	ok	ok
+bvxnor	4		13,6	4	ok	ok
+bvxnor	4		13,7	5	ok	ok
+bvxnor	4		13,8	10	ok	ok
+bvxnor	4		13,9	11	ok	ok
+bvxnor	4		13,10	8	ok	ok
+bvxnor	4		13,11	9	ok	ok
+bvxnor	4		13,12	14	ok	ok
+bvxnor	4		13,13	15	ok	ok
+bvxnor	4		13,14	12	ok	ok
+bvxnor	4		13,15	13	ok	ok
+bvxnor	4		14,0	1	ok	ok
+bvxnor	4		14,1	0	ok	ok
+bvxnor	4		14,2	3	ok	ok
+bvxnor	4		14,3	2	ok	ok
+bvxnor	4		14,4	5	ok	ok
+bvxnor	4		14,5	4	ok	ok
+bvxnor	4		14,6	7	ok	ok
+bvxnor	4		14,7	6	ok	ok
+bvxnor	4		14,8	9	ok	ok
+bvxnor	4		14,9	8	ok	ok
+bvxnor	4		14,10	11	ok	ok
+bvxnor	4		14,11	10	ok	ok
+bvxnor	4		14,12	13	ok	ok
+bvxnor	4		14,13	12	ok	ok
+bvxnor	4		14,14	15	ok	ok
+bvxnor	4		14,15	14	ok	ok
+bvxnor	4		15,0	0	ok	ok
+bvxnor	4		15,1	1	ok	ok
+bvxnor	4		15,2	2	ok	ok
+bvxnor	4		15,3	3	ok	ok
+bvxnor	4		15,4	4	ok	ok
+bvxnor	4		15,5	5	ok	ok
+bvxnor	4		15,6	6	ok	ok
+bvxnor	4		15,7	7	ok	ok
+bvxnor	4		15,8	8	ok	ok
+bvxnor	4		15,9	9	ok	ok
+bvxnor	4		15,10	10	ok	ok
+bvxnor	4		15,11	11	ok	ok
+bvxnor	4		15,12	12	ok	ok
+bvxnor	4		15,13	13	ok	ok
+bvxnor	4		15,14	14	ok	ok
+bvxnor	4		15,15	15	ok	ok
+bvcomp	1		0,0	1	ok	ok
+bvcomp	1		0,1	0	ok	ok
+bvcomp	1		1,0	0	ok	ok
+bvcomp	1		1,1	1	ok	ok
+bvcomp	2		0,0	1	ok	ok
+bvcomp	2		0,1	0	ok	ok
+bvcomp	2		0,2	0	ok	ok
+bvcomp	2		0,3	0	ok	ok
+bvcomp	2		1,0	0	ok	ok
+bvcomp	2		1,1	1	ok	ok
+bvcomp	2		1,2	0	ok	ok
+bvcomp	2		1,3	0	ok	ok
+bvcomp	2		2,0	0	ok	ok
+bvcomp	2		2,1	0	ok	ok
+bvcomp	2		2,2	1	ok	ok
+bvcomp	2		2,3	0	ok	ok
+bvcomp	2		3,0	0	ok	ok
+bvcomp	2		3,1	0	ok	ok
+bvcomp	2		3,2	0	ok	ok
+bvcomp	2		3,3	1	ok	ok
+bvcomp	3		0,0	1	ok	ok
+bvcomp	3		0,1	0	ok	ok
+bvcomp	3		0,2	0	ok	ok
+bvcomp	3		0,3	0	ok	ok
+bvcomp	3		0,4	0	ok	ok
+bvcomp	3		0,5	0	ok	ok
+bvcomp	3		0,6	0	ok	ok
+bvcomp	3		0,7	0	ok	ok
+bvcomp	3		1,0	0	ok	ok
+bvcomp	3		1,1	1	ok	ok
+bvcomp	3		1,2	0	ok	ok
+bvcomp	3		1,3	0	ok	ok
+bvcomp	3		1,4	0	ok	ok
+bvcomp	3		1,5	0	ok	ok
+bvcomp	3		1,6	0	ok	ok
+bvcomp	3		1,7	0	ok	ok
+bvcomp	3		2,0	0	ok	ok
+bvcomp	3		2,1	0	ok	ok
+bvcomp	3		2,2	1	ok	ok
+bvcomp	3		2,3	0	ok	ok
+bvcomp	3		2,4	0	ok	ok
+bvcomp	3		2,5	0	ok	ok
+bvcomp	3		2,6	0	ok	ok
+bvcomp	3		2,7	0	ok	ok
+bvcomp	3		3,0	0	ok	ok
+bvcomp	3		3,1	0	ok	ok
+bvcomp	3		3,2	0	ok	ok
+bvcomp	3		3,3	1	ok	ok
+bvcomp	3		3,4	0	ok	ok
+bvcomp	3		3,5	0	ok	ok
+bvcomp	3		3,6	0	ok	ok
+bvcomp	3		3,7	0	ok	ok
+bvcomp	3		4,0	0	ok	ok
+bvcomp	3		4,1	0	ok	ok
+bvcomp	3		4,2	0	ok	ok
+bvcomp	3		4,3	0	ok	ok
+bvcomp	3		4,4	1	ok	ok
+bvcomp	3		4,5	0	ok	ok
+bvcomp	3		4,6	0	ok	ok
+bvcomp	3		4,7	0	ok	ok
+bvcomp	3		5,0	0	ok	ok
+bvcomp	3		5,1	0	ok	ok
+bvcomp	3		5,2	0	ok	ok
+bvcomp	3		5,3	0	ok	ok
+bvcomp	3		5,4	0	ok	ok
+bvcomp	3		5,5	1	ok	ok
+bvcomp	3		5,6	0	ok	ok
+bvcomp	3		5,7	0	ok	ok
+bvcomp	3		6,0	0	ok	ok
+bvcomp	3		6,1	0	ok	ok
+bvcomp	3		6,2	0	ok	ok
+bvcomp	3		6,3	0	ok	ok
+bvcomp	3		6,4	0	ok	ok
+bvcomp	3		6,5	0	ok	ok
+bvcomp	3		6,6	1	ok	ok
+bvcomp	3		6,7	0	ok	ok
+bvcomp	3		7,0	0	ok	ok
+bvcomp	3		7,1	0	ok	ok
+bvcomp	3		7,2	0	ok	ok
+bvcomp	3		7,3	0	ok	ok
+bvcomp	3		7,4	0	ok	ok
+bvcomp	3		7,5	0	ok	ok
+bvcomp	3		7,6	0	ok	ok
+bvcomp	3		7,7	1	ok	ok
+bvcomp	4		0,0	1	ok	ok
+bvcomp	4		0,1	0	ok	ok
+bvcomp	4		0,2	0	ok	ok
+bvcomp	4		0,3	0	ok	ok
+bvcomp	4		0,4	0	ok	ok
+bvcomp	4		0,5	0	ok	ok
+bvcomp	4		0,6	0	ok	ok
+bvcomp	4		0,7	0	ok	ok
+bvcomp	4		0,8	0	ok	ok
+bvcomp	4		0,9	0	ok	ok
+bvcomp	4		0,10	0	ok	ok
+bvcomp	4		0,11	0	ok	ok
+bvcomp	4		0,12	0	ok	ok
+bvcomp	4		0,13	0	ok	ok
+bvcomp	4		0,14	0	ok	ok
+bvcomp	4		0,15	0	ok	ok
+bvcomp	4		1,0	0	ok	ok
+bvcomp	4		1,1	1	ok	ok
+bvcomp	4		1,2	0	ok	ok
+bvcomp	4		1,3	0	ok	ok
+bvcomp	4		1,4	0	ok	ok
+bvcomp	4		1,5	0	ok	ok
+bvcomp	4		1,6	0	ok	ok
+bvcomp	4		1,7	0	ok	ok
+bvcomp	4		1,8	0	ok	ok
+bvcomp	4		1,9	0	ok	ok
+bvcomp	4		1,10	0	ok	ok
+bvcomp	4		1,11	0	ok	ok
+bvcomp	4		1,12	0	ok	ok
+bvcomp	4		1,13	0	ok	ok
+bvcomp	4		1,14	0	ok	ok
+bvcomp	4		1,15	0	ok	ok
+bvcomp	4		2,0	0	ok	ok
+bvcomp	4		2,1	0	ok	ok
+bvcomp	4		2,2	1	ok	ok
+bvcomp	4		2,3	0	ok	ok
+bvcomp	4		2,4	0	ok	ok
+bvcomp	4		2,5	0	ok	ok
+bvcomp	4		2,6	0	ok	ok
+bvcomp	4		2,7	0	ok	ok
+bvcomp	4		2,8	0	ok	ok
+bvcomp	4		2,9	0	ok	ok
+bvcomp	4		2,10	0	ok	ok
+bvcomp	4		2,11	0	ok	ok
+bvcomp	4		2,12	0	ok	ok
+bvcomp	4		2,13	0	ok	ok
+bvcomp	4		2,14	0	ok	ok
+bvcomp	4		2,15	0	ok	ok
+bvcomp	4		3,0	0	ok	ok
+bvcomp	4		3,1	0	ok	ok
+bvcomp	4		3,2	0	ok	ok
+bvcomp	4		3,3	1	ok	ok
+bvcomp	4		3,4	0	ok	ok
+bvcomp	4		3,5	0	ok	ok
+bvcomp	4		3,6	0	ok	ok
+bvcomp	4		3,7	0	ok	ok
+bvcomp	4		3,8	0	ok	ok
+bvcomp	4		3,9	0	ok	ok
+bvcomp	4		3,10	0	ok	ok
+bvcomp	4		3,11	0	ok	ok
+bvcomp	4		3,12	0	ok	ok
+bvcomp	4		3,13	0	ok	ok
+bvcomp	4		3,14	0	ok	ok
+bvcomp	4		3,15	0	ok	ok
+bvcomp	4		4,0	0	ok	ok
+bvcomp	4		4,1	0	ok	ok
+bvcomp	4		4,2	0	ok	ok
+bvcomp	4		4,3	0	ok	ok
+bvcomp	4		4,4	1	ok	ok
+bvcomp	4		4,5	0	ok	ok
+bvcomp	4		4,6	0	ok	ok
+bvcomp	4		4,7	0	ok	ok
+bvcomp	4		4,8	0	ok	ok
+bvcomp	4		4,9	0	ok	ok
+bvcomp	4		4,10	0	ok	ok
+bvcomp	4		4,11	0	ok	ok
+bvcomp	4		4,12	0	ok	ok
+bvcomp	4		4,13	0	ok	ok
+bvcomp	4		4,14	0	ok	ok
+bvcomp	4		4,15	0	ok	ok
+bvcomp	4		5,0	0	ok	ok
+bvcomp	4		5,1	0	ok	ok
+bvcomp	4		5,2	0	ok	ok
+bvcomp	4		5,3	0	ok	ok
+bvcomp	4		5,4	0	ok	ok
+bvcomp	4		5,5	1	ok	ok
+bvcomp	4		5,6	0	ok	ok
+bvcomp	4		5,7	0	ok	ok
+bvcomp	4		5,8	0	ok	ok
+bvcomp	4		5,9	0	ok	ok
+bvcomp	4		5,10	0	ok	ok
+bvcomp	4		5,11	0	ok	ok
+bvcomp	4		5,12	0	ok	ok
+bvcomp	4		5,13	0	ok	ok
+bvcomp	4		5,14	0	ok	ok
+bvcomp	4		5,15	0	ok	ok
+bvcomp	4		6,0	0	ok	ok
+bvcomp	4		6,1	0	ok	ok
+bvcomp	4		6,2	0	ok	ok
+bvcomp	4		6,3	0	ok	ok
+bvcomp	4		6,4	0	ok	ok
+bvcomp	4		6,5	0	ok	ok
+bvcomp	4		6,6	1	ok	ok
+bvcomp	4		6,7	0	ok	ok
+bvcomp	4		6,8	0	ok	ok
+bvcomp	4		6,9	0	ok	ok
+bvcomp	4		6,10	0	ok	ok
+bvcomp	4		6,11	0	ok	ok
+bvcomp	4		6,12	0	ok	ok
+bvcomp	4		6,13	0	ok	ok
+bvcomp	4		6,14	0	ok	ok
+bvcomp	4		6,15	0	ok	ok
+bvcomp	4		7,0	0	ok	ok
+bvcomp	4		7,1	0	ok	ok
+bvcomp	4		7,2	0	ok	ok
+bvcomp	4		7,3	0	ok	ok
+bvcomp	4		7,4	0	ok	ok
+bvcomp	4		7,5	0	ok	ok
+bvcomp	4		7,6	0	ok	ok
+bvcomp	4		7,7	1	ok	ok
+bvcomp	4		7,8	0	ok	ok
+bvcomp	4		7,9	0	ok	ok
+bvcomp	4		7,10	0	ok	ok
+bvcomp	4		7,11	0	ok	ok
+bvcomp	4		7,12	0	ok	ok
+bvcomp	4		7,13	0	ok	ok
+bvcomp	4		7,14	0	ok	ok
+bvcomp	4		7,15	0	ok	ok
+bvcomp	4		8,0	0	ok	ok
+bvcomp	4		8,1	0	ok	ok
+bvcomp	4		8,2	0	ok	ok
+bvcomp	4		8,3	0	ok	ok
+bvcomp	4		8,4	0	ok	ok
+bvcomp	4		8,5	0	ok	ok
+bvcomp	4		8,6	0	ok	ok
+bvcomp	4		8,7	0	ok	ok
+bvcomp	4		8,8	1	ok	ok
+bvcomp	4		8,9	0	ok	ok
+bvcomp	4		8,10	0	ok	ok
+bvcomp	4		8,11	0	ok	ok
+bvcomp	4		8,12	0	ok	ok
+bvcomp	4		8,13	0	ok	ok
+bvcomp	4		8,14	0	ok	ok
+bvcomp	4		8,15	0	ok	ok
+bvcomp	4		9,0	0	ok	ok
+bvcomp	4		9,1	0	ok	ok
+bvcomp	4		9,2	0	ok	ok
+bvcomp	4		9,3	0	ok	ok
+bvcomp	4		9,4	0	ok	ok
+bvcomp	4		9,5	0	ok	ok
+bvcomp	4		9,6	0	ok	ok
+bvcomp	4		9,7	0	ok	ok
+bvcomp	4		9,8	0	ok	ok
+bvcomp	4		9,9	1	ok	ok
+bvcomp	4		9,10	0	ok	ok
+bvcomp	4		9,11	0	ok	ok
+bvcomp	4		9,12	0	ok	ok
+bvcomp	4		9,13	0	ok	ok
+bvcomp	4		9,14	0	ok	ok
+bvcomp	4		9,15	0	ok	ok
+bvcomp	4		10,0	0	ok	ok
+bvcomp	4		10,1	0	ok	ok
+bvcomp	4		10,2	0	ok	ok
+bvcomp	4		10,3	0	ok	ok
+bvcomp	4		10,4	0	ok	ok
+bvcomp	4		10,5	0	ok	ok
+bvcomp	4		10,6	0	ok	ok
+bvcomp	4		10,7	0	ok	ok
+bvcomp	4		10,8	0	ok	ok
+bvcomp	4		10,9	0	ok	ok
+bvcomp	4		10,10	1	ok	ok
+bvcomp	4		10,11	0	ok	ok
+bvcomp	4		10,12	0	ok	ok
+bvcomp	4		10,13	0	ok	ok
+bvcomp	4		10,14	0	ok	ok
+bvcomp	4		10,15	0	ok	ok
+bvcomp	4		11,0	0	ok	ok
+bvcomp	4		11,1	0	ok	ok
+bvcomp	4		11,2	0	ok	ok
+bvcomp	4		11,3	0	ok	ok
+bvcomp	4		11,4	0	ok	ok
+bvcomp	4		11,5	0	ok	ok
+bvcomp	4		11,6	0	ok	ok
+bvcomp	4		11,7	0	ok	ok
+bvcomp	4		11,8	0	ok	ok
+bvcomp	4		11,9	0	ok	ok
+bvcomp	4		11,10	0	ok	ok
+bvcomp	4		11,11	1	ok	ok
+bvcomp	4		11,12	0	ok	ok
+bvcomp	4		11,13	0	ok	ok
+bvcomp	4		11,14	0	ok	ok
+bvcomp	4		11,15	0	ok	ok
+bvcomp	4		12,0	0	ok	ok
+bvcomp	4		12,1	0	ok	ok
+bvcomp	4		12,2	0	ok	ok
+bvcomp	4		12,3	0	ok	ok
+bvcomp	4		12,4	0	ok	ok
+bvcomp	4		12,5	0	ok	ok
+bvcomp	4		12,6	0	ok	ok
+bvcomp	4		12,7	0	ok	ok
+bvcomp	4		12,8	0	ok	ok
+bvcomp	4		12,9	0	ok	ok
+bvcomp	4		12,10	0	ok	ok
+bvcomp	4		12,11	0	ok	ok
+bvcomp	4		12,12	1	ok	ok
+bvcomp	4		12,13	0	ok	ok
+bvcomp	4		12,14	0	ok	ok
+bvcomp	4		12,15	0	ok	ok
+bvcomp	4		13,0	0	ok	ok
+bvcomp	4		13,1	0	ok	ok
+bvcomp	4		13,2	0	ok	ok
+bvcomp	4		13,3	0	ok	ok
+bvcomp	4		13,4	0	ok	ok
+bvcomp	4		13,5	0	ok	ok
+bvcomp	4		13,6	0	ok	ok
+bvcomp	4		13,7	0	ok	ok
+bvcomp	4		13,8	0	ok	ok
+bvcomp	4		13,9	0	ok	ok
+bvcomp	4		13,10	0	ok	ok
+bvcomp	4		13,11	0	ok	ok
+bvcomp	4		13,12	0	ok	ok
+bvcomp	4		13,13	1	ok	ok
+bvcomp	4		13,14	0	ok	ok
+bvcomp	4		13,15	0	ok	ok
+bvcomp	4		14,0	0	ok	ok
+bvcomp	4		14,1	0	ok	ok
+bvcomp	4		14,2	0	ok	ok
+bvcomp	4		14,3	0	ok	ok
+bvcomp	4		14,4	0	ok	ok
+bvcomp	4		14,5	0	ok	ok
+bvcomp	4		14,6	0	ok	ok
+bvcomp	4		14,7	0	ok	ok
+bvcomp	4		14,8	0	ok	ok
+bvcomp	4		14,9	0	ok	ok
+bvcomp	4		14,10	0	ok	ok
+bvcomp	4		14,11	0	ok	ok
+bvcomp	4		14,12	0	ok	ok
+bvcomp	4		14,13	0	ok	ok
+bvcomp	4		14,14	1	ok	ok
+bvcomp	4		14,15	0	ok	ok
+bvcomp	4		15,0	0	ok	ok
+bvcomp	4		15,1	0	ok	ok
+bvcomp	4		15,2	0	ok	ok
+bvcomp	4		15,3	0	ok	ok
+bvcomp	4		15,4	0	ok	ok
+bvcomp	4		15,5	0	ok	ok
+bvcomp	4		15,6	0	ok	ok
+bvcomp	4		15,7	0	ok	ok
+bvcomp	4		15,8	0	ok	ok
+bvcomp	4		15,9	0	ok	ok
+bvcomp	4		15,10	0	ok	ok
+bvcomp	4		15,11	0	ok	ok
+bvcomp	4		15,12	0	ok	ok
+bvcomp	4		15,13	0	ok	ok
+bvcomp	4		15,14	0	ok	ok
+bvcomp	4		15,15	1	ok	ok
+concat	1	1	0,0	0	ok	ok
+concat	1	1	0,1	1	ok	ok
+concat	1	1	1,0	2	ok	ok
+concat	1	1	1,1	3	ok	ok
+concat	1	2	0,0	0	ok	ok
+concat	1	2	0,1	1	ok	ok
+concat	1	2	0,2	2	ok	ok
+concat	1	2	0,3	3	ok	ok
+concat	1	2	1,0	4	ok	ok
+concat	1	2	1,1	5	ok	ok
+concat	1	2	1,2	6	ok	ok
+concat	1	2	1,3	7	ok	ok
+concat	1	3	0,0	0	ok	ok
+concat	1	3	0,1	1	ok	ok
+concat	1	3	0,2	2	ok	ok
+concat	1	3	0,3	3	ok	ok
+concat	1	3	0,4	4	ok	ok
+concat	1	3	0,5	5	ok	ok
+concat	1	3	0,6	6	ok	ok
+concat	1	3	0,7	7	ok	ok
+concat	1	3	1,0	8	ok	ok
+concat	1	3	1,1	9	ok	ok
+concat	1	3	1,2	10	ok	ok
+concat	1	3	1,3	11	ok	ok
+concat	1	3	1,4	12	ok	ok
+concat	1	3	1,5	13	ok	ok
+concat	1	3	1,6	14	ok	ok
+concat	1	3	1,7	15	ok	ok
+concat	1	4	0,0	0	ok	ok
+concat	1	4	0,1	1	ok	ok
+concat	1	4	0,2	2	ok	ok
+concat	1	4	0,3	3	ok	ok
+concat	1	4	0,4	4	ok	ok
+concat	1	4	0,5	5	ok	ok
+concat	1	4	0,6	6	ok	ok
+concat	1	4	0,7	7	ok	ok
+concat	1	4	0,8	8	ok	ok
+concat	1	4	0,9	9	ok	ok
+concat	1	4	0,10	10	ok	ok
+concat	1	4	0,11	11	ok	ok
+concat	1	4	0,12	12	ok	ok
+concat	1	4	0,13	13	ok	ok
+concat	1	4	0,14	14	ok	ok
+concat	1	4	0,15	15	ok	ok
+concat	1	4	1,0	16	ok	ok
+concat	1	4	1,1	17	ok	ok
+concat	1	4	1,2	18	ok	ok
+concat	1	4	1,3	19	ok	ok
+concat	1	4	1,4	20	ok	ok
+concat	1	4	1,5	21	ok	ok
+concat	1	4	1,6	22	ok	ok
+concat	1	4	1,7	23	ok	ok
+concat	1	4	1,8	24	ok	ok
+concat	1	4	1,9	25	ok	ok
+concat	1	4	1,10	26	ok	ok
+concat	1	4	1,11	27	ok	ok
+concat	1	4	1,12	28	ok	ok
+concat	1	4	1,13	29	ok	ok
+concat	1	4	1,14	30	ok	ok
+concat	1	4	1,15	31	ok	ok
+concat	2	1	0,0	0	ok	ok
+concat	2	1	0,1	1	ok	ok
+concat	2	1	1,0	2	ok	ok
+concat	2	1	1,1	3	ok	ok
+concat	2	1	2,0	4	ok	ok
+concat	2	1	2,1	5	ok	ok
+concat	2	1	3,0	6	ok	ok
+concat	2	1	3,1	7	ok	ok
+concat	2	2	0,0	0	ok	ok
+concat	2	2	0,1	1	ok	ok
+concat	2	2	0,2	2	ok	ok
+concat	2	2	0,3	3	ok	ok
+concat	2	2	1,0	4	ok	ok
+concat	2	2	1,1	5	ok	ok
+concat	2	2	1,2	6	ok	ok
+concat	2	2	1,3	7	ok	ok
+concat	2	2	2,0	8	ok	ok
+concat	2	2	2,1	9	ok	ok
+concat	2	2	2,2	10	ok	ok
+concat	2	2	2,3	11	ok	ok
+concat	2	2	3,0	12	ok	ok
+concat	2	2	3,1	13	ok	ok
+concat	2	2	3,2	14	ok	ok
+concat	2	2	3,3	15	ok	ok
+concat	2	3	0,0	0	ok	ok
+concat	2	3	0,1	1	ok	ok
+concat	2	3	0,2	2	ok	ok
+concat	2	3	0,3	3	ok	ok
+concat	2	3	0,4	4	ok	ok
+concat	2	3	0,5	5	ok	ok
+concat	2	3	0,6	6	ok	ok
+concat	2	3	0,7	7	ok	ok
+concat	2	3	1,0	8	ok	ok
+concat	2	3	1,1	9	ok	ok
+concat	2	3	1,2	10	ok	ok
+concat	2	3	1,3	11	ok	ok
+concat	2	3	1,4	12	ok	ok
+concat	2	3	1,5	13	ok	ok
+concat	2	3	1,6	14	ok	ok
+concat	2	3	1,7	15	ok	ok
+concat	2	3	2,0	16	ok	ok
+concat	2	3	2,1	17	ok	ok
+concat	2	3	2,2	18	ok	ok
+concat	2	3	2,3	19	ok	ok
+concat	2	3	2,4	20	ok	ok
+concat	2	3	2,5	21	ok	ok
+concat	2	3	2,6	22	ok	ok
+concat	2	3	2,7	23	ok	ok
+concat	2	3	3,0	24	ok	ok
+concat	2	3	3,1	25	ok	ok
+concat	2	3	3,2	26	ok	ok
+concat	2	3	3,3	27	ok	ok
+concat	2	3	3,4	28	ok	ok
+concat	2	3	3,5	29	ok	ok
+concat	2	3	3,6	30	ok	ok
+concat	2	3	3,7	31	ok	ok
+concat	2	4	0,0	0	ok	ok
+concat	2	4	0,1	1	ok	ok
+concat	2	4	0,2	2	ok	ok
+concat	2	4	0,3	3	ok	ok
+concat	2	4	0,4	4	ok	ok
+concat	2	4	0,5	5	ok	ok
+concat	2	4	0,6	6	ok	ok
+concat	2	4	0,7	7	ok	ok
+concat	2	4	0,8	8	ok	ok
+concat	2	4	0,9	9	ok	ok
+concat	2	4	0,10	10	ok	ok
+concat	2	4	0,11	11	ok	ok
+concat	2	4	0,12	12	ok	ok
+concat	2	4	0,13	13	ok	ok
+concat	2	4	0,14	14	ok	ok
+concat	2	4	0,15	15	ok	ok
+concat	2	4	1,0	16	ok	ok
+concat	2	4	1,1	17	ok	ok
+concat	2	4	1,2	18	ok	ok
+concat	2	4	1,3	19	ok	ok
+concat	2	4	1,4	20	ok	ok
+concat	2	4	1,5	21	ok	ok
+concat	2	4	1,6	22	ok	ok
+concat	2	4	1,7	23	ok	ok
+concat	2	4	1,8	24	ok	ok
+concat	2	4	1,9	25	ok	ok
+concat	2	4	1,10	26	ok	ok
+concat	2	4	1,11	27	ok	ok
+concat	2	4	1,12	28	ok	ok
+concat	2	4	1,13	29	ok	ok
+concat	2	4	1,14	30	ok	ok
+concat	2	4	1,15	31	ok	ok
+concat	2	4	2,0	32	ok	ok
+concat	2	4	2,1	33	ok	ok
+concat	2	4	2,2	34	ok	ok
+concat	2	4	2,3	35	ok	ok
+concat	2	4	2,4	36	ok	ok
+concat	2	4	2,5	37	ok	ok
+concat	2	4	2,6	38	ok	ok
+concat	2	4	2,7	39	ok	ok
+concat	2	4	2,8	40	ok	ok
+concat	2	4	2,9	41	ok	ok
+concat	2	4	2,10	42	ok	ok
+concat	2	4	2,11	43	ok	ok
+concat	2	4	2,12	44	ok	ok
+concat	2	4	2,13	45	ok	ok
+concat	2	4	2,14	46	ok	ok
+concat	2	4	2,15	47	ok	ok
+concat	2	4	3,0	48	ok	ok
+concat	2	4	3,1	49	ok	ok
+concat	2	4	3,2	50	ok	ok
+concat	2	4	3,3	51	ok	ok
+concat	2	4	3,4	52	ok	ok
+concat	2	4	3,5	53	ok	ok
+concat	2	4	3,6	54	ok	ok
+concat	2	4	3,7	55	ok	ok
+concat	2	4	3,8	56	ok	ok
+concat	2	4	3,9	57	ok	ok
+concat	2	4	3,10	58	ok	ok
+concat	2	4	3,11	59	ok	ok
+concat	2	4	3,12	60	ok	ok
+concat	2	4	3,13	61	ok	ok
+concat	2	4	3,14	62	ok	ok
+concat	2	4	3,15	63	ok	ok
+concat	3	1	0,0	0	ok	ok
+concat	3	1	0,1	1	ok	ok
+concat	3	1	1,0	2	ok	ok
+concat	3	1	1,1	3	ok	ok
+concat	3	1	2,0	4	ok	ok
+concat	3	1	2,1	5	ok	ok
+concat	3	1	3,0	6	ok	ok
+concat	3	1	3,1	7	ok	ok
+concat	3	1	4,0	8	ok	ok
+concat	3	1	4,1	9	ok	ok
+concat	3	1	5,0	10	ok	ok
+concat	3	1	5,1	11	ok	ok
+concat	3	1	6,0	12	ok	ok
+concat	3	1	6,1	13	ok	ok
+concat	3	1	7,0	14	ok	ok
+concat	3	1	7,1	15	ok	ok
+concat	3	2	0,0	0	ok	ok
+concat	3	2	0,1	1	ok	ok
+concat	3	2	0,2	2	ok	ok
+concat	3	2	0,3	3	ok	ok
+concat	3	2	1,0	4	ok	ok
+concat	3	2	1,1	5	ok	ok
+concat	3	2	1,2	6	ok	ok
+concat	3	2	1,3	7	ok	ok
+concat	3	2	2,0	8	ok	ok
+concat	3	2	2,1	9	ok	ok
+concat	3	2	2,2	10	ok	ok
+concat	3	2	2,3	11	ok	ok
+concat	3	2	3,0	12	ok	ok
+concat	3	2	3,1	13	ok	ok
+concat	3	2	3,2	14	ok	ok
+concat	3	2	3,3	15	ok	ok
+concat	3	2	4,0	16	ok	ok
+concat	3	2	4,1	17	ok	ok
+concat	3	2	4,2	18	ok	ok
+concat	3	2	4,3	19	ok	ok
+concat	3	2	5,0	20	ok	ok
+concat	3	2	5,1	21	ok	ok
+concat	3	2	5,2	22	ok	ok
+concat	3	2	5,3	23	ok	ok
+concat	3	2	6,0	24	ok	ok
+concat	3	2	6,1	25	ok	ok
+concat	3	2	6,2	26	ok	ok
+concat	3	2	6,3	27	ok	ok
+concat	3	2	7,0	28	ok	ok
+concat	3	2	7,1	29	ok	ok
+concat	3	2	7,2	30	ok	ok
+concat	3	2	7,3	31	ok	ok
+concat	3	3	0,0	0	ok	ok
+concat	3	3	0,1	1	ok	ok
+concat	3	3	0,2	2	ok	ok
+concat	3	3	0,3	3	ok	ok
+concat	3	3	0,4	4	ok	ok
+concat	3	3	0,5	5	ok	ok
+concat	3	3	0,6	6	ok	ok
+concat	3	3	0,7	7	ok	ok
+concat	3	3	1,0	8	ok	ok
+concat	3	3	1,1	9	ok	ok
+concat	3	3	1,2	10	ok	ok
+concat	3	3	1,3	11	ok	ok
+concat	3	3	1,4	12	ok	ok
+concat	3	3	1,5	13	ok	ok
+concat	3	3	1,6	14	ok	ok
+concat	3	3	1,7	15	ok	ok
+concat	3	3	2,0	16	ok	ok
+concat	3	3	2,1	17	ok	ok
+concat	3	3	2,2	18	ok	ok
+concat	3	3	2,3	19	ok	ok
+concat	3	3	2,4	20	ok	ok
+concat	3	3	2,5	21	ok	ok
+concat	3	3	2,6	22	ok	ok
+concat	3	3	2,7	23	ok	ok
+concat	3	3	3,0	24	ok	ok
+concat	3	3	3,1	25	ok	ok
+concat	3	3	3,2	26	ok	ok
+concat	3	3	3,3	27	ok	ok
+concat	3	3	3,4	28	ok	ok
+concat	3	3	3,5	29	ok	ok
+concat	3	3	3,6	30	ok	ok
+concat	3	3	3,7	31	ok	ok
+concat	3	3	4,0	32	ok	ok
+concat	3	3	4,1	33	ok	ok
+concat	3	3	4,2	34	ok	ok
+concat	3	3	4,3	35	ok	ok
+concat	3	3	4,4	36	ok	ok
+concat	3	3	4,5	37	ok	ok
+concat	3	3	4,6	38	ok	ok
+concat	3	3	4,7	39	ok	ok
+concat	3	3	5,0	40	ok	ok
+concat	3	3	5,1	41	ok	ok
+concat	3	3	5,2	42	ok	ok
+concat	3	3	5,3	43	ok	ok
+concat	3	3	5,4	44	ok	ok
+concat	3	3	5,5	45	ok	ok
+concat	3	3	5,6	46	ok	ok
+concat	3	3	5,7	47	ok	ok
+concat	3	3	6,0	48	ok	ok
+concat	3	3	6,1	49	ok	ok
+concat	3	3	6,2	50	ok	ok
+concat	3	3	6,3	51	ok	ok
+concat	3	3	6,4	52	ok	ok
+concat	3	3	6,5	53	ok	ok
+concat	3	3	6,6	54	ok	ok
+concat	3	3	6,7	55	ok	ok
+concat	3	3	7,0	56	ok	ok
+concat	3	3	7,1	57	ok	ok
+concat	3	3	7,2	58	ok	ok
+concat	3	3	7,3	59	ok	ok
+concat	3	3	7,4	60	ok	ok
+concat	3	3	7,5	61	ok	ok
+concat	3	3	7,6	62	ok	ok
+concat	3	3	7,7	63	ok	ok
+concat	3	4	0,0	0	ok	ok
+concat	3	4	0,1	1	ok	ok
+concat	3	4	0,2	2	ok	ok
+concat	3	4	0,3	3	ok	ok
+concat	3	4	0,4	4	ok	ok
+concat	3	4	0,5	5	ok	ok
+concat	3	4	0,6	6	ok	ok
+concat	3	4	0,7	7	ok	ok
+concat	3	4	0,8	8	ok	ok
+concat	3	4	0,9	9	ok	ok
+concat	3	4	0,10	10	ok	ok
+concat	3	4	0,11	11	ok	ok
+concat	3	4	0,12	12	ok	ok
+concat	3	4	0,13	13	ok	ok
+concat	3	4	0,14	14	ok	ok
+concat	3	4	0,15	15	ok	ok
+concat	3	4	1,0	16	ok	ok
+concat	3	4	1,1	17	ok	ok
+concat	3	4	1,2	18	ok	ok
+concat	3	4	1,3	19	ok	ok
+concat	3	4	1,4	20	ok	ok
+concat	3	4	1,5	21	ok	ok
+concat	3	4	1,6	22	ok	ok
+concat	3	4	1,7	23	ok	ok
+concat	3	4	1,8	24	ok	ok
+concat	3	4	1,9	25	ok	ok
+concat	3	4	1,10	26	ok	ok
+concat	3	4	1,11	27	ok	ok
+concat	3	4	1,12	28	ok	ok
+concat	3	4	1,13	29	ok	ok
+concat	3	4	1,14	30	ok	ok
+concat	3	4	1,15	31	ok	ok
+concat	3	4	2,0	32	ok	ok
+concat	3	4	2,1	33	ok	ok
+concat	3	4	2,2	34	ok	ok
+concat	3	4	2,3	35	ok	ok
+concat	3	4	2,4	36	ok	ok
+concat	3	4	2,5	37	ok	ok
+concat	3	4	2,6	38	ok	ok
+concat	3	4	2,7	39	ok	ok
+concat	3	4	2,8	40	ok	ok
+concat	3	4	2,9	41	ok	ok
+concat	3	4	2,10	42	ok	ok
+concat	3	4	2,11	43	ok	ok
+concat	3	4	2,12	44	ok	ok
+concat	3	4	2,13	45	ok	ok
+concat	3	4	2,14	46	ok	ok
+concat	3	4	2,15	47	ok	ok
+concat	3	4	3,0	48	ok	ok
+concat	3	4	3,1	49	ok	ok
+concat	3	4	3,2	50	ok	ok
+concat	3	4	3,3	51	ok	ok
+concat	3	4	3,4	52	ok	ok
+concat	3	4	3,5	53	ok	ok
+concat	3	4	3,6	54	ok	ok
+concat	3	4	3,7	55	ok	ok
+concat	3	4	3,8	56	ok	ok
+concat	3	4	3,9	57	ok	ok
+concat	3	4	3,10	58	ok	ok
+concat	3	4	3,11	59	ok	ok
+concat	3	4	3,12	60	ok	ok
+concat	3	4	3,13	61	ok	ok
+concat	3	4	3,14	62	ok	ok
+concat	3	4	3,15	63	ok	ok
+concat	3	4	4,0	64	ok	ok
+concat	3	4	4,1	65	ok	ok
+concat	3	4	4,2	66	ok	ok
+concat	3	4	4,3	67	ok	ok
+concat	3	4	4,4	68	ok	ok
+concat	3	4	4,5	69	ok	ok
+concat	3	4	4,6	70	ok	ok
+concat	3	4	4,7	71	ok	ok
+concat	3	4	4,8	72	ok	ok
+concat	3	4	4,9	73	ok	ok
+concat	3	4	4,10	74	ok	ok
+concat	3	4	4,11	75	ok	ok
+concat	3	4	4,12	76	ok	ok
+concat	3	4	4,13	77	ok	ok
+concat	3	4	4,14	78	ok	ok
+concat	3	4	4,15	79	ok	ok
+concat	3	4	5,0	80	ok	ok
+concat	3	4	5,1	81	ok	ok
+concat	3	4	5,2	82	ok	ok
+concat	3	4	5,3	83	ok	ok
+concat	3	4	5,4	84	ok	ok
+concat	3	4	5,5	85	ok	ok
+concat	3	4	5,6	86	ok	ok
+concat	3	4	5,7	87	ok	ok
+concat	3	4	5,8	88	ok	ok
+concat	3	4	5,9	89	ok	ok
+concat	3	4	5,10	90	ok	ok
+concat	3	4	5,11	91	ok	ok
+concat	3	4	5,12	92	ok	ok
+concat	3	4	5,13	93	ok	ok
+concat	3	4	5,14	94	ok	ok
+concat	3	4	5,15	95	ok	ok
+concat	3	4	6,0	96	ok	ok
+concat	3	4	6,1	97	ok	ok
+concat	3	4	6,2	98	ok	ok
+concat	3	4	6,3	99	ok	ok
+concat	3	4	6,4	100	ok	ok
+concat	3	4	6,5	101	ok	ok
+concat	3	4	6,6	102	ok	ok
+concat	3	4	6,7	103	ok	ok
+concat	3	4	6,8	104	ok	ok
+concat	3	4	6,9	105	ok	ok
+concat	3	4	6,10	106	ok	ok
+concat	3	4	6,11	107	ok	ok
+concat	3	4	6,12	108	ok	ok
+concat	3	4	6,13	109	ok	ok
+concat	3	4	6,14	110	ok	ok
+concat	3	4	6,15	111	ok	ok
+concat	3	4	7,0	112	ok	ok
+concat	3	4	7,1	113	ok	ok
+concat	3	4	7,2	114	ok	ok
+concat	3	4	7,3	115	ok	ok
+concat	3	4	7,4	116	ok	ok
+concat	3	4	7,5	117	ok	ok
+concat	3	4	7,6	118	ok	ok
+concat	3	4	7,7	119	ok	ok
+concat	3	4	7,8	120	ok	ok
+concat	3	4	7,9	121	ok	ok
+concat	3	4	7,10	122	ok	ok
+concat	3	4	7,11	123	ok	ok
+concat	3	4	7,12	124	ok	ok
+concat	3	4	7,13	125	ok	ok
+concat	3	4	7,14	126	ok	ok
+concat	3	4	7,15	127	ok	ok
+concat	4	1	0,0	0	ok	ok
+concat	4	1	0,1	1	ok	ok
+concat	4	1	1,0	2	ok	ok
+concat	4	1	1,1	3	ok	ok
+concat	4	1	2,0	4	ok	ok
+concat	4	1	2,1	5	ok	ok
+concat	4	1	3,0	6	ok	ok
+concat	4	1	3,1	7	ok	ok
+concat	4	1	4,0	8	ok	ok
+concat	4	1	4,1	9	ok	ok
+concat	4	1	5,0	10	ok	ok
+concat	4	1	5,1	11	ok	ok
+concat	4	1	6,0	12	ok	ok
+concat	4	1	6,1	13	ok	ok
+concat	4	1	7,0	14	ok	ok
+concat	4	1	7,1	15	ok	ok
+concat	4	1	8,0	16	ok	ok
+concat	4	1	8,1	17	ok	ok
+concat	4	1	9,0	18	ok	ok
+concat	4	1	9,1	19	ok	ok
+concat	4	1	10,0	20	ok	ok
+concat	4	1	10,1	21	ok	ok
+concat	4	1	11,0	22	ok	ok
+concat	4	1	11,1	23	ok	ok
+concat	4	1	12,0	24	ok	ok
+concat	4	1	12,1	25	ok	ok
+concat	4	1	13,0	26	ok	ok
+concat	4	1	13,1	27	ok	ok
+concat	4	1	14,0	28	ok	ok
+concat	4	1	14,1	29	ok	ok
+concat	4	1	15,0	30	ok	ok
+concat	4	1	15,1	31	ok	ok
+concat	4	2	0,0	0	ok	ok
+concat	4	2	0,1	1	ok	ok
+concat	4	2	0,2	2	ok	ok
+concat	4	2	0,3	3	ok	ok
+concat	4	2	1,0	4	ok	ok
+concat	4	2	1,1	5	ok	ok
+concat	4	2	1,2	6	ok	ok
+concat	4	2	1,3	7	ok	ok
+concat	4	2	2,0	8	ok	ok
+concat	4	2	2,1	9	ok	ok
+concat	4	2	2,2	10	ok	ok
+concat	4	2	2,3	11	ok	ok
+concat	4	2	3,0	12	ok	ok
+concat	4	2	3,1	13	ok	ok
+concat	4	2	3,2	14	ok	ok
+concat	4	2	3,3	15	ok	ok
+concat	4	2	4,0	16	ok	ok
+concat	4	2	4,1	17	ok	ok
+concat	4	2	4,2	18	ok	ok
+concat	4	2	4,3	19	ok	ok
+concat	4	2	5,0	20	ok	ok
+concat	4	2	5,1	21	ok	ok
+concat	4	2	5,2	22	ok	ok
+concat	4	2	5,3	23	ok	ok
+concat	4	2	6,0	24	ok	ok
+concat	4	2	6,1	25	ok	ok
+concat	4	2	6,2	26	ok	ok
+concat	4	2	6,3	27	ok	ok
+concat	4	2	7,0	28	ok	ok
+concat	4	2	7,1	29	ok	ok
+concat	4	2	7,2	30	ok	ok
+concat	4	2	7,3	31	ok	ok
+concat	4	2	8,0	32	ok	ok
+concat	4	2	8,1	33	ok	ok
+concat	4	2	8,2	34	ok	ok
+concat	4	2	8,3	35	ok	ok
+concat	4	2	9,0	36	ok	ok
+concat	4	2	9,1	37	ok	ok
+concat	4	2	9,2	38	ok	ok
+concat	4	2	9,3	39	ok	ok
+concat	4	2	10,0	40	ok	ok
+concat	4	2	10,1	41	ok	ok
+concat	4	2	10,2	42	ok	ok
+concat	4	2	10,3	43	ok	ok
+concat	4	2	11,0	44	ok	ok
+concat	4	2	11,1	45	ok	ok
+concat	4	2	11,2	46	ok	ok
+concat	4	2	11,3	47	ok	ok
+concat	4	2	12,0	48	ok	ok
+concat	4	2	12,1	49	ok	ok
+concat	4	2	12,2	50	ok	ok
+concat	4	2	12,3	51	ok	ok
+concat	4	2	13,0	52	ok	ok
+concat	4	2	13,1	53	ok	ok
+concat	4	2	13,2	54	ok	ok
+concat	4	2	13,3	55	ok	ok
+concat	4	2	14,0	56	ok	ok
+concat	4	2	14,1	57	ok	ok
+concat	4	2	14,2	58	ok	ok
+concat	4	2	14,3	59	ok	ok
+concat	4	2	15,0	60	ok	ok
+concat	4	2	15,1	61	ok	ok
+concat	4	2	15,2	62	ok	ok
+concat	4	2	15,3	63	ok	ok
+concat	4	3	0,0	0	ok	ok
+concat	4	3	0,1	1	ok	ok
+concat	4	3	0,2	2	ok	ok
+concat	4	3	0,3	3	ok	ok
+concat	4	3	0,4	4	ok	ok
+concat	4	3	0,5	5	ok	ok
+concat	4	3	0,6	6	ok	ok
+concat	4	3	0,7	7	ok	ok
+concat	4	3	1,0	8	ok	ok
+concat	4	3	1,1	9	ok	ok
+concat	4	3	1,2	10	ok	ok
+concat	4	3	1,3	11	ok	ok
+concat	4	3	1,4	12	ok	ok
+concat	4	3	1,5	13	ok	ok
+concat	4	3	1,6	14	ok	ok
+concat	4	3	1,7	15	ok	ok
+concat	4	3	2,0	16	ok	ok
+concat	4	3	2,1	17	ok	ok
+concat	4	3	2,2	18	ok	ok
+concat	4	3	2,3	19	ok	ok
+concat	4	3	2,4	20	ok	ok
+concat	4	3	2,5	21	ok	ok
+concat	4	3	2,6	22	ok	ok
+concat	4	3	2,7	23	ok	ok
+concat	4	3	3,0	24	ok	ok
+concat	4	3	3,1	25	ok	ok
+concat	4	3	3,2	26	ok	ok
+concat	4	3	3,3	27	ok	ok
+concat	4	3	3,4	28	ok	ok
+concat	4	3	3,5	29	ok	ok
+concat	4	3	3,6	30	ok	ok
+concat	4	3	3,7	31	ok	ok
+concat	4	3	4,0	32	ok	ok
+concat	4	3	4,1	33	ok	ok
+concat	4	3	4,2	34	ok	ok
+concat	4	3	4,3	35	ok	ok
+concat	4	3	4,4	36	ok	ok
+concat	4	3	4,5	37	ok	ok
+concat	4	3	4,6	38	ok	ok
+concat	4	3	4,7	39	ok	ok
+concat	4	3	5,0	40	ok	ok
+concat	4	3	5,1	41	ok	ok
+concat	4	3	5,2	42	ok	ok
+concat	4	3	5,3	43	ok	ok
+concat	4	3	5,4	44	ok	ok
+concat	4	3	5,5	45	ok	ok
+concat	4	3	5,6	46	ok	ok
+concat	4	3	5,7	47	ok	ok
+concat	4	3	6,0	48	ok	ok
+concat	4	3	6,1	49	ok	ok
+concat	4	3	6,2	50	ok	ok
+concat	4	3	6,3	51	ok	ok
+concat	4	3	6,4	52	ok	ok
+concat	4	3	6,5	53	ok	ok
+concat	4	3	6,6	54	ok	ok
+concat	4	3	6,7	55	ok	ok
+concat	4	3	7,0	56	ok	ok
+concat	4	3	7,1	57	ok	ok
+concat	4	3	7,2	58	ok	ok
+concat	4	3	7,3	59	ok	ok
+concat	4	3	7,4	60	ok	ok
+concat	4	3	7,5	61	ok	ok
+concat	4	3	7,6	62	ok	ok
+concat	4	3	7,7	63	ok	ok
+concat	4	3	8,0	64	ok	ok
+concat	4	3	8,1	65	ok	ok
+concat	4	3	8,2	66	ok	ok
+concat	4	3	8,3	67	ok	ok
+concat	4	3	8,4	68	ok	ok
+concat	4	3	8,5	69	ok	ok
+concat	4	3	8,6	70	ok	ok
+concat	4	3	8,7	71	ok	ok
+concat	4	3	9,0	72	ok	ok
+concat	4	3	9,1	73	ok	ok
+concat	4	3	9,2	74	ok	ok
+concat	4	3	9,3	75	ok	ok
+concat	4	3	9,4	76	ok	ok
+concat	4	3	9,5	77	ok	ok
+concat	4	3	9,6	78	ok	ok
+concat	4	3	9,7	79	ok	ok
+concat	4	3	10,0	80	ok	ok
+concat	4	3	10,1	81	ok	ok
+concat	4	3	10,2	82	ok	ok
+concat	4	3	10,3	83	ok	ok
+concat	4	3	10,4	84	ok	ok
+concat	4	3	10,5	85	ok	ok
+concat	4	3	10,6	86	ok	ok
+concat	4	3	10,7	87	ok	ok
+concat	4	3	11,0	88	ok	ok
+concat	4	3	11,1	89	ok	ok
+concat	4	3	11,2	90	ok	ok
+concat	4	3	11,3	91	ok	ok
+concat	4	3	11,4	92	ok	ok
+concat	4	3	11,5	93	ok	ok
+concat	4	3	11,6	94	ok	ok
+concat	4	3	11,7	95	ok	ok
+concat	4	3	12,0	96	ok	ok
+concat	4	3	12,1	97	ok	ok
+concat	4	3	12,2	98	ok	ok
+concat	4	3	12,3	99	ok	ok
+concat	4	3	12,4	100	ok	ok
+concat	4	3	12,5	101	ok	ok
+concat	4	3	12,6	102	ok	ok
+concat	4	3	12,7	103	ok	ok
+concat	4	3	13,0	104	ok	ok
+concat	4	3	13,1	105	ok	ok
+concat	4	3	13,2	106	ok	ok
+concat	4	3	13,3	107	ok	ok
+concat	4	3	13,4	108	ok	ok
+concat	4	3	13,5	109	ok	ok
+concat	4	3	13,6	110	ok	ok
+concat	4	3	13,7	111	ok	ok
+concat	4	3	14,0	112	ok	ok
+concat	4	3	14,1	113	ok	ok
+concat	4	3	14,2	114	ok	ok
+concat	4	3	14,3	115	ok	ok
+concat	4	3	14,4	116	ok	ok
+concat	4	3	14,5	117	ok	ok
+concat	4	3	14,6	118	ok	ok
+concat	4	3	14,7	119	ok	ok
+concat	4	3	15,0	120	ok	ok
+concat	4	3	15,1	121	ok	ok
+concat	4	3	15,2	122	ok	ok
+concat	4	3	15,3	123	ok	ok
+concat	4	3	15,4	124	ok	ok
+concat	4	3	15,5	125	ok	ok
+concat	4	3	15,6	126	ok	ok
+concat	4	3	15,7	127	ok	ok
+concat	4	4	0,0	0	ok	ok
+concat	4	4	0,1	1	ok	ok
+concat	4	4	0,2	2	ok	ok
+concat	4	4	0,3	3	ok	ok
+concat	4	4	0,4	4	ok	ok
+concat	4	4	0,5	5	ok	ok
+concat	4	4	0,6	6	ok	ok
+concat	4	4	0,7	7	ok	ok
+concat	4	4	0,8	8	ok	ok
+concat	4	4	0,9	9	ok	ok
+concat	4	4	0,10	10	ok	ok
+concat	4	4	0,11	11	ok	ok
+concat	4	4	0,12	12	ok	ok
+concat	4	4	0,13	13	ok	ok
+concat	4	4	0,14	14	ok	ok
+concat	4	4	0,15	15	ok	ok
+concat	4	4	1,0	16	ok	ok
+concat	4	4	1,1	17	ok	ok
+concat	4	4	1,2	18	ok	ok
+concat	4	4	1,3	19	ok	ok
+concat	4	4	1,4	20	ok	ok
+concat	4	4	1,5	21	ok	ok
+concat	4	4	1,6	22	ok	ok
+concat	4	4	1,7	23	ok	ok
+concat	4	4	1,8	24	ok	ok
+concat	4	4	1,9	25	ok	ok
+concat	4	4	1,10	26	ok	ok
+concat	4	4	1,11	27	ok	ok
+concat	4	4	1,12	28	ok	ok
+concat	4	4	1,13	29	ok	ok
+concat	4	4	1,14	30	ok	ok
+concat	4	4	1,15	31	ok	ok
+concat	4	4	2,0	32	ok	ok
+concat	4	4	2,1	33	ok	ok
+concat	4	4	2,2	34	ok	ok
+concat	4	4	2,3	35	ok	ok
+concat	4	4	2,4	36	ok	ok
+concat	4	4	2,5	37	ok	ok
+concat	4	4	2,6	38	ok	ok
+concat	4	4	2,7	39	ok	ok
+concat	4	4	2,8	40	ok	ok
+concat	4	4	2,9	41	ok	ok
+concat	4	4	2,10	42	ok	ok
+concat	4	4	2,11	43	ok	ok
+concat	4	4	2,12	44	ok	ok
+concat	4	4	2,13	45	ok	ok
+concat	4	4	2,14	46	ok	ok
+concat	4	4	2,15	47	ok	ok
+concat	4	4	3,0	48	ok	ok
+concat	4	4	3,1	49	ok	ok
+concat	4	4	3,2	50	ok	ok
+concat	4	4	3,3	51	ok	ok
+concat	4	4	3,4	52	ok	ok
+concat	4	4	3,5	53	ok	ok
+concat	4	4	3,6	54	ok	ok
+concat	4	4	3,7	55	ok	ok
+concat	4	4	3,8	56	ok	ok
+concat	4	4	3,9	57	ok	ok
+concat	4	4	3,10	58	ok	ok
+concat	4	4	3,11	59	ok	ok
+concat	4	4	3,12	60	ok	ok
+concat	4	4	3,13	61	ok	ok
+concat	4	4	3,14	62	ok	ok
+concat	4	4	3,15	63	ok	ok
+concat	4	4	4,0	64	ok	ok
+concat	4	4	4,1	65	ok	ok
+concat	4	4	4,2	66	ok	ok
+concat	4	4	4,3	67	ok	ok
+concat	4	4	4,4	68	ok	ok
+concat	4	4	4,5	69	ok	ok
+concat	4	4	4,6	70	ok	ok
+concat	4	4	4,7	71	ok	ok
+concat	4	4	4,8	72	ok	ok
+concat	4	4	4,9	73	ok	ok
+concat	4	4	4,10	74	ok	ok
+concat	4	4	4,11	75	ok	ok
+concat	4	4	4,12	76	ok	ok
+concat	4	4	4,13	77	ok	ok
+concat	4	4	4,14	78	ok	ok
+concat	4	4	4,15	79	ok	ok
+concat	4	4	5,0	80	ok	ok
+concat	4	4	5,1	81	ok	ok
+concat	4	4	5,2	82	ok	ok
+concat	4	4	5,3	83	ok	ok
+concat	4	4	5,4	84	ok	ok
+concat	4	4	5,5	85	ok	ok
+concat	4	4	5,6	86	ok	ok
+concat	4	4	5,7	87	ok	ok
+concat	4	4	5,8	88	ok	ok
+concat	4	4	5,9	89	ok	ok
+concat	4	4	5,10	90	ok	ok
+concat	4	4	5,11	91	ok	ok
+concat	4	4	5,12	92	ok	ok
+concat	4	4	5,13	93	ok	ok
+concat	4	4	5,14	94	ok	ok
+concat	4	4	5,15	95	ok	ok
+concat	4	4	6,0	96	ok	ok
+concat	4	4	6,1	97	ok	ok
+concat	4	4	6,2	98	ok	ok
+concat	4	4	6,3	99	ok	ok
+concat	4	4	6,4	100	ok	ok
+concat	4	4	6,5	101	ok	ok
+concat	4	4	6,6	102	ok	ok
+concat	4	4	6,7	103	ok	ok
+concat	4	4	6,8	104	ok	ok
+concat	4	4	6,9	105	ok	ok
+concat	4	4	6,10	106	ok	ok
+concat	4	4	6,11	107	ok	ok
+concat	4	4	6,12	108	ok	ok
+concat	4	4	6,13	109	ok	ok
+concat	4	4	6,14	110	ok	ok
+concat	4	4	6,15	111	ok	ok
+concat	4	4	7,0	112	ok	ok
+concat	4	4	7,1	113	ok	ok
+concat	4	4	7,2	114	ok	ok
+concat	4	4	7,3	115	ok	ok
+concat	4	4	7,4	116	ok	ok
+concat	4	4	7,5	117	ok	ok
+concat	4	4	7,6	118	ok	ok
+concat	4	4	7,7	119	ok	ok
+concat	4	4	7,8	120	ok	ok
+concat	4	4	7,9	121	ok	ok
+concat	4	4	7,10	122	ok	ok
+concat	4	4	7,11	123	ok	ok
+concat	4	4	7,12	124	ok	ok
+concat	4	4	7,13	125	ok	ok
+concat	4	4	7,14	126	ok	ok
+concat	4	4	7,15	127	ok	ok
+concat	4	4	8,0	128	ok	ok
+concat	4	4	8,1	129	ok	ok
+concat	4	4	8,2	130	ok	ok
+concat	4	4	8,3	131	ok	ok
+concat	4	4	8,4	132	ok	ok
+concat	4	4	8,5	133	ok	ok
+concat	4	4	8,6	134	ok	ok
+concat	4	4	8,7	135	ok	ok
+concat	4	4	8,8	136	ok	ok
+concat	4	4	8,9	137	ok	ok
+concat	4	4	8,10	138	ok	ok
+concat	4	4	8,11	139	ok	ok
+concat	4	4	8,12	140	ok	ok
+concat	4	4	8,13	141	ok	ok
+concat	4	4	8,14	142	ok	ok
+concat	4	4	8,15	143	ok	ok
+concat	4	4	9,0	144	ok	ok
+concat	4	4	9,1	145	ok	ok
+concat	4	4	9,2	146	ok	ok
+concat	4	4	9,3	147	ok	ok
+concat	4	4	9,4	148	ok	ok
+concat	4	4	9,5	149	ok	ok
+concat	4	4	9,6	150	ok	ok
+concat	4	4	9,7	151	ok	ok
+concat	4	4	9,8	152	ok	ok
+concat	4	4	9,9	153	ok	ok
+concat	4	4	9,10	154	ok	ok
+concat	4	4	9,11	155	ok	ok
+concat	4	4	9,12	156	ok	ok
+concat	4	4	9,13	157	ok	ok
+concat	4	4	9,14	158	ok	ok
+concat	4	4	9,15	159	ok	ok
+concat	4	4	10,0	160	ok	ok
+concat	4	4	10,1	161	ok	ok
+concat	4	4	10,2	162	ok	ok
+concat	4	4	10,3	163	ok	ok
+concat	4	4	10,4	164	ok	ok
+concat	4	4	10,5	165	ok	ok
+concat	4	4	10,6	166	ok	ok
+concat	4	4	10,7	167	ok	ok
+concat	4	4	10,8	168	ok	ok
+concat	4	4	10,9	169	ok	ok
+concat	4	4	10,10	170	ok	ok
+concat	4	4	10,11	171	ok	ok
+concat	4	4	10,12	172	ok	ok
+concat	4	4	10,13	173	ok	ok
+concat	4	4	10,14	174	ok	ok
+concat	4	4	10,15	175	ok	ok
+concat	4	4	11,0	176	ok	ok
+concat	4	4	11,1	177	ok	ok
+concat	4	4	11,2	178	ok	ok
+concat	4	4	11,3	179	ok	ok
+concat	4	4	11,4	180	ok	ok
+concat	4	4	11,5	181	ok	ok
+concat	4	4	11,6	182	ok	ok
+concat	4	4	11,7	183	ok	ok
+concat	4	4	11,8	184	ok	ok
+concat	4	4	11,9	185	ok	ok
+concat	4	4	11,10	186	ok	ok
+concat	4	4	11,11	187	ok	ok
+concat	4	4	11,12	188	ok	ok
+concat	4	4	11,13	189	ok	ok
+concat	4	4	11,14	190	ok	ok
+concat	4	4	11,15	191	ok	ok
+concat	4	4	12,0	192	ok	ok
+concat	4	4	12,1	193	ok	ok
+concat	4	4	12,2	194	ok	ok
+concat	4	4	12,3	195	ok	ok
+concat	4	4	12,4	196	ok	ok
+concat	4	4	12,5	197	ok	ok
+concat	4	4	12,6	198	ok	ok
+concat	4	4	12,7	199	ok	ok
+concat	4	4	12,8	200	ok	ok
+concat	4	4	12,9	201	ok	ok
+concat	4	4	12,10	202	ok	ok
+concat	4	4	12,11	203	ok	ok
+concat	4	4	12,12	204	ok	ok
+concat	4	4	12,13	205	ok	ok
+concat	4	4	12,14	206	ok	ok
+concat	4	4	12,15	207	ok	ok
+concat	4	4	13,0	208	ok	ok
+concat	4	4	13,1	209	ok	ok
+concat	4	4	13,2	210	ok	ok
+concat	4	4	13,3	211	ok	ok
+concat	4	4	13,4	212	ok	ok
+concat	4	4	13,5	213	ok	ok
+concat	4	4	13,6	214	ok	ok
+concat	4	4	13,7	215	ok	ok
+concat	4	4	13,8	216	ok	ok
+concat	4	4	13,9	217	ok	ok
+concat	4	4	13,10	218	ok	ok
+concat	4	4	13,11	219	ok	ok
+concat	4	4	13,12	220	ok	ok
+concat	4	4	13,13	221	ok	ok
+concat	4	4	13,14	222	ok	ok
+concat	4	4	13,15	223	ok	ok
+concat	4	4	14,0	224	ok	ok
+concat	4	4	14,1	225	ok	ok
+concat	4	4	14,2	226	ok	ok
+concat	4	4	14,3	227	ok	ok
+concat	4	4	14,4	228	ok	ok
+concat	4	4	14,5	229	ok	ok
+concat	4	4	14,6	230	ok	ok
+concat	4	4	14,7	231	ok	ok
+concat	4	4	14,8	232	ok	ok
+concat	4	4	14,9	233	ok	ok
+concat	4	4	14,10	234	ok	ok
+concat	4	4	14,11	235	ok	ok
+concat	4	4	14,12	236	ok	ok
+concat	4	4	14,13	237	ok	ok
+concat	4	4	14,14	238	ok	ok
+concat	4	4	14,15	239	ok	ok
+concat	4	4	15,0	240	ok	ok
+concat	4	4	15,1	241	ok	ok
+concat	4	4	15,2	242	ok	ok
+concat	4	4	15,3	243	ok	ok
+concat	4	4	15,4	244	ok	ok
+concat	4	4	15,5	245	ok	ok
+concat	4	4	15,6	246	ok	ok
+concat	4	4	15,7	247	ok	ok
+concat	4	4	15,8	248	ok	ok
+concat	4	4	15,9	249	ok	ok
+concat	4	4	15,10	250	ok	ok
+concat	4	4	15,11	251	ok	ok
+concat	4	4	15,12	252	ok	ok
+concat	4	4	15,13	253	ok	ok
+concat	4	4	15,14	254	ok	ok
+concat	4	4	15,15	255	ok	ok
+extract	1	0,0	0	0	ok	ok
+extract	1	0,0	1	1	ok	ok
+extract	2	1,1	0	0	ok	ok
+extract	2	1,1	1	0	ok	ok
+extract	2	1,1	2	1	ok	ok
+extract	2	1,1	3	1	ok	ok
+extract	2	1,0	0	0	ok	ok
+extract	2	1,0	1	1	ok	ok
+extract	2	1,0	2	2	ok	ok
+extract	2	1,0	3	3	ok	ok
+extract	2	0,0	0	0	ok	ok
+extract	2	0,0	1	1	ok	ok
+extract	2	0,0	2	0	ok	ok
+extract	2	0,0	3	1	ok	ok
+extract	3	2,2	0	0	ok	ok
+extract	3	2,2	1	0	ok	ok
+extract	3	2,2	2	0	ok	ok
+extract	3	2,2	3	0	ok	ok
+extract	3	2,2	4	1	ok	ok
+extract	3	2,2	5	1	ok	ok
+extract	3	2,2	6	1	ok	ok
+extract	3	2,2	7	1	ok	ok
+extract	3	2,1	0	0	ok	ok
+extract	3	2,1	1	0	ok	ok
+extract	3	2,1	2	1	ok	ok
+extract	3	2,1	3	1	ok	ok
+extract	3	2,1	4	2	ok	ok
+extract	3	2,1	5	2	ok	ok
+extract	3	2,1	6	3	ok	ok
+extract	3	2,1	7	3	ok	ok
+extract	3	2,0	0	0	ok	ok
+extract	3	2,0	1	1	ok	ok
+extract	3	2,0	2	2	ok	ok
+extract	3	2,0	3	3	ok	ok
+extract	3	2,0	4	4	ok	ok
+extract	3	2,0	5	5	ok	ok
+extract	3	2,0	6	6	ok	ok
+extract	3	2,0	7	7	ok	ok
+extract	3	1,1	0	0	ok	ok
+extract	3	1,1	1	0	ok	ok
+extract	3	1,1	2	1	ok	ok
+extract	3	1,1	3	1	ok	ok
+extract	3	1,1	4	0	ok	ok
+extract	3	1,1	5	0	ok	ok
+extract	3	1,1	6	1	ok	ok
+extract	3	1,1	7	1	ok	ok
+extract	3	1,0	0	0	ok	ok
+extract	3	1,0	1	1	ok	ok
+extract	3	1,0	2	2	ok	ok
+extract	3	1,0	3	3	ok	ok
+extract	3	1,0	4	0	ok	ok
+extract	3	1,0	5	1	ok	ok
+extract	3	1,0	6	2	ok	ok
+extract	3	1,0	7	3	ok	ok
+extract	3	0,0	0	0	ok	ok
+extract	3	0,0	1	1	ok	ok
+extract	3	0,0	2	0	ok	ok
+extract	3	0,0	3	1	ok	ok
+extract	3	0,0	4	0	ok	ok
+extract	3	0,0	5	1	ok	ok
+extract	3	0,0	6	0	ok	ok
+extract	3	0,0	7	1	ok	ok
+extract	4	3,3	0	0	ok	ok
+extract	4	3,3	1	0	ok	ok
+extract	4	3,3	2	0	ok	ok
+extract	4	3,3	3	0	ok	ok
+extract	4	3,3	4	0	ok	ok
+extract	4	3,3	5	0	ok	ok
+extract	4	3,3	6	0	ok	ok
+extract	4	3,3	7	0	ok	ok
+extract	4	3,3	8	1	ok	ok
+extract	4	3,3	9	1	ok	ok
+extract	4	3,3	10	1	ok	ok
+extract	4	3,3	11	1	ok	ok
+extract	4	3,3	12	1	ok	ok
+extract	4	3,3	13	1	ok	ok
+extract	4	3,3	14	1	ok	ok
+extract	4	3,3	15	1	ok	ok
+extract	4	3,2	0	0	ok	ok
+extract	4	3,2	1	0	ok	ok
+extract	4	3,2	2	0	ok	ok
+extract	4	3,2	3	0	ok	ok
+extract	4	3,2	4	1	ok	ok
+extract	4	3,2	5	1	ok	ok
+extract	4	3,2	6	1	ok	ok
+extract	4	3,2	7	1	ok	ok
+extract	4	3,2	8	2	ok	ok
+extract	4	3,2	9	2	ok	ok
+extract	4	3,2	10	2	ok	ok
+extract	4	3,2	11	2	ok	ok
+extract	4	3,2	12	3	ok	ok
+extract	4	3,2	13	3	ok	ok
+extract	4	3,2	14	3	ok	ok
+extract	4	3,2	15	3	ok	ok
+extract	4	3,1	0	0	ok	ok
+extract	4	3,1	1	0	ok	ok
+extract	4	3,1	2	1	ok	ok
+extract	4	3,1	3	1	ok	ok
+extract	4	3,1	4	2	ok	ok
+extract	4	3,1	5	2	ok	ok
+extract	4	3,1	6	3	ok	ok
+extract	4	3,1	7	3	ok	ok
+extract	4	3,1	8	4	ok	ok
+extract	4	3,1	9	4	ok	ok
+extract	4	3,1	10	5	ok	ok
+extract	4	3,1	11	5	ok	ok
+extract	4	3,1	12	6	ok	ok
+extract	4	3,1	13	6	ok	ok
+extract	4	3,1	14	7	ok	ok
+extract	4	3,1	15	7	ok	ok
+extract	4	3,0	0	0	ok	ok
+extract	4	3,0	1	1	ok	ok
+extract	4	3,0	2	2	ok	ok
+extract	4	3,0	3	3	ok	ok
+extract	4	3,0	4	4	ok	ok
+extract	4	3,0	5	5	ok	ok
+extract	4	3,0	6	6	ok	ok
+extract	4	3,0	7	7	ok	ok
+extract	4	3,0	8	8	ok	ok
+extract	4	3,0	9	9	ok	ok
+extract	4	3,0	10	10	ok	ok
+extract	4	3,0	11	11	ok	ok
+extract	4	3,0	12	12	ok	ok
+extract	4	3,0	13	13	ok	ok
+extract	4	3,0	14	14	ok	ok
+extract	4	3,0	15	15	ok	ok
+extract	4	2,2	0	0	ok	ok
+extract	4	2,2	1	0	ok	ok
+extract	4	2,2	2	0	ok	ok
+extract	4	2,2	3	0	ok	ok
+extract	4	2,2	4	1	ok	ok
+extract	4	2,2	5	1	ok	ok
+extract	4	2,2	6	1	ok	ok
+extract	4	2,2	7	1	ok	ok
+extract	4	2,2	8	0	ok	ok
+extract	4	2,2	9	0	ok	ok
+extract	4	2,2	10	0	ok	ok
+extract	4	2,2	11	0	ok	ok
+extract	4	2,2	12	1	ok	ok
+extract	4	2,2	13	1	ok	ok
+extract	4	2,2	14	1	ok	ok
+extract	4	2,2	15	1	ok	ok
+extract	4	2,1	0	0	ok	ok
+extract	4	2,1	1	0	ok	ok
+extract	4	2,1	2	1	ok	ok
+extract	4	2,1	3	1	ok	ok
+extract	4	2,1	4	2	ok	ok
+extract	4	2,1	5	2	ok	ok
+extract	4	2,1	6	3	ok	ok
+extract	4	2,1	7	3	ok	ok
+extract	4	2,1	8	0	ok	ok
+extract	4	2,1	9	0	ok	ok
+extract	4	2,1	10	1	ok	ok
+extract	4	2,1	11	1	ok	ok
+extract	4	2,1	12	2	ok	ok
+extract	4	2,1	13	2	ok	ok
+extract	4	2,1	14	3	ok	ok
+extract	4	2,1	15	3	ok	ok
+extract	4	2,0	0	0	ok	ok
+extract	4	2,0	1	1	ok	ok
+extract	4	2,0	2	2	ok	ok
+extract	4	2,0	3	3	ok	ok
+extract	4	2,0	4	4	ok	ok
+extract	4	2,0	5	5	ok	ok
+extract	4	2,0	6	6	ok	ok
+extract	4	2,0	7	7	ok	ok
+extract	4	2,0	8	0	ok	ok
+extract	4	2,0	9	1	ok	ok
+extract	4	2,0	10	2	ok	ok
+extract	4	2,0	11	3	ok	ok
+extract	4	2,0	12	4	ok	ok
+extract	4	2,0	13	5	ok	ok
+extract	4	2,0	14	6	ok	ok
+extract	4	2,0	15	7	ok	ok
+extract	4	1,1	0	0	ok	ok
+extract	4	1,1	1	0	ok	ok
+extract	4	1,1	2	1	ok	ok
+extract	4	1,1	3	1	ok	ok
+extract	4	1,1	4	0	ok	ok
+extract	4	1,1	5	0	ok	ok
+extract	4	1,1	6	1	ok	ok
+extract	4	1,1	7	1	ok	ok
+extract	4	1,1	8	0	ok	ok
+extract	4	1,1	9	0	ok	ok
+extract	4	1,1	10	1	ok	ok
+extract	4	1,1	11	1	ok	ok
+extract	4	1,1	12	0	ok	ok
+extract	4	1,1	13	0	ok	ok
+extract	4	1,1	14	1	ok	ok
+extract	4	1,1	15	1	ok	ok
+extract	4	1,0	0	0	ok	ok
+extract	4	1,0	1	1	ok	ok
+extract	4	1,0	2	2	ok	ok
+extract	4	1,0	3	3	ok	ok
+extract	4	1,0	4	0	ok	ok
+extract	4	1,0	5	1	ok	ok
+extract	4	1,0	6	2	ok	ok
+extract	4	1,0	7	3	ok	ok
+extract	4	1,0	8	0	ok	ok
+extract	4	1,0	9	1	ok	ok
+extract	4	1,0	10	2	ok	ok
+extract	4	1,0	11	3	ok	ok
+extract	4	1,0	12	0	ok	ok
+extract	4	1,0	13	1	ok	ok
+extract	4	1,0	14	2	ok	ok
+extract	4	1,0	15	3	ok	ok
+extract	4	0,0	0	0	ok	ok
+extract	4	0,0	1	1	ok	ok
+extract	4	0,0	2	0	ok	ok
+extract	4	0,0	3	1	ok	ok
+extract	4	0,0	4	0	ok	ok
+extract	4	0,0	5	1	ok	ok
+extract	4	0,0	6	0	ok	ok
+extract	4	0,0	7	1	ok	ok
+extract	4	0,0	8	0	ok	ok
+extract	4	0,0	9	1	ok	ok
+extract	4	0,0	10	0	ok	ok
+extract	4	0,0	11	1	ok	ok
+extract	4	0,0	12	0	ok	ok
+extract	4	0,0	13	1	ok	ok
+extract	4	0,0	14	0	ok	ok
+extract	4	0,0	15	1	ok	ok
+repeat	1	1	0	0	ok	ok
+repeat	1	1	1	1	ok	ok
+repeat	1	2	0	0	ok	ok
+repeat	1	2	1	3	ok	ok
+repeat	2	1	0	0	ok	ok
+repeat	2	1	1	1	ok	ok
+repeat	2	1	2	2	ok	ok
+repeat	2	1	3	3	ok	ok
+repeat	2	2	0	0	ok	ok
+repeat	2	2	1	5	ok	ok
+repeat	2	2	2	10	ok	ok
+repeat	2	2	3	15	ok	ok
+repeat	2	3	0	0	ok	ok
+repeat	2	3	1	21	ok	ok
+repeat	2	3	2	42	ok	ok
+repeat	2	3	3	63	ok	ok
+repeat	3	1	0	0	ok	ok
+repeat	3	1	1	1	ok	ok
+repeat	3	1	2	2	ok	ok
+repeat	3	1	3	3	ok	ok
+repeat	3	1	4	4	ok	ok
+repeat	3	1	5	5	ok	ok
+repeat	3	1	6	6	ok	ok
+repeat	3	1	7	7	ok	ok
+repeat	3	2	0	0	ok	ok
+repeat	3	2	1	9	ok	ok
+repeat	3	2	2	18	ok	ok
+repeat	3	2	3	27	ok	ok
+repeat	3	2	4	36	ok	ok
+repeat	3	2	5	45	ok	ok
+repeat	3	2	6	54	ok	ok
+repeat	3	2	7	63	ok	ok
+repeat	3	3	0	0	ok	ok
+repeat	3	3	1	73	ok	ok
+repeat	3	3	2	146	ok	ok
+repeat	3	3	3	219	ok	ok
+repeat	3	3	4	292	ok	ok
+repeat	3	3	5	365	ok	ok
+repeat	3	3	6	438	ok	ok
+repeat	3	3	7	511	ok	ok
+repeat	3	4	0	0	ok	ok
+repeat	3	4	1	585	ok	ok
+repeat	3	4	2	1170	ok	ok
+repeat	3	4	3	1755	ok	ok
+repeat	3	4	4	2340	ok	ok
+repeat	3	4	5	2925	ok	ok
+repeat	3	4	6	3510	ok	ok
+repeat	3	4	7	4095	ok	ok
+repeat	4	1	0	0	ok	ok
+repeat	4	1	1	1	ok	ok
+repeat	4	1	2	2	ok	ok
+repeat	4	1	3	3	ok	ok
+repeat	4	1	4	4	ok	ok
+repeat	4	1	5	5	ok	ok
+repeat	4	1	6	6	ok	ok
+repeat	4	1	7	7	ok	ok
+repeat	4	1	8	8	ok	ok
+repeat	4	1	9	9	ok	ok
+repeat	4	1	10	10	ok	ok
+repeat	4	1	11	11	ok	ok
+repeat	4	1	12	12	ok	ok
+repeat	4	1	13	13	ok	ok
+repeat	4	1	14	14	ok	ok
+repeat	4	1	15	15	ok	ok
+repeat	4	2	0	0	ok	ok
+repeat	4	2	1	17	ok	ok
+repeat	4	2	2	34	ok	ok
+repeat	4	2	3	51	ok	ok
+repeat	4	2	4	68	ok	ok
+repeat	4	2	5	85	ok	ok
+repeat	4	2	6	102	ok	ok
+repeat	4	2	7	119	ok	ok
+repeat	4	2	8	136	ok	ok
+repeat	4	2	9	153	ok	ok
+repeat	4	2	10	170	ok	ok
+repeat	4	2	11	187	ok	ok
+repeat	4	2	12	204	ok	ok
+repeat	4	2	13	221	ok	ok
+repeat	4	2	14	238	ok	ok
+repeat	4	2	15	255	ok	ok
+repeat	4	3	0	0	ok	ok
+repeat	4	3	1	273	ok	ok
+repeat	4	3	2	546	ok	ok
+repeat	4	3	3	819	ok	ok
+repeat	4	3	4	1092	ok	ok
+repeat	4	3	5	1365	ok	ok
+repeat	4	3	6	1638	ok	ok
+repeat	4	3	7	1911	ok	ok
+repeat	4	3	8	2184	ok	ok
+repeat	4	3	9	2457	ok	ok
+repeat	4	3	10	2730	ok	ok
+repeat	4	3	11	3003	ok	ok
+repeat	4	3	12	3276	ok	ok
+repeat	4	3	13	3549	ok	ok
+repeat	4	3	14	3822	ok	ok
+repeat	4	3	15	4095	ok	ok
+repeat	4	4	0	0	ok	ok
+repeat	4	4	1	4369	ok	ok
+repeat	4	4	2	8738	ok	ok
+repeat	4	4	3	13107	ok	ok
+repeat	4	4	4	17476	ok	ok
+repeat	4	4	5	21845	ok	ok
+repeat	4	4	6	26214	ok	ok
+repeat	4	4	7	30583	ok	ok
+repeat	4	4	8	34952	ok	ok
+repeat	4	4	9	39321	ok	ok
+repeat	4	4	10	43690	ok	ok
+repeat	4	4	11	48059	ok	ok
+repeat	4	4	12	52428	ok	ok
+repeat	4	4	13	56797	ok	ok
+repeat	4	4	14	61166	ok	ok
+repeat	4	4	15	65535	ok	ok
+repeat	4	5	0	0	ok	ok
+repeat	4	5	1	69905	ok	ok
+repeat	4	5	2	139810	ok	ok
+repeat	4	5	3	209715	ok	ok
+repeat	4	5	4	279620	ok	ok
+repeat	4	5	5	349525	ok	ok
+repeat	4	5	6	419430	ok	ok
+repeat	4	5	7	489335	ok	ok
+repeat	4	5	8	559240	ok	ok
+repeat	4	5	9	629145	ok	ok
+repeat	4	5	10	699050	ok	ok
+repeat	4	5	11	768955	ok	ok
+repeat	4	5	12	838860	ok	ok
+repeat	4	5	13	908765	ok	ok
+repeat	4	5	14	978670	ok	ok
+repeat	4	5	15	1048575	ok	ok
+zext	1	0	0	0	ok	ok
+zext	1	0	1	1	ok	ok
+zext	1	1	0	0	ok	ok
+zext	1	1	1	1	ok	ok
+zext	1	2	0	0	ok	ok
+zext	1	2	1	1	ok	ok
+zext	2	0	0	0	ok	ok
+zext	2	0	1	1	ok	ok
+zext	2	0	2	2	ok	ok
+zext	2	0	3	3	ok	ok
+zext	2	1	0	0	ok	ok
+zext	2	1	1	1	ok	ok
+zext	2	1	2	2	ok	ok
+zext	2	1	3	3	ok	ok
+zext	2	2	0	0	ok	ok
+zext	2	2	1	1	ok	ok
+zext	2	2	2	2	ok	ok
+zext	2	2	3	3	ok	ok
+zext	2	3	0	0	ok	ok
+zext	2	3	1	1	ok	ok
+zext	2	3	2	2	ok	ok
+zext	2	3	3	3	ok	ok
+zext	3	0	0	0	ok	ok
+zext	3	0	1	1	ok	ok
+zext	3	0	2	2	ok	ok
+zext	3	0	3	3	ok	ok
+zext	3	0	4	4	ok	ok
+zext	3	0	5	5	ok	ok
+zext	3	0	6	6	ok	ok
+zext	3	0	7	7	ok	ok
+zext	3	1	0	0	ok	ok
+zext	3	1	1	1	ok	ok
+zext	3	1	2	2	ok	ok
+zext	3	1	3	3	ok	ok
+zext	3	1	4	4	ok	ok
+zext	3	1	5	5	ok	ok
+zext	3	1	6	6	ok	ok
+zext	3	1	7	7	ok	ok
+zext	3	2	0	0	ok	ok
+zext	3	2	1	1	ok	ok
+zext	3	2	2	2	ok	ok
+zext	3	2	3	3	ok	ok
+zext	3	2	4	4	ok	ok
+zext	3	2	5	5	ok	ok
+zext	3	2	6	6	ok	ok
+zext	3	2	7	7	ok	ok
+zext	3	3	0	0	ok	ok
+zext	3	3	1	1	ok	ok
+zext	3	3	2	2	ok	ok
+zext	3	3	3	3	ok	ok
+zext	3	3	4	4	ok	ok
+zext	3	3	5	5	ok	ok
+zext	3	3	6	6	ok	ok
+zext	3	3	7	7	ok	ok
+zext	3	4	0	0	ok	ok
+zext	3	4	1	1	ok	ok
+zext	3	4	2	2	ok	ok
+zext	3	4	3	3	ok	ok
+zext	3	4	4	4	ok	ok
+zext	3	4	5	5	ok	ok
+zext	3	4	6	6	ok	ok
+zext	3	4	7	7	ok	ok
+zext	4	0	0	0	ok	ok
+zext	4	0	1	1	ok	ok
+zext	4	0	2	2	ok	ok
+zext	4	0	3	3	ok	ok
+zext	4	0	4	4	ok	ok
+zext	4	0	5	5	ok	ok
+zext	4	0	6	6	ok	ok
+zext	4	0	7	7	ok	ok
+zext	4	0	8	8	ok	ok
+zext	4	0	9	9	ok	ok
+zext	4	0	10	10	ok	ok
+zext	4	0	11	11	ok	ok
+zext	4	0	12	12	ok	ok
+zext	4	0	13	13	ok	ok
+zext	4	0	14	14	ok	ok
+zext	4	0	15	15	ok	ok
+zext	4	1	0	0	ok	ok
+zext	4	1	1	1	ok	ok
+zext	4	1	2	2	ok	ok
+zext	4	1	3	3	ok	ok
+zext	4	1	4	4	ok	ok
+zext	4	1	5	5	ok	ok
+zext	4	1	6	6	ok	ok
+zext	4	1	7	7	ok	ok
+zext	4	1	8	8	ok	ok
+zext	4	1	9	9	ok	ok
+zext	4	1	10	10	ok	ok
+zext	4	1	11	11	ok	ok
+zext	4	1	12	12	ok	ok
+zext	4	1	13	13	ok	ok
+zext	4	1	14	14	ok	ok
+zext	4	1	15	15	ok	ok
+zext	4	2	0	0	ok	ok
+zext	4	2	1	1	ok	ok
+zext	4	2	2	2	ok	ok
+zext	4	2	3	3	ok	ok
+zext	4	2	4	4	ok	ok
+zext	4	2	5	5	ok	ok
+zext	4	2	6	6	ok	ok
+zext	4	2	7	7	ok	ok
+zext	4	2	8	8	ok	ok
+zext	4	2	9	9	ok	ok
+zext	4	2	10	10	ok	ok
+zext	4	2	11	11	ok	ok
+zext	4	2	12	12	ok	ok
+zext	4	2	13	13	ok	ok
+zext	4	2	14	14	ok	ok
+zext	4	2	15	15	ok	ok
+zext	4	3	0	0	ok	ok
+zext	4	3	1	1	ok	ok
+zext	4	3	2	2	ok	ok
+zext	4	3	3	3	ok	ok
+zext	4	3	4	4	ok	ok
+zext	4	3	5	5	ok	ok
+zext	4	3	6	6	ok	ok
+zext	4	3	7	7	ok	ok
+zext	4	3	8	8	ok	ok
+zext	4	3	9	9	ok	ok
+zext	4	3	10	10	ok	ok
+zext	4	3	11	11	ok	ok
+zext	4	3	12	12	ok	ok
+zext	4	3	13	13	ok	ok
+zext	4	3	14	14	ok	ok
+zext	4	3	15	15	ok	ok
+zext	4	4	0	0	ok	ok
+zext	4	4	1	1	ok	ok
+zext	4	4	2	2	ok	ok
+zext	4	4	3	3	ok	ok
+zext	4	4	4	4	ok	ok
+zext	4	4	5	5	ok	ok
+zext	4	4	6	6	ok	ok
+zext	4	4	7	7	ok	ok
+zext	4	4	8	8	ok	ok
+zext	4	4	9	9	ok	ok
+zext	4	4	10	10	ok	ok
+zext	4	4	11	11	ok	ok
+zext	4	4	12	12	ok	ok
+zext	4	4	13	13	ok	ok
+zext	4	4	14	14	ok	ok
+zext	4	4	15	15	ok	ok
+zext	4	5	0	0	ok	ok
+zext	4	5	1	1	ok	ok
+zext	4	5	2	2	ok	ok
+zext	4	5	3	3	ok	ok
+zext	4	5	4	4	ok	ok
+zext	4	5	5	5	ok	ok
+zext	4	5	6	6	ok	ok
+zext	4	5	7	7	ok	ok
+zext	4	5	8	8	ok	ok
+zext	4	5	9	9	ok	ok
+zext	4	5	10	10	ok	ok
+zext	4	5	11	11	ok	ok
+zext	4	5	12	12	ok	ok
+zext	4	5	13	13	ok	ok
+zext	4	5	14	14	ok	ok
+zext	4	5	15	15	ok	ok
+sext	1	0	0	0	ok	ok
+sext	1	0	1	1	ok	ok
+sext	1	1	0	0	ok	ok
+sext	1	1	1	3	ok	ok
+sext	1	2	0	0	ok	ok
+sext	1	2	1	7	ok	ok
+sext	2	0	0	0	ok	ok
+sext	2	0	1	1	ok	ok
+sext	2	0	2	2	ok	ok
+sext	2	0	3	3	ok	ok
+sext	2	1	0	0	ok	ok
+sext	2	1	1	1	ok	ok
+sext	2	1	2	6	ok	ok
+sext	2	1	3	7	ok	ok
+sext	2	2	0	0	ok	ok
+sext	2	2	1	1	ok	ok
+sext	2	2	2	14	ok	ok
+sext	2	2	3	15	ok	ok
+sext	2	3	0	0	ok	ok
+sext	2	3	1	1	ok	ok
+sext	2	3	2	30	ok	ok
+sext	2	3	3	31	ok	ok
+sext	3	0	0	0	ok	ok
+sext	3	0	1	1	ok	ok
+sext	3	0	2	2	ok	ok
+sext	3	0	3	3	ok	ok
+sext	3	0	4	4	ok	ok
+sext	3	0	5	5	ok	ok
+sext	3	0	6	6	ok	ok
+sext	3	0	7	7	ok	ok
+sext	3	1	0	0	ok	ok
+sext	3	1	1	1	ok	ok
+sext	3	1	2	2	ok	ok
+sext	3	1	3	3	ok	ok
+sext	3	1	4	12	ok	ok
+sext	3	1	5	13	ok	ok
+sext	3	1	6	14	ok	ok
+sext	3	1	7	15	ok	ok
+sext	3	2	0	0	ok	ok
+sext	3	2	1	1	ok	ok
+sext	3	2	2	2	ok	ok
+sext	3	2	3	3	ok	ok
+sext	3	2	4	28	ok	ok
+sext	3	2	5	29	ok	ok
+sext	3	2	6	30	ok	ok
+sext	3	2	7	31	ok	ok
+sext	3	3	0	0	ok	ok
+sext	3	3	1	1	ok	ok
+sext	3	3	2	2	ok	ok
+sext	3	3	3	3	ok	ok
+sext	3	3	4	60	ok	ok
+sext	3	3	5	61	ok	ok
+sext	3	3	6	62	ok	ok
+sext	3	3	7	63	ok	ok
+sext	3	4	0	0	ok	ok
+sext	3	4	1	1	ok	ok
+sext	3	4	2	2	ok	ok
+sext	3	4	3	3	ok	ok
+sext	3	4	4	124	ok	ok
+sext	3	4	5	125	ok	ok
+sext	3	4	6	126	ok	ok
+sext	3	4	7	127	ok	ok
+sext	4	0	0	0	ok	ok
+sext	4	0	1	1	ok	ok
+sext	4	0	2	2	ok	ok
+sext	4	0	3	3	ok	ok
+sext	4	0	4	4	ok	ok
+sext	4	0	5	5	ok	ok
+sext	4	0	6	6	ok	ok
+sext	4	0	7	7	ok	ok
+sext	4	0	8	8	ok	ok
+sext	4	0	9	9	ok	ok
+sext	4	0	10	10	ok	ok
+sext	4	0	11	11	ok	ok
+sext	4	0	12	12	ok	ok
+sext	4	0	13	13	ok	ok
+sext	4	0	14	14	ok	ok
+sext	4	0	15	15	ok	ok
+sext	4	1	0	0	ok	ok
+sext	4	1	1	1	ok	ok
+sext	4	1	2	2	ok	ok
+sext	4	1	3	3	ok	ok
+sext	4	1	4	4	ok	ok
+sext	4	1	5	5	ok	ok
+sext	4	1	6	6	ok	ok
+sext	4	1	7	7	ok	ok
+sext	4	1	8	24	ok	ok
+sext	4	1	9	25	ok	ok
+sext	4	1	10	26	ok	ok
+sext	4	1	11	27	ok	ok
+sext	4	1	12	28	ok	ok
+sext	4	1	13	29	ok	ok
+sext	4	1	14	30	ok	ok
+sext	4	1	15	31	ok	ok
+sext	4	2	0	0	ok	ok
+sext	4	2	1	1	ok	ok
+sext	4	2	2	2	ok	ok
+sext	4	2	3	3	ok	ok
+sext	4	2	4	4	ok	ok
+sext	4	2	5	5	ok	ok
+sext	4	2	6	6	ok	ok
+sext	4	2	7	7	ok	ok
+sext	4	2	8	56	ok	ok
+sext	4	2	9	57	ok	ok
+sext	4	2	10	58	ok	ok
+sext	4	2	11	59	ok	ok
+sext	4	2	12	60	ok	ok
+sext	4	2	13	61	ok	ok
+sext	4	2	14	62	ok	ok
+sext	4	2	15	63	ok	ok
+sext	4	3	0	0	ok	ok
+sext	4	3	1	1	ok	ok
+sext	4	3	2	2	ok	ok
+sext	4	3	3	3	ok	ok
+sext	4	3	4	4	ok	ok
+sext	4	3	5	5	ok	ok
+sext	4	3	6	6	ok	ok
+sext	4	3	7	7	ok	ok
+sext	4	3	8	120	ok	ok
+sext	4	3	9	121	ok	ok
+sext	4	3	10	122	ok	ok
+sext	4	3	11	123	ok	ok
+sext	4	3	12	124	ok	ok
+sext	4	3	13	125	ok	ok
+sext	4	3	14	126	ok	ok
+sext	4	3	15	127	ok	ok
+sext	4	4	0	0	ok	ok
+sext	4	4	1	1	ok	ok
+sext	4	4	2	2	ok	ok
+sext	4	4	3	3	ok	ok
+sext	4	4	4	4	ok	ok
+sext	4	4	5	5	ok	ok
+sext	4	4	6	6	ok	ok
+sext	4	4	7	7	ok	ok
+sext	4	4	8	248	ok	ok
+sext	4	4	9	249	ok	ok
+sext	4	4	10	250	ok	ok
+sext	4	4	11	251	ok	ok
+sext	4	4	12	252	ok	ok
+sext	4	4	13	253	ok	ok
+sext	4	4	14	254	ok	ok
+sext	4	4	15	255	ok	ok
+sext	4	5	0	0	ok	ok
+sext	4	5	1	1	ok	ok
+sext	4	5	2	2	ok	ok
+sext	4	5	3	3	ok	ok
+sext	4	5	4	4	ok	ok
+sext	4	5	5	5	ok	ok
+sext	4	5	6	6	ok	ok
+sext	4	5	7	7	ok	ok
+sext	4	5	8	504	ok	ok
+sext	4	5	9	505	ok	ok
+sext	4	5	10	506	ok	ok
+sext	4	5	11	507	ok	ok
+sext	4	5	12	508	ok	ok
+sext	4	5	13	509	ok	ok
+sext	4	5	14	510	ok	ok
+sext	4	5	15	511	ok	ok
+rotl	1	0	0	0	ok	ok
+rotl	1	0	1	1	ok	ok
+rotl	1	1	0	0	ok	ok
+rotl	1	1	1	1	ok	ok
+rotl	1	2	0	0	ok	ok
+rotl	1	2	1	1	ok	ok
+rotl	2	0	0	0	ok	ok
+rotl	2	0	1	1	ok	ok
+rotl	2	0	2	2	ok	ok
+rotl	2	0	3	3	ok	ok
+rotl	2	1	0	0	ok	ok
+rotl	2	1	1	2	ok	ok
+rotl	2	1	2	1	ok	ok
+rotl	2	1	3	3	ok	ok
+rotl	2	2	0	0	ok	ok
+rotl	2	2	1	1	ok	ok
+rotl	2	2	2	2	ok	ok
+rotl	2	2	3	3	ok	ok
+rotl	2	3	0	0	ok	ok
+rotl	2	3	1	2	ok	ok
+rotl	2	3	2	1	ok	ok
+rotl	2	3	3	3	ok	ok
+rotl	3	0	0	0	ok	ok
+rotl	3	0	1	1	ok	ok
+rotl	3	0	2	2	ok	ok
+rotl	3	0	3	3	ok	ok
+rotl	3	0	4	4	ok	ok
+rotl	3	0	5	5	ok	ok
+rotl	3	0	6	6	ok	ok
+rotl	3	0	7	7	ok	ok
+rotl	3	1	0	0	ok	ok
+rotl	3	1	1	2	ok	ok
+rotl	3	1	2	4	ok	ok
+rotl	3	1	3	6	ok	ok
+rotl	3	1	4	1	ok	ok
+rotl	3	1	5	3	ok	ok
+rotl	3	1	6	5	ok	ok
+rotl	3	1	7	7	ok	ok
+rotl	3	2	0	0	ok	ok
+rotl	3	2	1	4	ok	ok
+rotl	3	2	2	1	ok	ok
+rotl	3	2	3	5	ok	ok
+rotl	3	2	4	2	ok	ok
+rotl	3	2	5	6	ok	ok
+rotl	3	2	6	3	ok	ok
+rotl	3	2	7	7	ok	ok
+rotl	3	3	0	0	ok	ok
+rotl	3	3	1	1	ok	ok
+rotl	3	3	2	2	ok	ok
+rotl	3	3	3	3	ok	ok
+rotl	3	3	4	4	ok	ok
+rotl	3	3	5	5	ok	ok
+rotl	3	3	6	6	ok	ok
+rotl	3	3	7	7	ok	ok
+rotl	3	4	0	0	ok	ok
+rotl	3	4	1	2	ok	ok
+rotl	3	4	2	4	ok	ok
+rotl	3	4	3	6	ok	ok
+rotl	3	4	4	1	ok	ok
+rotl	3	4	5	3	ok	ok
+rotl	3	4	6	5	ok	ok
+rotl	3	4	7	7	ok	ok
+rotl	4	0	0	0	ok	ok
+rotl	4	0	1	1	ok	ok
+rotl	4	0	2	2	ok	ok
+rotl	4	0	3	3	ok	ok
+rotl	4	0	4	4	ok	ok
+rotl	4	0	5	5	ok	ok
+rotl	4	0	6	6	ok	ok
+rotl	4	0	7	7	ok	ok
+rotl	4	0	8	8	ok	ok
+rotl	4	0	9	9	ok	ok
+rotl	4	0	10	10	ok	ok
+rotl	4	0	11	11	ok	ok
+rotl	4	0	12	12	ok	ok
+rotl	4	0	13	13	ok	ok
+rotl	4	0	14	14	ok	ok
+rotl	4	0	15	15	ok	ok
+rotl	4	1	0	0	ok	ok
+rotl	4	1	1	2	ok	ok
+rotl	4	1	2	4	ok	ok
+rotl	4	1	3	6	ok	ok
+rotl	4	1	4	8	ok	ok
+rotl	4	1	5	10	ok	ok
+rotl	4	1	6	12	ok	ok
+rotl	4	1	7	14	ok	ok
+rotl	4	1	8	1	ok	ok
+rotl	4	1	9	3	ok	ok
+rotl	4	1	10	5	ok	ok
+rotl	4	1	11	7	ok	ok
+rotl	4	1	12	9	ok	ok
+rotl	4	1	13	11	ok	ok
+rotl	4	1	14	13	ok	ok
+rotl	4	1	15	15	ok	ok
+rotl	4	2	0	0	ok	ok
+rotl	4	2	1	4	ok	ok
+rotl	4	2	2	8	ok	ok
+rotl	4	2	3	12	ok	ok
+rotl	4	2	4	1	ok	ok
+rotl	4	2	5	5	ok	ok
+rotl	4	2	6	9	ok	ok
+rotl	4	2	7	13	ok	ok
+rotl	4	2	8	2	ok	ok
+rotl	4	2	9	6	ok	ok
+rotl	4	2	10	10	ok	ok
+rotl	4	2	11	14	ok	ok
+rotl	4	2	12	3	ok	ok
+rotl	4	2	13	7	ok	ok
+rotl	4	2	14	11	ok	ok
+rotl	4	2	15	15	ok	ok
+rotl	4	3	0	0	ok	ok
+rotl	4	3	1	8	ok	ok
+rotl	4	3	2	1	ok	ok
+rotl	4	3	3	9	ok	ok
+rotl	4	3	4	2	ok	ok
+rotl	4	3	5	10	ok	ok
+rotl	4	3	6	3	ok	ok
+rotl	4	3	7	11	ok	ok
+rotl	4	3	8	4	ok	ok
+rotl	4	3	9	12	ok	ok
+rotl	4	3	10	5	ok	ok
+rotl	4	3	11	13	ok	ok
+rotl	4	3	12	6	ok	ok
+rotl	4	3	13	14	ok	ok
+rotl	4	3	14	7	ok	ok
+rotl	4	3	15	15	ok	ok
+rotl	4	4	0	0	ok	ok
+rotl	4	4	1	1	ok	ok
+rotl	4	4	2	2	ok	ok
+rotl	4	4	3	3	ok	ok
+rotl	4	4	4	4	ok	ok
+rotl	4	4	5	5	ok	ok
+rotl	4	4	6	6	ok	ok
+rotl	4	4	7	7	ok	ok
+rotl	4	4	8	8	ok	ok
+rotl	4	4	9	9	ok	ok
+rotl	4	4	10	10	ok	ok
+rotl	4	4	11	11	ok	ok
+rotl	4	4	12	12	ok	ok
+rotl	4	4	13	13	ok	ok
+rotl	4	4	14	14	ok	ok
+rotl	4	4	15	15	ok	ok
+rotl	4	5	0	0	ok	ok
+rotl	4	5	1	2	ok	ok
+rotl	4	5	2	4	ok	ok
+rotl	4	5	3	6	ok	ok
+rotl	4	5	4	8	ok	ok
+rotl	4	5	5	10	ok	ok
+rotl	4	5	6	12	ok	ok
+rotl	4	5	7	14	ok	ok
+rotl	4	5	8	1	ok	ok
+rotl	4	5	9	3	ok	ok
+rotl	4	5	10	5	ok	ok
+rotl	4	5	11	7	ok	ok
+rotl	4	5	12	9	ok	ok
+rotl	4	5	13	11	ok	ok
+rotl	4	5	14	13	ok	ok
+rotl	4	5	15	15	ok	ok
+rotr	1	0	0	0	ok	ok
+rotr	1	0	1	1	ok	ok
+rotr	1	1	0	0	ok	ok
+rotr	1	1	1	1	ok	ok
+rotr	1	2	0	0	ok	ok
+rotr	1	2	1	1	ok	ok
+rotr	2	0	0	0	ok	ok
+rotr	2	0	1	1	ok	ok
+rotr	2	0	2	2	ok	ok
+rotr	2	0	3	3	ok	ok
+rotr	2	1	0	0	ok	ok
+rotr	2	1	1	2	ok	ok
+rotr	2	1	2	1	ok	ok
+rotr	2	1	3	3	ok	ok
+rotr	2	2	0	0	ok	ok
+rotr	2	2	1	1	ok	ok
+rotr	2	2	2	2	ok	ok
+rotr	2	2	3	3	ok	ok
+rotr	2	3	0	0	ok	ok
+rotr	2	3	1	2	ok	ok
+rotr	2	3	2	1	ok	ok
+rotr	2	3	3	3	ok	ok
+rotr	3	0	0	0	ok	ok
+rotr	3	0	1	1	ok	ok
+rotr	3	0	2	2	ok	ok
+rotr	3	0	3	3	ok	ok
+rotr	3	0	4	4	ok	ok
+rotr	3	0	5	5	ok	ok
+rotr	3	0	6	6	ok	ok
+rotr	3	0	7	7	ok	ok
+rotr	3	1	0	0	ok	ok
+rotr	3	1	1	4	ok	ok
+rotr	3	1	2	1	ok	ok
+rotr	3	1	3	5	ok	ok
+rotr	3	1	4	2	ok	ok
+rotr	3	1	5	6	ok	ok
+rotr	3	1	6	3	ok	ok
+rotr	3	1	7	7	ok	ok
+rotr	3	2	0	0	ok	ok
+rotr	3	2	1	2	ok	ok
+rotr	3	2	2	4	ok	ok
+rotr	3	2	3	6	ok	ok
+rotr	3	2	4	1	ok	ok
+rotr	3	2	5	3	ok	ok
+rotr	3	2	6	5	ok	ok
+rotr	3	2	7	7	ok	ok
+rotr	3	3	0	0	ok	ok
+rotr	3	3	1	1	ok	ok
+rotr	3	3	2	2	ok	ok
+rotr	3	3	3	3	ok	ok
+rotr	3	3	4	4	ok	ok
+rotr	3	3	5	5	ok	ok
+rotr	3	3	6	6	ok	ok
+rotr	3	3	7	7	ok	ok
+rotr	3	4	0	0	ok	ok
+rotr	3	4	1	4	ok	ok
+rotr	3	4	2	1	ok	ok
+rotr	3	4	3	5	ok	ok
+rotr	3	4	4	2	ok	ok
+rotr	3	4	5	6	ok	ok
+rotr	3	4	6	3	ok	ok
+rotr	3	4	7	7	ok	ok
+rotr	4	0	0	0	ok	ok
+rotr	4	0	1	1	ok	ok
+rotr	4	0	2	2	ok	ok
+rotr	4	0	3	3	ok	ok
+rotr	4	0	4	4	ok	ok
+rotr	4	0	5	5	ok	ok
+rotr	4	0	6	6	ok	ok
+rotr	4	0	7	7	ok	ok
+rotr	4	0	8	8	ok	ok
+rotr	4	0	9	9	ok	ok
+rotr	4	0	10	10	ok	ok
+rotr	4	0	11	11	ok	ok
+rotr	4	0	12	12	ok	ok
+rotr	4	0	13	13	ok	ok
+rotr	4	0	14	14	ok	ok
+rotr	4	0	15	15	ok	ok
+rotr	4	1	0	0	ok	ok
+rotr	4	1	1	8	ok	ok
+rotr	4	1	2	1	ok	ok
+rotr	4	1	3	9	ok	ok
+rotr	4	1	4	2	ok	ok
+rotr	4	1	5	10	ok	ok
+rotr	4	1	6	3	ok	ok
+rotr	4	1	7	11	ok	ok
+rotr	4	1	8	4	ok	ok
+rotr	4	1	9	12	ok	ok
+rotr	4	1	10	5	ok	ok
+rotr	4	1	11	13	ok	ok
+rotr	4	1	12	6	ok	ok
+rotr	4	1	13	14	ok	ok
+rotr	4	1	14	7	ok	ok
+rotr	4	1	15	15	ok	ok
+rotr	4	2	0	0	ok	ok
+rotr	4	2	1	4	ok	ok
+rotr	4	2	2	8	ok	ok
+rotr	4	2	3	12	ok	ok
+rotr	4	2	4	1	ok	ok
+rotr	4	2	5	5	ok	ok
+rotr	4	2	6	9	ok	ok
+rotr	4	2	7	13	ok	ok
+rotr	4	2	8	2	ok	ok
+rotr	4	2	9	6	ok	ok
+rotr	4	2	10	10	ok	ok
+rotr	4	2	11	14	ok	ok
+rotr	4	2	12	3	ok	ok
+rotr	4	2	13	7	ok	ok
+rotr	4	2	14	11	ok	ok
+rotr	4	2	15	15	ok	ok
+rotr	4	3	0	0	ok	ok
+rotr	4	3	1	2	ok	ok
+rotr	4	3	2	4	ok	ok
+rotr	4	3	3	6	ok	ok
+rotr	4	3	4	8	ok	ok
+rotr	4	3	5	10	ok	ok
+rotr	4	3	6	12	ok	ok
+rotr	4	3	7	14	ok	ok
+rotr	4	3	8	1	ok	ok
+rotr	4	3	9	3	ok	ok
+rotr	4	3	10	5	ok	ok
+rotr	4	3	11	7	ok	ok
+rotr	4	3	12	9	ok	ok
+rotr	4	3	13	11	ok	ok
+rotr	4	3	14	13	ok	ok
+rotr	4	3	15	15	ok	ok
+rotr	4	4	0	0	ok	ok
+rotr	4	4	1	1	ok	ok
+rotr	4	4	2	2	ok	ok
+rotr	4	4	3	3	ok	ok
+rotr	4	4	4	4	ok	ok
+rotr	4	4	5	5	ok	ok
+rotr	4	4	6	6	ok	ok
+rotr	4	4	7	7	ok	ok
+rotr	4	4	8	8	ok	ok
+rotr	4	4	9	9	ok	ok
+rotr	4	4	10	10	ok	ok
+rotr	4	4	11	11	ok	ok
+rotr	4	4	12	12	ok	ok
+rotr	4	4	13	13	ok	ok
+rotr	4	4	14	14	ok	ok
+rotr	4	4	15	15	ok	ok
+rotr	4	5	0	0	ok	ok
+rotr	4	5	1	8	ok	ok
+rotr	4	5	2	1	ok	ok
+rotr	4	5	3	9	ok	ok
+rotr	4	5	4	2	ok	ok
+rotr	4	5	5	10	ok	ok
+rotr	4	5	6	3	ok	ok
+rotr	4	5	7	11	ok	ok
+rotr	4	5	8	4	ok	ok
+rotr	4	5	9	12	ok	ok
+rotr	4	5	10	5	ok	ok
+rotr	4	5	11	13	ok	ok
+rotr	4	5	12	6	ok	ok
+rotr	4	5	13	14	ok	ok
+rotr	4	5	14	7	ok	ok
+rotr	4	5	15	15	ok	ok
+bvnot	31		1624794823	522688824	ok	ok
+bvand	31		1385657142,454652299	303132930	ok	ok
+bvor	31		619319108,1679759123	1694441303	ok	ok
+bvxor	31		174215935,169714306	8384637	ok	ok
+bvnand	31		25681975,1623849961	2138972126	ok	ok
+bvnor	31		1818240874,353989741	42371216	ok	ok
+bvxnor	31		2143071118,1554892427	1559139066	ok	ok
+bvcomp	31		1382634086,394588358	0	ok	ok
+concat	31	1	1734640424,0	3469280848	ok	ok
+concat	1	31	1,86670617	2234154265	ok	ok
+concat	31	31	2125791351,86670617	4565102165418999065	ok	ok
+extract	31	0,0	1515243837	1	ok	ok
+extract	31	1,0	956859313	1	ok	ok
+extract	31	1,1	1495312916	0	ok	ok
+extract	31	30,0	730853877	730853877	ok	ok
+extract	31	30,1	1098300636	549150318	ok	ok
+repeat	31	1	455928559	455928559	ok	ok
+repeat	31	30	422057804	1783766638241259068656723454843753029504597773265557181419682913973712472229892105987730008881893583139213884653657390241395632607508742162370640364426112376483322081180394836664399173384944297347977515085284339917876183524735869454149327672047625897707793256578751338862015420236	ok	ok
+repeat	31	31	1985922605	18024295006948181776448231526198173079919026059625255328197728792674396652761286774956765195393963748900615326698770326085259221096030658046766628409301345961194844794900519497267437311514819551896262451702097060333709417609346559746730264251934810180635833694076487608237191090098409489965	ok	ok
+repeat	31	32	1953010529	38065401763076432455921404792263511835106926833230443841452081798275831684970013753934518114210881778648057573913005736519087149523301075702308673252982081878402340320766276565285026668596937031823860217394015982285306972507038121778306407497342938653442191091618463059599215377858257915626283111265	ok	ok
+zext	31	0	899506098	899506098	ok	ok
+zext	31	1	1966345672	1966345672	ok	ok
+zext	31	30	789680507	789680507	ok	ok
+zext	31	31	251529659	251529659	ok	ok
+zext	31	32	195431820	195431820	ok	ok
+sext	31	0	493379459	493379459	ok	ok
+sext	31	1	1876082730	4023566378	ok	ok
+sext	31	30	282876631	282876631	ok	ok
+sext	31	31	1937734411	4611686018217638667	ok	ok
+sext	31	32	1131795036	9223372035839087196	ok	ok
+rotl	31	0	31538728	31538728	ok	ok
+rotl	31	1	612895974	1225791948	ok	ok
+rotl	31	30	631568528	315784264	ok	ok
+rotl	31	31	2139712396	2139712396	ok	ok
+rotl	31	32	496964519	993929038	ok	ok
+rotl	31	2147483648	670895168	536097025	ok	ok
+rotl	31	4294967295	38223207	305785656	ok	ok
+rotr	31	0	494278800	494278800	ok	ok
+rotr	31	1	56238572	28119286	ok	ok
+rotr	31	30	1891176006	1634868365	ok	ok
+rotr	31	31	1238536496	1238536496	ok	ok
+rotr	31	32	2010017115	2078750381	ok	ok
+rotr	31	2147483648	429481986	1181112320	ok	ok
+rotr	31	4294967295	1577997508	1270991512	ok	ok
+bvnot	32		2934287233	1360680062	ok	ok
+bvand	32		3739583268,3028354781	2491482628	ok	ok
+bvor	32		3701447918,1635283521	4261412591	ok	ok
+bvxor	32		3362489099,2934958687	1719953748	ok	ok
+bvnand	32		1622606588,3482534051	3211591519	ok	ok
+bvnor	32		993269801,752156865	3221939990	ok	ok
+bvxnor	32		3468995967,1079226442	1902699210	ok	ok
+bvcomp	32		2416028004,2617564929	0	ok	ok
+concat	32	1	1194123180,1	2388246361	ok	ok
+concat	1	32	0,2136516362	2136516362	ok	ok
+concat	32	32	3359281892,2136516362	14428005866321520394	ok	ok
+extract	32	0,0	578933745	1	ok	ok
+extract	32	1,0	1540582570	2	ok	ok
+extract	32	1,1	2304905476	0	ok	ok
+extract	32	31,0	3580743466	3580743466	ok	ok
+extract	32	31,1	157994254	78997127	ok	ok
+repeat	32	1	1722615722	1722615722	ok	ok
+repeat	32	31	1395461035	13599205979914556397154038171250606691063762090269086480308289857319634952214291211748161414863952346863367023704244090759050473502604830796295779282698624688504698442185209492157970370667492796283131558592095135630431485414832383141433332435133357201195192702877453367174161943166320674911426513835	ok	ok
+repeat	32	32	4035637423	168914852938840551280160539190702804004967727740801233804631701879833092491710430144474859483570220951834477228919323228821335100740732896231611151515894976652919239496388945406882483020339942975292223698797120912161480876602164791679638889345465474068089192512670300659453598762528760733256489175983688708271	ok	ok
+repeat	32	33	1684189742	302765633770386620803142315390623928732416305069006603505646095055904629644709247646931090894196980322429782468134962551638356542212991413684460340066126329450639335359663592868905317174039819181329742511026253286011643194015031591318972637831675099990578195417332333472926674286834529179001041789666421128438239900206	ok	ok
+zext	32	0	2845086499	2845086499	ok	ok
+zext	32	1	2044436003	2044436003	ok	ok
+zext	32	31	4278911693	4278911693	ok	ok
+zext	32	32	1115405694	1115405694	ok	ok
+zext	32	33	249188193	249188193	ok	ok
+sext	32	0	849419649	849419649	ok	ok
+sext	32	1	3695494673	7990461969	ok	ok
+sext	32	31	3697226904	9223372036257035416	ok	ok
+sext	32	32	3371978240	18446744072786562560	ok	ok
+sext	32	33	626137638	626137638	ok	ok
+rotl	32	0	847167715	847167715	ok	ok
+rotl	32	1	858340974	1716681948	ok	ok
+rotl	32	31	2761533798	1380766899	ok	ok
+rotl	32	32	672131242	672131242	ok	ok
+rotl	32	33	2689262545	1083557795	ok	ok
+rotl	32	2147483648	481275973	481275973	ok	ok
+rotl	32	4294967295	6931800	3465900	ok	ok
+rotr	32	0	1431323433	1431323433	ok	ok
+rotr	32	1	3363224758	1681612379	ok	ok
+rotr	32	31	628836488	1257672976	ok	ok
+rotr	32	32	2010376022	2010376022	ok	ok
+rotr	32	33	485272303	2390119799	ok	ok
+rotr	32	2147483648	1100640108	1100640108	ok	ok
+rotr	32	4294967295	457703399	915406798	ok	ok
+bvnot	33		1225738902	7364195689	ok	ok
+bvand	33		7714284578,3382590356	3381534720	ok	ok
+bvor	33		4712663820,3473814737	8051998685	ok	ok
+bvxor	33		2113796014,6124698289	4579298591	ok	ok
+bvnand	33		3954620301,3457301570	5199743999	ok	ok
+bvnor	33		5232894235,7023086462	1207964800	ok	ok
+bvxnor	33		8187318958,1528332952	1290268617	ok	ok
+bvcomp	33		6680568584,178881868	0	ok	ok
+concat	33	1	5446002593,0	10892005186	ok	ok
+concat	1	33	1,942137413	9532072005	ok	ok
+concat	33	33	983883871,942137413	8451498098955903045	ok	ok
+extract	33	0,0	3007081374	0	ok	ok
+extract	33	1,0	42445667	3	ok	ok
+extract	33	1,1	4916912734	1	ok	ok
+extract	33	32,0	2786198658	2786198658	ok	ok
+extract	33	32,1	4639275119	2319637559	ok	ok
+repeat	33	1	4276756683	4276756683	ok	ok
+repeat	33	32	2045877896	183893032441695922503059047327647481416686646813815232489091536892155034465631472869550109703935190273652272588537283748944623183593717551868352417972626079932319102729491597062963444561442325173673837754813122335400764287712355449736916272032994455592212917203159037356466530109722953121156430101356369062445832052360	ok	ok
+repeat	33	33	7292059860	5630223644590808084774142715567688448706068658829600197079375617707057191274810260529373783758944122880427883615845521674692055902889334099750822595246726755288567341853278019357356882047746949011417770464335722906618673862197511366278293557592445212035145289024992805385996189378317839252049967602031599711126116563194902479060	ok	ok
+repeat	33	34	3908225313	25920589328415383842604197309699396790092800936182297944139539468244030520036268638671138924153814191418923400937647441217455971322808657297631414229980778606665949679276774241255099045151307493785641338452750695600465328649597160178095980344962477558968388415221576852394849923442348094975891466013620447477381465242621254517096650557729	ok	ok
+zext	33	0	6261953841	6261953841	ok	ok
+zext	33	1	6598953201	6598953201	ok	ok
+zext	33	32	4421027325	4421027325	ok	ok
+zext	33	33	4715417550	4715417550	ok	ok
+zext	33	34	659500677	659500677	ok	ok
+sext	33	0	7451975703	7451975703	ok	ok
+sext	33	1	7331443972	15921378564	ok	ok
+sext	33	32	3835029220	3835029220	ok	ok
+sext	33	33	3117512545	3117512545	ok	ok
+sext	33	34	106454823	106454823	ok	ok
+rotl	33	0	2115932093	2115932093	ok	ok
+rotl	33	1	631317956	1262635912	ok	ok
+rotl	33	32	779666149	4684800370	ok	ok
+rotl	33	33	1167211186	1167211186	ok	ok
+rotl	33	34	2117359404	4234718808	ok	ok
+rotl	33	2147483648	4757486207	1850075646	ok	ok
+rotl	33	4294967295	8319114531	6423374111	ok	ok
+rotr	33	0	1361555034	1361555034	ok	ok
+rotr	33	1	1218009542	609004771	ok	ok
+rotr	33	32	358355797	716711594	ok	ok
+rotr	33	33	5600819520	5600819520	ok	ok
+rotr	33	34	6075837841	7332886216	ok	ok
+rotr	33	2147483648	1641265136	410316284	ok	ok
+rotr	33	4294967295	846851882	2253340133	ok	ok
+bvnot	63		2587298632774813759	6636073404079962048	ok	ok
+bvand	63		6202574942946000489,7765293444249217439	4756884278086789129	ok	ok
+bvor	63		8122637677783996887,501508482009401241	8574281870102290399	ok	ok
+bvxor	63		3046487958550467057,4630006684478981154	7639892929584698835	ok	ok
+bvnand	63		6773539678195579976,1744909062288041483	7493954595202767863	ok	ok
+bvnor	63		5764238967923778545,5569907240278272670	3459052723915215872	ok	ok
+bvxnor	63		6342952257157114859,4853671278120495309	7251634089202040025	ok	ok
+bvcomp	63		1134430487154975837,1634521149096344540	0	ok	ok
+concat	63	1	9091589756404017408,1	18183179512808034817	ok	ok
+concat	1	63	1,5875435498100058174	15098807534954833982	ok	ok
+concat	63	63	6744238233787741065,5875435498100058174	62204618335404692990035703107430213694	ok	ok
+extract	63	0,0	6173615364563899600	0	ok	ok
+extract	63	1,0	2385897393630398603	3	ok	ok
+extract	63	1,1	2854790707935451703	1	ok	ok
+extract	63	62,0	4047150380743928869	4047150380743928869	ok	ok
+extract	63	62,1	5544881495792856468	2772440747896428234	ok	ok
+repeat	63	1	5478221279883001579	5478221279883001579	ok	ok
+repeat	63	62	3687133536368118070	266049350696225379328700076594320558949050106560148882756635419592345707668169045055563582855611535327981824672921126119482788993016487831278338887226750918134397535856978777957475115869696023447089732455152511035849752105101462757061198824230015370375128294301381152824042569611001463939988153548677453078044086362831965375475873921946180705299246368165466197257058319706851965954552809294998739496667876480111995849124791578281707780436426306584786235159870791668057081837770161469775559048618016750394133923018417350390260921490178485586270915283808020548736799392833751840662690982470423566772527163806036049956520437093667597235127083796027696959684922900135183165871466838857786428181815779603055180978754148653052008204629605073031325634512714603728681817664494981701987824452069135550132594820998944104118516813324065990341144292426095597229750581015998137360237227089415684429822404166476263957764639446943915686619495655396978154910917681620414825806508568639840519935544727154931680090953966476488176027221192080314323905814435707589423982999152748984618152164928308703775656999901609341396025705202947992629760175347089527411461783792025109953604827760962153400630	ok	ok
+repeat	63	63	1691395203934856879	1125662396138480392156693432758240867368519124102496311960108926539207170346039533485267324119177005473001910588753582550969547660637644779338956420677521476392334196406411333813926480771477157460187729270308034251924370594866553928652785348378276925365861836388595939628565110857913572532107166849488336039689963143120345687715582992563924413469596573635607933704538308007537535312946120784039418510780132667928776289659912231210270204167547943461983767398325396233381006998147946020470646851461941399601925207243682694912756130437752749866806278064243631787464552249268464245796536932687358758495890089735738122795943857551773825001294652835079692602321606177039165276914426143768871104313392759953607661565410405295156492108074240572964415663422896232266551011726399019521104361164778558849406625959325222671469526771717135212864852258202819577411562096193716626232897148669086772064232012197225774531394924193466552492684105082520729196147865445823262980140752289041366048129038640459933676903679084997318298512140777617869821381756795909200470267996949132197322020709284404385566925281473933643503299864653636188440535396780595747113374743400099934858559636932463242398089766011617330734767	ok	ok
+repeat	63	64	5764528889656706087	35384789011657234653608757016491257139539831937626723464809656209661036310786491418387119837478552391987060899723088708563280838684145883859443475082531424590581399207738117246259676166242613456367915124756168789516086206901678641787472870488346727315308931085503222562423388620480854007373876388283651494379377181347189411926770470641473698778019379774943116374652467110379479141255930242035320384228421724865048346133435325278300919532640791168665027859115369886527606108419145827807453813645270095373550500995070400296955861493130987256503838891863320454079373651397329792858110522622546220107655302603676118374267226401633510250819525828774121759726231360845979197519787238206476798800181439185081771832777084657711390685065786777252030169083411465070480911266100317726831971237866599840276077836160539911729956632511440413421682869812214148791416173293067288901273426677437307110733478439019406896270831469670688521316636964033762596971327948895051994048626506275912817932230282834568964912253171381013353577440131059057462911604751124735126945005926372364440267878516109370259015045385219021902689420604053365316896331861940401950948778383924274871647191442428044365492097601870866935084282889126782074029095	ok	ok
+zext	63	0	1083995048219761871	1083995048219761871	ok	ok
+zext	63	1	2624046851409062798	2624046851409062798	ok	ok
+zext	63	62	3701312515809318775	3701312515809318775	ok	ok
+zext	63	63	3585547935291807055	3585547935291807055	ok	ok
+zext	63	64	7276076578714685466	7276076578714685466	ok	ok
+sext	63	0	4868358756389471445	4868358756389471445	ok	ok
+sext	63	1	1104046384502186270	1104046384502186270	ok	ok
+sext	63	62	8339029507173422830	42535295865117307932037483399289673454	ok	ok
+sext	63	63	8487907582147510152	85070591730234615865108187403234787208	ok	ok
+sext	63	64	5402691079844338010	170141183460469231727866622758873667930	ok	ok
+rotl	63	0	7974604831107349926	7974604831107349926	ok	ok
+rotl	63	1	2765614661738998656	5531229323477997312	ok	ok
+rotl	63	62	6683324179007263347	7953348107931019577	ok	ok
+rotl	63	63	6575395396047382485	6575395396047382485	ok	ok
+rotl	63	64	5828637339681125584	2433902642507475361	ok	ok
+rotl	63	2147483648	8663678901230850853	6984599494359075991	ok	ok
+rotl	63	4294967295	4437053393511527308	7826311037527891043	ok	ok
+rotr	63	0	7348626559086713021	7348626559086713021	ok	ok
+rotr	63	1	1498873012633235942	749436506316617971	ok	ok
+rotr	63	62	7407744121181542376	5592116205508308945	ok	ok
+rotr	63	63	2747890252822614665	2747890252822614665	ok	ok
+rotr	63	64	5323513215204414216	2661756607602207108	ok	ok
+rotr	63	2147483648	5415208140944135285	3659645044449727773	ok	ok
+rotr	63	4294967295	46384431309290758	6923327081554743200	ok	ok
+bvnot	64		6396528491407354267	12050215582302197348	ok	ok
+bvand	64		10750553041807015036,6319948236880402123	1526899529943929928	ok	ok
+bvor	64		17906576644427992805,8425901577421775726	18225769552030986223	ok	ok
+bvxor	64		17493293844288783303,323208162870879446	17778221272878065425	ok	ok
+bvnand	64		1001666727446538678,895950720155285613	17553340278205290459	ok	ok
+bvnor	64		10473297920185500648,6323938106946379281	2892536950605029382	ok	ok
+bvxnor	64		8335732329550194824,18407081720150290110	8296352690142656969	ok	ok
+bvcomp	64		9944007917516823459,10258594623772077092	0	ok	ok
+concat	64	1	11392015918009334661,0	22784031836018669322	ok	ok
+concat	1	64	0,243713364010414960	243713364010414960	ok	ok
+concat	64	64	5350513072914687976,243713364010414960	98699545319094502453481822295516984176	ok	ok
+extract	64	0,0	8054554774753668853	1	ok	ok
+extract	64	1,0	12566999112356215727	3	ok	ok
+extract	64	1,1	3536588845748080123	1	ok	ok
+extract	64	63,0	2810552897295737521	2810552897295737521	ok	ok
+extract	64	63,1	1540779641069218127	770389820534609063	ok	ok
+repeat	64	1	15391451033705970271	15391451033705970271	ok	ok
+repeat	64	63	15080200625423018560	46283896533289205587918428684796981684325820230563380139789825041988440023192618954035002859106376264602585989656749881740795875558372319943637621843484389151649207511388786755813564800492946584200548109621706096934187464315076453878350744514053440515858777773525460296418837185158593389403137477009943115201551754657163884187264706954881991654964730109792427844909800024233420589819170740503983400253097860433723117924365983390875503594920741672406567740399430403870142685401275433886401205835694890046044991711792882226901756340437670531147825910385208478411355658380148405226701574611980403173742667802948002971826711162793221898758753551342548413787596816299421607934249288963182869986581806597991291277598184685862085697453384809956042169421986245644659434468722220945885880115236630518174994845813289685300976369224719197936383252189290374841202160717276009396464366459295231868446704526363442508483447912424238143237448018971523601837691760760603808487475907741455172498537965515249491622912095876662552821996276605151302779645538604400880541808339245223834217969387116946684105959879807231551361599296092196824738615329414207526152409767372144424181784530678631222422857912533713493796884145456366107388480	ok	ok
+repeat	64	64	4729979663890806830	267794584807967196540918283445995880456231850360256870060342522160175386421264824897359445645484980680179948934488605877454150857841536034742270814497519108137252847215325258603211198975615453772642620752012370181823693391858380673088945069413569667575082194151165825304865820240687470001576740742183981925208431094381198270575463023739115538309410778454572612054647544854190026089971433984448158197978714643503439422267794643225387199962025081398195113264519449709096722095689784011276503933383671486768981888803591293058384713768450536779617625031028739825914354659340062016625182248830846440821255350351095293203386745118389896205252778267806493590025129315260554101382645322677753512424233107382931404383606058423128816978340578788626149631273898630500087423438032906002728568019782283362835185730090175936513338232501441972842751666684227681421005870427380932434719749216531212742165436210028313361194329546732279349029427397650219783878220213334678627802572114670898728796974340932848601403018063899312390093207052333044982723470643859348048287901797275055183073556136894385699707890019633927206769889030537256463771165079315306523389252226718034112256439147368023157079049015036842438951047035367647468318449209931499114625070	ok	ok
+repeat	64	65	10633165760280440815	11105160094259922917495370573674920412893589323278190590492499446789246480267716830084672030256061320394549766528174365329782857032703361578620156693948506838429737492901695350869856012486886382488903833613836526113833360879333400349375066703550139771820715099805150416623259138785164172025969004924268695119021136021626193057511249754746978765280614731612061734477717730711939398669343601620515225783631203817608341803531234598187345881220688029457126690421164408816840162295677927530099202076319277743718413159991747851023913959813564828957025606875783128059080208735424369814469748158356649277259912110465142722843101320498183307267982577940491467939412613627171891908480800756553342097177515405129382510260357253952335989257834633552278924524350629114317919628063308093990267125726485741810084062846194447615848239505493777594118668568268031769402932026111252543726174703044052648350572280724620360391338926987164844883018287569761090166882738445993692222446706606359443026795116339312162049946567440118680780075107086574914951224322857799958992996499993525822812336208756600782018003606226407142361827298063161441921254030924380223558414968150947452659021510973453446611539830388572697736307649242914343173644711488394187649041211266962760222420975	ok	ok
+zext	64	0	17407834020096702700	17407834020096702700	ok	ok
+zext	64	1	6808396835088681329	6808396835088681329	ok	ok
+zext	64	63	17759266708163028336	17759266708163028336	ok	ok
+zext	64	64	2467744077106572286	2467744077106572286	ok	ok
+zext	64	65	16544097685280645720	16544097685280645720	ok	ok
+sext	64	0	12720997992076251959	12720997992076251959	ok	ok
+sext	64	1	7575492801141054824	7575492801141054824	ok	ok
+sext	64	63	18129072121893084317	170141183460469231731369631764067638429	ok	ok
+sext	64	64	18266742649959843993	340282366920938463463194606008018503833	ok	ok
+sext	64	65	11478800569996308253	680564733841876926919781271359823179549	ok	ok
+rotl	64	0	6952410659458737459	6952410659458737459	ok	ok
+rotl	64	1	7824450758470556514	15648901516941113028	ok	ok
+rotl	64	63	15282066641686265762	7641033320843132881	ok	ok
+rotl	64	64	9167638246685504001	9167638246685504001	ok	ok
+rotl	64	65	7561104594978322888	15122209189956645776	ok	ok
+rotl	64	2147483648	7566792168265010396	7566792168265010396	ok	ok
+rotl	64	4294967295	13972380725916561067	16209562399813056341	ok	ok
+rotr	64	0	5294279626771116361	5294279626771116361	ok	ok
+rotr	64	1	3400782444380463093	10923763259045007354	ok	ok
+rotr	64	63	8276676608795807515	16553353217591615030	ok	ok
+rotr	64	64	6895996253272279597	6895996253272279597	ok	ok
+rotr	64	65	16577359818889861365	17512051946299706490	ok	ok
+rotr	64	2147483648	2350633512576373406	2350633512576373406	ok	ok
+rotr	64	4294967295	3603346555547829176	7206693111095658352	ok	ok
+bvnot	65		14315466241635609861	22578021905783493370	ok	ok
+bvand	65		35443667505670723910,32166415927920482672	30723575128563259712	ok	ok
+bvor	65		7297366303202632246,13616349664700926772	18300377077201660726	ok	ok
+bvxor	65		25711410819394518024,32349777276405464747	11826515169201324707	ok	ok
+bvnand	65		700842523755476511,16646893429314499583	36820968690247650784	ok	ok
+bvnor	65		20027576161242373860,14506474731798806590	2454039683388219649	ok	ok
+bvxnor	65		20368207952735566556,11382857216573372141	8695780848696423374	ok	ok
+bvcomp	65		2521435414928375389,6392862911760686550	0	ok	ok
+concat	65	1	32518693782775875880,1	65037387565551751761	ok	ok
+concat	1	65	1,8711890811291665694	45605378958710768926	ok	ok
+concat	65	65	29827367033420711643,8711890811291665694	1100435612116226323799794158597612995870	ok	ok
+extract	65	0,0	23258520187709118079	1	ok	ok
+extract	65	1,0	33723254174643364795	3	ok	ok
+extract	65	1,1	30895446084323905027	1	ok	ok
+extract	65	64,0	21510422587223385716	21510422587223385716	ok	ok
+extract	65	64,1	1465350120194699945	732675060097349972	ok	ok
+repeat	65	1	13688853826628807046	13688853826628807046	ok	ok
+repeat	65	64	7329368011077688366	3827355229277384661542016343662732394049408436268544234018413607279052749356762519219984786340130546163211636598248390505603289445744390683578244601649219330134111457910520298014911188551181221872972319548812476218326515003499294797403201281264495996317661667777990174565632349091781475666328975064730674585189825771120881530704287315841638762419547863348710253775104798066392503260610134872625355381393913822820018520462005437268863849117140794465668649512054357500136757999994045828035052662825886471256922626410598823538867057533868728249010024142048923765362414316082372074673412472344459637895543211656180298800306305904978804393159382509127655377676084412933458569834487817762940505714784228261404333503791124769774245021182482740900381648450788744527562108719192423484273262192834793578543498203532684105110937652322952624910512029456792659520638544559784191239713707690566320319215112060500600483287281587664392758772983484314653035058370652582372558190552243549014602513662393409130652096990346267040880428297195718041464734332063238220790419954581413446966178743656084108834824988498716920610128640204955407734151728845614040083611352080272313134924143118628969644631806367347994749924103247907785414664781759583205663430849333893188643298350	ok	ok
+repeat	65	65	25667639552053493581	494501819689787482394231322323301272944518048873488710754176423246154025047319348786333398894581796010771306810005427422244133620642861793907016708704927242745319980510583078026008844103624561437428504883822754169622122531789537273397113531456490839382394540025435618526671259279906501682616716779444496972653743990364835308661590267092865339546255503945212909335988747812858272779481637068533237403844447423947988315001991764699715176132292639651058026902312967401939000000599989111108784855754734138209379294452750898153199243323790410550540870781697468823015440309566656651783261827004232218016236555514618388902116247008641944801766435183744974380836075408738501864868774949557496557197402662477703268923311883291540624820362456561180043366959779612327858615627252446541201638584735841420226984274242931981545659138634027406268035873645917586661148606015360090385156345305349072703275236850385655638457909730031348496087153152914361431064895723622969874912855522597991317284752117341866041970510282972311963930121137298333943393131023554564710938704907137152222348276768560401501015957039408973055414581630154030547630673935960825653681559597332533722324869847891562829466523638127414382710143593584210773998621679510061620018386074571479527243753534245970912232488781	ok	ok
+repeat	65	66	36453404913830057716	25910141213370329995364759023143730604701980453512339125658641125798874960397167887766991565247359705831395704743541836808092068102478172118348024599229780162317323203085285710398511954890472802503903427357085541902887446254846900609085681163749157217602016224340372317519598218270157730352241095386107675624550152944238232986730505579129423322910422999266750439340368692928098992305127653152316279744725099129910155435176550463795884881513560710196838986505415512857084519778088867178643605659806615438516695625309811758548986855569985624861780445253631936800279256610359254825408528973635804280345633741063335819302227522093082522370517059424619626446331078960876371025533909251372185234064555855045585333496416530179568488407232798850634803845924187031921970349659221047097992818527029302769245695559329467795571322581005799956436006587916560835963854592236908086074932259969943546307323348836641482332721136364066046052685550415173620145975792271930119686486424911230843353463626300205135078813261005964030476569850789124492223646222860082156254539354506529876630297733924291940353881283033662244032655544982998054040782509219267435155546202874352150928180823040271984014470461599243623646434183892492493377631288457422071961548493249967382585389755550311606130339281555417279852696426228	ok	ok
+zext	65	0	30968258168409026448	30968258168409026448	ok	ok
+zext	65	1	31380445929540804414	31380445929540804414	ok	ok
+zext	65	64	28692651863593283250	28692651863593283250	ok	ok
+zext	65	65	3789779103378596202	3789779103378596202	ok	ok
+zext	65	66	30241658605156373083	30241658605156373083	ok	ok
+sext	65	0	22266693717662943761	22266693717662943761	ok	ok
+sext	65	1	35710458610440076737	72603946757859179969	ok	ok
+sext	65	64	10346061304419294640	10346061304419294640	ok	ok
+sext	65	65	14840053965265968207	14840053965265968207	ok	ok
+sext	65	66	14549848894734060597	14549848894734060597	ok	ok
+rotl	65	0	17507098661372947911	17507098661372947911	ok	ok
+rotl	65	1	32112952165254558133	27332416183090013035	ok	ok
+rotl	65	64	19278854128754299064	9639427064377149532	ok	ok
+rotl	65	65	31096800819115847911	31096800819115847911	ok	ok
+rotl	65	66	18802486950238943556	711485753058783881	ok	ok
+rotl	65	2147483648	12120469358225756167	30700233450120766465	ok	ok
+rotl	65	4294967295	34122134892476701359	18360139284492601557	ok	ok
+rotr	65	0	4520827344432316427	4520827344432316427	ok	ok
+rotr	65	1	975809220259924325	18934648683839513778	ok	ok
+rotr	65	64	6889780614790714838	13779561229581429676	ok	ok
+rotr	65	65	3788484399476613243	3788484399476613243	ok	ok
+rotr	65	66	9424387506360845939	23158937826889974585	ok	ok
+rotr	65	2147483648	9901856370300504447	2713937333782914557	ok	ok
+rotr	65	4294967295	2876318180675116630	18255205486765525698	ok	ok
+bvnot	257		224459555537188616953496198830390949673735321149085178020711562210400787896826	7124622937443773893645771186984866032804648182195950058203605805425471383045	ok	ok
+bvand	257		103122686782244203636799242839839052182581358383351743676643792971025304598237,182094564228497101204339542858037591699492722265450254099087115366371780857315	59064581459539538955226023895277487867820523384366123447122047805896215495873	ok	ok
+bvor	257		144120535162189515839202935502077837738198931640040183788268302215571282792362,222250549714415667575450285943200372868227414400498018971987315362434701718369	231579536941084028318547880630144203940600959619455500768856948158812923625451	ok	ok
+bvxor	257		177212589107296204690500876622793538442230214337994417994300308894369416482932,108979054498849309155400903639699719996000775098930061388850227926142746011755	169683028845430257008709133807779177063479200258889188636464462364503645796383	ok	ok
+bvnand	257		45044089254678334279422826573672446248400917209561338562176394374312738733701,101421712917416663809271080650377006511670029559893502874509241598578767710934	188130306792808297035646628232325406190331927243488337495196795809123073258875	ok	ok
+bvnor	257		141185656503838121430592445389622939586266903155084953418080948118367319191680,47054916556121878498332926868639047262774847205307581484228876220320597809833	61436364424918821271811976369572828787029389075225341826541917870610381833558	ok	ok
+bvxnor	257		56140080668149425874817077500753953387097724463630475240426839512092122956128,124152293630557711447639409619501024515205701256112137094708947632558029210222	65858134653457430957419809903117158827089848731851282679891849716844773031153	ok	ok
+bvcomp	257		197963322893220185217188765716800287176231520796489278197463420027484516224247,198034534107092399592286517936189526142837974828726522617559351394928072919882	0	ok	ok
+concat	257	1	42101101852354932630951282943903038573973611437264431110641832406792157102472,1	84202203704709865261902565887806077147947222874528862221283664813584314204945	ok	ok
+concat	1	257	1,46949577796154405721702224349031508070567548644635106535639566159431944189129	278533756270786796568844194366407323777107517975916234614554734175258203469001	ok	ok
+concat	257	257	130006452724321873068337348263925911374284308797120347068725837745070485439239,46949577796154405721702224349031508070567548644635106535639566159431944189129	30107437550563215064052066843955464799684051910062245043318511721608650782367819574800381558099030650617451556229582037098506229941534253923651509695886537	ok	ok
+extract	257	0,0	92355679476051737472739342035341399753551889901923537207877968884062864761728	0	ok	ok
+extract	257	1,0	186986625240107771285122209642183427452342241494809363279393788272781163854990	2	ok	ok
+extract	257	1,1	98074313811401018134501749394463382611562081708589860979877353369786738591084	0	ok	ok
+extract	257	256,0	114271847349980929339062911606173893566745248408722999928698168426559601719274	114271847349980929339062911606173893566745248408722999928698168426559601719274	ok	ok
+extract	257	256,1	23362543542509149752449192532323267741693436716481513333306580905483631771482	11681271771254574876224596266161633870846718358240756666653290452741815885741	ok	ok
+repeat	257	1	73918640257619787556935165451936473367060739114332662440639402827114478201863	73918640257619787556935165451936473367060739114332662440639402827114478201863	ok	ok
+zext	257	0	107334819224203347429870438313726823085618952316669223090110362031568207754838	107334819224203347429870438313726823085618952316669223090110362031568207754838	ok	ok
+zext	257	1	134450375518453434408012198452259657276966194037227428031181159898225720043610	134450375518453434408012198452259657276966194037227428031181159898225720043610	ok	ok
+zext	257	256	32893273170033813190910550753058876872786187156503340047646318942660820080708	32893273170033813190910550753058876872786187156503340047646318942660820080708	ok	ok
+zext	257	257	47245567017753826505231731773885097361792723355663477349399168575221917451660	47245567017753826505231731773885097361792723355663477349399168575221917451660	ok	ok
+zext	257	258	206135945372274888455227782322908426164795058198537888430389271161147053064978	206135945372274888455227782322908426164795058198537888430389271161147053064978	ok	ok
+sext	257	0	146771620445375542024394911184032845397070027458278375728303737514077198240609	146771620445375542024394911184032845397070027458278375728303737514077198240609	ok	ok
+sext	257	1	195639711857396060439091034893138222430288898144739305822758784148494305295033	427223890332028451286233004910514038136828867476020433901673952164320564574905	ok	ok
+sext	257	256	55228483332415875283453237654141199774348740509209914857163980009927941751415	55228483332415875283453237654141199774348740509209914857163980009927941751415	ok	ok
+sext	257	257	22957206033920824089512929671409846181995229855473810147519527863927039624517	22957206033920824089512929671409846181995229855473810147519527863927039624517	ok	ok
+sext	257	258	224993451159838102432750354349704050966505746726350525834650314738649816511718	107262463439540776796592199985646769019834926564739147021788491549774112240588369223687679591046813029904587193727148372607426131893328294718192015605904614	ok	ok
+rotl	257	0	124077539268717539297501432378168633791991523008390910470262657118838919458787	124077539268717539297501432378168633791991523008390910470262657118838919458787	ok	ok
+rotl	257	1	84077226497878331434609657580379627743622046166547408852984616682295703025483	168154452995756662869219315160759255487244092333094817705969233364591406050966	ok	ok
+rotl	257	256	85963899939412392459349482506161716806539921425691427922041577374193580647280	42981949969706196229674741253080858403269960712845713961020788687096790323640	ok	ok
+rotl	257	257	8516975791429885463849319294493350026209916710620649750371441674753519700743	8516975791429885463849319294493350026209916710620649750371441674753519700743	ok	ok
+rotl	257	258	189025267180995436569550164885092389831014219562941360233260980132347777168867	146466355887358482291958359752808963955488469794601592387606792248869295057863	ok	ok
+rotl	257	2147483648	202600595443473245220013405077748459568779310804554239208110299800580394513334	31254169136200188670605923780432592357430302574232904453758042836163663543979	ok	ok
+rotl	257	4294967295	15095577793783094602669222305943728565686568162662650043057920763557934689146	15095577793783094602669222305943728565686568162662650043057920763557934689146	ok	ok
+rotr	257	0	106556533513276756221940147005938898530705046497400538183175626237241121976517	106556533513276756221940147005938898530705046497400538183175626237241121976517	ok	ok
+rotr	257	1	19920697949943951562511467595198846747765611981462876611335708019907981476216	9960348974971975781255733797599423373882805990731438305667854009953990738108	ok	ok
+rotr	257	256	22089448462440467514486807022195384776843105788082263963606806363329477297162	44178896924880935028973614044390769553686211576164527927213612726658954594324	ok	ok
+rotr	257	257	156688885780354927881302549438848498435819319579132875743812343652550369223968	156688885780354927881302549438848498435819319579132875743812343652550369223968	ok	ok
+rotr	257	258	26996057281810278021393117733638855071690463908144048398916590753720483190500	13498028640905139010696558866819427535845231954072024199458295376860241595250	ok	ok
+rotr	257	2147483648	31311129278849086475668179940680465005893406245459052470371858688864035015723	100730630876602219636758549357072582631972053344824112297262565633380665545263	ok	ok
+rotr	257	4294967295	43833425856168453838745560920748490879758230007737048634041068204464792936545	43833425856168453838745560920748490879758230007737048634041068204464792936545	ok	ok
+bvnot	1024		138679900855224293084336642646947289578031772533167488835424285600880819659912921501397129506294579160271323511815658620925364423282318943150298235646726971303050925295430626134789143723892737379174518582900760155962984849817455448939143425934994857709393907207878860923924934079738655614707383503870023078210	41089412631007297688593876431955183783765925361063168438005795556851856145588041631311347816112956860848790368055734736733425345532097679342549194992747153074716968129434859141513075877353356740278564369184245612875165832525007432534769684605832379453956603476707437316022311858741060690127972825754201059005	ok	ok
+bvand	1024		99763961455497463827861321970431586751845938040683151490514580304490416531043712315856048889696099939226377522642597803730799636862569213690997162403957015493047669305628785253241223676881267526890318219322435561986456190461725159195665626924207982205513096472779278032648114715177007747110109041645319741253,52780914734730037297579361717120384751579817980464941737423030318156498016728655065051436782893585845711369418281625696344392944404976559085263486835318069618928062278541487508359835064246357769776921484648943015755285461614482726356750001047834075372747484102795410495764153555142456804227551392423088419064	7026466621162621980313063734392723606549088386110950440517901657000866285071436678810763857412973725718532928367551369082141256769807139586246176845707984553036636477388845217923274696986402405154642109232207143329337234073012791568888601923376137200444405037300234920746095469758593883795538445540218949696	ok	ok
+bvor	1024		102434256203771324854106512560853745262996605175590996587500051411516789164832691235914229782681722677552257305120842739993932035845815805805365566786796346279190673993834546562009545644463001313519251486262392197397935108702823385368141035104651479173646529984852292843237358207473500404345439054715650970493,143985475404893007612313222116111172251280016354816988866655807316692248134846999394422146736055867217654573400716192167456499834681281829639532532363218410874360925869879808611383146799719123732573952452834138022824998255692879754356127804675361110702353887286111470887125318759475813294881087469532188582301	155805333805283253869193784607261482508805389009899767416771270115210986465955620688171023583630124847762502535524654028017731063426618199909751890112911102416633117943207985013281527364571523982245175905967336206976992599657990112449197750866077246829665321746576133910023729026580690249854231074510324052989	ok	ok
+bvxor	1024		46647400908750829308400071385699669823381725329475101295304460416604476462563106837794218883540091376845841956597937677790520938207054309048818069737778445653367345208919068831387908131360165145926762527647655039812515085857820953233868833094159921656458387257570234921501057125764380534431176172214957940476,164116180689374192597755428620914668455115549891006934313589036484108691094301614924508294031749881917319210676036666295288504107602991687815272267732238764559253109239266346218569076250494500971584835198660559495595189963874560776959962817470952245526284548448320449546222813366987317709490232311449809794571	120673022421012517227166063476376867968456855305819340145171682004809816008241392355728801869298867715030543502452986398319098930595187702006759123029727110996593693594130230892390814029524044735191499815444422898297517683819700500785151618703473723635209818355811874270067804752232111500880940672198288058615	ok	ok
+bvnand	1024		59149752319045640484649854143156945546406063584648840151944753294213834039580740707644787023486877047332637759896785016804402231631990701768665794925852686295024763666901347922830707445062031179911050639528243480834350454616228444034663334600421128595680855210380391910981036299498829391330509249938228041638,140933301435327663949368297350435719269967397387180178361180066412386044949649935620750320290494094498409438859155973082202511780307292688994002320015436577521687684412333488852824611395456957465512114182047820344778167776009929202314893982719714613666269839586101071643419515676641875192635641914950998328736	134689832010276445734238815733441962137238452726992030376825612661938804221353949298891868605373166278501445850601346769594852300188555918006477347773406547169946208509251112316754622137631490286917568020676122485180724707496372022902399044918501281286391387630877146906739310700024769205283363777267338541663	ok	ok
+bvnor	1024		52054039452973698561813454253208783344641290680025498960697733845790677907562408089893261915051562320998288546679377638944815590747860506627334314200810596467279624463182203503063726077654744199353397093673611788081985847076641278825000076334635550262211966582766164668672245253776612129314247023305073194812,54905364198435292704793051046530651074896439237415505193639522346152746073045935343414567802464011444155151310814923489101158728241032521468783767163069962436621952352385122761844331471457235142570235117083830358016203022285158299501251751661665779056143140990235334834570069503634425562044413774554363804452	124862469392016291402358111609873698603271277097166945538135185986705123835062801513483496325850171802737107638503610038727503433042108965458411686559058758554630788320653543412729711392265240584641477952965319635286395358513112284159465388570004610376136555051670776550427210957047094441381240277111340826819	ok	ok
+bvxnor	1024		132616387204084770213395919701185490384067160767605167428542825728646924580528369541045738327713106285119016415235346697657100980900550281530123509762898153059712120361334671616718629881311676363987076937453830940802407841720379373643233776517463252965949070036731485201139849001394434416714320276570266834476,7725832148998013000973058686748640092426261683584532645187234050120638501579580534887681795691560428535934237062373135867521555731354204291180802705834008692766492664226257959433770881120884096139017364404205891430742545329750599975936680408441080787636402122863941122765600104858218290209207331289319089842	50663292385997221355464429621412234116108566608523405972820701943173935825114630865597298772757683651968235378388801770675909635336364493891062032807481236120381337766175812607453016093676300275379947046982010697332364740387341342549370048439880400372031752816274791892094953887156973210090524390482440703841	ok	ok
+bvcomp	1024		29172988069640956876776093858673496083998414798490763423408649907496906208313955708276776549784279059027107342323865018505453288459350413568280486951945850747493003911268482651347634087232629762043190889761002541365622316045403240525382198880382730979773965854132680198018439959531061512159570443624582375306,157051739134244779263517058076069850394284679984041858094686074798059935901991121749821652299044748084485348052912523873302761062975037683624690306553578263965032148978832633712450794193117231451715848780186275747606646843961812472634193835785454974358195077855794999308563219014190244831700490008164003722539	0	ok	ok
+concat	1024	1	49562773854821087594062802105131061522856383545351503623268525112918939472283841946547652449228516669842282173158876086369384719022933442892954930063992167072130670458270879493419870783693682301492734031426387243904048101604819252413260363278136403691478816000888497765383298021200550903010527129346856273959,0	99125547709642175188125604210262123045712767090703007246537050225837878944567683893095304898457033339684564346317752172738769438045866885785909860127984334144261340916541758986839741567387364602985468062852774487808096203209638504826520726556272807382957632001776995530766596042401101806021054258693712547918	ok	ok
+concat	1	1024	0,76861648174955586970235312903256981294075045208549105678149997293682246110362044806054379551344580668644331824037487847074801796785614606649666773211591829551715477704465411776759685407815290193464406305552411613943022884659603573789461307884332545717146598421272035254631160527138856721327712618967832920677	76861648174955586970235312903256981294075045208549105678149997293682246110362044806054379551344580668644331824037487847074801796785614606649666773211591829551715477704465411776759685407815290193464406305552411613943022884659603573789461307884332545717146598421272035254631160527138856721327712618967832920677	ok	ok
+concat	1024	1024	15818467685433138677778746296278108978066332096512131552784689489184046244982915071057061416636205705074382275704074349699619791998716808003925688218105819318451691000762697631777633732921644913211812109023879761977776426715643105738265012572047527817113550059203085311345316018139240303940637031876120065698,76861648174955586970235312903256981294075045208549105678149997293682246110362044806054379551344580668644331824037487847074801796785614606649666773211591829551715477704465411776759685407815290193464406305552411613943022884659603573789461307884332545717146598421272035254631160527138856721327712618967832920677	2843675076214454153816364884804748430960878652602551913041522541466875678199289208528680974022334551217977941761299311087987065809947975711934989313753559069248699891371202357640967467759293468657550523532056326055757288178425999235737637000447633222689561301628642391079408341685265566638312107163199746543175641279329889232668768185562100865413556045086739660123682354635327792143224528661160274132116059330100074821751708566806831021855517245931612166823502703628109043140312386595995678145273410924942457096179469455227489950635218421742189752097650180927757603333309843661023968378549993862337953064927119737445	ok	ok
+extract	1024	0,0	141608253120353229415416213436256084204117695084143160743057581868787250778076791284631779328387628467786870656914382664367377155426708883591164867518159295201110358179713476054352598677059656400334719133324468167661295277235699069064175095576842854544578150205015144355254140124605811434646744468807566955975	1	ok	ok
+extract	1024	1,0	68410431393095433333018750081149639820244541486915516073259300724402445890598060248169549178221649528809539525243541230667923755140300731796542607800775656091038035720427733273134302081957096684947422523204104373223011538170850065989738328717503030705917964264447807441192208739602400912095664282515963587867	3	ok	ok
+extract	1024	1,1	105853112789784327763295467115476512423091147255170899986045281898695733065951661104358236105982946802633019654750610441564123046226040105716162144517613001201882740019375518257878834995190909889863323215925847244788500119477611493901885532586445346620861437869523327502486462060627814528427697692507745548528	0	ok	ok
+extract	1024	1023,0	154677871454941489098588508157959747954771016506004400966313338128963180047024320686647738462576528072451379714786606935007010542806163865352482315124478736813286488007171207107510525431569729662416087766946261685505316977664331115618416152837974575278292256927094555498731526989436586791982363209956534065932	154677871454941489098588508157959747954771016506004400966313338128963180047024320686647738462576528072451379714786606935007010542806163865352482315124478736813286488007171207107510525431569729662416087766946261685505316977664331115618416152837974575278292256927094555498731526989436586791982363209956534065932	ok	ok
+extract	1024	1023,1	141225067894002616186919477783892229810342707314771187943301441803987733876089191494916004074435726568888392684376947550342519974180608910819921998034418432802754924935531461725947608330266184280332069954197912528482902037670548643888039875100189705836046526231400181141161667561080802394961455613254957571387	70612533947001308093459738891946114905171353657385593971650720901993866938044595747458002037217863284444196342188473775171259987090304455409960999017209216401377462467765730862973804165133092140166034977098956264241451018835274321944019937550094852918023263115700090570580833780540401197480727806627478785693	ok	ok
+repeat	1024	1	131562478854727661258308535638267223791567899847821834582887740574898727292517068516173470916876692357093335225606987903671897028895609153710283842948020620238156005250326630009242311496461205648988270992204653563691425949115147279248879891381471340615018077974502054020238082174604146683353269295488576504929	131562478854727661258308535638267223791567899847821834582887740574898727292517068516173470916876692357093335225606987903671897028895609153710283842948020620238156005250326630009242311496461205648988270992204653563691425949115147279248879891381471340615018077974502054020238082174604146683353269295488576504929	ok	ok
+zext	1024	0	148228201756347091922627307799783457243084452708399718615316587019103369678944453787559789559886357291868644775090981023781959771226037723307523344307557241089076021460659743172319319510455898298682988231030884376873381070519380662609596041592605728710732797958665744482793768320007224802243917208093441383298	148228201756347091922627307799783457243084452708399718615316587019103369678944453787559789559886357291868644775090981023781959771226037723307523344307557241089076021460659743172319319510455898298682988231030884376873381070519380662609596041592605728710732797958665744482793768320007224802243917208093441383298	ok	ok
+zext	1024	1	60028279710201156954338647836917363056786532087762473545600646859855589856986613261157151087337745974397500830003970358185370440803148480080743739896184590406834143288271854424662300807197683989976602872839625388033519897634957985098203552527839161795467963495647052014581117715822500836194303613821157212240	60028279710201156954338647836917363056786532087762473545600646859855589856986613261157151087337745974397500830003970358185370440803148480080743739896184590406834143288271854424662300807197683989976602872839625388033519897634957985098203552527839161795467963495647052014581117715822500836194303613821157212240	ok	ok
+zext	1024	1023	84413681821669537177178104634654335715186402884510371693230432986416276137826937511273386951724023729799211457299004690463609975749175875804796159514431446625752404942947584797533040540899535451153973392790841802060607298165032169829620237650508100166181292644553532052662173488671338665773625930591114827963	84413681821669537177178104634654335715186402884510371693230432986416276137826937511273386951724023729799211457299004690463609975749175875804796159514431446625752404942947584797533040540899535451153973392790841802060607298165032169829620237650508100166181292644553532052662173488671338665773625930591114827963	ok	ok
+zext	1024	1024	74078849484251490816435637629289115957109135199399506509053186070101360947578707603151662355644486528661124028067565786786798955373160909251154205011063179348932022637383746280796611305745855698442101043349138913569089075658141324983659958163460101042359593895162472458286007545384346966674390418723215527067	74078849484251490816435637629289115957109135199399506509053186070101360947578707603151662355644486528661124028067565786786798955373160909251154205011063179348932022637383746280796611305745855698442101043349138913569089075658141324983659958163460101042359593895162472458286007545384346966674390418723215527067	ok	ok
+zext	1024	1025	150279420926705311387664252556715817505283843530376016205177252714522504276046987905506078554499389413789433112616036617875510202849192797858017963572184842270329681986873617574434639140271119350743533338499805806988506798742441698667062737784931641776655120299894050776228840116802526716970658979631497033009	150279420926705311387664252556715817505283843530376016205177252714522504276046987905506078554499389413789433112616036617875510202849192797858017963572184842270329681986873617574434639140271119350743533338499805806988506798742441698667062737784931641776655120299894050776228840116802526716970658979631497033009	ok	ok
+sext	1024	0	142778465370338839247090950798905761398742058470848807243662857686245061138641328807095455609724133698000416468541032938602267748895874411026160257519209442750621861251264698095405250950333941644719869713029735984399327327391504264754457433318293292894370323195058453580309627071060175177117457328444835985425	142778465370338839247090950798905761398742058470848807243662857686245061138641328807095455609724133698000416468541032938602267748895874411026160257519209442750621861251264698095405250950333941644719869713029735984399327327391504264754457433318293292894370323195058453580309627071060175177117457328444835985425	ok	ok
+sext	1024	1	60828483267999122495604797515760299834965094440714221925866276614557201018176420640877176890573863275303780799888197229482270764893439390435945951777338458602135890430844219178005760766827854021293928271664478015084336713720222344023756332946889107389461699709021170634969976788359794071202325823981729643082	60828483267999122495604797515760299834965094440714221925866276614557201018176420640877176890573863275303780799888197229482270764893439390435945951777338458602135890430844219178005760766827854021293928271664478015084336713720222344023756332946889107389461699709021170634969976788359794071202325823981729643082	ok	ok
+sext	1024	1023	72257977970965034249141492361560242609224979070006827364676389578485053020389908077643641605063133846186192548774228032259532242167414548288668713632326484260546235002568032458384262184954734322577912941117079097284167369370159011638702851103784679436462751056948524677042050064801447781682430747090474182469	72257977970965034249141492361560242609224979070006827364676389578485053020389908077643641605063133846186192548774228032259532242167414548288668713632326484260546235002568032458384262184954734322577912941117079097284167369370159011638702851103784679436462751056948524677042050064801447781682430747090474182469	ok	ok
+sext	1024	1024	65644518087035702125815525123622345867903735110872690649239110907406259830369685764383540525943926294058677546153359629019941329105114819119696596998427456458714126837157841207738922679723548192938651577980351550221673369202936774121274757323406384735267867949676327991252521234083158022538170951523828080209	65644518087035702125815525123622345867903735110872690649239110907406259830369685764383540525943926294058677546153359629019941329105114819119696596998427456458714126837157841207738922679723548192938651577980351550221673369202936774121274757323406384735267867949676327991252521234083158022538170951523828080209	ok	ok
+sext	1024	1025	47644333136386485103937780626160105970798997456551796721522406188241997892690881142863810521565337432244202339419834454645550422711290131766893799380169850940188151728757098099788298728474331150943921090107461591278550637033018481576831275582207801301827452218928192200365936266672377663384209882990387820512	47644333136386485103937780626160105970798997456551796721522406188241997892690881142863810521565337432244202339419834454645550422711290131766893799380169850940188151728757098099788298728474331150943921090107461591278550637033018481576831275582207801301827452218928192200365936266672377663384209882990387820512	ok	ok
+rotl	1024	0	21763461257630009637413604042154659656497404457965690357536786355760832459271530616879346690670914302122133416358693211596102879196450844636562462989658509168161227449386359321147072019369715667054179732087507600671740037600383745863808977209403166029848089838645647533835982827567307023261297070535452553567	21763461257630009637413604042154659656497404457965690357536786355760832459271530616879346690670914302122133416358693211596102879196450844636562462989658509168161227449386359321147072019369715667054179732087507600671740037600383745863808977209403166029848089838645647533835982827567307023261297070535452553567	ok	ok
+rotl	1024	1	50918704719303252626746534280932667265069134925443094429667104339804611192043448633400102534813795132796935461883348626862144683369250762945948141098704976526899958971537007837171738470597441203549974597363601739098165500744862809719908896690706757731464219610676144747290538663274512864242914216276806007884	101837409438606505253493068561865334530138269850886188859334208679609222384086897266800205069627590265593870923766697253724289366738501525891896282197409953053799917943074015674343476941194882407099949194727203478196331001489725619439817793381413515462928439221352289494581077326549025728485828432553612015768	ok	ok
+rotl	1024	1023	139463314308117427267590588162274733359751512960801198998499344249356620754397542371922138779835839915621743210079228379118755203390795782144138338737379894564350592034731186260666503745299835229159777755648490964266404168287904946735645676684255954487841078027065909346365243771395785290343774621760418047296	69731657154058713633795294081137366679875756480400599499249672124678310377198771185961069389917919957810871605039614189559377601695397891072069169368689947282175296017365593130333251872649917614579888877824245482133202084143952473367822838342127977243920539013532954673182621885697892645171887310880209023648	ok	ok
+rotl	1024	1024	1090700456462887769010292197038160078163902974267981167683615268674668499496572070932242303903808746903026760857110567333267330088577259106312593621172991921336422702514962438243719059634035898941079091385823222285420769844959927473701721397066009591287271222678540914583202048537988621916841176263307757231	1090700456462887769010292197038160078163902974267981167683615268674668499496572070932242303903808746903026760857110567333267330088577259106312593621172991921336422702514962438243719059634035898941079091385823222285420769844959927473701721397066009591287271222678540914583202048537988621916841176263307757231	ok	ok
+rotl	1024	1025	97725491016178268239917947049756987781225718963258310245812318546935220900465830261263620668323274077336340363753564751495544183467109066762322711062250578695954130240266442283330850890718040448108719662811736001297489414312773664179955622592452258733596855013319081690531455075973028786966562319180577159376	15681668546124945706905375020611502200653740032285963218194555936137765995430697389818764014239012133552566847635736145332298598119801511031797991485027033014140367055667399290359482180189986776764356373538466233756828146283084446885998134644077280303843199342051865141115664213466341269097768308736930181537	ok	ok
+rotl	1024	2147483648	123278279339161252014800129244373722198915670589279573900187023887315552912572336277043069158065621411294178250926590743118771853982071288089994492052455464714913001695114447099272794834493592599928213456853964882143597508224001830691116247748939425172653736991865493240417375748107728077081701088383603418636	123278279339161252014800129244373722198915670589279573900187023887315552912572336277043069158065621411294178250926590743118771853982071288089994492052455464714913001695114447099272794834493592599928213456853964882143597508224001830691116247748939425172653736991865493240417375748107728077081701088383603418636	ok	ok
+rotl	1024	4294967295	172392218530308974296396455321439938297458251958600708354985736257237095296598649391336928581517070198803575303197868084323210755419695391696982006909735849738671268975231592764001970867117832412155725063048342214684979132963393507372052922890578236209551173341273639783561254935642589167700633567847146407992	86196109265154487148198227660719969148729125979300354177492868128618547648299324695668464290758535099401787651598934042161605377709847695848491003454867924869335634487615796382000985433558916206077862531524171107342489566481696753686026461445289118104775586670636819891780627467821294583850316783923573203996	ok	ok
+rotr	1024	0	173802234687129088424050970168159429346792430277718457484627464464035917882803590897664480275038403215912278228292836064097321454424928111412827179459857844784241642536975421958643868206088157621240535263243804776024420257836576809837278944574141847118131603542479990384394614073032692632342090107937560551683	173802234687129088424050970168159429346792430277718457484627464464035917882803590897664480275038403215912278228292836064097321454424928111412827179459857844784241642536975421958643868206088157621240535263243804776024420257836576809837278944574141847118131603542479990384394614073032692632342090107937560551683	ok	ok
+rotr	1024	1	43370999657676157087173593260261628133480735184662882621869501325663470246293273808928542877481297250360227900899068478089230658103301802209995330899766419033439671419976048252270360981637820849221598504090082589692808954801888456373328374739460454862280696565755352345803605065224647365944383744026645872487	111570156571953873930052056169582050747639216539446769947649791241698073025897118470818510099944416635740170890385230917874010213458859212351421380769620271705603782422420766764286290291441957484337340728087544179265479818572175668923620742640143846012815603625170825292875425501852181835389870036825435004851	ok	ok
+rotr	1024	1023	132923584649036297783551401038274196186234976406157207399301201083384233720944147460822389943371454819242085558364354884279868433804694595752037503570563782356993555464099546639428807864958352612776001307956479059344627379009094574017680481624121255512528622917146288566040526530140589822780349818131611935062	86077855811841004794172282997645919010672254918083757525172321009035791636387331788936302564335373617364057236857316410900947098794972569011227576501653440336219217503333608002555396128670611106098919663827952349851104075675726266561447852707415273861706735149706278892133807121801463340725343306638999732909	ok	ok
+rotr	1024	1024	23746799536140585581730266047415429096411629565820039946679219336757011272927369370315881213250277087678868080001194565430319064835038343994451558780217419230981332358193208602816038314965531556750714189155363124441638854037897863061347138162210166957810779395366313282192447686044163523418632094882617356518	23746799536140585581730266047415429096411629565820039946679219336757011272927369370315881213250277087678868080001194565430319064835038343994451558780217419230981332358193208602816038314965531556750714189155363124441638854037897863061347138162210166957810779395366313282192447686044163523418632094882617356518	ok	ok
+rotr	1024	1025	102236073866692128970217063632300802300932262683086263574644527704219797716819568309938642189949932342541515017900159738805239296739169780645084897432433942128518451546675326966276489385286153145264859770283742298789579272533811899694497065766338822230136346709483077481115706507102825574003700290543183186541	141002693676461859871573791355601637831364980288658460424037304430976236761160265721323559756178734181830814448885776548232014532776793201568966164035954033253143172485770406121289354493266123632358971361184374033813864977438137390584205088153583029696743428697034687860531476222791270939419528310083703661878	ok	ok
+rotr	1024	2147483648	155089298081534496555923538363951015152236443980954050632066794646721862432714201503796149602370730949667678773949970808496702030818582940500812401652430998868943006078482783245817990065523085005718372862758544981536428786793547217523225086508493220443598197540312682793783203320450991946788395926909101316659	155089298081534496555923538363951015152236443980954050632066794646721862432714201503796149602370730949667678773949970808496702030818582940500812401652430998868943006078482783245817990065523085005718372862758544981536428786793547217523225086508493220443598197540312682793783203320450991946788395926909101316659	ok	ok
+rotr	1024	4294967295	11147441317975634008522305117696392848135592076749343495712937802551030007059681386111283634766642025542396779547210772750421801173247001104340452661694910163087005352239060712735310724320783183563074611122272975016411511691072717820306292112827910338397144394638214653493631951403372120723655042454826865592	22294882635951268017044610235392785696271184153498686991425875605102060014119362772222567269533284051084793559094421545500843602346494002208680905323389820326174010704478121425470621448641566367126149222244545950032823023382145435640612584225655820676794288789276429306987263902806744241447310084909653731184	ok	ok

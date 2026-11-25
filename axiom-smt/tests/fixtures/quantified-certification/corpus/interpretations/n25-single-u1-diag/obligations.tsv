@@ -1,0 +1,8 @@
+n25-single-u1-diag.o0	(forall ((x U)) (let ((x u0)) (p0 x)))	true
+n25-single-u1-diag.o1	(forall ((x U)) (distinct (f0 x) (f1 x) u0))	false
+n25-single-u1-diag.o2	(forall ((x U)) (= (f0 (f0 x)) (f1 (f1 x))))	true
+n25-single-u1-diag.o3	(exists ((x U)) (= (g0 x (f0 x)) u0))	true
+n25-single-u1-diag.o4	(exists ((x U)) (= (f0 x) u0))	true
+n25-single-u1-diag.o5	(forall ((x U)) (=> (= x u0) (p0 x)))	true
+n25-single-u1-diag.o6	(forall ((x U)) (p0 x))	true
+n25-single-u1-diag.o7	(exists ((x U)) (p0 x))	true

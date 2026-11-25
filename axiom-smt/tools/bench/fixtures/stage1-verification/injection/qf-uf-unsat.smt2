@@ -1,0 +1,6 @@
+(set-logic QF_UF)
+(declare-sort U 0)
+(declare-fun f (Bool) U)
+(declare-const p Bool)
+(assert (distinct (f true) (f false) (f p)))
+(check-sat)

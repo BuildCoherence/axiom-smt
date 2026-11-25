@@ -1,0 +1,332 @@
+{
+  "checker": {
+    "bytes": 3271912,
+    "path": "${AXIOM_BENCH_ETHOS}",
+    "sha256": "97e95d36dcb596e6439d935af68e9005a508620f667af546d92d6d3700f26538"
+  },
+  "checker_argv": [
+    "${AXIOM_BENCH_ETHOS}",
+    "--require-proof-of-false",
+    "${AXIOM_SMT_STATE}/jobs/checkpoint-028-cpc-ethos-synthetic-v1/checked-proof.cpc"
+  ],
+  "checker_source_revision": "8dc85c4db8d6cc612f02dc3bb627331732605eff",
+  "cwd": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-cpc-ethos-synthetic-v1/work",
+  "dependencies": [],
+  "driver_sha256": "8d4f1be244cdb4a7de9a131ba83601b231349a1627820c615ae1331e417d7abb",
+  "env": {
+    "LANG": "C",
+    "LC_ALL": "C",
+    "PATH": "/usr/bin:/bin"
+  },
+  "extraction": "strict single unsat status and one outer CPC list; preserve every body expression byte",
+  "identity": "checkpoint-028-cpc-ethos-synthetic-v1",
+  "job_root": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-cpc-ethos-synthetic-v1",
+  "kind": "synthetic-cpc-ethos-one-shot",
+  "launch_authorization": "none; independent packet review required",
+  "limits": {
+    "checker_output_bytes": 67108864,
+    "cpu_seconds_each": 4800,
+    "memory_bytes_each": 30000000000,
+    "method_tree_bytes": 5368709120,
+    "physical_cores": [0, 1, 2, 3],
+    "raw_and_proof_bytes": 4294967296,
+    "total_seconds": 2500,
+    "wall_seconds_each": 1200
+  },
+  "original": {
+    "path": "proof_fixtures/synthetic-qf-uf-unsat.smt2",
+    "bytes": 131,
+    "sha256": "56c7751ab0235a2467ffdca3112ef9f235443eb4c2d66272b5682fccf65eab97"
+  },
+  "producer": {
+    "path": "${AXIOM_BENCH_CVC5_STATIC}",
+    "bytes": 31321528,
+    "sha256": "eb2f46a6bc5fb8a3c81b3387fecb0e68ef5ed1a0c0c5908557254ceb8091b232"
+  },
+  "producer_argv": [
+    "${AXIOM_BENCH_CVC5_STATIC}",
+    "--dump-proofs",
+    "--proof-format-mode=cpc",
+    "--proof-print-reference",
+    "--proof-granularity=dsl-rewrite",
+    "${AXIOM_SMT_STATE}/jobs/checkpoint-028-cpc-ethos-synthetic-v1/original.smt2"
+  ],
+  "producer_source_revision": "86cecd83b685f59e884094693b9a4c5c90a62e03",
+  "proof_path": "${AXIOM_SMT_STATE}/jobs/checkpoint-028-cpc-ethos-synthetic-v1/checked-proof.cpc",
+  "retained": {
+    "audit": "audit.json",
+    "checker_stderr": "checker.stderr",
+    "checker_stdout": "checker.stdout",
+    "producer_stderr": "producer.stderr",
+    "producer_stdout": "producer.stdout",
+    "proof": "checked-proof.cpc",
+    "reservation": "attempts.jsonl"
+  },
+  "signature": {
+    "entrypoints": [
+      "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/Cpc.eo",
+      "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/CpcExpert.eo"
+    ],
+    "files": [
+      {
+        "bytes": 29724,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/Cpc.eo",
+        "sha256": "db1ad55281831841df48148112af66fd2ea5a9bc7849fa3e8cfa116b7bbcf143"
+      },
+      {
+        "bytes": 3428,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/CpcExpert.eo",
+        "sha256": "d3ec837a41b3901df8e54b566cbfb4d527ae1e3cd109010e866697c76ae532b9"
+      },
+      {
+        "bytes": 1404,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/rules/ArithExt.eo",
+        "sha256": "717d2c36b2c9742a5825650545a4ec984f6004a14559c6bf718443a919f40d8e"
+      },
+      {
+        "bytes": 481,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/rules/ArraysExt.eo",
+        "sha256": "8b3e505ebf74ddace2777c41316b880081118ae126e209116a8ae1649fd413a8"
+      },
+      {
+        "bytes": 4827,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/rules/QuantifiersExpert.eo",
+        "sha256": "75418c2eea9f7a8e729ad420990a920455ef8b8532839f57c31b34e08a2c88e9"
+      },
+      {
+        "bytes": 1606,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/rules/RewritesExpert.eo",
+        "sha256": "b4ad110fd2ab313fc6b4dc1db81b92e7fa37eef40ec4fb394982cf939c1a62ec"
+      },
+      {
+        "bytes": 1036,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/rules/SetsExt.eo",
+        "sha256": "9e8a07e9da6314dd5b8e6ca81f070d28b204c9dcfd010fcdc29f8ad193ba437e"
+      },
+      {
+        "bytes": 3517,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/rules/Transcendentals.eo",
+        "sha256": "9687bb7650677fdd6600ec8a6dde27d78783dee4cf64ff2d57933bd30d18ee57"
+      },
+      {
+        "bytes": 957,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/ArithExt.eo",
+        "sha256": "88f0f64f57ac48e109d6d36d967a70b2e36f7d78ecbf81a479b3b4546902b316"
+      },
+      {
+        "bytes": 431,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/ArraysExt.eo",
+        "sha256": "737f110ef55aa396566f743ca2427c6d23e322973e9f1b6bb68dcbd5ff3f6c77"
+      },
+      {
+        "bytes": 3674,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/Bags.eo",
+        "sha256": "7da90f0ff72bc451ec1c0a3cf11781d15ab70643e4c483fe81dd8f80a6dc8ee3"
+      },
+      {
+        "bytes": 1217,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/FiniteFields.eo",
+        "sha256": "c5b127e46b191f00c75d1d85fc614530dc9caece8c21a7a860cb3dcb28a3221a"
+      },
+      {
+        "bytes": 5726,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/FloatingPoints.eo",
+        "sha256": "e0b909f29c8a731ec5a3db478e6d05dec0d0cd9a66c3b0fe543abc47555eb943"
+      },
+      {
+        "bytes": 912,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/Nullables.eo",
+        "sha256": "e22e8f0c3130d36197920958857dd8c294072caf72af0adb21a053d84c1c8bc3"
+      },
+      {
+        "bytes": 750,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/SepLogic.eo",
+        "sha256": "febd3a64b754fad27bdc9852b714e87645ae366e6cd734c534d8747be9c1bc1d"
+      },
+      {
+        "bytes": 3206,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/SetsExt.eo",
+        "sha256": "b584c2206bb47270aed16cd59d9fcc0d4b55faff558769e03fe0b2d002914a68"
+      },
+      {
+        "bytes": 972,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/expert/theories/Transcendentals.eo",
+        "sha256": "162ef90f20abe9c9fe1b2a5e3cd8758633ebc43aecc3d4d92417865b2b6735ec"
+      },
+      {
+        "bytes": 3633,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/AciNorm.eo",
+        "sha256": "9f3ea68bd84c7517c45120eb6742362eca922d8a05801502c2c2cf9c7c1b7a1d"
+      },
+      {
+        "bytes": 4931,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/Arith.eo",
+        "sha256": "7c9aa444ae74e2ec2d721ee7be00215e6b304004768b32a97061a6d34e83c113"
+      },
+      {
+        "bytes": 3221,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/BitVectors.eo",
+        "sha256": "0026aec455ad882e62d317beec899237c5f22f4387c8d432caf42fb2b857e77b"
+      },
+      {
+        "bytes": 33394,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/Bitblasting.eo",
+        "sha256": "b929368f35612bf66b4175bf0047a2fad539fbda28e9183f64bd380b297e8704"
+      },
+      {
+        "bytes": 5905,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/Datatypes.eo",
+        "sha256": "9d425a11849f28307826a11ccf7a03fb137c70f0bf49cf19b440b8efeed24f43"
+      },
+      {
+        "bytes": 8422,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/DistinctValues.eo",
+        "sha256": "7be969a68b5d8079e4cabc0ee44545f475337429c54598a59d493fd84201edde"
+      },
+      {
+        "bytes": 1807,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/Nary.eo",
+        "sha256": "c424a1951178146b2ea826c88546c48ce57fbfb6c80a5657d7d0368146fff367"
+      },
+      {
+        "bytes": 11851,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/PolyNorm.eo",
+        "sha256": "3b390de0ad2318b762a6c72cd523c32403913229883c8da1a336b4e44223f571"
+      },
+      {
+        "bytes": 6600,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/Quantifiers.eo",
+        "sha256": "58d0f6cef12d06292e5a6eb826dd4bd51997583c580d4b1a02e3a56ce9e3a1be"
+      },
+      {
+        "bytes": 87730,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/Strings.eo",
+        "sha256": "0d132073d750ab011f2beffde770ce2708a2f4c701cd424f9ca6025d96a04690"
+      },
+      {
+        "bytes": 8200,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/programs/Utils.eo",
+        "sha256": "7be6fdf9d7352a8cc97864b3343c4a28ac0e65f9d7bb3d6e4ead45803c5e70bf"
+      },
+      {
+        "bytes": 21378,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Arith.eo",
+        "sha256": "28141e6eb8e1000a7d1ac64d41f94d5f294fc54ba143085d2c1fdf4da3780cb4"
+      },
+      {
+        "bytes": 2742,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/ArithBvConv.eo",
+        "sha256": "129ac65141a3e404d38a953e3c609b83ee0e44ac9f4a1250d627f1468c82cc79"
+      },
+      {
+        "bytes": 2123,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Arrays.eo",
+        "sha256": "5988db18635883502e5b3ca9cac8e98fac2ff5b98007e058d841f737c7f97bff"
+      },
+      {
+        "bytes": 11259,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/BitVectors.eo",
+        "sha256": "05888bd078fbf2ef81b0fd3afe631d7129696a50a46b4942845fa426b19d8aba"
+      },
+      {
+        "bytes": 23797,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Booleans.eo",
+        "sha256": "57009d2271a0712ae61e9bc081fd70c0f9480001dcd7089324faf9ff426aa0f8"
+      },
+      {
+        "bytes": 3419,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Builtin.eo",
+        "sha256": "d4234e10d5f5d147f29b8400def4484ae0464808bc9b5c4c9ae0d352e07327e7"
+      },
+      {
+        "bytes": 17075,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Datatypes.eo",
+        "sha256": "75974d45a331bc3e548f78613b5e698d27c11b5fb4714030466c925497e0ee6c"
+      },
+      {
+        "bytes": 16256,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Quantifiers.eo",
+        "sha256": "ba1572316787119c1745d173281d8a89e08233a86fbc80cea2d604102b16702b"
+      },
+      {
+        "bytes": 96578,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Rewrites.eo",
+        "sha256": "44048dc510eb6fffc67cb6f1f04478b62e741f5db42ead0e679273f04b3446d6"
+      },
+      {
+        "bytes": 5078,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Sets.eo",
+        "sha256": "e5ddd6f30e95e4f32dcfa1119a66f9919d32152311f13aeb6ed7fd9fb6afce2d"
+      },
+      {
+        "bytes": 43501,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Strings.eo",
+        "sha256": "76624e6497c5c492f787f09593e6e7e11505dae34f67cb6a064404048f08ba76"
+      },
+      {
+        "bytes": 8791,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/rules/Uf.eo",
+        "sha256": "d71504b14d5a97e6624628a060922d7c00097b842a837609448ca7ab20263653"
+      },
+      {
+        "bytes": 4372,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Arith.eo",
+        "sha256": "d845e2390a29bbf14f556bf43e152f7c61d2fd34e48b529d4adc5da6b63e9e3c"
+      },
+      {
+        "bytes": 649,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/ArithBvConv.eo",
+        "sha256": "5a082f73b16b85d945853db1c7dd5d9cb960418ba538a4b543a14219d888377e"
+      },
+      {
+        "bytes": 564,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Arrays.eo",
+        "sha256": "59fe58088da0ba750b117c50774ae56c70789bdb5d710c145556264141894a67"
+      },
+      {
+        "bytes": 7100,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/BitVectors.eo",
+        "sha256": "726ebaf597528cc9ee92bc414fa09bc88c81cc3a9a036be0f086b7ea74293ba7"
+      },
+      {
+        "bytes": 1661,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Builtin.eo",
+        "sha256": "fcfa0164f82e7d7ca5a9e40041a14fa14767d182570fe15e3ce00c956ab47e11"
+      },
+      {
+        "bytes": 1460,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Datatypes.eo",
+        "sha256": "6a829bbd08951f354a38219bec538fc6ab0daa380e6706af517a1834f0bfe442"
+      },
+      {
+        "bytes": 1115,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Ints.eo",
+        "sha256": "335ed10972b3dcaeeba76a2c3b363abacf9b9de81bce0614a040afde56de80f6"
+      },
+      {
+        "bytes": 1107,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Quantifiers.eo",
+        "sha256": "286f533d3291b355ed36cefd26b603d1bc8457fd38154879362e0f7111ba1754"
+      },
+      {
+        "bytes": 751,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Reals.eo",
+        "sha256": "31061ee1521e1ec846afe293f01fb05ac5acb9443d17f3e0a2c81496798fcfd9"
+      },
+      {
+        "bytes": 1491,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Sets.eo",
+        "sha256": "918d8c68934dddba99e1788fa9d59ec3118d0324fb6388c65459c98a06129a67"
+      },
+      {
+        "bytes": 8101,
+        "path": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc/theories/Strings.eo",
+        "sha256": "2ab953ce0aff4fd122d1f05eb35551627fcb6b12afa1b2b29d7ca9610db2dc95"
+      }
+    ],
+    "manifest_sha256": "0c77d25801bac0874bfdb09ccf2861047e8819ef5bdbb8fbed06bb14cab6e391",
+    "root": "${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion/cvc5-1.3.2/proofs/eo/cpc",
+    "source_revision": "86cecd83b685f59e884094693b9a4c5c90a62e03",
+    "source_tag": "cvc5-1.3.2"
+  }
+}

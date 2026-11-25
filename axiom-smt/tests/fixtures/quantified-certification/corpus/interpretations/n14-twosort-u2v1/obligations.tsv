@@ -1,0 +1,8 @@
+n14-twosort-u2v1.o0	(forall ((x U) (y V)) (=> (= x u0) (p2 y)))	true
+n14-twosort-u2v1.o1	(forall ((x U)) (exists ((y V)) (=> (= x u0) (p2 y))))	true
+n14-twosort-u2v1.o2	(forall ((x U)) (exists ((y U)) (p1 x y)))	true
+n14-twosort-u2v1.o3	(exists ((y U)) (forall ((x U)) (p1 x y)))	false
+n14-twosort-u2v1.o4	(forall ((x U)) (exists ((y U)) (forall ((z U)) (and (= x z) (= y z)))))	false
+n14-twosort-u2v1.o5	(exists ((x U)) (forall ((y U)) (exists ((z U)) (or (= x z) (not (= y z))))))	true
+n14-twosort-u2v1.o6	(forall ((x U)) (forall ((x U)) (=> (= x (f0 x)) (p0 x))))	true
+n14-twosort-u2v1.o7	(exists ((x U)) (forall ((x U)) (p1 x x)))	true

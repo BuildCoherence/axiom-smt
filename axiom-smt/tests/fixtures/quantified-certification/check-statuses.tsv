@@ -1,0 +1,9 @@
+# cvc5 sha256 4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8 options --finite-model-find
+# z3 sha256 4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb options -in
+file	sha256	expected_status	cvc5	z3
+check-constant-witness-unsat.smt2	12ebc032f63a5f952b04173e8525bd06f3722106c79b6a353141746a0b5aa98b	unsat	unsat	unsat
+check-dependent-witness-sat.smt2	7a48ec8f812680ccc8a0eda432e32b53a0d1625e78ed9d9808c202aed1f5aeef	sat	sat	sat
+check-instance-unsat.smt2	9c0983c3b7b1a08d7f4eb2ec74146f249158572d12d20346aa3130e9865a780c	unsat	unsat	unsat
+check-multipattern-unsat.smt2	f1a7bd71270c8edcde46c31c8f3ffe0fd9ba3f4b3251d484795912c4a023346c	unsat	unsat	unsat
+check-negative-forall-unsat.smt2	e3e295c0aab8cd9d5773bf36b25475b7c47ed0277af9ab4de414d7cd568603a5	unsat	unsat	unsat
+check-witness-sat.smt2	7e211182bd28f884c8a43616f846d0814bf2f8624ad122d040bfe7030c9100d1	sat	sat	sat

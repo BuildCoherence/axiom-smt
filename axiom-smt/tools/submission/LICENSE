@@ -1,0 +1,28 @@
+DEVELOPER DISTRIBUTION TERMS PLACEHOLDER — NO LICENSE SELECTED
+
+This file is not a license grant. It reserves the archive's LICENSE slot for
+terms chosen and approved by the developer before public distribution.
+Third-party components retain their own terms; this placeholder cannot replace
+them or remove their requirements.
+
+SMT-COMP 2026 rules, section 5, require BOTH:
+  1. Permission to make submitted solvers publicly available and redistribute them.
+  2. Permission to use submitted solvers freely for academic evaluation.
+An evaluation-only grant without redistribution permission does not meet both.
+
+The rules do not prescribe a named license. Developer choices include:
+
+* A broad permissive grant: permit redistribution and academic evaluation, with
+  additional reuse rights under the chosen terms. Exact terms remain undecided.
+* A reciprocal/free-software grant: permit both required uses while imposing the
+  selected source-sharing and other conditions. Exact terms remain undecided.
+* Tailored evaluation terms: explicitly permit public redistribution of the
+  submitted archive and free academic evaluation; reserve other uses only as
+  allowed by all applicable third-party obligations. Exact terms remain undecided.
+
+No option is selected, recommended, or asserted compatible here. Reconcile the
+chosen terms with dependency licenses, native-library terms, and any source or
+relinking obligations before replacing this placeholder. The notices inventory
+alone does not establish that all redistribution obligations have been met.
+
+Authority: https://smt-comp.github.io/2026/rules.pdf sections 4 and 5.

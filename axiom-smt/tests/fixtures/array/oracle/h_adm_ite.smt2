@@ -1,0 +1,195 @@
+(set-logic QF_UF)
+(set-info
+ :smt-lib-version
+ 2.6)
+(set-info
+ :status
+ sat)
+(declare-sort Idx 0)
+(declare-sort Elem 0)
+(declare-sort __Ary0 0)
+(declare-fun __w0 () Idx)
+(declare-fun i () Idx)
+(declare-fun e1 () Elem)
+(declare-fun e2 () Elem)
+(declare-fun e3 () Elem)
+(declare-fun p () Bool)
+(declare-fun a () __Ary0)
+(declare-fun b () __Ary0)
+(declare-fun sel_0 (__Ary0 Idx) Elem)
+(declare-fun sto_0 (__Ary0 Idx Elem) __Ary0)
+(assert
+ (and
+ (=
+ (ite
+ p
+ a
+ b)
+ (sto_0
+ (ite
+ p
+ a
+ b)
+ i
+ (ite
+ p
+ e1
+ e2)))
+ (=
+ (sel_0
+ (ite
+ p
+ (sto_0
+ a
+ i
+ e1)
+ (sto_0
+ a
+ i
+ e2))
+ i)
+ (ite
+ p
+ e1
+ e2))
+ (not
+ (=
+ e1
+ e2))
+ (not
+ (=
+ e2
+ e3))
+ (not
+ (=
+ e1
+ e3))))
+(assert
+ (=
+ (sel_0
+ (sto_0
+ (ite
+ p
+ a
+ b)
+ i
+ (ite
+ p
+ e1
+ e2))
+ i)
+ (ite
+ p
+ e1
+ e2)))
+(assert
+ (or
+ (=
+ i
+ __w0)
+ (=
+ (sel_0
+ (sto_0
+ (ite
+ p
+ a
+ b)
+ i
+ (ite
+ p
+ e1
+ e2))
+ __w0)
+ (sel_0
+ (ite
+ p
+ a
+ b)
+ __w0))))
+(assert
+ (=
+ (sel_0
+ (sto_0
+ a
+ i
+ e1)
+ i)
+ e1))
+(assert
+ (or
+ (=
+ i
+ __w0)
+ (=
+ (sel_0
+ (sto_0
+ a
+ i
+ e1)
+ __w0)
+ (sel_0
+ a
+ __w0))))
+(assert
+ (=
+ (sel_0
+ (sto_0
+ a
+ i
+ e2)
+ i)
+ e2))
+(assert
+ (or
+ (=
+ i
+ __w0)
+ (=
+ (sel_0
+ (sto_0
+ a
+ i
+ e2)
+ __w0)
+ (sel_0
+ a
+ __w0))))
+(assert
+ (or
+ (=
+ (ite
+ p
+ a
+ b)
+ (sto_0
+ (ite
+ p
+ a
+ b)
+ i
+ (ite
+ p
+ e1
+ e2)))
+ (not
+ (=
+ (sel_0
+ (ite
+ p
+ a
+ b)
+ __w0)
+ (sel_0
+ (sto_0
+ (ite
+ p
+ a
+ b)
+ i
+ (ite
+ p
+ e1
+ e2))
+ __w0)))))
+(check-sat)
+(exit)
