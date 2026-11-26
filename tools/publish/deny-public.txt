@@ -1,0 +1,8 @@
+# name<TAB>Python regular expression (case insensitive)
+home directory	/(?:[h]ome/[^/\s]+|[U]sers/[^/\s]+|[r]oot/)
+temporary path	/[t]mp/[a]xiom
+worktree path	(?:\b[c]odebase/wt-|-[w]t-|/[w]orktrees/)
+CGNAT	(?<![\w.])100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})(?![\w.])
+old bead prefix	[c]oherence-axiom-smt-core-mgl82
+private key	-{5}[B]EGIN (?:[A-Z0-9]+ )*PRIVATE KEY-{5}
+email	\b[A-Z0-9._%+-]+@(?=[A-Z0-9-]*[A-Z])[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}\b

@@ -1,0 +1,11 @@
+[[allow]]
+path = "axiom-smt/tests/fixtures/array/orig/cvc_read5.smt2"
+line_sha256 = "4272131f9d2b0983f9cdb001d798f2ecd9825c488770d687d326c560e817f36d"
+pattern = "email"
+reason = "SMT-LIB benchmark author credit in the fixture's original source text"
+
+[[allow]]
+path = "axiom-smt/tests/fixtures/array/oracle/cvc_read5.smt2"
+line_sha256 = "4272131f9d2b0983f9cdb001d798f2ecd9825c488770d687d326c560e817f36d"
+pattern = "email"
+reason = "SMT-LIB benchmark author credit in the fixture's original source text"

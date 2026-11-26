@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Check the repository's hosted workflow boundary."""
+
+import argparse
+from pathlib import Path
+import re
+import sys
+
+import yaml
+
+
+HOSTED_RUNNERS = frozenset(("ubuntu-24.04", "ubuntu-22.04", "ubuntu-latest",
+                            "windows-2022", "windows-2025", "windows-latest",
+                            "macos-14", "macos-15", "macos-latest"))
+ACTION = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_./-]+)?@[0-9a-fA-F]{40}")
+FORBIDDEN_EVENTS = frozenset(("pull_request_target", "workflow_run"))
+
+
+class RulesError(ValueError):
+    pass
+
+
+class WorkflowLoader(yaml.BaseLoader):
+    def compose_node(self, parent, index):
+        if self.check_event(yaml.AliasEvent):
+            raise RulesError("workflow aliases are unsupported")
+        return super().compose_node(parent, index)
+
+
+def mapping(loader, node):
+    result = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node)
+        if not isinstance(key, str) or key in result or key == "<<":
+            raise RulesError("duplicate or unsupported workflow key")
+        result[key] = loader.construct_object(value_node)
+    return result
+
+
+WorkflowLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+
+
+def load(path):
+    try:
+        result = yaml.load(path.read_text(), Loader=WorkflowLoader)
+    except (yaml.YAMLError, UnicodeError) as error:
+        raise RulesError("invalid workflow YAML") from error
+    if not isinstance(result, dict):
+        raise RulesError("workflow must be a mapping")
+    return result
+
+
+def contains(value, needle):
+    if isinstance(value, str):
+        return needle in value
+    if isinstance(value, dict):
+        return any(contains(key, needle) or contains(item, needle) for key, item in value.items())
+    if isinstance(value, list):
+        return any(contains(item, needle) for item in value)
+    return False
+
+
+def permissions(value):
+    return isinstance(value, dict) and all(key == "contents" and item == "read"
+                                            for key, item in value.items())
+
+
+def check(path):
+    workflow = load(path)
+    errors = []
+    events = workflow.get("on")
+    if isinstance(events, str):
+        events = [events]
+    if not isinstance(events, (dict, list)) or not events:
+        errors.append("missing workflow events")
+    elif any(event in FORBIDDEN_EVENTS for event in events):
+        errors.append("forbidden workflow event")
+    if workflow.get("permissions") != {"contents": "read"}:
+        errors.append("top-level permissions must be contents: read")
+    jobs = workflow.get("jobs")
+    if not isinstance(jobs, dict) or not jobs:
+        return errors + ["missing jobs"]
+    outside = {key: value for key, value in workflow.items() if key != "jobs"}
+    if contains(outside, "DENY_TERMS"):
+        errors.append("private terms outside scan job")
+    for name, job in jobs.items():
+        if not isinstance(job, dict):
+            errors.append(f"{name}: job must be a mapping")
+            continue
+        runner = job.get("runs-on")
+        if not isinstance(runner, str) or runner not in HOSTED_RUNNERS:
+            errors.append(f"{name}: runner must be one allowed hosted label")
+        if "permissions" in job and not permissions(job["permissions"]):
+            errors.append(f"{name}: broader job permissions")
+        allowed_scan = path.stem == "publication" and name == "scan"
+        if not allowed_scan and contains(job, "DENY_TERMS"):
+            errors.append(f"{name}: private terms outside scan job")
+        if name == "scan" and contains(job, "DENY_TERMS") and job.get("name") != "scan":
+            errors.append("scan: display name must be scan")
+        if "uses" in job:
+            errors.append(f"{name}: reusable jobs are unsupported")
+        steps = job.get("steps")
+        if not isinstance(steps, list) or not steps:
+            errors.append(f"{name}: missing steps")
+            continue
+        for step in steps:
+            if not isinstance(step, dict):
+                errors.append(f"{name}: invalid step")
+            elif "uses" in step and not ACTION.fullmatch(str(step["uses"])):
+                errors.append(f"{name}: action must use a full commit SHA")
+    aggregate = path.stem
+    if aggregate in ("ci", "publication"):
+        final = jobs.get(aggregate, {})
+        needed = final.get("needs", [])
+        if isinstance(needed, str):
+            needed = [needed]
+        if (final.get("name") != aggregate or set(needed) != set(jobs) - {aggregate}
+                or final.get("if") not in ("always()", "${{ always() }}")):
+            errors.append("aggregate must always depend on every job")
+        for name, job in jobs.items():
+            if name != aggregate and isinstance(job, dict) and "if" in job:
+                errors.append(f"{name}: job-level conditions are forbidden")
+        if isinstance(events, dict):
+            if set(events) != {"push", "pull_request"} or events.get("push") != {"branches": ["relay/*"]}:
+                errors.append("workflow triggers must cover relay pushes and pull requests")
+            if contains(events, "paths"):
+                errors.append("path filters are forbidden")
+    return errors
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
+    args = parser.parse_args()
+    failures = 0
+    paths = sorted((args.root / ".github/workflows").glob("*.y*ml"))
+    if not paths:
+        raise RulesError("no workflows found")
+    for path in paths:
+        for error in check(path):
+            print(f"{path.name}: {error}")
+            failures += 1
+    print(f"workflow rules: files {len(paths)} failures {failures}")
+    return bool(failures)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, RulesError) as error:
+        print(f"workflow rules: {error}", file=sys.stderr)
+        raise SystemExit(1)

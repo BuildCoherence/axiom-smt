@@ -1,0 +1,149 @@
+name: Publication
+'on':
+  push:
+    branches:
+    - relay/*
+  pull_request: {}
+permissions:
+  contents: read
+env:
+  NIX_REMOTE: local
+  CARGO_BUILD_JOBS: '2'
+  CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+  CARGO_PROFILE_TEST_INCREMENTAL: 'false'
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
+      with:
+        install_options: --no-daemon
+        enable_kvm: false
+        extra_nix_config: 'experimental-features = nix-command flakes
+
+          max-jobs = 2
+
+          cores = 2
+
+          '
+    - name: Check
+      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+        .#bench --command bash -euo pipefail -c 'python3 tools/publish/workflow_rules.py'
+    - name: Finalize resource accounting
+      if: always()
+      run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
+    - name: Resource measurements
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: resources-rules
+        path: ${{ runner.temp }}/resources.json
+        if-no-files-found: error
+        retention-days: 7
+  licenses:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
+      with:
+        install_options: --no-daemon
+        enable_kvm: false
+        extra_nix_config: 'experimental-features = nix-command flakes
+
+          max-jobs = 2
+
+          cores = 2
+
+          '
+    - name: Check
+      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+        .#default --command bash -euo pipefail -c 'python3 tools/publish/licenses.py && cargo deny --manifest-path
+        axiom-smt/Cargo.toml check --config deny.toml licenses bans sources && cargo deny --manifest-path axiom-smt/tools/bench/native_consumer/Cargo.toml
+        check --config deny.toml licenses bans sources'
+    - name: Finalize resource accounting
+      if: always()
+      run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
+    - name: Resource measurements
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: resources-licenses
+        path: ${{ runner.temp }}/resources.json
+        if-no-files-found: error
+        retention-days: 7
+  scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+        persist-credentials: true
+    - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
+      with:
+        install_options: --no-daemon
+        enable_kvm: false
+        extra_nix_config: 'experimental-features = nix-command flakes
+
+          max-jobs = 2
+
+          cores = 2
+
+          '
+    - name: Check
+      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+        .#default --command bash -euo pipefail -c 'git fetch --no-tags origin "+refs/*:refs/scan/*" && python3 tools/publish/ci_checks.py
+        scan'
+    - name: Finalize resource accounting
+      if: always()
+      run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
+    - name: Resource measurements
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: resources-scan
+        path: ${{ runner.temp }}/resources.json
+        if-no-files-found: error
+        retention-days: 7
+    name: scan
+    env:
+      DENY_TERMS: ${{ secrets.DENY_TERMS }}
+  publication:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: Check
+      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- python3
+        tools/publish/ci_checks.py aggregate
+    - name: Finalize resource accounting
+      if: always()
+      run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
+    - name: Resource measurements
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: resources-publication
+        path: ${{ runner.temp }}/resources.json
+        if-no-files-found: error
+        retention-days: 7
+    name: publication
+    needs:
+    - rules
+    - licenses
+    - scan
+    if: always()
+    env:
+      NEEDS_JSON: ${{ toJSON(needs) }}
