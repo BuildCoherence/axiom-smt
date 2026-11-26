@@ -11,6 +11,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from unittest.mock import patch
 
 import relay
@@ -436,6 +437,86 @@ class RelayTests(unittest.TestCase):
         source = (HERE / 'relay.py').read_text()
         for flag in forbidden:
             self.assertNotIn(repr(flag), source)
+
+
+class GhActionsLogTests(unittest.TestCase):
+    def setUp(self):
+        self.expected = 'a' * 64
+        self.timestamp = '2026-11-26T16:00:00.0000000Z '
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w') as logs:
+            for name in ('0_publication.txt', 'publication/system.txt', 'publication/3_Check.txt',
+                         '1_licenses.txt', 'licenses/system.txt', '2_scan.txt', 'scan/system.txt',
+                         '3_rules.txt', 'rules/system.txt', 'rules/4_Check.txt'):
+                text = ('scan system metadata only\n' if name == 'scan/system.txt' else
+                        self.timestamp + 'term-list sha256: ' + self.expected + '\r\n')
+                logs.writestr(name, text)
+        self.archive = archive.getvalue()
+
+    def reader(self, text, jobs=None, unavailable=False):
+        reader = relay.GhActions('https://github.com/example/project.git')
+        calls = []
+        if jobs is None:
+            jobs = [{'id': 12, 'name': 'scan'}, {'id': 13, 'name': 'scan-helper'}]
+
+        def api(endpoint):
+            calls.append(endpoint)
+            if endpoint.startswith('actions/runs/1/jobs?'):
+                return json.dumps({'jobs': jobs}).encode()
+            if endpoint == 'actions/jobs/12/logs':
+                if unavailable:
+                    raise relay.Refusal('Actions reader failed')
+                return text.encode()
+            if endpoint == 'actions/runs/1/logs':
+                return self.archive
+            raise AssertionError('unexpected Actions endpoint: ' + endpoint)
+
+        reader.api = api
+        reader.runs = lambda sha, workflow: [
+            {'id': 1, 'event': 'push', 'status': 'completed', 'conclusion': 'success'}]
+        return reader, calls
+
+    def wait(self, reader):
+        relay.wait_actions(reader, 'b' * 40, ['publication.yml'], self.expected, 0, 0, None)
+
+    def test_numbered_scan_archive_layout_uses_the_scan_job_log(self):
+        reader, calls = self.reader(self.timestamp + 'term-list sha256: ' + self.expected + '\r\n')
+        self.wait(reader)
+        self.assertIn('actions/jobs/12/logs', calls)
+        self.assertNotIn('actions/runs/1/logs', calls)
+
+    def test_other_job_and_archive_hashes_cannot_replace_the_scan_hash(self):
+        for text in ('no hash\n', 'term-list sha256: ' + 'b' * 64 + '\n',
+                     'term-list sha256: ' + self.expected + '\nterm-list sha256: ' + 'b' * 64 + '\n'):
+            with self.subTest(text=text):
+                reader, calls = self.reader(text)
+                with self.assertRaisesRegex(relay.Refusal, 'publication term-list hash'):
+                    self.wait(reader)
+                self.assertNotIn('actions/runs/1/logs', calls)
+
+    def test_missing_ambiguous_and_invalid_scan_jobs_refuse(self):
+        variants = [[], [{'id': 12, 'name': 'scan-helper'}],
+                    [{'id': 12, 'name': 'scan'}, {'id': 13, 'name': 'scan'}]]
+        variants += [[{'id': value, 'name': 'scan'}] for value in (None, True, 0, -1, '12')]
+        for jobs in variants:
+            with self.subTest(jobs=jobs):
+                reader, calls = self.reader('term-list sha256: ' + self.expected, jobs=jobs)
+                with self.assertRaisesRegex(relay.Refusal, 'publication scan job'):
+                    self.wait(reader)
+                self.assertFalse(any('/logs' in endpoint for endpoint in calls))
+
+    def test_scan_log_api_failure_refuses_without_archive_fallback(self):
+        reader, calls = self.reader('', unavailable=True)
+        with self.assertRaisesRegex(relay.Refusal, 'Actions reader failed'):
+            self.wait(reader)
+        self.assertNotIn('actions/runs/1/logs', calls)
+
+    def test_numeric_failed_job_logs_keep_their_existing_text(self):
+        text = self.timestamp + 'failure details\r\n'
+        reader, calls = self.reader(text)
+        self.assertEqual(reader.log(1, '12'), text)
+        self.assertEqual(calls, ['actions/jobs/12/logs'])
+
 
 
 class SourceTreeTests(unittest.TestCase):

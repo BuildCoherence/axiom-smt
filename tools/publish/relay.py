@@ -14,7 +14,6 @@ import sys
 import tarfile
 import tempfile
 import time
-import zipfile
 
 import scan
 import source_tree
@@ -314,17 +313,20 @@ class GhActions:
         return self.pages('actions/runs/' + str(run_id) + '/jobs?filter=latest', 'jobs')
 
     def log(self, run_id: int, job: str) -> str:
-        if job == 'scan':
-            archive = self.api('actions/runs/' + str(run_id) + '/logs')
-            with zipfile.ZipFile(io.BytesIO(archive)) as source:
-                texts = [source.read(name).decode('utf-8', 'replace') for name in source.namelist()
-                         if name.startswith('scan/') or name == 'scan.txt']
-            if not texts:
-                raise Refusal('publication scan job logs missing (job id must be scan)')
-            text = '\n'.join(texts)
+        is_scan = job == 'scan'
+        if is_scan:
+            matches = [entry for entry in self.jobs(run_id) if entry.get('name') == 'scan']
+            if len(matches) != 1:
+                raise Refusal('publication scan job missing or ambiguous (job name must be scan)')
+            identifier = matches[0].get('id')
+            if type(identifier) is not int or identifier <= 0:
+                raise Refusal('publication scan job has an invalid job id')
+            job = str(identifier)
+        text = self.api('actions/jobs/' + job + '/logs').decode('utf-8', 'replace')
+        if is_scan:
             # GitHub prefixes each log line with its timestamp.
-            return re.sub(r'^\d{4}-\d\d-\d\dT\S+\s+', '', text, flags=re.MULTILINE)
-        return self.api('actions/jobs/' + job + '/logs').decode('utf-8', 'replace')
+            return re.sub(r'^\d{4}-\d\d-\d\dT\S+\s+', '', '\n'.join(text.splitlines()), flags=re.MULTILINE)
+        return text
 
     def failed_jobs(self, run_id: int) -> list[dict]:
         jobs = []
