@@ -217,7 +217,7 @@ class HarnessTests(unittest.TestCase):
         def running():
             try:
                 return state_path.read_text().rpartition(")")[2].split()[0] != "Z"
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
                 return False
 
         try:
