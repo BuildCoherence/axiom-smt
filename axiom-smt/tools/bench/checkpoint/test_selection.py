@@ -187,6 +187,11 @@ class LostInputTests(unittest.TestCase):
     def setUpClass(cls):
         cls.frozen = locations.resolve_paths(json.loads(selection.FROZEN.read_text()))
 
+    def _require_selection_inputs(self):
+        missing = locations.missing_inputs(selection.ARCHIVE, selection.METADATA, selection.RESULTS)
+        if missing:
+            self.skipTest("configured selection inputs are absent: " + ", ".join(missing))
+
     def _under_recorded_input(self, fn, *args):
         m08 = selection.M08
         try:
@@ -205,6 +210,7 @@ class LostInputTests(unittest.TestCase):
         return tuple(ids)
 
     def test_substituted_build_equals_frozen_selection_and_changed_id_differs(self):
+        self._require_selection_inputs()
         built = self._under_recorded_input(selection.build)
         self.assertEqual(built, locations.portable_paths(self.frozen))
         canonical = lambda record: hashlib.sha256(
@@ -215,6 +221,7 @@ class LostInputTests(unittest.TestCase):
         self.assertNotEqual(differs, self.frozen)
 
     def test_frozen_selection_refuses_changed_selection_file(self):
+        self._require_selection_inputs()
         frozen_text = selection.FROZEN.read_text()
         digest = self.frozen["source"]["m07"]["sha256"]
         changed_text = frozen_text.replace(f'"{digest}"', f'"{"a" if digest[-1] != "a" else "b"}{digest[1:]}"', 1)
@@ -231,6 +238,7 @@ class LostInputTests(unittest.TestCase):
                 sys.argv = argv
 
     def test_frozen_selection_refuses_changed_excluded_id(self):
+        self._require_selection_inputs()
         def verify():
             self._under_recorded_input(selection.main)
         argv = sys.argv
@@ -243,6 +251,7 @@ class LostInputTests(unittest.TestCase):
             sys.argv = argv
 
     def test_build_refuses_exclusion_identity_outside_archive(self):
+        self._require_selection_inputs()
         ids = list(lost_source.EXCLUDED_M04_IDS)
         ids[0] = "non-incremental/QF_UF/NOPE/foreign000.smt2"
         with mock.patch.object(lost_source, "EXCLUDED_M04_IDS", tuple(ids)):
@@ -263,6 +272,7 @@ class LostInputTests(unittest.TestCase):
                         pass
 
     def test_recovered_file_with_recorded_digest_takes_over(self):
+        self._require_selection_inputs()
         # The recorded digest is unforgeable without the original bytes, so both digest
         # answers stand in; the file's bytes, path, and recorded size are all real.
         with tempfile.TemporaryDirectory() as temporary:

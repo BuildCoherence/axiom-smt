@@ -52,6 +52,10 @@ class FullProtocolTests(unittest.TestCase):
                 protocol.schedule(cases[:-1] + [cases[0]], panel)
 
     def test_packet_reconstructs_from_exact_sources(self):
+        missing = protocol.selection.locations.missing_inputs(
+            protocol.selection.ARCHIVE, protocol.selection.METADATA)
+        if missing:
+            self.skipTest("configured full-protocol inputs are absent: " + ", ".join(missing))
         self.assertEqual(protocol.template(), json.loads(protocol.PACKET.read_text()))
         self.assertFalse((Path(__file__).resolve().parent.parent /
                           "checkpoint/full_protocol.py").exists())
