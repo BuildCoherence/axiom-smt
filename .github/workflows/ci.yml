@@ -294,6 +294,8 @@ jobs:
 
           '
     - name: Check
+      env:
+        TMPDIR: /tmp
       run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
         .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results"'
     - name: Python test accounting
