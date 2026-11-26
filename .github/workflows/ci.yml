@@ -3,26 +3,29 @@ name: CI
   push:
     branches:
     - relay/*
-  pull_request: {}
 permissions:
   contents: read
 env:
-  NIX_REMOTE: local
   CARGO_BUILD_JOBS: '2'
   CARGO_PROFILE_TEST_OPT_LEVEL: '1'
   CARGO_PROFILE_TEST_INCREMENTAL: 'false'
 jobs:
   checks:
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-standard
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
         persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
+    - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9
+      with:
+        cache: nix
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
-        install_options: --no-daemon
         enable_kvm: false
         extra_nix_config: 'experimental-features = nix-command flakes
 
@@ -32,7 +35,7 @@ jobs:
 
           '
     - name: Check
-      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
         .#default --command bash -euo pipefail -c 'cargo fmt --manifest-path axiom-smt/Cargo.toml --check && python3
         tools/publish/ci_checks.py toolchain && python3 tools/publish/examples.py'
     - name: Finalize resource accounting
@@ -47,16 +50,21 @@ jobs:
         if-no-files-found: error
         retention-days: 7
   clippy:
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-standard
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
         persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
+    - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9
+      with:
+        cache: nix
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
-        install_options: --no-daemon
         enable_kvm: false
         extra_nix_config: 'experimental-features = nix-command flakes
 
@@ -66,7 +74,7 @@ jobs:
 
           '
     - name: Check
-      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
         .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py clippy "${{ matrix.feature
         }}"'
     - name: Finalize resource accounting
@@ -90,7 +98,7 @@ jobs:
         - proofs-certify
         - all
   archive:
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-standard
     timeout-minutes: 120
     env:
       CARGO_BUILD_JOBS: '1'
@@ -102,9 +110,14 @@ jobs:
       with:
         fetch-depth: 0
         persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
+    - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9
+      with:
+        cache: nix
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
-        install_options: --no-daemon
         enable_kvm: false
         extra_nix_config: 'experimental-features = nix-command flakes
 
@@ -114,7 +127,7 @@ jobs:
 
           '
     - name: Check
-      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
         .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py archive "${{ matrix.feature
         }}" --out "${{ runner.temp }}/archive"'
     - name: Test archive
@@ -153,16 +166,21 @@ jobs:
         - certify
         - proofs-certify
   test:
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-standard
     timeout-minutes: 30
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
         persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
+    - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9
+      with:
+        cache: nix
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
-        install_options: --no-daemon
         enable_kvm: false
         extra_nix_config: 'experimental-features = nix-command flakes
 
@@ -176,7 +194,7 @@ jobs:
         name: archive-${{ matrix.feature }}
         path: ${{ runner.temp }}/archive
     - name: Check
-      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
         .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py shard "${{ matrix.feature
         }}" --archive "${{ runner.temp }}/archive" --index "${{ matrix.shard }}" --out "${{ runner.temp
         }}/shard"'
@@ -215,13 +233,16 @@ jobs:
         - 3
         - 4
   account:
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-standard
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
         persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         pattern: inventory-*
@@ -231,7 +252,7 @@ jobs:
         pattern: shard-*
         path: ${{ runner.temp }}/results
     - name: Check
-      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- python3
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3
         tools/publish/ci_checks.py account-all --inventories "${{ runner.temp }}/inventories" --results "${{ runner.temp
         }}/results"
     - name: Finalize resource accounting
@@ -249,16 +270,21 @@ jobs:
     - archive
     - test
   python:
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-standard
     timeout-minutes: 120
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
         persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
+    - uses: namespacelabs/nscloud-cache-action@1124a6f3ce44e5cf84cc22111530961f4d2a15f9
+      with:
+        cache: nix
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
-        install_options: --no-daemon
         enable_kvm: false
         extra_nix_config: 'experimental-features = nix-command flakes
 
@@ -268,7 +294,7 @@ jobs:
 
           '
     - name: Check
-      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
         .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results"'
     - name: Python test accounting
       if: always()
@@ -290,15 +316,18 @@ jobs:
         if-no-files-found: error
         retention-days: 7
   ci:
-    runs-on: ubuntu-24.04
+    runs-on: namespace-profile-standard
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
         fetch-depth: 0
         persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
     - name: Check
-      run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- python3
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3
         tools/publish/ci_checks.py aggregate
     - name: Finalize resource accounting
       if: always()

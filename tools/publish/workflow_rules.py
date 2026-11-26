@@ -12,6 +12,8 @@ import yaml
 HOSTED_RUNNERS = frozenset(("ubuntu-24.04", "ubuntu-22.04", "ubuntu-latest",
                             "windows-2022", "windows-2025", "windows-latest",
                             "macos-14", "macos-15", "macos-latest"))
+NAMESPACE_RUNNER = "namespace-profile-standard"
+NAMESPACE_EVENTS = frozenset(("push", "schedule", "workflow_dispatch"))
 ACTION = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_./-]+)?@[0-9a-fA-F]{40}")
 FORBIDDEN_EVENTS = frozenset(("pull_request_target", "workflow_run"))
 
@@ -71,8 +73,10 @@ def check(path):
     events = workflow.get("on")
     if isinstance(events, str):
         events = [events]
-    if not isinstance(events, (dict, list)) or not events:
-        errors.append("missing workflow events")
+    valid_events = (isinstance(events, (dict, list)) and bool(events)
+                    and all(isinstance(event, str) and event for event in events))
+    if not valid_events:
+        errors.append("missing or invalid workflow events")
     elif any(event in FORBIDDEN_EVENTS for event in events):
         errors.append("forbidden workflow event")
     if workflow.get("permissions") != {"contents": "read"}:
@@ -88,8 +92,11 @@ def check(path):
             errors.append(f"{name}: job must be a mapping")
             continue
         runner = job.get("runs-on")
-        if not isinstance(runner, str) or runner not in HOSTED_RUNNERS:
-            errors.append(f"{name}: runner must be one allowed hosted label")
+        if runner == NAMESPACE_RUNNER:
+            if not valid_events or not set(events).issubset(NAMESPACE_EVENTS):
+                errors.append(f"{name}: Namespace runner requires only push, schedule, or workflow_dispatch events")
+        elif not isinstance(runner, str) or runner not in HOSTED_RUNNERS:
+            errors.append(f"{name}: runner must be one allowed hosted label or {NAMESPACE_RUNNER}")
         if "permissions" in job and not permissions(job["permissions"]):
             errors.append(f"{name}: broader job permissions")
         allowed_scan = path.stem == "publication" and name == "scan"
@@ -120,11 +127,15 @@ def check(path):
         for name, job in jobs.items():
             if name != aggregate and isinstance(job, dict) and "if" in job:
                 errors.append(f"{name}: job-level conditions are forbidden")
-        if isinstance(events, dict):
-            if set(events) != {"push", "pull_request"} or events.get("push") != {"branches": ["relay/*"]}:
-                errors.append("workflow triggers must cover relay pushes and pull requests")
-            if contains(events, "paths"):
-                errors.append("path filters are forbidden")
+        namespace = any(isinstance(job, dict) and job.get("runs-on") == NAMESPACE_RUNNER
+                        for job in jobs.values())
+        expected_events = {"push"} if namespace else {"push", "pull_request"}
+        if (not isinstance(events, dict) or set(events) != expected_events
+                or events.get("push") != {"branches": ["relay/*"]}):
+            errors.append("workflow triggers must cover only relay pushes on Namespace, "
+                          "or relay pushes and pull requests on hosted runners")
+        if contains(events, "paths"):
+            errors.append("path filters are forbidden")
     return errors
 
 

@@ -46,7 +46,8 @@ flowchart LR
 ### Does not own
 
 - **Case semantics** — `axiom-smt/tools/bench/nextest_gate.py` defines listing and JUnit interpretation. No architecture document covers that file.
-- **Job graphs and resources** — No architecture document covers `.github/workflows/ci.yml` or `.github/workflows/publication.yml`. The workflows define jobs, timeouts, resource measurement, artifact transfers, and archive profile overrides.
+- **Job graphs** — No architecture document covers `.github/workflows/ci.yml` or `.github/workflows/publication.yml`. The workflows select runners, including Namespace, and define jobs, timeouts, artifact transfers, and archive profile overrides.
+- **Resource observation** — [Resource observation](architecture-resources.md) owns command memory evidence, descendant completion, and finalization.
 - **Solver semantics** — The Rust components define solver behavior and original test bodies under `axiom-smt/src/`.
 - **Publication scanning** — `tools/publish/scan.py` defines scan policy. No architecture document covers that file.
 
@@ -69,7 +70,7 @@ Every symbol not listed is internal to this component.
 | `aggregate` | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Succeeds only when every required job reports success. |
 | `toolchain` | `.github/workflows/ci.yml` | unowned | Requires the running compiler version to equal the pinned toolchain. |
 | `scan` | `.github/workflows/publication.yml` | unowned | Invokes the existing scanner and selects generic checks for fork pull requests. |
-| CI environment | deployer | external | Supplies Cargo target storage, build settings, and aggregate job outcomes. Nonempty inherited settings named by `AMBIENT_COMPILER` reject archive production. |
+| CI environment | deployer | external | Supplies Cargo target storage, build settings, and aggregate job outcomes independently of the runner provider. Nonempty inherited settings named by `AMBIENT_COMPILER` reject archive production. |
 
 ## 3. Operational shape
 

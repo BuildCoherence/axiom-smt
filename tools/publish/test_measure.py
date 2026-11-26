@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 import io
 import json
 import os
@@ -346,6 +346,363 @@ class ResourceMeasurementTests(unittest.TestCase):
                         pass
                     process.wait(timeout=measure.CLEANUP_SECONDS)
                     process.stdout.close()
+
+
+class CgroupLayoutTests(unittest.TestCase):
+    def fixture(self, root, membership="/tenant/job", mount_root="/tenant", escaped=False):
+        mount = root / ("cgroup space\\name" if escaped else "cgroup")
+        current = mount / "job"
+        current.mkdir(parents=True)
+        (current / "cgroup.procs").write_text(str(os.getpid()) + "\n")
+        (current / "memory.max").write_text("max\n")
+        (mount / "memory.max").write_text("800\n")
+        proc, mountinfo = root / "membership", root / "mountinfo"
+        proc.write_text("0::" + membership + "\n")
+        encode = lambda value: str(value).replace("\\", "\\134").replace(" ", "\\040")
+        mountinfo.write_text("42 1 0:1 " + encode(mount_root) + " " + encode(mount) +
+                             " rw,nosuid - cgroup2 cgroup2 rw\n")
+        return proc, mountinfo, mount, current
+
+    def test_mount_roots_namespace_paths_and_escaped_mounts_resolve_actual_membership(self):
+        for membership, mount_root, escaped in (("/tenant/job", "/tenant", False),
+                                                ("/job", "/tenant", False),
+                                                ("/tenant space/job", "/tenant space", True)):
+            with self.subTest(membership=membership), tempfile.TemporaryDirectory() as temporary:
+                proc, info, mount, current = self.fixture(Path(temporary), membership, mount_root, escaped)
+                location = measure.cgroup_location(proc, info)
+                self.assertEqual(location.path, current)
+                self.assertEqual(location.mount, mount)
+                self.assertEqual(location.root, Path(mount_root))
+                with patch.object(measure, "memory_total", return_value=1000):
+                    self.assertEqual(measure.runner_memory(location), 800)
+                (current / "memory.max").write_text("600\n")
+                with patch.object(measure, "memory_total", return_value=1000):
+                    self.assertEqual(measure.runner_memory(location), 600)
+
+    def test_ambiguous_or_missing_membership_is_rejected_with_its_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            proc, info, mount, current = self.fixture(Path(temporary))
+            duplicate = mount / "tenant/job"
+            duplicate.mkdir(parents=True)
+            (duplicate / "cgroup.procs").write_text(str(os.getpid()))
+            with self.assertRaises(measure.ResourceError) as error:
+                measure.cgroup_location(proc, info)
+            self.assertEqual(error.exception.path, str(info))
+            proc.write_text("0::/../outside\n")
+            with self.assertRaises(measure.ResourceError) as error:
+                measure.cgroup_location(proc, info)
+            self.assertEqual(error.exception.path, str(proc))
+            proc.write_text("0::/job\n0::/other\n")
+            with self.assertRaises(measure.ResourceError):
+                measure.cgroup_location(proc, info)
+            proc.write_text("0::/missing\n")
+            with self.assertRaises(measure.ResourceError) as error:
+                measure.cgroup_location(proc, info)
+            self.assertTrue(error.exception.path.endswith("cgroup.procs"))
+
+    def test_live_namespace_shadowed_outside_root_mount_is_ignored(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mount = root / "cgroup"
+            mount.mkdir()
+            (mount / "cgroup.procs").write_text(str(os.getpid()))
+            proc, info = root / "membership", root / "mountinfo"
+            proc.write_text("0::/\n")
+            info.write_text(
+                f"2236 2234 0:22 /../../../../.. {mount} rw,nosuid,nodev,noexec,relatime "
+                "- cgroup2 cgroup2 rw,nsdelegate,memory_localevents\n"
+                f"2341 2236 0:22 / {mount} rw,relatime "
+                "- cgroup2 none rw,nsdelegate,memory_recursiveprot,memory_hugetlb_accounting\n")
+            location = measure.cgroup_location(proc, info)
+            self.assertEqual(location.path, mount)
+            self.assertEqual(location.root, Path("/"))
+            self.assertFalse(location.local_events)
+            info.write_text(f"2236 2234 0:22 /../../../../.. {mount} rw - cgroup2 cgroup2 rw\n")
+            with self.assertRaises(measure.ResourceError) as error:
+                measure.cgroup_location(proc, info)
+            self.assertEqual(error.exception.path, str(info))
+
+    def test_effective_ram_requires_every_visible_limit_except_true_hierarchy_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            proc, info, mount, current = self.fixture(root)
+            location = measure.cgroup_location(proc, info)
+            for value in ("-1", "bad", "0", ""):
+                (current / "memory.max").write_text(value)
+                with self.subTest(value=value), patch.object(measure, "memory_total", return_value=1000):
+                    with self.assertRaises(measure.ResourceError) as error:
+                        measure.runner_memory(location)
+                    self.assertEqual(error.exception.path, str(current / "memory.max"))
+            (current / "memory.max").write_text("max")
+            (mount / "memory.max").unlink()
+            with patch.object(measure, "memory_total", return_value=1000):
+                with self.assertRaises(measure.ResourceError):
+                    measure.runner_memory(location)
+                hierarchy = measure.CgroupLocation(current, mount, Path("/"), "/job")
+                self.assertEqual(measure.runner_memory(hierarchy), 1000)
+                (mount / "memory.peak").write_text("30")
+                with self.assertRaises(measure.ResourceError):
+                    measure.runner_memory(hierarchy)
+
+
+class JobCgroupMeasurementTests(unittest.TestCase):
+    EVENTS = "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\n"
+
+    @contextmanager
+    def fixture(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()) as console:
+            root = Path(temporary)
+            mount = root / "cgroup"
+            current = mount / "runner"
+            current.mkdir(parents=True)
+            for directory in (mount, current):
+                (directory / "memory.max").write_text("800\n")
+                (directory / "memory.peak").write_text("20\n")
+                (directory / "memory.events").write_text(self.EVENTS)
+            location = measure.CgroupLocation(current, mount, Path("/tenant"), "/runner")
+            args = SimpleNamespace(out=root / "resources.json", command=[sys.executable, "-c", "pass"])
+            with patch.object(measure, "cgroup_location", return_value=location), \
+                    patch.object(measure, "memory_total", return_value=1000):
+                yield args, root, location, console
+
+    def test_success_inherits_environment_and_finish_extends_inclusive_peak_without_summing(self):
+        with self.fixture() as (args, root, location, console):
+            args.command = [sys.executable, "-c", "import os,sys; from pathlib import Path; "
+                            "assert os.environ['MEASURE_TEST']=='sensitive-environment-value'; "
+                            "Path(sys.argv[1]).write_text('45')", str(location.mount / "memory.peak")]
+            with patch.dict(os.environ, {"MEASURE_TEST": "sensitive-environment-value"}):
+                self.assertEqual(measure.observe_job(args), 0)
+            record = json.loads(args.out.read_text())
+            self.assertEqual(record["coverage"], "job-cgroup-inclusive")
+            self.assertEqual(record["job_peak_upper_bound_bytes"], 45)
+            self.assertIsNone(record["workload_tree_peak_bytes"])
+            self.assertIsNone(record["setup_cgroup_peak_bytes"])
+            (location.mount / "memory.peak").write_text("70")
+            with patch("sys.argv", ["measure.py", "--out", str(args.out), "--finish"]):
+                self.assertEqual(measure.main(), 0)
+            self.assertEqual(json.loads(args.out.read_text())["job_peak_upper_bound_bytes"], 70)
+            self.assertNotIn("sensitive-environment-value", args.out.read_text() + console.getvalue())
+
+    def test_child_failure_and_signal_remain_failures_at_finish(self):
+        for payload, expected, status in (("raise SystemExit(7)", 7, "failed"),
+                                          ("import os,signal; os.kill(os.getpid(),signal.SIGTERM)", 143, "signaled")):
+            with self.subTest(status=status), self.fixture() as (args, root, location, console):
+                args.command = [sys.executable, "-c", payload]
+                self.assertEqual(measure.observe_job(args), expected)
+                record = json.loads(args.out.read_text())
+                self.assertEqual(record["status"], status)
+                self.assertTrue(record["measurement_complete"])
+                self.assertEqual(measure.finish_job(record, args.out), 1)
+
+    def test_zero_exit_with_oom_increment_is_fatal(self):
+        with self.fixture() as (args, root, location, console):
+            args.command = [sys.executable, "-c", "from pathlib import Path; import sys; "
+                            "Path(sys.argv[1]).write_text('low 0\\nhigh 0\\nmax 0\\noom 1\\noom_kill 1\\n')",
+                            str(location.mount / "memory.events")]
+            self.assertEqual(measure.observe_job(args), 1)
+            record = json.loads(args.out.read_text())
+            self.assertFalse(record["measurement_complete"])
+            self.assertEqual(record["measurement_error_path"], str(location.mount / "memory.events"))
+            self.assertIn("OOM", record["measurement_error_message"])
+            self.assertTrue(record["cleanup_complete"])
+
+    def test_nonhierarchical_oom_events_are_rejected(self):
+        with self.fixture() as (args, root, location, console):
+            local = measure.CgroupLocation(location.path, location.mount, location.root, location.membership, True)
+            with patch.object(measure, "cgroup_location", return_value=local):
+                self.assertEqual(measure.observe_job(args), 1)
+            record = json.loads(args.out.read_text())
+            self.assertEqual(record["measurement_error_path"], "/proc/self/mountinfo")
+            self.assertIn("memory_localevents", record["measurement_error_message"])
+
+    def test_mount_root_measurement_is_required_before_workload_launch(self):
+        with self.fixture() as (args, root, location, console):
+            (location.mount / "memory.peak").unlink()
+            marker = root / "launched"
+            args.command = [sys.executable, "-c", "from pathlib import Path; import sys; "
+                            "Path(sys.argv[1]).touch()", str(marker)]
+            self.assertEqual(measure.observe_job(args), 1)
+            record = json.loads(args.out.read_text())
+            self.assertFalse(marker.exists())
+            self.assertEqual(record["measurement_error_path"], str(location.mount / "memory.peak"))
+
+    def test_finish_rejects_oom_bad_peak_missing_events_and_changed_membership(self):
+        for defect in ("oom", "peak", "missing", "membership", "replacement", "decreased", "budget"):
+            with self.subTest(defect=defect), self.fixture() as (args, root, location, console):
+                self.assertEqual(measure.observe_job(args), 0)
+                record = json.loads(args.out.read_text())
+                if defect == "oom":
+                    (location.mount / "memory.events").write_text("oom 1\noom_kill 0\n")
+                elif defect == "peak":
+                    (location.mount / "memory.peak").write_text("max")
+                elif defect == "missing":
+                    (location.mount / "memory.events").unlink()
+                elif defect == "membership":
+                    location = measure.CgroupLocation(location.path, location.mount, location.root, "/other")
+                elif defect == "replacement":
+                    location.path.rename(location.mount / "old-runner")
+                    location.path.mkdir()
+                    (location.path / "memory.max").write_text("800")
+                elif defect == "decreased":
+                    (location.mount / "memory.peak").write_text("1")
+                else:
+                    (location.mount / "memory.max").write_text("10")
+                with patch.object(measure, "cgroup_location", return_value=location):
+                    self.assertEqual(measure.finish_job(record, args.out), 1)
+                final = json.loads(args.out.read_text())
+                self.assertFalse(final["measurement_complete"])
+                self.assertTrue(final["measurement_error_path"])
+                self.assertTrue(final["measurement_error_message"])
+                self.assertIsNone(final["job_peak_upper_bound_bytes"])
+
+    def test_orphans_are_reaped_while_launcher_is_alive(self):
+        with self.fixture() as (args, root, location, console):
+            marker, observed = root / "orphan-pid", root / "observed.json"
+            leaf = ("import os,sys,time; from pathlib import Path; "
+                    "Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(.1)")
+            middle = ("import subprocess,sys,time; from pathlib import Path; "
+                      "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]],start_new_session=True); "
+                      "p=Path(sys.argv[2]); exec('while not p.exists(): time.sleep(.01)')")
+            launcher = ("import json,subprocess,sys,time; from pathlib import Path; "
+                        "subprocess.run([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]],check=True); "
+                        "pid=int(Path(sys.argv[3]).read_text()); path=Path(f'/proc/{pid}'); "
+                        "deadline=time.monotonic()+2; "
+                        "exec('while path.exists() and time.monotonic()<deadline: time.sleep(.01)'); "
+                        "gone=not path.exists(); "
+                        "Path(sys.argv[4]).write_text(json.dumps({'gone_while_launcher_alive':gone})); "
+                        "raise SystemExit(0 if gone else 6)")
+            args.command = [sys.executable, "-c", launcher, middle, leaf, str(marker), str(observed)]
+            self.assertEqual(measure.observe_job(args), 0)
+            self.assertTrue(json.loads(observed.read_text())["gone_while_launcher_alive"])
+            record = json.loads(args.out.read_text())
+            self.assertEqual(record["exit_code"], 0)
+            self.assertEqual(record["descendant_exit_codes"], [0])
+            self.assertTrue(record["measurement_complete"])
+
+    def test_awaits_descendants_that_finish_after_launcher(self):
+        with self.fixture() as (args, root, location, console):
+            child = "import sys,time; from pathlib import Path; time.sleep(.15); Path(sys.argv[1]).write_text('60')"
+            args.command = [sys.executable, "-c", "import subprocess,sys; "
+                            "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]],start_new_session=True)",
+                            child, str(location.mount / "memory.peak")]
+            self.assertEqual(measure.observe_job(args), 0)
+            self.assertEqual(json.loads(args.out.read_text())["job_cgroup_peak_bytes"], 60)
+
+    def test_lingering_sigterm_ignoring_descendant_is_killed_and_measurement_fails(self):
+        with self.fixture() as (args, root, location, console):
+            marker = root / "pid"
+            child = ("import os,signal,sys,time; from pathlib import Path; "
+                     "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                     "Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)")
+            args.command = [sys.executable, "-c", "import subprocess,sys,time; from pathlib import Path; "
+                            "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]]); "
+                            "p=Path(sys.argv[2]); "
+                            "exec('while not p.exists(): time.sleep(.01)')", child, str(marker)]
+            with patch.object(measure, "CLEANUP_SECONDS", .3):
+                self.assertEqual(measure.observe_job(args), 1)
+            record = json.loads(args.out.read_text())
+            self.assertFalse(record["measurement_complete"])
+            self.assertTrue(record["cleanup_complete"])
+            pid = int(marker.read_text())
+            stat_file = Path(f"/proc/{pid}/stat")
+            if stat_file.exists():
+                self.assertEqual(stat_file.read_text().rsplit(") ", 1)[1].split()[0], "Z")
+
+    def test_double_forked_detached_descendant_is_reaped_and_unrelated_child_survives_cleanup(self):
+        unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        try:
+            with self.fixture() as (args, root, location, console):
+                marker = root / "detached-pid"
+                leaf = ("import os,signal,sys,time; from pathlib import Path; "
+                        "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                        "Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)")
+                middle = ("import subprocess,sys,time; from pathlib import Path; "
+                          "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]],start_new_session=True); "
+                          "p=Path(sys.argv[2]); exec('while not p.exists(): time.sleep(.01)')")
+                args.command = [sys.executable, "-c", "import subprocess,sys; "
+                                "subprocess.run([sys.executable,'-c',sys.argv[1],sys.argv[2],sys.argv[3]],check=True)",
+                                middle, leaf, str(marker)]
+                with patch.object(measure, "CLEANUP_SECONDS", .3):
+                    self.assertEqual(measure.observe_job(args), 1)
+                record = json.loads(args.out.read_text())
+                self.assertFalse(record["measurement_complete"])
+                self.assertTrue(record["cleanup_complete"])
+                self.assertIn(-signal.SIGKILL, record["descendant_exit_codes"])
+                self.assertFalse(Path(f"/proc/{int(marker.read_text())}").exists())
+                self.assertIsNone(unrelated.poll())
+        finally:
+            unrelated.kill()
+            unrelated.wait()
+
+    def test_launcher_retains_responsibility_for_descendant_exit_statuses(self):
+        with self.fixture() as (args, root, location, console):
+            args.command = [sys.executable, "-c", "import subprocess,sys; "
+                            "subprocess.Popen([sys.executable,'-c','import time; time.sleep(.1); raise SystemExit(8)'],"
+                            "start_new_session=True)"]
+            self.assertEqual(measure.observe_job(args), 0)
+            record = json.loads(args.out.read_text())
+            self.assertEqual(record["status"], "success")
+            self.assertTrue(record["measurement_complete"])
+            self.assertEqual(record["exit_code"], 0)
+            self.assertEqual(record["descendant_exit_codes"], [8])
+
+    def test_missing_subreaper_support_fails_before_launch(self):
+        with self.fixture() as (args, root, location, console):
+            with patch.object(measure, "DescendantSupervisor", side_effect=
+                              measure.ResourceError("prctl:PR_SET_CHILD_SUBREAPER", "unsupported")):
+                self.assertEqual(measure.observe_job(args), 1)
+            record = json.loads(args.out.read_text())
+            self.assertIsNone(record["exit_code"])
+            self.assertEqual(record["measurement_error_path"], "prctl:PR_SET_CHILD_SUBREAPER")
+
+    def test_interrupt_retains_late_cleanup_counters_without_accepting_incomplete_bound(self):
+        for missing_events in (False, True):
+            with self.subTest(missing_events=missing_events), self.fixture() as (args, root, location, console):
+                args.command = [sys.executable, "-c", "import os,signal,time; "
+                                "os.kill(os.getppid(),signal.SIGTERM); time.sleep(30)"]
+                stop = measure.DescendantSupervisor.stop
+
+                def late_cleanup(supervisor, process):
+                    completed = stop(supervisor, process)
+                    (location.mount / "memory.peak").write_text("75")
+                    events = location.mount / "memory.events"
+                    if missing_events:
+                        events.unlink()
+                    else:
+                        events.write_text(self.EVENTS.replace("oom 0", "oom 1").replace("oom_kill 0", "oom_kill 1"))
+                    return completed
+
+                with patch.object(measure.DescendantSupervisor, "stop", late_cleanup):
+                    self.assertEqual(measure.observe_job(args), 143)
+                record = json.loads(args.out.read_text())
+                self.assertFalse(record["measurement_complete"])
+                self.assertEqual(record["status"], "incomplete")
+                self.assertIsNone(record["job_peak_upper_bound_bytes"])
+                self.assertEqual(record["job_cgroup_peak_bytes"], 75)
+                self.assertEqual(record["measurement_error_path"], str(location.mount / "memory.events"))
+                self.assertEqual(record["memory_events_final"], not missing_events)
+                self.assertTrue(record["cleanup_complete"])
+                if not missing_events:
+                    self.assertEqual(record["memory_events_delta"]["oom_kill"], 1)
+                    self.assertEqual(record["memory_events"]["oom_kill"], 1)
+                    self.assertIn("OOM", record["measurement_error_message"])
+
+    def test_observer_interrupt_kills_owned_session_without_signaling_observer_group(self):
+        with self.fixture() as (args, root, location, console):
+            marker = root / "detached-pid"
+            leaf = ("import os,signal,sys,time; from pathlib import Path; "
+                    "signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                    "Path(sys.argv[1]).write_text(str(os.getpid())); time.sleep(30)")
+            args.command = [sys.executable, "-c", "import os,signal,subprocess,sys,time; from pathlib import Path; "
+                            "subprocess.Popen([sys.executable,'-c',sys.argv[1],sys.argv[2]],start_new_session=True); "
+                            "p=Path(sys.argv[2]); exec('while not p.exists(): time.sleep(.01)'); "
+                            "os.kill(os.getppid(),signal.SIGTERM); time.sleep(30)", leaf, str(marker)]
+            self.assertEqual(measure.observe_job(args), 143)
+            record = json.loads(args.out.read_text())
+            self.assertEqual(record["observer_signal"], signal.SIGTERM)
+            self.assertFalse(Path(f"/proc/{int(marker.read_text())}").exists())
+            self.assertTrue(record["cleanup_complete"])
+            self.assertFalse(record["measurement_complete"])
 
 
 if __name__ == "__main__":
