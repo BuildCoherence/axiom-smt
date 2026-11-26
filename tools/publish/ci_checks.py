@@ -213,8 +213,6 @@ def archive(feature, directory):
         env = dict(os.environ, CARGO_TARGET_DIR=str(other / "target"))
         manifest["parts"].append(archive_part(feature, "other", directory, env,
                                               ROOT / "axiom-smt", ["--bins", "--test", "*"]))
-    with owned_directory(target / "ci-parts" / feature / "doc") as doc:
-        env = dict(os.environ, CARGO_TARGET_DIR=str(doc / "target"))
         run(["cargo", "test", "--locked", "--doc", *FEATURES[feature], *ARCHIVE_CARGO_OPTIONS], env=env)
     feature_inventory(directory, feature, archives=True, manifest=manifest)
     atomic_json(directory / "manifest.json", manifest)

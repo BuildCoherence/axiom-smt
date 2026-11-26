@@ -225,7 +225,8 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 self.assertEqual(doc["args"], ["test", "--locked", "--doc", *ci_checks.FEATURES[feature],
                                                *ci_checks.ARCHIVE_CARGO_OPTIONS])
                 self.assertIsNone(doc["env"]["CARGO_ENCODED_RUSTFLAGS"])
-                self.assertNotIn(doc["env"]["CARGO_TARGET_DIR"], targets)
+                self.assertEqual(doc["env"], calls[-3]["env"])
+                self.assertEqual(doc["cwd"], str(self.checkout / "axiom-smt"))
                 self.assertTrue(all(row["env"]["CARGO_PROFILE_TEST_LTO"] == "off" for row in calls))
                 _, _, union = ci_checks.feature_inventory(archive, feature, archives=True)
                 self.assertEqual(union["test-count"], 23)
@@ -240,6 +241,8 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertEqual(len(self.calls()), failed)
                 self.assertFalse((archive / "manifest.json").exists())
+                self.assertFalse(ci_checks.other_directory("plain").exists())
+                self.assertTrue(all(not Path(row["env"]["CARGO_TARGET_DIR"]).exists() for row in self.calls()))
 
     def test_ambient_flags_and_stale_outputs_fail_before_cargo(self):
         for flag in ci_checks.ci_test_source.AMBIENT_COMPILER:
@@ -287,12 +290,50 @@ class ArchiveBoundaryTests(unittest.TestCase):
         (package / ".config").mkdir()
         (package / ".config/nextest.toml").write_text(
             '[profile.gate]\ntest-threads=2\n[profile.gate.junit]\npath="junit.xml"\n')
-        environment = dict(self.env, PATH=os.environ["PATH"], CARGO_TARGET_DIR=str(self.root / "real-target"))
+        with (package / "src/lib.rs").open("a") as output:
+            output.write('\n/// ```\n/// assert_eq!(axiom_smt::documented(), 42);\n/// ```\npub fn documented() -> u32 { 42 }\n')
+        trace = self.root / "rustc.jsonl"
+        wrapper = package / "trace.py"
+        wrapper.write_text("#!" + sys.executable + "\n" +
+            "import json, os, sys\nfrom pathlib import Path\n" +
+            "with Path(os.environ['AXIOM_TEST_RUSTC_TRACE']).open('a') as output:\n" +
+            "    output.write(json.dumps(sys.argv[2:]) + '\\n')\n" +
+            "os.execv(sys.executable, [sys.executable, str(Path(__file__).parent / " +
+            "'tools/bench/rustc_repro.py'), *sys.argv[1:]])\n")
+        wrapper.chmod(0o755)
+        (package / ".cargo/config.toml").write_text('[build]\nrustc-wrapper=' + json.dumps(str(wrapper)) + '\n')
+        def library_compiles():
+            calls = [json.loads(line) for line in trace.read_text().splitlines()]
+            return sum('--crate-name' in args and args[args.index('--crate-name') + 1] == 'axiom_smt'
+                       and '--test' not in args and '--crate-type' in args
+                       and args[args.index('--crate-type') + 1] == 'lib' for args in calls)
+        observed = []
+        original_run = ci_checks.run
+        def observe_doc(command, **kwargs):
+            if command[:4] != ["cargo", "test", "--locked", "--doc"]:
+                return original_run(command, **kwargs)
+            before = library_compiles()
+            frozen = {path: ci_checks.digest(path) for path in archive.rglob("*") if path.is_file()}
+            reused = subprocess.run(command, cwd=package, **kwargs, capture_output=True, text=True)
+            self.assert_ok(reused)
+            self.assertIn("1 passed", reused.stdout)
+            observed.extend([before, library_compiles() - before])
+            self.assertEqual({path: ci_checks.digest(path) for path in frozen}, frozen)
+            baseline = subprocess.run(command, cwd=package,
+                env=dict(kwargs["env"], CARGO_TARGET_DIR=str(self.root / "fresh-doc-target")),
+                capture_output=True, text=True)
+            self.assert_ok(baseline)
+            self.assertIn("1 passed", baseline.stdout)
+            observed.append(library_compiles() - before)
+        environment = dict(self.env, PATH=os.environ["PATH"], CARGO_TARGET_DIR=str(self.root / "real-target"),
+                           AXIOM_TEST_RUSTC_TRACE=str(trace))
         for name in ci_checks.ci_test_source.AMBIENT_COMPILER:
             environment.pop(name, None)
         archive = self.root / "real-archive"
         with patch.dict(os.environ, environment, clear=True):
-            ci_checks.archive("plain", archive)
+            with patch.object(ci_checks, "run", side_effect=observe_doc):
+                ci_checks.archive("plain", archive)
+            self.assertEqual(observed, [1, 0, 1])
             self.assertFalse(ci_checks.other_directory("plain").exists())
             for role in (*ci_checks.ci_test_source.ROLES, "doc"):
                 self.assertFalse((Path(environment["CARGO_TARGET_DIR"]) / "ci-parts/plain" / role).exists())
