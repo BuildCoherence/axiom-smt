@@ -109,17 +109,17 @@ If artifact names overlap, accounting can mix feature configurations. If missing
 
 Guard: test:test_exact_matrix_names_include_proofs_and_proofs_certify, test:test_accounting_plants_reject_missing_duplicate_unexpected_ignored_and_partial_results.
 
-### I-5. Cargo receives copied role sources and exclusive targets bound to input and renderer identity.
+### I-5. Cargo receives copied role sources and exclusive targets bound to input, renderer, and runtime-tool identity.
 
-If Cargo cannot distinguish role inputs, an archive can reuse binaries from another role.
+If Cargo cannot distinguish role inputs or their selected runtime tool, an archive can reuse incompatible binaries.
 
-Guard: test:test_archive_cli_sources_targets_profiles_and_native_listings, test:test_source_and_renderer_changes_change_compiler_input_identity.
+Guard: test:test_source_and_renderer_changes_change_compiler_input_identity, test:test_runtime_digest_tool_path_changes_identity_and_preserves_multicall_name.
 
-### I-6. Source preparation preserves original files and maps copied solver manifest paths to the original checkout.
+### I-6. Source preparation preserves originals and supplies copied test inputs with original fixture paths and an available digest tool.
 
-If preparation mutates original source, ordinary builds change. If manifest paths name discarded copies, tests lose their source and fixture inputs.
+If preparation mutates original source, ordinary builds change. If manifest paths name discarded copies or digest commands name an unavailable store, tests lose their runtime inputs. The two quantified test readers use the selected shell digest executable; unavailable tools or changed command mappings reject preparation.
 
-Guard: test:test_readonly_original_modes_and_content_survive_and_own_copy_is_cleaned, test:test_adapter_rewrites_only_exact_manifest_paths_and_preserves_arguments.
+Guard: test:test_runtime_digest_archives_keep_actual_fixture_checks_after_source_cleanup, test:test_missing_digest_tool_and_unsupported_reader_mapping_leave_no_output.
 
 ### I-7. Other-target builds and extraction share an exclusively owned checkout-relative path without overwrite.
 
@@ -136,3 +136,5 @@ Guard: test:test_real_archives_restore_embedded_binary_paths_without_producer_ta
 - **Library selection belongs to copied build inputs.** The renderer excludes unselected executable test attributes while retaining helpers and original names. Original Rust, Cargo configuration and the production wrapper remain unchanged. Rejected: production annotations or hidden wrapper-only selection, because those alter production bytes or obscure Cargo's inputs.
 - **Completed role targets have bounded lifetimes.** Native archives retain their own executable metadata after source and target cleanup. Rejected: retaining every role target, because file-cache charges accumulate across sequential compilation.
 - **Other-target archives restore the embedded binary path.** Integration tests embed Cargo binary paths at compilation. Their original-source build and extraction share `other_directory`; consumers reject existing output rather than overwriting it. Rejected: default temporary extraction, because runtime metadata relocation does not rewrite embedded strings.
+
+- **Copied quantified test readers use the current shell digest tool.** Source preparation binds its executable path into input identity and preserves the executable basename for multicall tools. Hash, status, and line-count checks remain intact. Rejected: installing an obsolete workstation store closure, because tests need the declared shell tool rather than an unrelated historical closure.

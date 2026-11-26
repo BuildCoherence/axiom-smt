@@ -24,6 +24,9 @@ COHORTS = (
 OMIT_TREES = (Path("target"), Path("tools/bench/native_consumer/target"))
 AMBIENT_COMPILER = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")
 REQUIRED = ("Cargo.toml", "Cargo.lock", "src/lib.rs", ".cargo/config.toml", "tools/bench/rustc_repro.py")
+DIGEST_READERS = ("src/certify/quantified_eval/reference_reader.rs",
+                  "src/certify/quantified_eval/corpus_reader.rs")
+LEGACY_DIGEST_COMMAND = b'Command::new("/nix/store/hqkszxk2c0cxvd04xa4gsaqs182dw8l2-coreutils-9.8/bin/sha256sum")'
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,6 +421,30 @@ def render(text: str, sites: list[TestSite]) -> str:
     return text
 
 
+
+def runtime_tools(package: Path, inputs: Mapping[str, dict]) -> dict[str, str]:
+    readers = [name for name in DIGEST_READERS if name in inputs]
+    if not readers:
+        return {}
+    for name in DIGEST_READERS:
+        if inputs.get(name, {}).get("kind") != "file" or read_file(package / name).count(LEGACY_DIGEST_COMMAND) != 1:
+            raise ValueError(f"unsupported runtime digest command: {name}")
+    selected = shutil.which("sha256sum")
+    if selected is None:
+        raise ValueError("runtime sha256sum is unavailable")
+    executable = Path(selected).absolute()
+    if not executable.is_file() or not os.access(executable, os.X_OK):
+        raise ValueError("runtime sha256sum is not executable")
+    return {"sha256sum": str(executable)}
+
+
+def adapt_runtime_tools(name: str, data: bytes, tools: Mapping[str, str]) -> bytes:
+    if name not in DIGEST_READERS:
+        return data
+    command = ("Command::new(" + json.dumps(tools["sha256sum"], ensure_ascii=False) + ")").encode("utf-8")
+    return data.replace(LEGACY_DIGEST_COMMAND, command)
+
+
 def wrapper_source(original: Path, copied: Path) -> bytes:
     configuration = repr({"original": str(original), "copied": str(copied)})
     return ("#!" + sys.executable + "\n" + '''import importlib.util
@@ -490,8 +517,10 @@ def prepare(root: Path, directory: Path, role: str) -> Iterator[Prepared]:
     if any(inputs.get(name, {}).get("kind") != "file" for name in REQUIRED):
         raise ValueError("missing required Cargo source inputs")
     sites, groups = discover(package, inputs)
+    tools = runtime_tools(package, inputs)
     renderer = hashlib.sha256(read_file(Path(__file__).resolve())).hexdigest()
-    material = {"original": str(root), "role": role, "inputs": inputs, "renderer": renderer, "python": sys.executable}
+    material = {"original": str(root), "role": role, "inputs": inputs, "renderer": renderer, "python": sys.executable,
+                "runtime_tools": tools}
     identity = hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     directory.parent.mkdir(parents=True, exist_ok=True)
     directory.mkdir()
@@ -514,6 +543,7 @@ def prepare(root: Path, directory: Path, role: str) -> Iterator[Prepared]:
                     raise ValueError(f"source changed during preparation: {name}")
                 if name in sites and groups[name] != role:
                     data = render(data.decode("utf-8"), sites[name]).encode("utf-8")
+                data = adapt_runtime_tools(name, data, tools)
                 target.write_bytes(data)
                 target.chmod(row["mode"])
         for name, row in sorted(inputs.items(), key=lambda item: len(Path(item[0]).parts), reverse=True):

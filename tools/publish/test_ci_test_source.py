@@ -81,6 +81,96 @@ version = "0.1.0"
 '''
 
 
+def reader_function(path, name):
+    text = path.read_text()
+    tokens = source.rust_tokens(text)
+    groups = source.rust_group_ends(tokens)
+    start = next(i for i, token in enumerate(tokens[:-1])
+                 if token.value == "fn" and tokens[i + 1].value == name)
+    opening = next(i for i in range(start, len(tokens)) if tokens[i].value == "{")
+    return text[tokens[start].start:tokens[groups[opening] - 1].end]
+
+
+def digest_reader_fixtures(case):
+    package = HELPER.parents[2]
+    readers = package / "src/certify/quantified_eval"
+    fixture = "tests/fixtures/quantified-certification"
+    shutil.copytree(package / fixture, case.package / fixture)
+    with (case.package / "src/lib.rs").open("a") as output:
+        for module, name in zip(("reference_reader", "corpus_reader"), source.DIGEST_READERS):
+            output.write(f'#[cfg(test)] #[path = "{name.removeprefix("src/")}"] mod {module};\n')
+    reference = r'''use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+type Result<T> = std::result::Result<T, String>;
+fn require(condition: bool, message: &str) -> Result<()> {
+    if condition { Ok(()) } else { Err(message.to_owned()) }
+}
+struct ManifestEntry { file: String, sha256: String, sat: bool }
+struct Reference { sat: bool }
+impl Reference {
+    fn parse(text: &str) -> Result<Self> { Ok(Self { sat: text.contains(":status sat") }) }
+}
+'''
+    reference += reader_function(readers / "reference_reader.rs", "directory") + "\n"
+    reference += reader_function(readers / "reference_reader.rs", "read") + "\n"
+    reference += r'''#[test] fn runtime_digest_reference_fixtures_keep_hash_and_status_guards() {
+    let manifest = std::fs::read_to_string(directory().join("manifest.tsv")).unwrap();
+    let mut count = 0;
+    for row in manifest.lines().skip(1) {
+        let values: Vec<_> = row.split('\t').collect();
+        let mut entry = ManifestEntry { file: values[0].into(), sha256: values[1].into(), sat: values[2] == "sat" };
+        assert_eq!(read(&entry).unwrap().sat, entry.sat);
+        entry.sha256 = "0".repeat(64);
+        assert_eq!(read(&entry).err().unwrap(), "fixture sha256 mismatch");
+        entry.sha256 = values[1].into(); entry.sat = !entry.sat;
+        assert_eq!(read(&entry).err().unwrap(), "file status differs from manifest");
+        count += 1;
+    }
+    assert_eq!(count, 6);
+}
+'''
+    corpus = r'''use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::fs;
+type Result<T> = std::result::Result<T, String>;
+#[derive(Debug)] enum RefusalKind { DigestMismatch, CountMismatch, InvalidFormat }
+fn refusal(file: &Path, line: usize, kind: RefusalKind, detail: String) -> String {
+    format!("{}:{line}: {kind:?}: {detail}", file.display())
+}
+fn require(file: &Path, line: usize, condition: bool, kind: RefusalKind, detail: &str) -> Result<()> {
+    if condition { Ok(()) } else { Err(refusal(file, line, kind, detail.to_owned())) }
+}
+#[derive(Clone)] struct FileEntry { path: PathBuf, digest: String, lines: usize }
+fn directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/quantified-certification/corpus")
+}
+'''
+    corpus += reader_function(readers / "corpus_reader.rs", "checked_sources") + "\n"
+    corpus += r'''#[test] fn runtime_digest_corpus_fixtures_keep_hash_and_line_guards() {
+    let manifest = fs::read_to_string(directory().join("manifest.tsv")).unwrap();
+    let entries: Vec<_> = manifest.lines().filter(|row| row.starts_with("file\t")).map(|row| {
+        let values: Vec<_> = row.split('\t').collect();
+        FileEntry { path: directory().join(values[1]), digest: values[2].into(), lines: values[3].parse().unwrap() }
+    }).collect();
+    assert_eq!(entries.len(), 240);
+    assert_eq!(checked_sources(&entries).unwrap().len(), 240);
+    let mut bad = entries[0].clone(); bad.digest = "0".repeat(64);
+    assert!(checked_sources(&[bad]).unwrap_err().contains("file digest differs from manifest"));
+    let mut bad = entries[0].clone(); bad.lines += 1;
+    assert!(checked_sources(&[bad]).unwrap_err().contains("file line count differs from manifest"));
+    let path = std::env::temp_dir().join(format!("axiom-runtime-digest-{}", std::process::id()));
+    fs::write(&path, "changed fixture\n").unwrap();
+    let mut bad = entries[0].clone(); bad.path = path.clone();
+    let error = checked_sources(&[bad]).unwrap_err(); fs::remove_file(path).unwrap();
+    assert!(error.contains("file digest differs from manifest"));
+}
+'''
+    for name, text in zip(source.DIGEST_READERS, (reference, corpus)):
+        case.write(name, text)
+
+
 class SourceCopiesTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="axiom-ci-source-")
@@ -175,6 +265,72 @@ class SourceCopiesTests(unittest.TestCase):
         self.assertEqual(skipped, ignored)
         self.assertEqual(source.inventory(self.package), before)
         self.assertFalse((self.package / "tools/bench/__pycache__").exists())
+
+    def test_runtime_digest_archives_keep_actual_fixture_checks_after_source_cleanup(self):
+        digest_reader_fixtures(self)
+        before = source.inventory(self.package)
+        sites, groups = source.discover(self.package)
+        roles = {groups[name] for name in source.DIGEST_READERS}
+        for role in sorted(roles):
+            directory = self.home / ("digest-part-" + role)
+            archive = self.home / ("digest-" + role + ".tar.zst")
+            with source.prepare(self.root, directory, role) as prepared:
+                command = ["cargo", "nextest", "archive", "--locked", "--offline", "--lib",
+                           "--features", "extra", "--archive-file", str(archive)]
+                completed = subprocess.run(command, cwd=prepared.package,
+                                           env=prepared.environment(self.env), capture_output=True, text=True)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            self.assertFalse(directory.exists())
+            command = ["cargo", "nextest", "run", "--archive-file", str(archive), "--workspace-remap",
+                       str(self.package), "-E", "test(runtime_digest_)", "--test-threads", "1"]
+            completed = subprocess.run(command, cwd=self.package, env=self.env, capture_output=True, text=True)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertEqual(source.inventory(self.package), before)
+
+    def test_runtime_digest_tool_path_changes_identity_and_preserves_multicall_name(self):
+        digest_reader_fixtures(self)
+        executable = shutil.which("sha256sum")
+        identities = []
+        for name in ("first", "second"):
+            tools = self.home / (name + "-tools")
+            tools.mkdir()
+            selected = tools / "sha256sum"
+            selected.symlink_to(executable)
+            with patch.object(source.shutil, "which", return_value=str(selected)):
+                with source.prepare(self.root, self.home / name, "a") as prepared:
+                    identities.append(prepared.identity)
+                    for reader in source.DIGEST_READERS:
+                        self.assertIn(('Command::new(' + json.dumps(str(selected)) + ')').encode(),
+                                      (prepared.package / reader).read_bytes())
+                    self.assertNotEqual(selected.resolve(), selected)
+        self.assertNotEqual(*identities)
+
+    def test_missing_digest_tool_and_unsupported_reader_mapping_leave_no_output(self):
+        digest_reader_fixtures(self)
+        nonexecutable = self.home / "nonexecutable-sha256sum"
+        nonexecutable.write_text("unavailable")
+        nonexecutable.chmod(0o644)
+        for selected in (None, str(self.home / "missing-sha256sum"), str(nonexecutable)):
+            with self.subTest(selected=selected), patch.object(source.shutil, "which", return_value=selected):
+                directory = self.home / "unavailable-tool"
+                with self.assertRaisesRegex(ValueError, "sha256sum"):
+                    with source.prepare(self.root, directory, "a"):
+                        self.fail("missing runtime digest tool accepted")
+                self.assertFalse(directory.exists())
+        reader = self.package / source.DIGEST_READERS[0]
+        original = reader.read_bytes()
+        for data in (original.replace(source.LEGACY_DIGEST_COMMAND, b'Command::new("different")'),
+                     original + b"\n" + source.LEGACY_DIGEST_COMMAND):
+            reader.write_bytes(data)
+            directory = self.home / "unsupported-tool"
+            with self.assertRaisesRegex(ValueError, "unsupported runtime digest command"):
+                with source.prepare(self.root, directory, "a"):
+                    self.fail("changed runtime digest command accepted")
+            self.assertFalse(directory.exists())
+        reader.unlink()
+        with self.assertRaisesRegex(ValueError, "unsupported runtime digest command"):
+            with source.prepare(self.root, self.home / "missing-reader", "a"):
+                self.fail("incomplete runtime digest mapping accepted")
 
     def test_exact_spans_ignore_nonitems_and_preserve_all_other_bytes_and_newlines(self):
         text = '''// é #[test] fn nope() {}\nmod tests {\n  #[\n test\n ]\n fn selected() {}\n}\n''' + GENERATED
