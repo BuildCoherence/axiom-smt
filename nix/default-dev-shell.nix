@@ -1,5 +1,5 @@
 {
-  perSystem = { config, pkgs, ... }:
+  perSystem = { config, lib, pkgs, ... }:
     let
       python = pkgs.python3.withPackages (ps: [ ps.sympy ]);
       benchPython = pkgs.python3.withPackages (ps: [
@@ -36,6 +36,9 @@
           pkgs.git
         ];
         NIX_NO_SELF_RPATH = "1";
+        shellHook = ''
+          export PATH=${lib.makeBinPath [ (lib.getBin pkgs.systemd) ]}:$PATH
+        '';
       };
     };
 }
