@@ -1,6 +1,16 @@
+from contextlib import redirect_stdout
+import io
+import json
+import os
 from pathlib import Path
+import signal
+import stat
+import subprocess
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import measure
 
@@ -31,12 +41,129 @@ class ResourceMeasurementTests(unittest.TestCase):
                 measure.peak(path)
 
     def test_disjoint_peaks_have_a_conservative_combined_bound(self):
-        record = {"workload_tree_peak_bytes": 70, "runner_ram_bytes": 100}
+        record = {"workload_tree_peak_bytes": 70, "runner_ram_bytes": 100,
+                  "measurement_complete": True, "status": "success"}
         self.assertEqual(measure.combined(record, 20)["job_peak_upper_bound_bytes"], 90)
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
             output = Path(temporary) / "resources.json"
             self.assertTrue(measure.save(record, output))
+            self.assertFalse(measure.save(measure.combined(record, 30), output))
             self.assertFalse(measure.save(measure.combined(record, 40), output))
-        measure.combined(record, None)
+            measure.combined(record, None)
+            self.assertFalse(measure.save(record, output))
         self.assertEqual(record["coverage"], "workload-only")
         self.assertIsNone(record["job_peak_upper_bound_bytes"])
+
+    def test_incomplete_or_failed_records_never_pass_and_are_atomically_replaced(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
+            output = Path(temporary) / "resources.json"
+            record = {"workload_tree_peak_bytes": None, "runner_ram_bytes": 100,
+                      "measurement_complete": False, "status": "starting"}
+            self.assertFalse(measure.save(measure.combined(record, 20), output))
+            self.assertIsNone(json.loads(output.read_text())["workload_tree_peak_bytes"])
+            record.update(workload_tree_peak_bytes=10, status="failed", measurement_complete=True)
+            self.assertFalse(measure.save(measure.combined(record, 20), output))
+            self.assertEqual(json.loads(output.read_text())["status"], "failed")
+            self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o600)
+            self.assertEqual([path.name for path in output.parent.iterdir()], ["resources.json"])
+
+    def test_launch_failure_keeps_incomplete_evidence_without_command_or_environment(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()) as console:
+            output = Path(temporary) / "resources.json"
+            args = SimpleNamespace(out=output, system_scope=False, command=["sensitive-command-value"])
+            with patch.object(measure, "cgroup_peak", side_effect=ValueError("sensitive-environment-value")):
+                self.assertEqual(measure.observe(args), 1)
+            record = json.loads(output.read_text())
+            self.assertFalse(record["measurement_complete"])
+            self.assertEqual(record["status"], "incomplete")
+            self.assertEqual(record["measurement_error"], "ValueError")
+            self.assertIsNone(record["exit_code"])
+            self.assertNotIn("sensitive-", output.read_text() + console.getvalue())
+
+    def test_finish_does_not_promote_an_interrupted_observer_to_success(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
+            output = Path(temporary) / "resources.json"
+            record = {"workload_tree_peak_bytes": None, "runner_ram_bytes": 100,
+                      "measurement_complete": False, "status": "running"}
+            measure.save(measure.combined(record, 20), output)
+            path = Path(temporary) / "memory.peak"
+            path.write_text("30\n")
+            with patch("sys.argv", ["measure.py", "--out", str(output), "--finish"]), \
+                    patch.object(measure, "cgroup_peak", return_value=path):
+                self.assertEqual(measure.main(), 1)
+            self.assertFalse(json.loads(output.read_text())["measurement_complete"])
+
+    def test_counters_are_reported_as_available_and_not_invented_after_teardown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            peak = Path(temporary) / "memory.peak"
+            events = peak.with_name("memory.events")
+            peak.write_text("64\n")
+            events.write_text("max 4\noom 2\noom_kill 1\n")
+            record = {}
+            self.assertTrue(measure.sample(record, peak))
+            self.assertEqual(record["memory_events"]["oom_kill"], 1)
+            self.assertEqual(record["observed_workload_peak_bytes"], 64)
+            events.unlink()
+            self.assertFalse(measure.sample(record, peak))
+            self.assertEqual(record["memory_events"]["oom_kill"], 1)
+
+    def test_privileged_reference_rejection_fails_closed_without_forwarded_environment(self):
+        child = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(""), wait=lambda **kwargs: 1)
+        reference = measure.SystemUnitReference()
+        with patch.object(subprocess, "Popen", return_value=child) as launch, \
+                patch.dict("os.environ", {"DENY_TERMS": "sensitive-environment-value"}):
+            with self.assertRaises(ValueError):
+                reference.retain("axiom-ci-test.scope")
+            arguments = launch.call_args
+            self.assertEqual(arguments.args[0][:2], ["sudo", "-n"])
+            self.assertEqual(set(arguments.kwargs["env"]), {"PATH"})
+            self.assertNotIn("sensitive-environment-value", str(arguments))
+        reference.close()
+
+    def test_shutdown_kills_an_owned_tree_even_when_term_is_ignored_or_launcher_exited(self):
+        def alive(pid):
+            try:
+                return Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].split()[0] != "Z"
+            except (FileNotFoundError, ProcessLookupError):
+                return False
+
+        child = "import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); print('ready',flush=True); time.sleep(30)"
+        for exit_parent in (False, True):
+            with self.subTest(exit_parent=exit_parent):
+                code = ("import subprocess,sys,signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); "
+                        f"p=subprocess.Popen([sys.executable,'-c',{child!r}],stdout=subprocess.PIPE,text=True); "
+                        "p.stdout.readline(); print(p.pid,flush=True); " +
+                        ("raise SystemExit(0)" if exit_parent else "time.sleep(30)"))
+                process = subprocess.Popen([sys.executable, "-c", code], start_new_session=True,
+                                           stdout=subprocess.PIPE, text=True)
+                try:
+                    pid = int(process.stdout.readline())
+                    if exit_parent:
+                        process.wait(timeout=measure.CLEANUP_SECONDS)
+                    os.killpg(process.pid, signal.SIGTERM)
+                    self.assertTrue(alive(pid))
+
+                    def owned_control(args, *command):
+                        if command[0] == "kill":
+                            self.assertIn("--kill-whom=all", command)
+                            if "--signal=KILL" in command:
+                                os.killpg(process.pid, signal.SIGKILL)
+                            return subprocess.CompletedProcess(command, 0, "")
+                        state = "active" if alive(pid) else "inactive"
+                        return subprocess.CompletedProcess(command, 0, "ActiveState=" + state + "\n")
+
+                    with patch.object(measure, "control", side_effect=owned_control):
+                        self.assertTrue(measure.shutdown(SimpleNamespace(), "owned-test.scope", process))
+                    self.assertFalse(alive(pid))
+                    self.assertIsNotNone(process.poll())
+                finally:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait(timeout=measure.CLEANUP_SECONDS)
+                    process.stdout.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

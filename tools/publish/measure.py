@@ -2,17 +2,25 @@
 """Measure a CI workload with the kernel's aggregate cgroup peak."""
 
 import argparse
+import ctypes
 from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import select
+import shutil
+import signal
+import socket
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
 
 CGROUP = Path("/sys/fs/cgroup")
+SAMPLE_SECONDS = 0.1
+CLEANUP_SECONDS = 3
 PRESERVE = ("HOME", "PATH", "NIX_REMOTE", "CARGO_BUILD_JOBS", "CARGO_PROFILE_TEST_OPT_LEVEL",
             "CARGO_PROFILE_TEST_INCREMENTAL", "CARGO_PROFILE_TEST_DEBUG", "AXIOM_SMT_DATA", "AXIOM_SMT_STATE",
             "DENY_TERMS", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "NEEDS_JSON", "CI", "GITHUB_ACTIONS")
@@ -50,52 +58,315 @@ def utc():
 
 def combined(record, setup_peak):
     record["setup_cgroup_peak_bytes"] = setup_peak
+    workload = record.get("workload_tree_peak_bytes")
     record["job_peak_upper_bound_bytes"] = (
-        setup_peak + record["workload_tree_peak_bytes"] if setup_peak is not None else None)
+        setup_peak + workload if setup_peak is not None and workload is not None else None)
     record["coverage"] = "disjoint-cgroup-upper-bound" if setup_peak is not None else "workload-only"
     return record
 
 
-def save(record, output):
+def save(record, output, announce=True):
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(record, indent=2) + "\n")
-    print("resources: " + json.dumps(record, sort_keys=True), flush=True)
-    bound = record["job_peak_upper_bound_bytes"] or record["workload_tree_peak_bytes"]
-    return bound < record["runner_ram_bytes"]
+    descriptor, temporary = tempfile.mkstemp(prefix=".resources-", dir=output.parent)
+    try:
+        with os.fdopen(descriptor, "w") as stream:
+            json.dump(record, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, output)
+        directory = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+    if announce:
+        print("resources: " + json.dumps(record, sort_keys=True), flush=True)
+    bound = record.get("job_peak_upper_bound_bytes")
+    return (record.get("measurement_complete") is True and record.get("status") == "success"
+            and isinstance(bound, int) and 0 <= bound < record["runner_ram_bytes"])
+
+
+class UnitReference:
+    def __init__(self, system: bool):
+        candidates = ["libsystemd.so.0"]
+        for name in ("systemd-run", "systemctl"):
+            executable = shutil.which(name)
+            if executable:
+                candidates.append(str(Path(executable).resolve().parent.parent / "lib/libsystemd.so.0"))
+        self.library = None
+        for candidate in candidates:
+            try:
+                self.library = ctypes.CDLL(candidate)
+                break
+            except OSError:
+                pass
+        if self.library is None:
+            raise ValueError("systemd client library is unavailable")
+        self.bus = ctypes.c_void_p()
+        self.library.sd_bus_call_method.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
+                                                   ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p,
+                                                   ctypes.c_void_p, ctypes.c_char_p]
+        self.library.sd_bus_flush_close_unref.argtypes = [ctypes.c_void_p]
+        opener = self.library.sd_bus_open_system if system else self.library.sd_bus_open_user
+        if opener(ctypes.byref(self.bus)) < 0:
+            raise ValueError("systemd observation connection is unavailable")
+
+    def retain(self, unit: str) -> None:
+        result = self.library.sd_bus_call_method(
+            self.bus, b"org.freedesktop.systemd1", b"/org/freedesktop/systemd1",
+            b"org.freedesktop.systemd1.Manager", b"RefUnit", None, None, b"s",
+            ctypes.c_char_p(unit.encode()))
+        if result < 0:
+            raise ValueError("systemd unit reference is unavailable")
+
+    def close(self) -> None:
+        if self.bus:
+            self.library.sd_bus_flush_close_unref(self.bus)
+            self.bus = ctypes.c_void_p()
+
+
+class SystemUnitReference:
+    def __init__(self):
+        self.process = None
+
+    def retain(self, unit: str) -> None:
+        self.process = subprocess.Popen(
+            ["sudo", "-n", sys.executable, str(Path(__file__).resolve()), "--reference-unit", unit],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={"PATH": os.environ["PATH"]})
+        if self.process.stdout.readline() != "retained\n":
+            raise ValueError("privileged systemd unit reference is unavailable")
+
+    def close(self) -> None:
+        if self.process is not None:
+            try:
+                self.process.stdin.close()
+            except BrokenPipeError:
+                pass
+            self.process.stdout.close()
+            try:
+                self.process.wait(timeout=CLEANUP_SECONDS)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=CLEANUP_SECONDS)
+
+
+def control(args, *command):
+    prefix = ["systemctl"] if args.system_scope else ["systemctl", "--user"]
+    if args.system_scope and command[0] == "kill":
+        prefix = ["sudo", "-n", *prefix]
+    return subprocess.run([*prefix, *command], capture_output=True, text=True, timeout=CLEANUP_SECONDS)
+
+
+def shutdown(args, unit, process):
+    try:
+        control(args, "kill", "--kill-whom=all", "--signal=KILL", unit)
+        try:
+            process.wait(timeout=CLEANUP_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=CLEANUP_SECONDS)
+        until = time.monotonic() + CLEANUP_SECONDS
+        while True:
+            state = control(args, "show", unit, "--property=ActiveState")
+            if state.returncode == 0 and state.stdout.strip() in ("ActiveState=inactive", "ActiveState=failed"):
+                return True
+            if time.monotonic() >= until:
+                return False
+            time.sleep(SAMPLE_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        if process.poll() is None:
+            process.kill()
+        return False
+
+
+def unit_status(args, unit):
+    result = control(args, "show", unit, "--property=MemoryPeak", "--property=Result", "--property=ActiveState")
+    if result.returncode:
+        raise ValueError("final systemd resource observation is unavailable")
+    values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    value = int(values["MemoryPeak"])
+    if value < 0 or value >= 2 ** 64 - 1:
+        raise ValueError("final systemd memory peak is unavailable")
+    return value, values["Result"], values["ActiveState"]
+
+
+def sample(record, path):
+    try:
+        record["observed_workload_peak_bytes"] = peak(path)
+        record["memory_events"] = dict((name, int(value)) for name, value in
+                                       (line.split() for line in path.with_name("memory.events").read_text().splitlines()))
+        record["memory_events_observed"] = utc()
+        return True
+    except OSError:
+        return False
 
 
 def inside(args):
-    measured = cgroup_peak()
-    peak(measured)
-    started = utc()
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.connect(str(args.socket))
+        connection.sendall(os.fsencode(cgroup_peak()) + b"\n")
+        if connection.recv(1) != b"G":
+            raise ValueError("resource observer disconnected before workload start")
+    os.execvp(args.command[0], args.command)
+
+
+class ObserverInterrupted(BaseException):
+    def __init__(self, number):
+        self.number = number
+
+
+def interrupt(number, frame):
+    raise ObserverInterrupted(number)
+
+
+def observe(args):
+    args.out = args.out.resolve()
+    unit = "axiom-ci-" + uuid.uuid4().hex + ".scope"
+    record = {"schema": "axiom-ci-resources/2", "started": utc(), "status": "starting",
+              "measurement_complete": False, "unit": unit, "workload_tree_peak_bytes": None,
+              "runner_ram_bytes": memory_total(), "exit_code": None, "termination_signal": None,
+              "memory_events": None, "memory_events_final": False}
+    save(combined(record, None), args.out, announce=False)
+    reference = None
+    process = None
+    measured = None
+    parent_peak = None
+    interrupted = None
     before = time.monotonic()
-    code = subprocess.run(args.command).returncode
-    wall = time.monotonic() - before
-    workload_peak = peak(measured)
-    job_peak = peak(args.job_peak) if args.job_peak and args.job_peak.is_file() else None
-    total = memory_total()
-    record = {"schema": "axiom-ci-resources/1", "started": started, "finished": utc(),
-              "workload_wall_seconds": wall, "workload_tree_peak_bytes": workload_peak,
-              "runner_ram_bytes": total, "exit_code": code}
-    if not save(combined(record, job_peak), args.out):
-        return 1
-    return code if code >= 0 else 128 - code
+    previous = {}
+    try:
+        parent_peak = cgroup_peak()
+        reference = SystemUnitReference() if args.system_scope else UnitReference(False)
+        with tempfile.TemporaryDirectory(prefix="axiom-resources-") as temporary:
+            address = Path(temporary) / "observer"
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(str(address))
+                listener.listen(1)
+                child = [sys.executable, str(Path(__file__).resolve()), "--inside", "--out", str(args.out),
+                         "--socket", str(address), "--", *args.command]
+                scope = ["systemd-run", "--quiet", "--scope", "--expand-environment=no",
+                         "--description=Axiom CI workload", "--unit=" + unit,
+                         "--property=MemoryAccounting=yes"]
+                if args.system_scope:
+                    preserved = ",".join(name for name in PRESERVE if name in os.environ)
+                    scope = ["sudo", "-n", "--preserve-env=" + preserved, *scope,
+                             "--uid=" + str(os.getuid()), "--gid=" + str(os.getgid())]
+                else:
+                    scope += ["--user"]
+                for number in (signal.SIGINT, signal.SIGTERM):
+                    previous[number] = signal.getsignal(number)
+                    signal.signal(number, interrupt)
+                process = subprocess.Popen([*scope, *child])
+                while process.poll() is None:
+                    if select.select([listener], [], [], SAMPLE_SECONDS)[0]:
+                        with listener.accept()[0] as connection:
+                            raw = connection.makefile("rb").readline(4096)
+                            measured = Path(os.fsdecode(raw.rstrip(b"\n")))
+                            if not measured.is_relative_to(CGROUP) or ".." in measured.parts:
+                                raise ValueError("invalid observed cgroup path")
+                            reference.retain(unit)
+                            if not sample(record, measured):
+                                raise ValueError("initial cgroup counters are unavailable")
+                            record["status"] = "running"
+                            record["workload_started"] = utc()
+                            before = time.monotonic()
+                            save(combined(record, peak(parent_peak)), args.out, announce=False)
+                            connection.sendall(b"G")
+                        break
+                while process.poll() is None:
+                    sample(record, measured)
+                    record["workload_wall_seconds"] = time.monotonic() - before
+                    save(combined(record, peak(parent_peak)), args.out, announce=False)
+                    time.sleep(SAMPLE_SECONDS)
+                record["exit_code"] = process.wait()
+                if measured is None:
+                    raise ValueError("workload did not establish resource observation")
+                while True:
+                    workload_peak, result, state = unit_status(args, unit)
+                    if state not in ("active", "activating", "deactivating"):
+                        break
+                    sample(record, measured)
+                    save(combined(record, peak(parent_peak)), args.out, announce=False)
+                    time.sleep(SAMPLE_SECONDS)
+                record["memory_events_final"] = sample(record, measured)
+                record["workload_tree_peak_bytes"] = workload_peak
+                record["systemd_result"] = result
+                code = record["exit_code"]
+                record["termination_signal"] = -code if code < 0 else None
+                record["status"] = ("oom-kill" if record["systemd_result"] == "oom-kill" else
+                                    "signaled" if code < 0 else "success"
+                                    if code == 0 and record["systemd_result"] == "success" else "failed")
+                combined(record, peak(parent_peak))
+                record["measurement_complete"] = True
+    except ObserverInterrupted as error:
+        interrupted = error.number
+        record["measurement_complete"] = False
+        record["observer_signal"] = interrupted
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        record["measurement_error"] = type(error).__name__
+    finally:
+        if process is not None and not record["measurement_complete"]:
+            record["cleanup_complete"] = shutdown(args, unit, process)
+            record["exit_code"] = process.poll()
+            if process.returncode is not None:
+                record["termination_signal"] = -process.returncode if process.returncode < 0 else None
+            if measured is not None:
+                try:
+                    record["memory_events_final"] = sample(record, measured)
+                    workload_peak, result, _ = unit_status(args, unit)
+                    record["workload_tree_peak_bytes"] = workload_peak
+                    record["systemd_result"] = result
+                    combined(record, peak(parent_peak))
+                except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
+                    pass
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        if reference is not None:
+            reference.close()
+        record["finished"] = utc()
+        record["workload_wall_seconds"] = time.monotonic() - before
+        if not record["measurement_complete"]:
+            record["status"] = "incomplete"
+        accepted = save(record, args.out)
+    if interrupted is not None:
+        return 128 + interrupted
+    code = record["exit_code"]
+    if code:
+        return code if code > 0 else 128 - code
+    return 0 if accepted else 1
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--reference-unit")
     parser.add_argument("--system-scope", action="store_true")
     parser.add_argument("--inside", action="store_true")
+    parser.add_argument("--socket", type=Path)
     parser.add_argument("--finish", action="store_true")
-    parser.add_argument("--job-peak", type=Path)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.reference_unit:
+        reference = UnitReference(True)
+        try:
+            reference.retain(args.reference_unit)
+            print("retained", flush=True)
+            sys.stdin.buffer.read()
+        finally:
+            reference.close()
+        return 0
+    if args.out is None:
+        parser.error("--out is required")
     if args.finish:
         record = json.loads(args.out.read_text())
+        if not record.get("measurement_complete"):
+            record["status"] = "incomplete"
         try:
             setup_peak = peak(cgroup_peak())
-        except ValueError:
+        except (OSError, ValueError):
             setup_peak = None
         record["setup_finished"] = utc()
         return not save(combined(record, setup_peak), args.out)
@@ -105,29 +376,12 @@ def main():
         parser.error("a command is required")
     if args.inside:
         return inside(args)
-    args.out = args.out.resolve()
-    try:
-        parent_peak = cgroup_peak()
-    except ValueError:
-        parent_peak = None
-    child = [sys.executable, str(Path(__file__).resolve()), "--inside", "--out", str(args.out)]
-    if parent_peak:
-        child += ["--job-peak", str(parent_peak)]
-    child += ["--", *args.command]
-    scope = ["systemd-run", "--quiet", "--scope", "--expand-environment=no",
-             "--unit=axiom-ci-" + uuid.uuid4().hex, "--property=MemoryAccounting=yes"]
-    if args.system_scope:
-        preserved = ",".join(name for name in PRESERVE if name in os.environ)
-        scope = ["sudo", "-n", "--preserve-env=" + preserved, *scope,
-                 "--uid=" + str(os.getuid()), "--gid=" + str(os.getgid())]
-    else:
-        scope += ["--user"]
-    return subprocess.run([*scope, *child]).returncode
+    return observe(args)
 
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (OSError, ValueError) as error:
-        print(f"resource measurement: {error}", file=sys.stderr)
+    except (OSError, ValueError):
+        print("resource measurement is unavailable", file=sys.stderr)
         raise SystemExit(1)
