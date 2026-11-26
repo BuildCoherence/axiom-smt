@@ -322,14 +322,21 @@ class ReferenceDriverTests(unittest.TestCase):
 
     def test_preflight_rejects_allocation_failure(self):
         packet = locations.resolve_paths(json.loads(driver.PACKET.read_text()))
-        with (mock.patch.object(driver, "packet_and_selection", return_value=(packet, self.frozen)),
+        runner_env = {"PATH": "/fixture/bin", "LANG": "C",
+                      "XDG_RUNTIME_DIR": "/fixture/runtime",
+                      "DBUS_SESSION_BUS_ADDRESS": "unix:path=/fixture/runtime/bus"}
+        with (mock.patch.dict(os.environ, runner_env, clear=True),
+              mock.patch.object(driver, "packet_and_selection", return_value=(packet, self.frozen)),
               mock.patch.object(driver, "verify_pin"),
+              mock.patch.object(driver, "verify_runtime_pins", autospec=True) as runtime_pins,
               mock.patch.object(driver, "materialize_and_check", return_value=self.root),
-              mock.patch.object(driver.shutil, "which",
-                                side_effect=lambda name: packet["runtime_pins"][name]["path"]),
-              mock.patch.object(run, "cgroup_preflight", side_effect=RuntimeError("no delegated memory"))):
-            with self.assertRaisesRegex(RuntimeError, "delegated memory"):
+              mock.patch.object(driver.shutil, "which", return_value="/fixture/bin/runexec"),
+              mock.patch.object(run, "cgroup_preflight", autospec=True,
+                                side_effect=RuntimeError("no delegated memory")) as allocation):
+            with self.assertRaisesRegex(RuntimeError, "^no delegated memory$"):
                 driver.preflight()
+        runtime_pins.assert_called_once_with(packet)
+        allocation.assert_called_once_with(driver.CORES, runner_env)
 
     def test_full_preflight_real_host_without_solver_launch(self):
         missing = locations.missing_inputs('${AXIOM_SMT_STATE}/jobs/qf-uf-checkpoint-reference-v1')
