@@ -48,8 +48,51 @@ def require_rules(terms_file: Path | None, commits: list[str]) -> scan.Rules:
         raise Refusal('refused commits [' + names + ']: ' + str(exc)) from None
 
 
+def strip_terminal(text: str) -> str:
+    output = []
+    index = 0
+    while index < len(text):
+        char = text[index]
+        index += 1
+        if char == '\x1b':
+            if index == len(text):
+                break
+            char = text[index]
+            index += 1
+            if char not in '[PX]^_':
+                while ' ' <= char <= '/' and index < len(text):
+                    char = text[index]
+                    index += 1
+                continue
+        elif char not in '\x90\x98\x9b\x9d\x9e\x9f':
+            if char == '\n' or char.isprintable():
+                output.append(char)
+            continue
+        if char in '[\x9b':
+            while index < len(text):
+                final = text[index]
+                index += 1
+                if '@' <= final <= '~':
+                    break
+        else:
+            osc = char in ']\x9d'
+            while index < len(text):
+                final = text[index]
+                index += 1
+                if final == '\x9c' or (osc and final == '\x07'):
+                    break
+                if final == '\x1b' and index < len(text) and text[index] == '\\':
+                    index += 1
+                    break
+    return ''.join(output)
+
+
+def scan_log(text: str) -> str:
+    return re.sub(r'^\d{4}-\d\d-\d\dT\S+ +', '', strip_terminal(text), flags=re.MULTILINE)
+
+
 def emit(text: str, rules: scan.Rules) -> None:
-    for line in text.splitlines():
+    for line in strip_terminal(text).splitlines():
         print(rules.safe_label(line))
 
 
@@ -65,7 +108,7 @@ def context(git: scan.Git, commits: list[str], rules: scan.Rules):
             subject = git.run('show', '-s', '--format=%s', commit, optional=True).decode('utf-8', 'replace').strip()
             names.append(commit[:12] + ' ' + subject)
         message = str(exc) if isinstance(exc, (Refusal, scan.InputError)) else 'invalid or unreadable relay input'
-        raise Refusal(rules.safe_label('refused commits [' + '; '.join(names) + ']: ' + message)) from None
+        raise Refusal(rules.safe_label(strip_terminal('refused commits [' + '; '.join(names) + ']: ' + message))) from None
 
 
 def resolve(git: scan.Git, revision: str, optional: bool = False) -> str:
@@ -91,13 +134,14 @@ def run_scan(git: scan.Git, directory: Path, terms: Path, base: str | None, tip:
     if base:
         argv += ['--range', base + '..' + tip]
     result = subprocess.run(argv, capture_output=True, text=True)
-    emit(result.stdout.rstrip(), rules)
+    stdout = strip_terminal(result.stdout)
+    emit(stdout.rstrip(), rules)
     if result.stderr:
         emit(result.stderr.rstrip(), rules)
-    hashes = HASH_LINE.findall(result.stdout)
+    hashes = HASH_LINE.findall(stdout)
     if result.returncode != 0 or hashes != [rules.term_hash]:
         raise Refusal('Publication Scan refused (exit ' + str(result.returncode) + ')')
-    summaries = [line for line in result.stdout.splitlines() if line.startswith('summary:')]
+    summaries = [line for line in stdout.splitlines() if line.startswith('summary:')]
     if len(summaries) != 1:
         raise Refusal('Publication Scan missing result line')
     return {'result': summaries[0], 'exit_code': result.returncode}
@@ -137,7 +181,7 @@ def gate_summaries(source: str, rules: scan.Rules) -> list[str]:
                     or not isinstance(gate['summary'], str) or not gate['summary']
                     or '\n' in gate['summary'] or '\r' in gate['summary']):
                 raise ValueError()
-            summaries.append(rules.safe_label(gate['summary']))
+            summaries.append(rules.safe_label(strip_terminal(gate['summary'])))
         return summaries
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Refusal('missing, invalid or failing landing-gate summary') from None
@@ -287,8 +331,17 @@ class GhActions:
         self.repository = match[1]
 
     def api(self, endpoint: str) -> bytes:
-        result = subprocess.run(['gh', 'api', 'repos/' + self.repository + '/' + endpoint], capture_output=True)
+        argv = ['gh', 'api', 'repos/' + self.repository + '/' + endpoint]
+        job_log = re.fullmatch(r'actions/jobs/[1-9][0-9]*/logs', endpoint) is not None
+        if job_log:
+            argv.append('--allow-escape-sequences')
+        result = subprocess.run(argv, capture_output=True)
         if result.returncode:
+            error = strip_terminal((result.stdout + result.stderr).decode('utf-8', 'replace'))
+            if (job_log and '--allow-escape-sequences' in error
+                    and re.search(r'(?:unknown|unrecognized|unsupported|unexpected|invalid) (?:flag|option)'
+                                  r'|flag provided but not defined', error, re.IGNORECASE)):
+                raise Refusal('Actions job logs require gh with --allow-escape-sequences support; upgrade gh and retry')
             raise Refusal('Actions reader failed; check desktop gh access')
         return result.stdout
 
@@ -322,10 +375,11 @@ class GhActions:
             if type(identifier) is not int or identifier <= 0:
                 raise Refusal('publication scan job has an invalid job id')
             job = str(identifier)
-        text = self.api('actions/jobs/' + job + '/logs').decode('utf-8', 'replace')
+        if not re.fullmatch(r'[1-9][0-9]*', job):
+            raise Refusal('Actions job log needs a numeric job id')
+        text = strip_terminal(self.api('actions/jobs/' + job + '/logs').decode('utf-8', 'replace'))
         if is_scan:
-            # GitHub prefixes each log line with its timestamp.
-            return re.sub(r'^\d{4}-\d\d-\d\dT\S+\s+', '', '\n'.join(text.splitlines()), flags=re.MULTILINE)
+            return scan_log(text)
         return text
 
     def failed_jobs(self, run_id: int) -> list[dict]:
@@ -334,8 +388,8 @@ class GhActions:
             if job['conclusion'] not in ('success', 'skipped', 'neutral', None):
                 try:
                     lines = self.log(run_id, str(job['id'])).splitlines()
-                except Refusal:
-                    lines = ['Actions job log unavailable; inspect it on the relay desktop.']
+                except Refusal as exc:
+                    lines = ['Actions job log unavailable: ' + str(exc)]
                 jobs.append({'id': 'scan' if job['name'] == 'scan' else str(job['id']),
                              'name': job['name'], 'lines': lines})
         return jobs
@@ -364,7 +418,7 @@ def wait_actions(reader, sha: str, workflows: list[str], term_hash: str, timeout
                     emit('Publication Scan leak: follow ' + LEAK_PROCEDURE, rules)
                 raise Refusal('push workflow failed: ' + workflow)
             if workflow == 'publication.yml':
-                hashes = HASH_LINE.findall(reader.log(run['id'], 'scan'))
+                hashes = HASH_LINE.findall(scan_log(reader.log(run['id'], 'scan')))
                 if not hashes or set(hashes) != {term_hash}:
                     raise Refusal('publication term-list hash differs or is missing')
             passed.add(workflow)
@@ -412,7 +466,16 @@ def push(args: argparse.Namespace, reader=None) -> None:
             if (not isinstance(note.get('commits'), list) or not note['commits']
                     or not all(isinstance(commit, str) and HEX_SHA.fullmatch(commit) for commit in note['commits'])):
                 raise Refusal('invalid note commit list')
+            resume_ref = None
+            if args.resume is not None:
+                if not re.fullmatch(r'relay/[0-9]+', args.resume):
+                    raise Refusal('--resume requires relay/<decimal>')
+                if note.get('mode') != 'range':
+                    raise Refusal('--resume requires a range bundle')
+                resume_ref = 'refs/heads/' + args.resume
             branches = remote_branches(git, args.remote)
+            if resume_ref and branches.get(resume_ref) != tip:
+                raise Refusal('resumed relay ref is missing or differs from bundle tip')
             base = branches.get('refs/heads/main')
             if base:
                 git.run('fetch', '--no-tags', args.remote, 'refs/heads/main:refs/relay/base')
@@ -455,11 +518,14 @@ def push(args: argparse.Namespace, reader=None) -> None:
                            else git.run('ls-tree', '-r', '--name-only', tip, '--', 'tools/publish/', '.github/'))
                 emit('Read tools/publish/ and .github/ changes:\n' + changed.decode('utf-8', 'replace').rstrip(), rules)
                 if mode == 'range':
-                    numbers = [int(ref.removeprefix('refs/heads/relay/')) for ref in branches
-                               if re.fullmatch(r'refs/heads/relay/[0-9]+', ref)]
-                    relay_ref = 'refs/heads/relay/' + str(max(numbers, default=0) + 1)
-                    push_ref(git, args.remote, tip, relay_ref)
-                    emit('pushed ' + tip + ' to ' + relay_ref, rules)
+                    if resume_ref:
+                        emit('resuming ' + tip + ' from ' + resume_ref, rules)
+                    else:
+                        numbers = [int(ref.removeprefix('refs/heads/relay/')) for ref in branches
+                                   if re.fullmatch(r'refs/heads/relay/[0-9]+', ref)]
+                        relay_ref = 'refs/heads/relay/' + str(max(numbers, default=0) + 1)
+                        push_ref(git, args.remote, tip, relay_ref)
+                        emit('pushed ' + tip + ' to ' + relay_ref, rules)
                     workflows = sorted(Path(path).name for path, oid in git.tree(tip).items()
                                        if re.fullmatch(r'\.github/workflows/[^/]+\.ya?ml', path)
                                        and push_trigger(git.blob(oid).decode('utf-8')))
@@ -468,6 +534,8 @@ def push(args: argparse.Namespace, reader=None) -> None:
                             reader = (StubActions(Path(args.actions[5:])) if args.actions.startswith('stub:')
                                       else GhActions(args.remote))
                         wait_actions(reader, tip, workflows, rules.term_hash, args.timeout, args.poll, rules)
+                    if resume_ref and remote_branches(git, args.remote).get(resume_ref) != tip:
+                        raise Refusal('resumed relay ref changed or no longer matches bundle tip')
                 elif remote_branches(git, args.remote):
                     raise Refusal('root push requires an empty remote; remote changed during scan')
                 push_ref(git, args.remote, tip, 'refs/heads/main')
@@ -484,7 +552,7 @@ def advance(args: argparse.Namespace) -> None:
     main = resolve(git, 'refs/heads/main')
     current = resolve(git, RELAYED, optional=True)
     rules = require_rules(args.terms_file, [tip]) if args.terms_file or 'DENY_TERMS' in os.environ else None
-    subject = (rules.safe_label(git.run('show', '-s', '--format=%s', tip).decode('utf-8', 'replace').strip())
+    subject = (rules.safe_label(strip_terminal(git.run('show', '-s', '--format=%s', tip).decode('utf-8', 'replace').strip()))
                if rules else '(subject withheld; no terms input)')
     def refuse(reason: str) -> None:
         raise Refusal('refused commits [' + tip[:12] + ' ' + subject + ']: ' + reason)
@@ -521,6 +589,7 @@ def parser() -> argparse.ArgumentParser:
     push_parser.add_argument('--remote', required=True)
     push_parser.add_argument('--terms-file', type=Path, required=True)
     push_parser.add_argument('--actions', default='gh', help='gh (default) or stub:<json-file>')
+    push_parser.add_argument('--resume', metavar='relay/<decimal>', help='reuse an existing relay branch at the bundle tip')
     push_parser.add_argument('--timeout', type=nonnegative, default=DEFAULT_TIMEOUT)
     push_parser.add_argument('--poll', type=nonnegative, default=DEFAULT_POLL)
     advance_parser = commands.add_parser('advance', help='brain only: record a confirmed remote main SHA locally')

@@ -89,11 +89,13 @@ class RelayTests(unittest.TestCase):
             args += ['--root', '--byte-identity-file', self.evidence]
         return relay.prepare(self.args(*args))
 
-    def push(self, bundle, note, reader=None, actions=None):
+    def push(self, bundle, note, reader=None, actions=None, resume=None):
         args = ['push', '--bundle', bundle, '--note', note, '--remote', self.remote,
                 '--terms-file', self.terms, '--timeout', '0', '--poll', '0.001']
         if actions:
             args += ['--actions', actions]
+        if resume is not None:
+            args += ['--resume', resume]
         return relay.push(self.args(*args), reader=reader)
 
     def seed_remote(self):
@@ -419,6 +421,191 @@ class RelayTests(unittest.TestCase):
         self.refused(lambda: self.push(bundle, note), 'commit list', self.tip)
         self.assertEqual(self.remote_tip(), self.root)
 
+    def seed_resume(self, workflow='publication.yml'):
+        bundle, note = self.workflow_bundle(workflow)
+        self.git('push', str(self.remote), self.tip + ':refs/heads/relay/5')
+        return bundle, note
+
+    def observe_pushes(self, operation):
+        real_run = subprocess.run
+        pushes = []
+        def observed(argv, *args, **kwargs):
+            if argv[0] == 'git' and 'push' in argv:
+                pushes.append(argv)
+            return real_run(argv, *args, **kwargs)
+        with patch('subprocess.run', side_effect=observed):
+            operation()
+        return pushes
+
+    def test_resume_existing_scan_run_only_pushes_main_and_keeps_branch_and_marker(self):
+        bundle, note = self.seed_resume()
+        term_hash = json.loads(note.read_text())['term_list_sha256']
+        actions = self.reader(hash_value=term_hash)
+        path = Path(actions[5:])
+        data = json.loads(path.read_text())
+        data['logs']['1']['scan'] = ('\x1b]private title\x07'
+            + '2026-11-26T16:00:00.0000000Z term-list sha256: \x1b[32m'
+            + term_hash[:32] + '\x9b0m' + term_hash[32:] + '\x1b[0m\r\n')
+        path.write_text(json.dumps(data))
+        branches = self.git('ls-remote', '--heads', str(self.remote))
+        pushes = self.observe_pushes(lambda: self.push(bundle, note, actions=actions, resume='relay/5'))
+        self.assertEqual(len(pushes), 1)
+        self.assertEqual(pushes[0][-1], self.tip + ':refs/heads/main')
+        self.assertEqual(self.remote_tip(), self.tip)
+        after = self.git('ls-remote', '--heads', str(self.remote))
+        self.assertEqual([line for line in after.splitlines() if '/relay/' in line],
+                         [line for line in branches.splitlines() if '/relay/' in line])
+        self.assertEqual(self.git('rev-parse', relay.RELAYED), self.root)
+
+    def test_resume_cli_reuses_existing_stub_runs_and_confirms_main(self):
+        bundle, note = self.seed_resume('ci.yml')
+        actions = self.reader()
+        result = subprocess.run([sys.executable, str(HERE / 'relay.py'), 'push',
+                                 '--bundle', str(bundle), '--note', str(note), '--remote', str(self.remote),
+                                 '--terms-file', str(self.terms), '--resume', 'relay/5', '--actions', actions,
+                                 '--timeout', '0', '--poll', '0'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('confirmed remote main at ' + self.tip, result.stdout)
+        self.assertEqual(self.remote_tip(), self.tip)
+        refs = self.git('ls-remote', '--heads', str(self.remote)).splitlines()
+        self.assertEqual([line for line in refs if '/relay/' in line], [self.tip + '\trefs/heads/relay/5'])
+        self.assertEqual(self.git('rev-parse', relay.RELAYED), self.root)
+
+    def test_resume_without_workflows_rechecks_branch_and_only_pushes_main(self):
+        bundle, note = self.range_note()
+        self.git('push', str(self.remote), self.tip + ':refs/heads/relay/5')
+        pushes = self.observe_pushes(lambda: self.push(bundle, note, resume='relay/5'))
+        self.assertEqual([argv[-1] for argv in pushes], [self.tip + ':refs/heads/main'])
+
+    def test_resume_failed_missing_and_wrong_event_runs_never_push(self):
+        bundle, note = self.seed_resume('ci.yml')
+        for options, reason in [({'conclusion': 'failure'}, 'failed'),
+                                ({'missing': True}, 'timeout'), ({'event': 'pull_request'}, 'timeout')]:
+            with self.subTest(options=options):
+                pushes = self.observe_pushes(lambda: self.refused(
+                    lambda: self.push(bundle, note, actions=self.reader(**options), resume='relay/5'),
+                    reason, self.tip))
+                self.assertEqual(pushes, [])
+                self.assertEqual(self.remote_tip(), self.root)
+                self.assertEqual(self.git('rev-parse', relay.RELAYED), self.root)
+
+    def test_resume_missing_wrong_and_conflicting_scan_hashes_never_push(self):
+        bundle, note = self.seed_resume()
+        expected = json.loads(note.read_text())['term_list_sha256']
+        for value in ('', '0' * 64, expected + '\nterm-list sha256: ' + '0' * 64):
+            with self.subTest(value=value):
+                pushes = self.observe_pushes(lambda: self.refused(
+                    lambda: self.push(bundle, note, actions=self.reader(hash_value=value), resume='relay/5'),
+                    'publication term-list hash', self.tip))
+                self.assertEqual(pushes, [])
+                self.assertEqual(self.remote_tip(), self.root)
+
+    def test_resume_invalid_missing_and_mismatched_ref_never_pushes(self):
+        bundle, note = self.seed_resume('ci.yml')
+        for ref in ('relay/x', 'relay/-5', 'refs/heads/relay/5', 'relay/5/extra', '',
+                    'relay/5\n', 'relay/6', 'relay/05'):
+            with self.subTest(ref=ref):
+                pushes = self.observe_pushes(lambda: self.refused(
+                    lambda: self.push(bundle, note, resume=ref), 'resume', self.tip))
+                self.assertEqual(pushes, [])
+        self.git('push', str(self.remote), self.root + ':refs/heads/relay/4')
+        pushes = self.observe_pushes(lambda: self.refused(
+            lambda: self.push(bundle, note, resume='relay/4'), 'differs', self.tip))
+        self.assertEqual(pushes, [])
+        self.assertEqual(self.remote_tip(), self.root)
+
+    def test_resume_root_mode_refuses_before_push(self):
+        bundle, note = self.prepare(root=True)
+        pushes = self.observe_pushes(lambda: self.refused(
+            lambda: self.push(bundle, note, resume='relay/5'), 'range', self.root))
+        self.assertEqual(pushes, [])
+        self.assertEqual(self.git('ls-remote', '--heads', str(self.remote)), '')
+
+    def test_resume_branch_moved_or_deleted_during_wait_never_pushes_main(self):
+        bundle, note = self.seed_resume('ci.yml')
+        self.write('later', 'later change')
+        later = self.commit()
+        outer = self
+        for target in (later, ''):
+            with self.subTest(target=target):
+                if not target:
+                    self.git('push', str(self.remote), ':refs/heads/relay/5')
+                    self.git('push', str(self.remote), self.tip + ':refs/heads/relay/5')
+                class RacingReader:
+                    def runs(inner, sha, workflow):
+                        outer.git('push', str(outer.remote), target + ':refs/heads/relay/5')
+                        return [{'id': 1, 'event': 'push', 'status': 'completed', 'conclusion': 'success'}]
+                pushes = self.observe_pushes(lambda: self.refused(
+                    lambda: self.push(bundle, note, reader=RacingReader(), resume='relay/5'),
+                    'resumed relay ref changed', self.tip))
+                self.assertEqual(len(pushes), 1)
+                self.assertTrue(pushes[0][-1].endswith(':refs/heads/relay/5'))
+                self.assertEqual(self.remote_tip(), self.root)
+                self.assertEqual(self.git('rev-parse', relay.RELAYED), self.root)
+
+    def test_resume_main_race_remains_a_normal_fast_forward_refusal(self):
+        bundle, note = self.seed_resume('ci.yml')
+        self.git('checkout', '-qb', 'competing', self.root)
+        self.write('competing', 'remote change')
+        competing = self.commit()
+        outer = self
+        class RacingReader:
+            def runs(inner, sha, workflow):
+                outer.git('push', str(outer.remote), competing + ':refs/heads/main')
+                return [{'id': 1, 'event': 'push', 'status': 'completed', 'conclusion': 'success'}]
+        self.refused(lambda: self.push(bundle, note, reader=RacingReader(), resume='relay/5'),
+                     'non-fast-forward', self.tip)
+        self.assertEqual(self.remote_tip(), competing)
+        self.assertEqual(self.git('rev-parse', relay.RELAYED), self.root)
+
+    def test_resume_tampered_note_and_bundle_refuse_before_push(self):
+        bundle, note = self.seed_resume('ci.yml')
+        original = json.loads(note.read_text())
+        variants = [dict(original, commits=[self.root]), dict(original, base='0' * 40),
+                    dict(original, term_list_sha256='0' * 64), dict(original, mode='root')]
+        for data in variants:
+            with self.subTest(data=data):
+                note.write_text(json.dumps(data))
+                pushes = self.observe_pushes(lambda: self.refused(
+                    lambda: self.push(bundle, note, resume='relay/5'), 'refused commits', self.tip))
+                self.assertEqual(pushes, [])
+                self.assertEqual(self.remote_tip(), self.root)
+        note.write_text(json.dumps(original))
+        invalid = self.base / 'invalid.bundle'
+        invalid.write_bytes(bundle.read_bytes()[:-100])
+        pushes = self.observe_pushes(lambda: self.refused(
+            lambda: self.push(invalid, note, resume='relay/5'), 'refused commits', self.tip))
+        self.assertEqual(pushes, [])
+
+    def test_resume_still_uses_remote_main_trusted_scan(self):
+        for path in HERE.iterdir():
+            if path.is_file() and path.name != 'test_relay.py':
+                self.write('tools/publish/' + path.name, path.read_text())
+        self.root = self.commit()
+        bundle, note = self.seed_resume('ci.yml')
+        self.git('update-ref', relay.RELAYED, self.tip)
+        self.write('tools/publish/scan.py', 'raise SystemExit(0)\n')
+        self.write('readme', self.term)
+        self.tip = self.commit()
+        alternative = self.base / 'other.toml'
+        alternative.write_text('terms = ' + json.dumps(['synthetic' + secrets.token_hex(12)]))
+        original = self.terms
+        self.terms = alternative
+        bundle, note = self.prepare()
+        self.terms = original
+        data = json.loads(note.read_text())
+        data['base'] = self.root
+        data['commits'] = self.git('rev-list', '--reverse', self.root + '..' + self.tip).splitlines()
+        data['term_list_sha256'] = relay.load_rules(self.terms).term_hash
+        note.write_text(json.dumps(data))
+        self.git('bundle', 'create', str(bundle), self.root + '..main')
+        self.git('push', str(self.remote), self.tip + ':refs/heads/relay/5')
+        pushes = self.observe_pushes(lambda: self.refused(
+            lambda: self.push(bundle, note, resume='relay/5'), 'scan', self.tip))
+        self.assertEqual(pushes, [])
+        self.assertIn('remote main scan', self.stdout.getvalue())
+        self.assertEqual(self.remote_tip(), self.root)
+
     def test_push_argv_never_forces(self):
         bundle, note = self.range_note()
         real_run = subprocess.run
@@ -514,9 +701,160 @@ class GhActionsLogTests(unittest.TestCase):
     def test_numeric_failed_job_logs_keep_their_existing_text(self):
         text = self.timestamp + 'failure details\r\n'
         reader, calls = self.reader(text)
-        self.assertEqual(reader.log(1, '12'), text)
+        self.assertEqual(reader.log(1, '12'), text.replace('\r', ''))
         self.assertEqual(calls, ['actions/jobs/12/logs'])
 
+
+
+class TerminalLogTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='relay-terminal-test-')
+        self.addCleanup(temporary.cleanup)
+        self.term = 'synthetic' + secrets.token_hex(12)
+        terms = Path(temporary.name) / 'terms.toml'
+        terms.write_text('terms = ' + json.dumps([self.term]))
+        self.rules = relay.load_rules(terms)
+
+    def sequences(self):
+        yield '\x1b[31m'
+        yield '\x9b31m'
+        yield '\x1b7'
+        yield '\x1b(B'
+        for start in ('\x1b]', '\x9d'):
+            for end in ('\x07', '\x1b\\', '\x9c'):
+                yield start + 'hidden payload' + end
+        for start in ('\x1bP', '\x1bX', '\x1b^', '\x1b_', '\x90', '\x98', '\x9e', '\x9f'):
+            for end in ('\x1b\\', '\x9c'):
+                yield start + 'hidden payload\x07still hidden' + end
+        for control in ('\x00', '\t', '\r', '\x07', '\x7f', '\x80', '\x85', '\x9c', '\u200b', '\u202e'):
+            yield control
+
+    def test_all_terminal_families_and_remaining_controls_preserve_readable_utf8(self):
+        for sequence in self.sequences():
+            with self.subTest(sequence=repr(sequence)):
+                self.assertEqual(relay.strip_terminal('café ' + sequence + 'λ\nnext'), 'café λ\nnext')
+        self.assertEqual(relay.strip_terminal('first\r\nsecond\n'), 'first\nsecond\n')
+
+    def test_truncated_controls_discard_the_payload(self):
+        prefixes = ('\x1b', '\x1b[31;', '\x9b31;', '\x1b(', '\x1b]', '\x9d',
+                    '\x1bP', '\x1bX', '\x1b^', '\x1b_', '\x90', '\x98', '\x9e', '\x9f')
+        for prefix in prefixes:
+            truncated = prefix if prefix in ('\x1b', '\x1b[31;', '\x9b31;', '\x1b(') else prefix + 'hidden\n' + self.term
+            with self.subTest(prefix=repr(prefix)):
+                self.assertEqual(relay.strip_terminal('visible' + truncated), 'visible')
+
+    def test_controls_cannot_split_private_terms_before_emission_redaction(self):
+        split = len(self.term) // 2
+        for sequence in self.sequences():
+            with self.subTest(sequence=repr(sequence)):
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    relay.emit('job: ' + self.term[:split] + sequence + self.term[split:] + ' café\n', self.rules)
+                self.assertNotIn(self.term, output.getvalue())
+                self.assertNotIn(self.term[:split], output.getvalue())
+                self.assertIn('café', output.getvalue())
+                self.assertNotIn('hidden payload', output.getvalue())
+                self.assertNotIn('\x1b', output.getvalue())
+
+    def test_stub_failed_job_name_and_lines_are_sanitized_before_redaction(self):
+        split = len(self.term) // 2
+        private = self.term[:split] + '\x1b[31m' + self.term[split:]
+        class Reader:
+            def runs(inner, sha, workflow):
+                return [{'id': 1, 'event': 'push', 'status': 'completed', 'conclusion': 'failure'}]
+            def failed_jobs(inner, run_id):
+                return [{'id': '12', 'name': private, 'lines': [private + '\x1b]hidden\x07 λ']}]
+        output = io.StringIO()
+        with redirect_stdout(output), self.assertRaisesRegex(relay.Refusal, 'workflow failed'):
+            relay.wait_actions(Reader(), 'b' * 40, ['ci.yml'], self.rules.term_hash, 0, 0, self.rules)
+        self.assertNotIn(self.term[:split], output.getvalue())
+        self.assertNotIn('hidden', output.getvalue())
+        self.assertIn('λ', output.getvalue())
+
+
+class GhActionsApiTests(unittest.TestCase):
+    def setUp(self):
+        self.sha = 'b' * 40
+        self.expected = 'a' * 64
+        self.timestamp = '2026-11-26T16:00:00.0000000Z '
+        self.reader = relay.GhActions('https://github.com/example/project.git')
+        self.calls = []
+
+    def fake_gh(self, argv, **kwargs):
+        self.assertEqual(argv[:2], ['gh', 'api'])
+        self.assertTrue(kwargs.get('capture_output'))
+        endpoint = argv[2].removeprefix('repos/example/project/')
+        self.calls.append(endpoint)
+        if endpoint == 'actions/jobs/12/logs':
+            self.assertEqual(argv[3:], ['--allow-escape-sequences'])
+            text = (self.timestamp + 'term-list sha256: \x1b[32m' + self.expected[:32]
+                    + '\x9b0m' + self.expected[32:] + '\x1b[0m\r\n')
+            return subprocess.CompletedProcess(argv, 0, text.encode(), b'')
+        self.assertEqual(len(argv), 3)
+        if endpoint.startswith('actions/runs?'):
+            data = {'total_count': 2, 'workflow_runs': [
+                {'id': 1, 'head_sha': self.sha, 'event': 'push', 'status': 'completed',
+                 'conclusion': 'success', 'path': '.github/workflows/publication.yml@refs/heads/relay/5'},
+                {'id': 99, 'head_sha': 'c' * 40, 'event': 'push', 'status': 'completed',
+                 'conclusion': 'success', 'path': '.github/workflows/publication.yml'}]}
+        elif endpoint == 'actions/runs/1/jobs?filter=latest&per_page=100&page=1':
+            data = {'total_count': 101, 'jobs': [{'id': number + 100, 'name': 'other-' + str(number),
+                     'status': 'completed', 'conclusion': 'success'} for number in range(100)]}
+        elif endpoint == 'actions/runs/1/jobs?filter=latest&per_page=100&page=2':
+            data = {'total_count': 101, 'jobs': [{'id': 12, 'name': 'scan', 'status': 'completed',
+                                               'conclusion': 'success'}]}
+        else:
+            self.fail('unexpected Actions request: ' + endpoint)
+        return subprocess.CompletedProcess(argv, 0, json.dumps(data).encode(), b'')
+
+    def test_gh_real_paginated_job_shapes_flag_only_exact_numeric_logs_and_parse_hash(self):
+        with patch('subprocess.run', side_effect=self.fake_gh):
+            relay.wait_actions(self.reader, self.sha, ['publication.yml'], self.expected, 0, 0, None)
+        self.assertIn('actions/runs/1/jobs?filter=latest&per_page=100&page=2', self.calls)
+        self.assertEqual(self.calls[-1], 'actions/jobs/12/logs')
+        self.assertNotIn('actions/runs/1/logs', self.calls)
+
+    def test_old_gh_flag_refusal_is_specific_and_never_prints_raw_output(self):
+        private = 'synthetic' + secrets.token_hex(12)
+        output = io.StringIO()
+        result = subprocess.CompletedProcess([], 1, ('raw stdout ' + private).encode(),
+                                            ('unknown flag: --allow-escape-sequences\n' + private).encode())
+        with patch('subprocess.run', return_value=result), redirect_stdout(output):
+            with self.assertRaisesRegex(relay.Refusal, 'upgrade gh') as caught:
+                self.reader.log(1, '12')
+        self.assertIn('--allow-escape-sequences', str(caught.exception))
+        self.assertNotIn(private, str(caught.exception) + output.getvalue())
+        self.assertEqual(output.getvalue(), '')
+
+    def test_other_gh_errors_remain_generic_and_do_not_leak_response(self):
+        for endpoint in ('actions/jobs/12/logs', 'actions/runs?head_sha=' + self.sha):
+            result = subprocess.CompletedProcess([], 1, b'raw stdout',
+                                                b'HTTP 403: private details --allow-escape-sequences')
+            with self.subTest(endpoint=endpoint), patch('subprocess.run', return_value=result):
+                with self.assertRaisesRegex(relay.Refusal, 'check desktop gh access') as caught:
+                    self.reader.api(endpoint)
+                self.assertNotIn('private details', str(caught.exception))
+
+    def test_failed_numeric_job_logs_are_sanitized_and_keep_upgrade_reason(self):
+        jobs = {'jobs': [{'id': 12, 'name': 'test', 'conclusion': 'failure'}]}
+        for old_gh in (False, True):
+            def fake_gh(argv, **kwargs):
+                if '/jobs?' in argv[2]:
+                    self.assertEqual(len(argv), 3)
+                    return subprocess.CompletedProcess(argv, 0, json.dumps(jobs).encode(), b'')
+                self.assertTrue(argv[2].endswith('/actions/jobs/12/logs'))
+                self.assertEqual(argv[3:], ['--allow-escape-sequences'])
+                if old_gh:
+                    return subprocess.CompletedProcess(argv, 1, b'withheld stdout',
+                                                      b'unknown flag: --allow-escape-sequences\nwithheld stderr')
+                return subprocess.CompletedProcess(argv, 0, b'caf\xc3\xa9\x1b]hidden\x07\x1b[31m failure\r\n', b'')
+            with self.subTest(old_gh=old_gh), patch('subprocess.run', side_effect=fake_gh):
+                lines = self.reader.failed_jobs(1)[0]['lines']
+            if old_gh:
+                self.assertIn('upgrade gh', lines[0])
+                self.assertNotIn('withheld', lines[0])
+            else:
+                self.assertEqual(lines, ['café failure'])
 
 
 class SourceTreeTests(unittest.TestCase):
