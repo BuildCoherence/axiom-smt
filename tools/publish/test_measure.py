@@ -107,7 +107,7 @@ class ResourceMeasurementTests(unittest.TestCase):
             self.assertFalse(measure.sample(record, peak))
             self.assertEqual(record["memory_events"]["oom_kill"], 1)
 
-    def test_privileged_reference_rejection_fails_closed_without_forwarded_environment(self):
+    def test_privileged_scope_preserves_build_environment_and_reference_rejection_hides_secrets(self):
         child = SimpleNamespace(stdin=io.StringIO(), stdout=io.StringIO(""), wait=lambda **kwargs: 1)
         reference = measure.SystemUnitReference()
         with patch.object(subprocess, "Popen", return_value=child) as launch, \
@@ -119,6 +119,40 @@ class ResourceMeasurementTests(unittest.TestCase):
             self.assertEqual(set(arguments.kwargs["env"]), {"PATH"})
             self.assertNotIn("sensitive-environment-value", str(arguments))
         reference.close()
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            group = root / "cgroup"
+            group.mkdir()
+            peak = group / "memory.peak"
+            peak.write_text("5\n")
+            peak.with_name("memory.events").write_text("oom 0\noom_kill 0\n")
+            received = root / "received"
+            expected = {"CARGO_BUILD_JOBS": "1", "CARGO_PROFILE_TEST_DEBUG": "0",
+                        "CARGO_PROFILE_TEST_LTO": "off", "CARGO_PROFILE_TEST_OPT_LEVEL": "1"}
+            payload = ("import json,os,sys; from pathlib import Path; "
+                       "Path(sys.argv[1]).write_text(json.dumps({name:os.environ.get(name) for name in sys.argv[2:]}))")
+            args = SimpleNamespace(out=root / "resources.json", system_scope=True,
+                                   command=[sys.executable, "-c", payload, str(received), *expected])
+            real_popen = subprocess.Popen
+
+            def sudo_scope(command):
+                names = next(item.split("=", 1)[1] for item in command if item.startswith("--preserve-env="))
+                scrubbed = {name: os.environ[name] for name in names.split(",") if name in os.environ}
+                address = command[command.index("--socket") + 1]
+                payload = command[command.index("--") + 1:]
+                bridge = ("import os,socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); "
+                          "s.sendall(os.fsencode(sys.argv[2])+b'\\n'); assert s.recv(1)==b'G'; s.close(); "
+                          "os.execvpe(sys.argv[3],sys.argv[3:],os.environ)")
+                return real_popen([sys.executable, "-c", bridge, address, str(peak), *payload], env=scrubbed)
+
+            with patch.dict(os.environ, {"PATH": os.environ["PATH"], **expected}, clear=True), \
+                    patch.object(measure, "CGROUP", group), \
+                    patch.object(measure, "cgroup_peak", return_value=peak), \
+                    patch.object(measure, "SystemUnitReference"), \
+                    patch.object(measure, "unit_status", return_value=(7, "success", "inactive")), \
+                    patch.object(subprocess, "Popen", side_effect=sudo_scope):
+                self.assertEqual(measure.observe(args), 0)
+            self.assertEqual(json.loads(received.read_text()), expected)
 
     def test_shutdown_kills_an_owned_tree_even_when_term_is_ignored_or_launcher_exited(self):
         def alive(pid):

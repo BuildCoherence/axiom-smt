@@ -2,6 +2,8 @@
 """Run shared hosted CI commands with complete test accounting."""
 
 import argparse
+from contextlib import contextmanager, nullcontext
+import hashlib
 import importlib.util
 import json
 import os
@@ -9,17 +11,292 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
+import xml.etree.ElementTree as ET
+
+import ci_test_source
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FEATURES = {"plain": ["--no-default-features"], "proofs": ["--features", "proofs"],
             "certify": ["--no-default-features", "--features", "certify"],
             "proofs-certify": ["--features", "proofs,certify"], "all": ["--all-features"]}
+MATRIX_FEATURES = tuple(feature for feature in FEATURES if feature != "all")
+PARTS = (*ci_test_source.ROLES, "other")
+SHARDS = range(1, 5)
+SHARD_SECONDS = 1800
+ARCHIVE_CARGO_OPTIONS = ("--config", "profile.test.package.axiom-smt.codegen-units=16")
 
 
-def run(command, **kwargs):
-    subprocess.run(command, cwd=ROOT / "axiom-smt", check=True, **kwargs)
+def run(command, cwd=None, **kwargs):
+    subprocess.run(command, cwd=ROOT / "axiom-smt" if cwd is None else cwd, check=True, **kwargs)
+
+
+def nextest_gate():
+    path = ROOT / "axiom-smt/tools/bench/nextest_gate.py"
+    spec = importlib.util.spec_from_file_location("axiom_nextest_gate", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key: {key}")
+        result[key] = value
+    return result
+
+
+def read_json(path):
+    return json.loads(path.read_text(), object_pairs_hook=unique_object)
+
+
+def digest(path):
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest()
+
+
+def atomic_json(path, value):
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+    temporary.replace(path)
+
+
+def exact_fields(value, fields):
+    if not isinstance(value, dict) or set(value) != set(fields):
+        raise ValueError(f"expected fields: {', '.join(fields)}")
+
+
+def exact_children(path, names):
+    if path.is_symlink() or not path.is_dir() or {child.name for child in path.iterdir()} != set(names):
+        raise ValueError(f"missing or unexpected contents: {path}")
+
+
+def checked_file(root, relative, expected):
+    if relative != expected:
+        raise ValueError(f"unexpected artifact path: {relative}")
+    path = root
+    for component in Path(expected).parts:
+        path = path / component
+        if path.is_symlink():
+            raise ValueError(f"symlink artifact path: {path}")
+    if not path.is_file():
+        raise ValueError(f"missing artifact file: {path}")
+    return path
+
+
+def verify_file(root, record, name, expected):
+    path = checked_file(root, record[name], expected)
+    if digest(path) != record[name + "_sha256"]:
+        raise ValueError(f"artifact digest mismatch: {path}")
+    return path
+
+
+def feature_inventory(directory, feature, archives=False, manifest=None):
+    names = {"listings"}
+    if manifest is None:
+        names.add("manifest.json")
+    if archives:
+        names.add("archives")
+    exact_children(directory, names)
+    exact_children(directory / "listings", [part + ".json" for part in PARTS])
+    if archives:
+        exact_children(directory / "archives", [part + ".tar.zst" for part in PARTS])
+    if manifest is None:
+        manifest = read_json(checked_file(directory, "manifest.json", "manifest.json"))
+    exact_fields(manifest, ("version", "feature", "parts"))
+    if type(manifest["version"]) is not int or manifest["version"] != 1 or manifest["feature"] != feature:
+        raise ValueError("wrong manifest version or feature")
+    if not isinstance(manifest["parts"], list) or len(manifest["parts"]) != len(PARTS):
+        raise ValueError("all fixed archive parts are required")
+    gate = nextest_gate()
+    combined = {}
+    listings = {}
+    seen_cases = set()
+    for role, record in zip(PARTS, manifest["parts"]):
+        exact_fields(record, ("role", "archive", "archive_sha256", "listing", "listing_sha256"))
+        if record["role"] != role or record["archive"] != f"archives/{role}.tar.zst":
+            raise ValueError("wrong archive role or path")
+        for name in ("archive_sha256", "listing_sha256"):
+            value = record[name]
+            if not isinstance(value, str) or len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+                raise ValueError("invalid artifact digest")
+        if archives:
+            verify_file(directory, record, "archive", f"archives/{role}.tar.zst")
+        listing_path = verify_file(directory, record, "listing", f"listings/{role}.json")
+        listing = read_json(listing_path)
+        cases = gate.listed_cases(listing)
+        if seen_cases & set(cases):
+            raise ValueError("duplicate test across archive parts")
+        seen_cases.update(cases)
+        suites = listing["rust-suites"]
+        if not isinstance(suites, dict) or not suites:
+            raise ValueError("archive part has no suites")
+        if role != "other" and set(suites) != {"axiom-smt"}:
+            raise ValueError("library part must contain only the original library suite")
+        for binary, suite in suites.items():
+            if binary != suite["binary-id"]:
+                raise ValueError("suite key differs from binary identity")
+            if any(type(case["ignored"]) is not bool for case in suite["testcases"].values()):
+                raise ValueError("ignored state must be boolean")
+            if role == "other":
+                if suite["kind"] not in ("bin", "test") or binary in combined:
+                    raise ValueError("non-library suite must occur exactly once")
+                combined[binary] = suite
+            else:
+                if suite["kind"] != "lib" or suite["binary-name"] != "axiom_smt":
+                    raise ValueError("library suite identity changed")
+                if binary not in combined:
+                    combined[binary] = dict(suite, testcases={})
+                combined[binary]["testcases"].update(suite["testcases"])
+        listings[role] = listing
+    for name in ("axiom-sat", "axiom-smt"):
+        suite = combined.get("axiom-smt::bin/" + name, {})
+        if suite.get("kind") != "bin" or suite.get("binary-name") != name:
+            raise ValueError("missing original binary suite: " + name)
+    union = {"rust-suites": combined, "test-count": len(seen_cases)}
+    gate.listed_cases(union)
+    return manifest, listings, union
+
+
+def empty_output(directory):
+    if directory.is_symlink() or (directory.exists() and any(directory.iterdir())):
+        raise ValueError("output directory must be empty: " + str(directory))
+    directory.mkdir(parents=True, exist_ok=True)
+
+
+@contextmanager
+def owned_directory(directory):
+    if any(path.is_symlink() for path in (directory, *directory.parents)):
+        raise ValueError("owned output must not traverse a symlink: " + str(directory))
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    directory.mkdir()
+    try:
+        yield directory
+    finally:
+        shutil.rmtree(directory)
+
+
+def other_directory(feature):
+    return ROOT / "axiom-smt/target/ci-archive" / feature / "other"
+
+
+def archive_part(feature, role, directory, env, cwd, targets):
+    archive_name = f"archives/{role}.tar.zst"
+    listing_name = f"listings/{role}.json"
+    run(["cargo", "nextest", "archive", "--locked", *FEATURES[feature],
+         *ARCHIVE_CARGO_OPTIONS, *targets, "--archive-file", str(directory / archive_name)], env=env, cwd=cwd)
+    with (directory / listing_name).open("w") as output:
+        run(["cargo", "nextest", "list", "--archive-file", str(directory / archive_name),
+             "--message-format", "json"], stdout=output, env=env, cwd=cwd)
+    return {"role": role, "archive": archive_name,
+            "archive_sha256": digest(directory / archive_name),
+            "listing": listing_name, "listing_sha256": digest(directory / listing_name)}
+
+
+def archive(feature, directory):
+    if any(os.environ.get(name) for name in ci_test_source.AMBIENT_COMPILER):
+        raise ValueError("archive requires no inherited compiler flags or wrappers")
+    empty_output(directory)
+    (directory / "archives").mkdir()
+    (directory / "listings").mkdir()
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "axiom-smt/target")).resolve()
+    manifest = {"version": 1, "feature": feature, "parts": []}
+    for role in ci_test_source.ROLES:
+        with ci_test_source.prepare(ROOT, target / "ci-parts" / feature / role, role) as prepared:
+            manifest["parts"].append(archive_part(feature, role, directory, prepared.environment(),
+                                                  prepared.package, ["--lib"]))
+    with owned_directory(other_directory(feature)) as other:
+        env = dict(os.environ, CARGO_TARGET_DIR=str(other / "target"))
+        manifest["parts"].append(archive_part(feature, "other", directory, env,
+                                              ROOT / "axiom-smt", ["--bins", "--test", "*"]))
+    with owned_directory(target / "ci-parts" / feature / "doc") as doc:
+        env = dict(os.environ, CARGO_TARGET_DIR=str(doc / "target"))
+        run(["cargo", "test", "--locked", "--doc", *FEATURES[feature], *ARCHIVE_CARGO_OPTIONS], env=env)
+    feature_inventory(directory, feature, archives=True, manifest=manifest)
+    atomic_json(directory / "manifest.json", manifest)
+
+
+def shard(feature, archive_directory, index, directory):
+    started = time.monotonic()
+    manifest, listings, _ = feature_inventory(archive_directory, feature, archives=True)
+    identity = digest(archive_directory / "manifest.json")
+    empty_output(directory)
+    (directory / "parts").mkdir()
+    receipt = {"version": 1, "feature": feature, "index": index, "inventory_sha256": identity, "parts": []}
+    gate = nextest_gate()
+    for role, record in zip(PARTS, manifest["parts"]):
+        part = directory / "parts" / role
+        part.mkdir()
+        store = part / "nextest"
+        config = part / "store.toml"
+        config.write_text("[store]\ndir = " + json.dumps(str(store)) + "\n")
+        command = ["cargo", "nextest", "run", "--archive-file", str(archive_directory / record["archive"]),
+                   "--tool-config-file", "ci:" + str(config), "--workspace-remap", str(ROOT / "axiom-smt"),
+                   "--profile", "gate", "--partition", f"slice:{index}/4", "--test-threads", "2"]
+        remaining = SHARD_SECONDS - (time.monotonic() - started)
+        if remaining <= 0:
+            raise ValueError("logical shard exceeded thirty minutes")
+        context = owned_directory(other_directory(feature)) if role == "other" else nullcontext()
+        with context as extraction:
+            if extraction is not None:
+                command.extend(("--extract-to", str(extraction)))
+            try:
+                completed = subprocess.run(command, cwd=ROOT / "axiom-smt", timeout=remaining)
+            finally:
+                junit = store / "gate/junit.xml"
+                if junit.exists():
+                    shutil.copy2(junit, part / "junit.xml")
+        completed.check_returncode()
+        result = part / "junit.xml"
+        cases = gate.junit_cases(result)
+        counts, _ = gate.summarize(listings[role], cases)
+        if counts["failed"]:
+            raise ValueError("archive part has failed cases")
+        receipt["parts"].append({"role": role, "junit": f"parts/{role}/junit.xml", "junit_sha256": digest(result)})
+    if time.monotonic() - started >= SHARD_SECONDS:
+        raise ValueError("logical shard exceeded thirty minutes")
+    atomic_json(directory / "complete.json", receipt)
+
+
+def account(feature, inventory, results):
+    _, listings, union = feature_inventory(inventory, feature)
+    if len(results) != len(SHARDS):
+        raise ValueError("four shard result directories are required")
+    gate = nextest_gate()
+    combined = {}
+    per_part = {role: {} for role in PARTS}
+    for index, result in zip(SHARDS, results):
+        receipt = read_json(checked_file(result, "complete.json", "complete.json"))
+        exact_fields(receipt, ("version", "feature", "index", "inventory_sha256", "parts"))
+        if (type(receipt["version"]) is not int or receipt["version"] != 1
+                or receipt["feature"] != feature or type(receipt["index"]) is not int or receipt["index"] != index
+                or receipt["inventory_sha256"] != digest(inventory / "manifest.json")):
+            raise ValueError("shard completion identity mismatch")
+        if not isinstance(receipt["parts"], list) or len(receipt["parts"]) != len(PARTS):
+            raise ValueError("incomplete logical shard")
+        exact_children(result / "parts", PARTS)
+        for role, record in zip(PARTS, receipt["parts"]):
+            exact_fields(record, ("role", "junit", "junit_sha256"))
+            if record["role"] != role:
+                raise ValueError("wrong shard part role")
+            path = verify_file(result, record, "junit", f"parts/{role}/junit.xml")
+            cases = gate.junit_cases(path)
+            if set(cases) & set(combined):
+                raise ValueError("duplicate test across shards")
+            gate.summarize(listings[role], cases)
+            per_part[role].update(cases)
+            combined.update(cases)
+    for role in PARTS:
+        counts, _ = gate.summarize(listings[role], per_part[role])
+        if counts["failed"] or counts["pending"]:
+            raise ValueError("shards did not pass every selected test")
+    counts, _ = gate.summarize(union, combined)
+    print("test accounting: " + json.dumps(counts, sort_keys=True))
+    return counts
 
 
 def aggregate(needs):
@@ -27,26 +304,6 @@ def aggregate(needs):
             not isinstance(value, dict) or value.get("result") != "success" for value in needs.values()):
         raise ValueError("a required job failed, was cancelled, or was skipped")
     print(f"aggregate: {len(needs)} jobs succeeded")
-
-
-def account(listing, results):
-    path = ROOT / "axiom-smt/tools/bench/nextest_gate.py"
-    spec = importlib.util.spec_from_file_location("axiom_nextest_gate", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    combined = {}
-    if len(results) != 4:
-        raise ValueError("four shard result files are required")
-    for result in results:
-        shard = module.junit_cases(result)
-        if set(shard) & set(combined):
-            raise ValueError("duplicate test across shards")
-        combined.update(shard)
-    counts, _ = module.summarize(json.loads(listing.read_text()), combined)
-    print("test accounting: " + json.dumps(counts, sort_keys=True))
-    if counts["failed"] or counts["pending"]:
-        raise ValueError("shards did not pass every selected test")
-    return counts
 
 
 def scan():
@@ -67,23 +324,22 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("clippy", "archive", "shard"):
         item = commands.add_parser(name)
-        item.add_argument("feature", choices=FEATURES)
+        item.add_argument("feature", choices=FEATURES if name == "clippy" else MATRIX_FEATURES)
         if name == "archive":
             item.add_argument("--out", type=Path, required=True)
         if name == "shard":
             item.add_argument("--archive", type=Path, required=True)
-            item.add_argument("--index", type=int, choices=range(1, 5), required=True)
+            item.add_argument("--index", type=int, choices=SHARDS, required=True)
             item.add_argument("--out", type=Path, required=True)
     item = commands.add_parser("account")
-    item.add_argument("listing", type=Path)
+    item.add_argument("feature", choices=MATRIX_FEATURES)
+    item.add_argument("inventory", type=Path)
     item.add_argument("results", type=Path, nargs="+")
     item = commands.add_parser("account-all")
     item.add_argument("--inventories", type=Path, required=True)
     item.add_argument("--results", type=Path, required=True)
-    commands.add_parser("fetch")
-    commands.add_parser("aggregate")
-    commands.add_parser("toolchain")
-    commands.add_parser("scan")
+    for name in ("fetch", "aggregate", "toolchain", "scan"):
+        commands.add_parser(name)
     args = parser.parse_args()
     if args.command == "fetch":
         for manifest in ("Cargo.toml", "tools/bench/native_consumer/Cargo.toml"):
@@ -91,40 +347,18 @@ def main():
     elif args.command == "clippy":
         run(["cargo", "clippy", *FEATURES[args.feature], "--all-targets", "--", "-D", "warnings"])
     elif args.command == "archive":
-        args.out = args.out.resolve()
-        args.out.mkdir(parents=True, exist_ok=True)
-        archive = args.out / "tests.tar.zst"
-        run(["cargo", "nextest", "archive", "--locked", *FEATURES[args.feature], "--archive-file", str(archive)])
-        with (args.out / "listing.json").open("w") as output:
-            run(["cargo", "nextest", "list", "--archive-file", str(archive), "--message-format", "json"], stdout=output)
-        run(["cargo", "test", "--locked", "--doc", *FEATURES[args.feature]])
+        archive(args.feature, args.out.resolve())
     elif args.command == "shard":
-        args.out = args.out.resolve()
-        args.out.mkdir(parents=True, exist_ok=True)
-        store = args.out / "nextest"
-        config = args.out / "store.toml"
-        config.write_text("[store]\ndir = " + json.dumps(str(store)) + "\n")
-        command = ["cargo", "nextest", "run", "--archive-file", str(args.archive.resolve()),
-                   "--tool-config-file", "ci:" + str(config),
-                   "--workspace-remap", str(ROOT / "axiom-smt"), "--profile", "gate",
-                   "--partition", f"slice:{args.index}/4", "--test-threads", "2"]
-        completed = subprocess.run(command, cwd=ROOT / "axiom-smt")
-        junit = store / "gate/junit.xml"
-        if junit.exists():
-            shutil.copy2(junit, args.out / "junit.xml")
-        completed.check_returncode()
+        shard(args.feature, args.archive.resolve(), args.index, args.out.resolve())
     elif args.command == "account":
-        account(args.listing, args.results)
+        account(args.feature, args.inventory, args.results)
     elif args.command == "account-all":
-        features = ("plain", "proofs", "certify", "proofs-certify")
-        expected = {f"shard-{feature}-{index}" for feature in features for index in range(1, 5)}
-        actual = {path.name for path in args.results.iterdir() if path.name.startswith("shard-")}
-        if actual != expected:
-            raise ValueError("missing or unexpected shard result artifact")
-        for feature in features:
-            listing = args.inventories / ("inventory-" + feature) / "listing.json"
-            results = [args.results / f"shard-{feature}-{index}" / "junit.xml" for index in range(1, 5)]
-            account(listing, results)
+        exact_children(args.inventories, ["inventory-" + feature for feature in MATRIX_FEATURES])
+        exact_children(args.results, [f"shard-{feature}-{index}" for feature in MATRIX_FEATURES for index in SHARDS])
+        for feature in MATRIX_FEATURES:
+            inventory = args.inventories / ("inventory-" + feature)
+            results = [args.results / f"shard-{feature}-{index}" for index in SHARDS]
+            account(feature, inventory, results)
     elif args.command == "aggregate":
         aggregate(json.loads(os.environ["NEEDS_JSON"]))
     elif args.command == "toolchain":
@@ -140,6 +374,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, subprocess.SubprocessError) as error:
         print(f"CI check failed: {error}", file=sys.stderr)
         raise SystemExit(1)

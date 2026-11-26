@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,6 +9,69 @@ import unittest
 from unittest.mock import patch
 
 import ci_checks
+
+PUBLIC_ROOT = ci_checks.ROOT
+
+
+CARGO_PROBE = r'''
+import json, os, pathlib, sys
+args = sys.argv[1:]
+log = pathlib.Path(os.environ['AXIOM_CARGO_PROBE_LOG'])
+with log.open('a') as output:
+    output.write(json.dumps({'args': args, 'cwd': os.getcwd(), 'env': {
+        name: os.environ.get(name) for name in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
+        'CARGO_TARGET_DIR', 'CARGO_BUILD_JOBS', 'CARGO_PROFILE_TEST_DEBUG',
+        'CARGO_PROFILE_TEST_LTO', 'CARGO_PROFILE_TEST_OPT_LEVEL', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER')}}) + '\n')
+count = len(log.read_text().splitlines())
+if count == int(os.environ.get('AXIOM_CARGO_PROBE_FAIL_AT', '0')):
+    raise SystemExit(37)
+
+def suite(binary, name, kind, cases):
+    return {'binary-id': binary, 'binary-name': name, 'kind': kind, 'status': 'listed',
+            'testcases': {case: {'ignored': ignored, 'filter-match':
+                {'status': 'mismatch', 'reason': 'ignored'} if ignored else {'status': 'matches'}}
+                for case, ignored in cases}}
+
+def listing(role):
+    if role == 'other':
+        suites = {'axiom-smt::bin/axiom-sat': suite('axiom-smt::bin/axiom-sat', 'axiom-sat', 'bin', []),
+                  'axiom-smt::bin/axiom-smt': suite('axiom-smt::bin/axiom-smt', 'axiom-smt', 'bin',
+                                                 [('cli-' + str(i), False) for i in range(4)]),
+                  'axiom-smt::integration': suite('axiom-smt::integration', 'integration', 'test',
+                                                 [('integration-' + str(i), False) for i in range(4)])}
+    else:
+        suites = {'axiom-smt': suite('axiom-smt', 'axiom_smt', 'lib',
+                  [(role + '-test-' + str(i), False) for i in range(4)] + [(role + '-optional', True)])}
+    return {'rust-suites': suites, 'test-count': sum(len(s['testcases']) for s in suites.values())}
+
+if args[:2] == ['nextest', 'archive']:
+    role = pathlib.Path(args[args.index('--archive-file') + 1]).name.split('.')[0]
+    flags = os.environ.get('CARGO_ENCODED_RUSTFLAGS', '')
+    if flags: raise SystemExit(38)
+    if role != 'other' and not os.environ.get('RUSTC_WRAPPER'): raise SystemExit(38)
+    pathlib.Path(args[args.index('--archive-file') + 1]).write_text(role)
+elif args[:2] == ['nextest', 'list']:
+    role = pathlib.Path(args[args.index('--archive-file') + 1]).read_text()
+    print(json.dumps(listing(role)))
+elif args[:2] == ['nextest', 'run']:
+    import tomllib
+    from xml.etree.ElementTree import Element, SubElement, tostring
+    role = pathlib.Path(args[args.index('--archive-file') + 1]).read_text()
+    index = int(args[args.index('--partition') + 1].split(':')[1].split('/')[0])
+    config = pathlib.Path(args[args.index('--tool-config-file') + 1].split(':', 1)[1])
+    store = pathlib.Path(tomllib.loads(config.read_text())['store']['dir'])
+    junit = store / 'gate/junit.xml'
+    junit.parent.mkdir(parents=True)
+    xml = Element('testsuites')
+    for binary, suite in listing(role)['rust-suites'].items():
+        names = sorted(name for name, case in suite['testcases'].items() if not case['ignored'])
+        for name in names[index - 1::4]:
+            SubElement(xml, 'testcase', classname=binary, name=name)
+    if os.environ.get('AXIOM_CARGO_PROBE_NO_JUNIT') != role:
+        junit.write_bytes(tostring(xml))
+    if os.environ.get('AXIOM_CARGO_PROBE_RUN_FAIL') == role:
+        raise SystemExit(39)
+'''
 
 
 class AggregateTests(unittest.TestCase):
@@ -36,131 +100,381 @@ class AggregateTests(unittest.TestCase):
                         self.assertEqual("--generic-only" in run.call_args.args[0], fork)
 
 
-class AccountingTests(unittest.TestCase):
+class ArchiveBoundaryTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        cases = {f"test-{index}": {"ignored": False, "filter-match": {"status": "matches"}}
-                 for index in range(4)}
-        cases["optional"] = {"ignored": True, "filter-match": {"status": "mismatch", "reason": "ignored"}}
-        listing = {"rust-suites": {"axiom-smt": {
-            "binary-id": "axiom-smt", "status": "listed", "testcases": cases}}, "test-count": 5}
-        self.listing = self.root / "listing.json"
-        self.listing.write_text(json.dumps(listing))
-        self.results = []
-        for index in range(4):
-            path = self.root / f"shard-{index}.xml"
-            path.write_text(f'<testsuites><testcase classname="axiom-smt" name="test-{index}"/></testsuites>')
-            self.results.append(path)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.checkout = self.root / "checkout"
+        publish = self.checkout / "tools/publish"
+        publish.mkdir(parents=True)
+        for name in ("ci_checks.py", "ci_test_source.py"):
+            shutil.copy2(PUBLIC_ROOT / "tools/publish" / name, publish / name)
+        self.command = publish / "ci_checks.py"
+        package = self.checkout / "axiom-smt"
+        (package / "src").mkdir(parents=True)
+        (package / ".cargo").mkdir()
+        (package / "tools/bench").mkdir(parents=True)
+        (package / "Cargo.toml").write_text('[package]\nname="axiom-smt"\nversion="0.1.0"\nedition="2021"\n')
+        (package / "Cargo.lock").write_text('version=4\n[[package]]\nname="axiom-smt"\nversion="0.1.0"\n')
+        (package / ".cargo/config.toml").write_text('[build]\nrustc-wrapper="tools/bench/rustc_repro.py"\n')
+        (package / "src/lib.rs").write_text('#[cfg(test)] mod a;\n#[cfg(test)] mod b;\n#[cfg(test)] mod c;\n')
+        for role in ci_checks.ci_test_source.ROLES:
+            (package / "src" / (role + ".rs")).write_text('#[test] fn case() {}\n')
+        for name in ("rustc_repro.py", "nextest_gate.py"):
+            shutil.copy2(PUBLIC_ROOT / "axiom-smt/tools/bench" / name, package / "tools/bench" / name)
+        root_patch = patch.object(ci_checks, "ROOT", self.checkout)
+        root_patch.start()
+        self.addCleanup(root_patch.stop)
+        self.log = self.root / "calls.jsonl"
+        cargo = self.root / "cargo"
+        cargo.write_text("#!" + sys.executable + "\n" + CARGO_PROBE)
+        cargo.chmod(0o755)
+        self.env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
+                        AXIOM_CARGO_PROBE_LOG=str(self.log), CARGO_TARGET_DIR=str(self.root / "target"),
+                        CARGO_BUILD_JOBS="1", CARGO_PROFILE_TEST_DEBUG="0", CARGO_PROFILE_TEST_LTO="off",
+                        CARGO_PROFILE_TEST_OPT_LEVEL="1")
+        for name in ci_checks.ci_test_source.AMBIENT_COMPILER:
+            self.env.pop(name, None)
 
-    def test_complete_union_uses_existing_accounting(self):
-        counts = ci_checks.account(self.listing, self.results)
-        self.assertEqual(counts, {"passed": 4, "failed": 0, "ignored": 1, "pending": 0})
+    def cli(self, *args, **env):
+        return subprocess.run([sys.executable, str(self.command), *map(str, args)],
+                              env=dict(self.env, **env), capture_output=True, text=True)
 
-    def test_missing_failed_and_duplicate_shard_are_red(self):
-        for kind in ("missing", "failed", "duplicate"):
-            with self.subTest(kind=kind):
-                original = self.results[3].read_text()
-                if kind == "missing":
-                    self.results[3].write_text("<testsuites/>")
-                elif kind == "failed":
-                    self.results[3].write_text(original.replace("/>", "><failure/></testcase>", 1))
-                else:
-                    self.results[3].write_text(self.results[0].read_text())
-                with self.assertRaises(ValueError):
-                    ci_checks.account(self.listing, self.results)
-                self.results[3].write_text(original)
+    def assert_ok(self, completed):
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
-def matrix_fixture(root):
-    inventories = root / "inventories"
-    results = root / "results"
-    for feature in ("plain", "proofs", "certify", "proofs-certify"):
-        binary = "axiom-" + feature
-        cases = {f"test-{index}": {"ignored": False, "filter-match": {"status": "matches"}}
-                 for index in range(1, 5)}
-        listing = {"rust-suites": {binary: {"binary-id": binary, "status": "listed", "testcases": cases}},
-                   "test-count": 4}
-        path = inventories / ("inventory-" + feature) / "listing.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(listing))
+    def build(self, feature="plain", directory=None):
+        directory = directory or self.root / ("archive-" + feature)
+        self.assert_ok(self.cli("archive", feature, "--out", directory))
+        return directory
+
+    def inventory(self, archive, directory):
+        directory.mkdir(parents=True)
+        shutil.copy2(archive / "manifest.json", directory / "manifest.json")
+        shutil.copytree(archive / "listings", directory / "listings")
+        return directory
+
+    def results(self, archive, feature="plain", parent=None):
+        parent = parent or self.root / "results"
+        result = []
         for index in range(1, 5):
-            path = results / f"shard-{feature}-{index}" / "junit.xml"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(f'<testsuites><testcase classname="{binary}" name="test-{index}"/></testsuites>')
-    return inventories, results
+            directory = parent / f"shard-{feature}-{index}"
+            self.assert_ok(self.cli("shard", feature, "--archive", archive, "--index", index, "--out", directory))
+            result.append(directory)
+        return result
 
+    def reseal(self, inventory):
+        manifest = json.loads((inventory / "manifest.json").read_text())
+        for part in manifest["parts"]:
+            part["listing_sha256"] = ci_checks.digest(inventory / part["listing"])
+        ci_checks.atomic_json(inventory / "manifest.json", manifest)
+        return ci_checks.digest(inventory / "manifest.json")
 
-class FeatureArtifactTests(unittest.TestCase):
-    def cli(self, inventories, results):
-        return subprocess.run([sys.executable, str(Path(ci_checks.__file__)), "account-all",
-                               "--inventories", str(inventories), "--results", str(results)],
-                              capture_output=True, text=True)
+    def seal_results(self, results, identity=None):
+        for directory in results:
+            receipt = json.loads((directory / "complete.json").read_text())
+            if identity:
+                receipt["inventory_sha256"] = identity
+            for part in receipt["parts"]:
+                part["junit_sha256"] = ci_checks.digest(directory / part["junit"])
+            ci_checks.atomic_json(directory / "complete.json", receipt)
 
-    def test_all_feature_names_account_disjoint_real_results(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            inventories, results = matrix_fixture(Path(temporary))
-            completed = self.cli(inventories, results)
-            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            self.assertEqual(completed.stdout.count('"passed": 4'), 4)
-            self.assertEqual(completed.stdout.count('"pending": 0'), 4)
-
-    def test_missing_and_extra_matrix_artifacts_fail(self):
-        for shape in ("missing", "extra"):
-            with self.subTest(shape=shape), tempfile.TemporaryDirectory() as temporary:
-                inventories, results = matrix_fixture(Path(temporary))
-                if shape == "missing":
-                    (results / "shard-proofs-4/junit.xml").unlink()
-                else:
-                    extra = results / "shard-proofs-5/junit.xml"
-                    extra.parent.mkdir()
-                    extra.write_text("<testsuites/>")
-                completed = self.cli(inventories, results)
-                self.assertNotEqual(completed.returncode, 0)
-
-    def test_duplicate_cases_still_fail_with_exact_artifact_names(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            inventories, results = matrix_fixture(Path(temporary))
-            (results / "shard-proofs-2/junit.xml").write_text((results / "shard-proofs-1/junit.xml").read_text())
-            completed = self.cli(inventories, results)
-            self.assertNotEqual(completed.returncode, 0)
-            self.assertIn("duplicate test across shards", completed.stderr)
-
-
-
-class CargoBootstrapTests(unittest.TestCase):
-    def exercise(self, failed_call=0):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            log = root / "calls.jsonl"
-            cargo = root / "cargo"
-            cargo.write_text("#!" + sys.executable + "\n" +
-                             "import json, os, pathlib, sys\n"
-                             "log = pathlib.Path(os.environ['AXIOM_FETCH_PROBE_LOG'])\n"
-                             "with log.open('a') as output:\n"
-                             " output.write(json.dumps({'args': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
-                             "count = len(log.read_text().splitlines())\n"
-                             "raise SystemExit(37 if count == int(os.environ['AXIOM_FETCH_PROBE_FAIL_AT']) else 0)\n")
-            cargo.chmod(0o755)
-            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
-                       AXIOM_FETCH_PROBE_LOG=str(log), AXIOM_FETCH_PROBE_FAIL_AT=str(failed_call))
-            completed = subprocess.run([sys.executable, str(Path(ci_checks.__file__)), "fetch"],
-                                       env=env, capture_output=True, text=True)
-            calls = [json.loads(line) for line in log.read_text().splitlines()]
-            return completed, calls
-
-    def test_fetch_prepares_both_locked_manifests_at_cli(self):
-        completed, calls = self.exercise()
-        self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertEqual([row["args"] for row in calls], [
+    def test_fetch_and_failures_use_both_locked_manifests(self):
+        self.assert_ok(self.cli("fetch"))
+        self.assertEqual([row["args"] for row in self.calls()], [
             ["fetch", "--locked", "--manifest-path", "Cargo.toml"],
             ["fetch", "--locked", "--manifest-path", "tools/bench/native_consumer/Cargo.toml"]])
-        self.assertTrue(all(row["cwd"] == str(ci_checks.ROOT / "axiom-smt") for row in calls))
+        self.assertTrue(all(row["cwd"] == str(ci_checks.ROOT / "axiom-smt") for row in self.calls()))
+        for failed in (1, 2):
+            self.log.unlink()
+            self.assertNotEqual(self.cli("fetch", AXIOM_CARGO_PROBE_FAIL_AT=str(failed)).returncode, 0)
+            self.assertEqual(len(self.calls()), failed)
 
-    def test_fetch_failure_stops_before_later_consumers(self):
-        for failed_call in (1, 2):
-            with self.subTest(failed_call=failed_call):
-                completed, calls = self.exercise(failed_call)
+    def test_archive_cli_sources_targets_profiles_and_native_listings(self):
+        for feature in ci_checks.MATRIX_FEATURES:
+            with self.subTest(feature=feature):
+                self.log.unlink(missing_ok=True)
+                archive = self.build(feature)
+                calls = self.calls()
+                self.assertEqual(len(calls), 9)
+                targets = set()
+                for index, role in enumerate(ci_checks.PARTS):
+                    build, listing = calls[index * 2:index * 2 + 2]
+                    expected_targets = ["--bins", "--test", "*"] if role == "other" else ["--lib"]
+                    self.assertEqual(build["args"], ["nextest", "archive", "--locked", *ci_checks.FEATURES[feature],
+                        *ci_checks.ARCHIVE_CARGO_OPTIONS, *expected_targets,
+                        "--archive-file", str(archive / "archives" / (role + ".tar.zst"))])
+                    self.assertEqual(listing["args"], ["nextest", "list", "--archive-file", build["args"][-1],
+                                                      "--message-format", "json"])
+                    self.assertIsNone(build["env"]["CARGO_ENCODED_RUSTFLAGS"])
+                    if role == "other":
+                        self.assertIsNone(build["env"]["RUSTC_WRAPPER"])
+                        self.assertEqual(build["cwd"], str(self.checkout / "axiom-smt"))
+                    else:
+                        self.assertTrue(build["env"]["RUSTC_WRAPPER"].endswith("ci-rustc-wrapper.py"))
+                        self.assertIn("inputs-", build["cwd"])
+                    self.assertFalse(Path(build["env"]["CARGO_TARGET_DIR"]).exists())
+                    self.assertEqual(build["env"], listing["env"])
+                    targets.add(build["env"]["CARGO_TARGET_DIR"])
+                self.assertEqual(len(targets), 4)
+                doc = calls[-1]
+                self.assertEqual(doc["args"], ["test", "--locked", "--doc", *ci_checks.FEATURES[feature],
+                                               *ci_checks.ARCHIVE_CARGO_OPTIONS])
+                self.assertIsNone(doc["env"]["CARGO_ENCODED_RUSTFLAGS"])
+                self.assertNotIn(doc["env"]["CARGO_TARGET_DIR"], targets)
+                self.assertTrue(all(row["env"]["CARGO_PROFILE_TEST_LTO"] == "off" for row in calls))
+                _, _, union = ci_checks.feature_inventory(archive, feature, archives=True)
+                self.assertEqual(union["test-count"], 23)
+                self.assertEqual(union["rust-suites"]["axiom-smt::bin/axiom-sat"]["testcases"], {})
+
+    def test_archive_build_list_doc_failures_never_publish_manifest(self):
+        for failed in range(1, 10):
+            with self.subTest(failed=failed):
+                self.log.unlink(missing_ok=True)
+                archive = self.root / f"failed-{failed}"
+                completed = self.cli("archive", "plain", "--out", archive, AXIOM_CARGO_PROBE_FAIL_AT=str(failed))
                 self.assertNotEqual(completed.returncode, 0)
-                self.assertEqual(len(calls), failed_call)
+                self.assertEqual(len(self.calls()), failed)
+                self.assertFalse((archive / "manifest.json").exists())
+
+    def test_ambient_flags_and_stale_outputs_fail_before_cargo(self):
+        for flag in ci_checks.ci_test_source.AMBIENT_COMPILER:
+            completed = self.cli("archive", "plain", "--out", self.root / flag, **{flag: "--cfg=plant"})
+            self.assertNotEqual(completed.returncode, 0)
+        self.assertEqual(self.calls(), [])
+        archive = self.build()
+        count = len(self.calls())
+        self.assertNotEqual(self.cli("archive", "plain", "--out", archive).returncode, 0)
+        self.assertEqual(len(self.calls()), count)
+
+    def test_other_target_ownership_refuses_stale_concurrent_and_symlink_outputs(self):
+        directory = ci_checks.other_directory("plain")
+        with ci_checks.owned_directory(directory):
+            sentinel = directory / "sentinel"
+            sentinel.write_text("keep")
+            with self.assertRaises(FileExistsError):
+                with ci_checks.owned_directory(directory):
+                    self.fail("concurrent claim succeeded")
+            self.assertEqual(sentinel.read_text(), "keep")
+        self.assertFalse(directory.exists())
+        foreign = self.root / "foreign"
+        foreign.mkdir()
+        (foreign / "sentinel").write_text("keep")
+        directory.symlink_to(foreign, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            with ci_checks.owned_directory(directory):
+                self.fail("symlink claim succeeded")
+        self.assertEqual((foreign / "sentinel").read_text(), "keep")
+
+    def test_real_archives_restore_embedded_binary_paths_without_producer_targets(self):
+        package = self.checkout / "axiom-smt"
+        (package / "Cargo.toml").write_text((package / "Cargo.toml").read_text() +
+            '\n[[bin]]\nname="axiom-sat"\npath="src/sat.rs"\n')
+        (package / "src/main.rs").write_text('fn main() { println!("ok"); }\n')
+        (package / "src/sat.rs").write_text('fn main() {}\n')
+        for role in ci_checks.ci_test_source.ROLES:
+            (package / "src" / (role + ".rs")).write_text("".join(
+                f"#[test] fn case_{index}() {{ assert_eq!(2 + 2, 4); }}\n" for index in range(4)))
+        (package / "tests").mkdir()
+        integration = 'const BIN: &str = env!("CARGO_BIN_EXE_axiom-smt");\n'
+        integration += 'fn check() { let out = std::process::Command::new(BIN).output().unwrap(); assert!(out.status.success()); assert_eq!(out.stdout, b"ok\\n"); }\n'
+        integration += "".join(f"#[test] fn cli_{index}() {{ check(); }}\n" for index in range(4))
+        (package / "tests/cli.rs").write_text(integration)
+        (package / ".config").mkdir()
+        (package / ".config/nextest.toml").write_text(
+            '[profile.gate]\ntest-threads=2\n[profile.gate.junit]\npath="junit.xml"\n')
+        environment = dict(self.env, PATH=os.environ["PATH"], CARGO_TARGET_DIR=str(self.root / "real-target"))
+        for name in ci_checks.ci_test_source.AMBIENT_COMPILER:
+            environment.pop(name, None)
+        archive = self.root / "real-archive"
+        with patch.dict(os.environ, environment, clear=True):
+            ci_checks.archive("plain", archive)
+            self.assertFalse(ci_checks.other_directory("plain").exists())
+            for role in (*ci_checks.ci_test_source.ROLES, "doc"):
+                self.assertFalse((Path(environment["CARGO_TARGET_DIR"]) / "ci-parts/plain" / role).exists())
+            failure = subprocess.run(["cargo", "nextest", "run", "--archive-file",
+                str(archive / "archives/other.tar.zst"), "--workspace-remap", str(package)],
+                cwd=package, env=environment, capture_output=True, text=True)
+            self.assertNotEqual(failure.returncode, 0)
+            self.assertIn("No such file or directory", failure.stdout + failure.stderr)
+            results = []
+            for index in ci_checks.SHARDS:
+                result = self.root / ("real-shard-" + str(index))
+                ci_checks.shard("plain", archive, index, result)
+                self.assertFalse(ci_checks.other_directory("plain").exists())
+                results.append(result)
+            inventory = self.inventory(archive, self.root / "real-inventory")
+            ci_checks.account("plain", inventory, results)
+
+    def test_complete_cli_shards_and_account_use_every_part(self):
+        archive = self.build()
+        results = self.results(archive)
+        inventory = self.inventory(archive, self.root / "inventory")
+        completed = self.cli("account", "plain", inventory, *results)
+        self.assert_ok(completed)
+        self.assertIn('"passed": 20', completed.stdout)
+        self.assertIn('"ignored": 3', completed.stdout)
+        runs = [row for row in self.calls() if row["args"][:2] == ["nextest", "run"]]
+        self.assertEqual(len(runs), 16)
+        for index in range(1, 5):
+            for row in runs[(index - 1) * 4:index * 4]:
+                args = row["args"]
+                self.assertEqual(args[args.index("--partition") + 1], f"slice:{index}/4")
+                self.assertEqual(args[args.index("--test-threads") + 1], "2")
+                self.assertEqual(args[args.index("--profile") + 1], "gate")
+                if Path(args[args.index("--archive-file") + 1]).name == "other.tar.zst":
+                    self.assertEqual(args[args.index("--extract-to") + 1], str(ci_checks.other_directory("plain")))
+                    self.assertNotIn("--extract-overwrite", args)
+                else:
+                    self.assertNotIn("--extract-to", args)
+        self.assertFalse(ci_checks.other_directory("plain").exists())
+
+    def test_nonzero_and_missing_junit_never_complete_even_with_other_valid_results(self):
+        archive = self.build()
+        for variable in ("AXIOM_CARGO_PROBE_RUN_FAIL", "AXIOM_CARGO_PROBE_NO_JUNIT"):
+            for role in ci_checks.PARTS:
+                directory = self.root / (variable + role)
+                completed = self.cli("shard", "plain", "--archive", archive, "--index", 1,
+                                     "--out", directory, **{variable: role})
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertFalse((directory / "complete.json").exists())
+                if variable.endswith("RUN_FAIL"):
+                    self.assertTrue((directory / "parts" / role / "junit.xml").exists())
+
+    def test_logical_timeout_budget_is_shared_across_parts(self):
+        archive = self.build()
+        output = self.root / "timeout-shard"
+        with patch.dict(os.environ, self.env, clear=True):
+            with patch.object(ci_checks.time, "monotonic", side_effect=[0, 0, 1800]):
+                with self.assertRaisesRegex(ValueError, "logical shard exceeded"):
+                    ci_checks.shard("plain", archive, 1, output)
+        self.assertTrue((output / "parts/a/junit.xml").exists())
+        self.assertFalse((output / "complete.json").exists())
+        runs = [row for row in self.calls() if row["args"][:2] == ["nextest", "run"]]
+        self.assertEqual(len(runs), 1)
+        self.log.unlink()
+        output = self.root / "preflight-timeout-shard"
+        elapsed = [0]
+        validate = ci_checks.feature_inventory
+
+        def slow_preflight(*args, **kwargs):
+            inventory = validate(*args, **kwargs)
+            elapsed[0] = 1800
+            return inventory
+
+        with patch.dict(os.environ, self.env, clear=True):
+            with patch.object(ci_checks.time, "monotonic", side_effect=lambda: elapsed[0]):
+                with patch.object(ci_checks, "feature_inventory", side_effect=slow_preflight):
+                    with self.assertRaisesRegex(ValueError, "logical shard exceeded"):
+                        ci_checks.shard("plain", archive, 1, output)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse((output / "complete.json").exists())
+
+    def test_archive_validation_plants_reach_real_shard_cli(self):
+        original = self.build()
+        plants = ("missing-part", "extra-part", "duplicate-role", "wrong-feature", "wrong-digest",
+                  "unsafe-path", "malformed-json", "duplicate-json", "duplicate-case", "wrong-kind",
+                  "missing-empty-bin")
+        for plant in plants:
+            with self.subTest(plant=plant):
+                archive = self.root / plant
+                shutil.copytree(original, archive)
+                manifest = json.loads((archive / "manifest.json").read_text())
+                if plant == "missing-part": (archive / "archives/b.tar.zst").unlink()
+                elif plant == "extra-part": (archive / "archives/d.tar.zst").write_text("d")
+                elif plant == "duplicate-role": manifest["parts"][1]["role"] = "a"
+                elif plant == "wrong-feature": manifest["feature"] = "proofs"
+                elif plant == "wrong-digest": manifest["parts"][0]["archive_sha256"] = "0" * 64
+                elif plant == "unsafe-path": manifest["parts"][0]["archive"] = "../archive-plain/archives/a.tar.zst"
+                elif plant in ("malformed-json", "duplicate-json"):
+                    (archive / "listings/a.json").write_text("{" if plant == "malformed-json" else '{"x":1,"x":2}')
+                else:
+                    listing = json.loads((archive / "listings/b.json").read_text())
+                    if plant == "duplicate-case":
+                        cases = listing["rust-suites"]["axiom-smt"]["testcases"]
+                        cases["a-test-0"] = cases.pop("b-test-0")
+                    elif plant == "wrong-kind": listing["rust-suites"]["axiom-smt"]["kind"] = "test"
+                    else:
+                        listing = json.loads((archive / "listings/other.json").read_text())
+                        del listing["rust-suites"]["axiom-smt::bin/axiom-sat"]
+                    target = "other" if plant == "missing-empty-bin" else "b"
+                    (archive / f"listings/{target}.json").write_text(json.dumps(listing))
+                ci_checks.atomic_json(archive / "manifest.json", manifest)
+                if plant in ("malformed-json", "duplicate-json", "duplicate-case", "wrong-kind", "missing-empty-bin"):
+                    self.reseal(archive)
+                completed = self.cli("shard", "plain", "--archive", archive, "--index", 1,
+                                     "--out", self.root / (plant + "-out"))
+                self.assertNotEqual(completed.returncode, 0, plant)
+
+    def test_accounting_plants_reject_missing_duplicate_unexpected_ignored_and_partial_results(self):
+        archive = self.build()
+        original_results = self.results(archive)
+        plants = ("missing-case", "duplicate-case", "unexpected-case", "changed-ignored", "failed-case",
+                  "skipped-case", "malformed-xml", "missing-junit", "nonzero-completion", "missing-part",
+                  "extra-part", "duplicate-part", "wrong-feature", "wrong-index", "wrong-inventory",
+                  "wrong-digest", "extra-inventory-archive")
+        for plant in plants:
+            with self.subTest(plant=plant):
+                base = self.root / plant
+                inventory = self.inventory(archive, base / "inventory")
+                results = []
+                for index, original in enumerate(original_results):
+                    target = base / f"result-{index}"
+                    shutil.copytree(original, target)
+                    results.append(target)
+                junit = results[0] / "parts/a/junit.xml"
+                receipt_path = results[0] / "complete.json"
+                receipt = json.loads(receipt_path.read_text())
+                if plant == "missing-case": junit.write_text("<testsuites/>")
+                elif plant == "duplicate-case": junit.write_text((results[1] / "parts/a/junit.xml").read_text())
+                elif plant == "unexpected-case": junit.write_text(junit.read_text().replace("a-test-0", "plant"))
+                elif plant == "changed-ignored":
+                    path = inventory / "listings/a.json"
+                    listing = json.loads(path.read_text())
+                    listing["rust-suites"]["axiom-smt"]["testcases"]["a-test-0"]["ignored"] = True
+                    path.write_text(json.dumps(listing))
+                    self.seal_results(results, self.reseal(inventory))
+                elif plant in ("failed-case", "skipped-case"):
+                    junit.write_text(junit.read_text().replace("/>", "><" +
+                        ("failure" if plant == "failed-case" else "skipped") + "/></testcase>"))
+                elif plant == "malformed-xml": junit.write_text("<")
+                elif plant == "missing-junit": junit.unlink()
+                elif plant == "nonzero-completion": receipt_path.unlink()
+                elif plant == "missing-part": shutil.rmtree(results[0] / "parts/a")
+                elif plant == "extra-part": (results[0] / "parts/d").mkdir()
+                elif plant == "duplicate-part": receipt["parts"][1] = receipt["parts"][0]
+                elif plant == "wrong-feature": receipt["feature"] = "proofs"
+                elif plant == "wrong-index": receipt["index"] = 2
+                elif plant == "wrong-inventory": receipt["inventory_sha256"] = "0" * 64
+                elif plant == "wrong-digest": receipt["parts"][0]["junit_sha256"] = "0" * 64
+                else: (inventory / "archives").mkdir()
+                if plant in ("duplicate-part", "wrong-feature", "wrong-index", "wrong-inventory", "wrong-digest"):
+                    ci_checks.atomic_json(receipt_path, receipt)
+                if plant in ("missing-case", "duplicate-case", "unexpected-case", "failed-case", "skipped-case", "malformed-xml"):
+                    self.seal_results(results)
+                completed = self.cli("account", "plain", inventory, *results)
+                self.assertNotEqual(completed.returncode, 0, plant)
+
+    def test_exact_matrix_names_include_proofs_and_proofs_certify(self):
+        inventories = self.root / "inventories"
+        results = self.root / "matrix-results"
+        for feature in ci_checks.MATRIX_FEATURES:
+            archive = self.build(feature)
+            self.inventory(archive, inventories / ("inventory-" + feature))
+            self.results(archive, feature, results)
+        completed = self.cli("account-all", "--inventories", inventories, "--results", results)
+        self.assert_ok(completed)
+        self.assertEqual(completed.stdout.count('"passed": 20'), 4)
+        for root, name in ((results, "shard-proofs-4"), (inventories, "inventory-proofs")):
+            target = root / name
+            moved = root / (name + "-plant")
+            target.rename(moved)
+            self.assertNotEqual(self.cli("account-all", "--inventories", inventories, "--results", results).returncode, 0)
+            moved.rename(target)
+        extra = results / "shard-proofs-5"
+        extra.mkdir()
+        self.assertNotEqual(self.cli("account-all", "--inventories", inventories, "--results", results).returncode, 0)

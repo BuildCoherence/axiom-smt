@@ -92,6 +92,11 @@ jobs:
   archive:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_LTO: 'off'
+      CARGO_PROFILE_TEST_OPT_LEVEL: '1'
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -116,14 +121,16 @@ jobs:
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: archive-${{ matrix.feature }}
-        path: ${{ runner.temp }}/archive/tests.tar.zst
+        path: ${{ runner.temp }}/archive/
         if-no-files-found: error
         retention-days: 2
     - name: Complete test inventory
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: inventory-${{ matrix.feature }}
-        path: ${{ runner.temp }}/archive/listing.json
+        path: |
+          ${{ runner.temp }}/archive/manifest.json
+          ${{ runner.temp }}/archive/listings/
         if-no-files-found: error
         retention-days: 2
     - name: Finalize resource accounting
@@ -171,14 +178,14 @@ jobs:
     - name: Check
       run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
         .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py shard "${{ matrix.feature
-        }}" --archive "${{ runner.temp }}/archive/tests.tar.zst" --index "${{ matrix.shard }}" --out "${{ runner.temp
+        }}" --archive "${{ runner.temp }}/archive" --index "${{ matrix.shard }}" --out "${{ runner.temp
         }}/shard"'
     - name: Shard results
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: shard-${{ matrix.feature }}-${{ matrix.shard }}
-        path: ${{ runner.temp }}/shard/junit.xml
+        path: ${{ runner.temp }}/shard/
         if-no-files-found: error
         retention-days: 7
     - name: Finalize resource accounting

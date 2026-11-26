@@ -119,7 +119,7 @@ class SourceCopiesTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode())
 
-    def compile(self, package, target, env, name):
+    def build_binary(self, package, target, env, name):
         env = dict(env, CARGO_TARGET_DIR=str(target))
         result = subprocess.run(["cargo", "test", "--locked", "--offline", "--lib", "--features", "extra",
                                  "--no-run", "--message-format=json"], cwd=package, env=env,
@@ -148,7 +148,7 @@ class SourceCopiesTests(unittest.TestCase):
 
     def test_real_libtest_roles_are_disjoint_complete_and_run_without_prepared_sources(self):
         before = source.inventory(self.package)
-        baseline = self.compile(self.package, self.home / "ordinary-target", self.env, "ordinary")
+        baseline = self.build_binary(self.package, self.home / "ordinary-target", self.env, "ordinary")
         expected = self.listing(baseline)
         ignored = self.listing(baseline, True)
         self.assertEqual(len(expected), 11)
@@ -161,7 +161,7 @@ class SourceCopiesTests(unittest.TestCase):
             with source.prepare(self.root, directory, role) as prepared:
                 self.assertEqual(prepared.package, prepared.root / "axiom-smt")
                 self.assertIn(prepared.identity, str(prepared.target))
-                binary = self.compile(prepared.package, prepared.target, prepared.environment(self.env), role)
+                binary = self.build_binary(prepared.package, prepared.target, prepared.environment(self.env), role)
                 selected = self.listing(binary)
                 selected_ignored = self.listing(binary, True)
                 self.assertFalse(seen & selected)
@@ -253,7 +253,7 @@ class SourceCopiesTests(unittest.TestCase):
         with source.prepare(self.root, directory, "a") as prepared:
             self.assertEqual(stat.S_IMODE(prepared.package.stat().st_mode), 0o555)
             self.assertEqual(stat.S_IMODE((prepared.package / "data.txt").stat().st_mode), 0o444)
-            binary = self.compile(prepared.package, prepared.target, prepared.environment(self.env), "readonly-binary")
+            binary = self.build_binary(prepared.package, prepared.target, prepared.environment(self.env), "readonly-binary")
         self.assertFalse(directory.exists())
         self.execute(binary)
         self.assertEqual(source.inventory(self.package), before)
