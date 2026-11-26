@@ -21,7 +21,7 @@ from unittest.mock import patch
 
 import proof_supervision as proof
 import proof_scratch_limit as scratch
-from integration_support import requires_proof_cgroups
+from integration_support import requires_private_mounts, requires_proof_cgroups
 
 
 def setUpModule():
@@ -585,7 +585,7 @@ class ProofSupervisionTests(unittest.TestCase):
                                output_cap=1000)
         self.assertFalse(reservation.labels)
 
-        limits = proof.Limits(wall_seconds=2, cpu_seconds=4, memory_bytes=256_000_000,
+        limits = replace(self.limits, wall_seconds=2, cpu_seconds=4, memory_bytes=256_000_000,
                               tree_bytes=proof.PROOF_STAGE_BASE_BYTES + 1024 * 1024,
                               total_seconds=12)
         reservation = self.reserve("tree-room", limits)
@@ -652,6 +652,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertEqual(out.stat().st_size, proof.WORKER_DIAGNOSTIC_BYTES)
         self.assertEqual(err.stat().st_size, 0)
 
+    @requires_private_mounts
     def test_private_scratch_fifos_do_not_enter_host_tree_scan(self):
         root = self.parent / "namespace"
         root.mkdir()
@@ -968,7 +969,7 @@ class ProofSupervisionTests(unittest.TestCase):
         )
         for name, code, wall, cpu, memory, expected in cases:
             with self.subTest(name=name):
-                limits = proof.Limits(wall_seconds=wall, cpu_seconds=cpu,
+                limits = replace(self.limits, wall_seconds=wall, cpu_seconds=cpu,
                                       memory_bytes=memory,
                                       total_seconds=wall + 8)
                 reservation = self.reserve(name, limits)
@@ -1161,7 +1162,8 @@ class ProofSupervisionTests(unittest.TestCase):
         script = ("import sys; from pathlib import Path; "
                   f"sys.path.insert(0,{str(Path(proof.__file__).resolve().parent)!r}); "
                   "import proof_supervision as p; "
-                  "l=p.Limits(wall_seconds=20,cpu_seconds=40,memory_bytes=256_000_000,"
+                  f"l=p.Limits(physical_cores={self.limits.physical_cores!r},wall_seconds=20,"
+                  "cpu_seconds=40,memory_bytes=256_000_000,"
                   "total_seconds=30); "
                   f"r=p.reserve({self.identity('interrupted')!r},Path({str(root)!r}),l); "
                   "r.job_root.mkdir(); (r.job_root/'work').mkdir(); "
@@ -1214,7 +1216,7 @@ sys.path.insert(0, {str(Path(proof.__file__).resolve().parent)!r})
 import proof_supervision as p
 import proof_scratch_limit as s
 root = Path({str(root)!r})
-limits = p.Limits(wall_seconds=8, cpu_seconds=12,
+limits = p.Limits(physical_cores={self.limits.physical_cores!r}, wall_seconds=8, cpu_seconds=12,
                   memory_bytes=512_000_000, total_seconds=20)
 r = p.reserve({identity!r}, root, limits)
 root.mkdir()
