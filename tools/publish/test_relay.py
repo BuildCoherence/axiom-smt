@@ -194,7 +194,9 @@ class RelayTests(unittest.TestCase):
         self.seed_remote()
         self.write('axiom-smt/tools/gate/landing/gate.py', 'pass\n')
         tip = self.commit()
-        self.refused(self.prepare, 'AXIOM_SMT_STATE', tip)
+        with patch.dict(os.environ):
+            os.environ.pop('AXIOM_SMT_STATE', None)
+            self.refused(self.prepare, 'AXIOM_SMT_STATE', tip)
         with patch.dict(os.environ, AXIOM_SMT_STATE=str(self.base / 'state')):
             self.refused(self.prepare, 'gate', tip)
             source = source_tree.from_commit(self.repo, tip)
