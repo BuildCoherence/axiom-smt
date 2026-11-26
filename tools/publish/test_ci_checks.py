@@ -71,3 +71,58 @@ class AccountingTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     ci_checks.account(self.listing, self.results)
                 self.results[3].write_text(original)
+
+
+def matrix_fixture(root):
+    inventories = root / "inventories"
+    results = root / "results"
+    for feature in ("plain", "proofs", "certify", "proofs-certify"):
+        binary = "axiom-" + feature
+        cases = {f"test-{index}": {"ignored": False, "filter-match": {"status": "matches"}}
+                 for index in range(1, 5)}
+        listing = {"rust-suites": {binary: {"binary-id": binary, "status": "listed", "testcases": cases}},
+                   "test-count": 4}
+        path = inventories / ("inventory-" + feature) / "listing.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(listing))
+        for index in range(1, 5):
+            path = results / f"shard-{feature}-{index}" / "junit.xml"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f'<testsuites><testcase classname="{binary}" name="test-{index}"/></testsuites>')
+    return inventories, results
+
+
+class FeatureArtifactTests(unittest.TestCase):
+    def cli(self, inventories, results):
+        return subprocess.run([sys.executable, str(Path(ci_checks.__file__)), "account-all",
+                               "--inventories", str(inventories), "--results", str(results)],
+                              capture_output=True, text=True)
+
+    def test_all_feature_names_account_disjoint_real_results(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inventories, results = matrix_fixture(Path(temporary))
+            completed = self.cli(inventories, results)
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            self.assertEqual(completed.stdout.count('"passed": 4'), 4)
+            self.assertEqual(completed.stdout.count('"pending": 0'), 4)
+
+    def test_missing_and_extra_matrix_artifacts_fail(self):
+        for shape in ("missing", "extra"):
+            with self.subTest(shape=shape), tempfile.TemporaryDirectory() as temporary:
+                inventories, results = matrix_fixture(Path(temporary))
+                if shape == "missing":
+                    (results / "shard-proofs-4/junit.xml").unlink()
+                else:
+                    extra = results / "shard-proofs-5/junit.xml"
+                    extra.parent.mkdir()
+                    extra.write_text("<testsuites/>")
+                completed = self.cli(inventories, results)
+                self.assertNotEqual(completed.returncode, 0)
+
+    def test_duplicate_cases_still_fail_with_exact_artifact_names(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            inventories, results = matrix_fixture(Path(temporary))
+            (results / "shard-proofs-2/junit.xml").write_text((results / "shard-proofs-1/junit.xml").read_text())
+            completed = self.cli(inventories, results)
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertIn("duplicate test across shards", completed.stderr)

@@ -112,9 +112,14 @@ def main():
     elif args.command == "account":
         account(args.listing, args.results)
     elif args.command == "account-all":
-        for feature in ("plain", "proofs", "certify", "proofs-certify"):
+        features = ("plain", "proofs", "certify", "proofs-certify")
+        expected = {f"shard-{feature}-{index}" for feature in features for index in range(1, 5)}
+        actual = {path.name for path in args.results.iterdir() if path.name.startswith("shard-")}
+        if actual != expected:
+            raise ValueError("missing or unexpected shard result artifact")
+        for feature in features:
             listing = args.inventories / ("inventory-" + feature) / "listing.json"
-            results = sorted(args.results.glob("shard-" + feature + "-*/junit.xml"))
+            results = [args.results / f"shard-{feature}-{index}" / "junit.xml" for index in range(1, 5)]
             account(listing, results)
     elif args.command == "aggregate":
         aggregate(json.loads(os.environ["NEEDS_JSON"]))
