@@ -13,7 +13,7 @@ code { font: 9pt "DejaVu Sans Mono", monospace; }
 # Axiom-SMT: SMT-COMP 2026 system description
 
 **Authors and affiliations: DEVELOPER_COMPLETION_REQUIRED.** Website: DEVELOPER_WEBSITE_REQUIRED. Distribution/source
-URL: DEVELOPER_DISTRIBUTION_URL_REQUIRED. License: DEVELOPER_LICENSE_REQUIRED.
+URL: DEVELOPER_DISTRIBUTION_URL_REQUIRED. License: GNU General Public License, version 3 (GPL-3.0-only).
 
 ## Architecture and answer checking
 
@@ -105,6 +105,6 @@ additional combinations admit only the empty retained query; unsupported ground 
 Admission and the generated participation lists describe supported fragments, not complete decision procedures.
 Unsupported forms and exhausted search or resource allowances yield `unknown`; illegal input follows the profile's error
 protocol. Models and cores are route-specific; the submitted profiles expose no public SMT-LIB proof format. The
-archive's `LICENSE` remains a developer placeholder, and third-party terms remain independently applicable.
+archive's `LICENSE` is the GNU General Public License, version 3; third-party terms remain independently applicable.
 
 Reynolds et al. (2017): _Solving Quantified Linear Arithmetic via Counterexample-Guided Instantiation_, FMSD.

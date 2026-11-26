@@ -142,13 +142,11 @@ def write_archive(root, output):
 
 def submission_documents(source):
     directory = source / "tools/submission"
-    names = ("system-description.md", "system-description.pdf", "THIRD-PARTY-NOTICES.txt", "LICENSE")
+    names = ("system-description.md", "THIRD-PARTY-NOTICES.txt", "LICENSE")
     documents = {name: (directory / name).read_bytes() for name in names}
     notices = documents["THIRD-PARTY-NOTICES.txt"].decode()
     if not notices.startswith(HEADER + "\n" + LOCK_PREFIX + digest(source / "Cargo.lock") + "\n"):
         raise ValueError("dependency notices do not match Cargo.lock")
-    if not documents["system-description.pdf"].startswith(b"%PDF-"):
-        raise ValueError("system description must be a PDF")
     if any(not content.strip() for content in documents.values()):
         raise ValueError("submission documents must be nonempty")
     return documents

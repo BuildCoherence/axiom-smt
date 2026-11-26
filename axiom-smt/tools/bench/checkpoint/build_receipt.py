@@ -108,7 +108,7 @@ def source_inventory(root: Path) -> list[dict]:
         "rug": {"version": "=1.27.0", "default-features": False,
                 "features": ["integer", "rational"]}
     } or native_manifest.get("dependencies") != {
-        "axiom-smt": {"path": "../../.."}
+        "axiom-smt": {"path": "../../..", "version": "=0.1.0"}
     } or root_manifest.get("features") != {
         "default": [], "proofs": [], "certify": [], "test-panic-injection": []
     } or native_manifest.get("features") != {

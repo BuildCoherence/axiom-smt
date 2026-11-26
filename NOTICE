@@ -1,0 +1,163 @@
+axiom-smt notices
+
+Copyright Coherence Labs.
+
+axiom-smt is licensed under the GNU General Public License, version 3 (GPL-3.0-only); see LICENSE.
+Third-party components and the attributed benchmark material retain their separate licenses.
+Coherence Labs also offers a commercial license for uses the GPL does not allow; contact contact@coherencelabs.net.
+
+GMP and Rust bindings
+
+axiom-smt statically links GMP 6.3.0 through rug 1.27.0 and gmp-mpfr-sys 1.6.7 under LGPL-3.0-or-later.
+The selected rug features are integer and rational; MPFR and MPC are not built.
+Recipients may modify GMP and recombine or relink axiom-smt with the modified GMP under the applicable licenses.
+The LGPL also permits reverse engineering for debugging modifications to the library.
+GMP source: https://gmplib.org/download/gmp/gmp-6.3.0.tar.xz
+The exact crate-bundled GMP sources are included in https://crates.io/api/v1/crates/gmp-mpfr-sys/1.6.7/download .
+GNU GPLv3: LICENSE; GNU LGPLv3: LICENSES/LGPL-3.0-or-later.txt .
+The source build supplies application source for rebuilding and relinking; a commercial license does not replace
+third-party license obligations.
+Rust dependency licenses and upstream notices: axiom-smt/tools/submission/THIRD-PARTY-NOTICES.txt .
+
+Benchmark fixture attribution
+
+SMT-LIB 2025 non-incremental release: https://doi.org/10.5281/zenodo.16740866
+SMT-LIB 2025 incremental release: https://doi.org/10.5281/zenodo.15493096
+The entries below identify each source and each modified or translated copy. Original attribution metadata remains
+in the source fixtures. CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ .
+Project-generated fixtures are identified separately and use the project license.
+
+arrays-pdpar: Alessandro Armando, Maria Paola Bonacina, Silvio Ranise, and Stephan Schulz; PDPAR 2005 benchmark families.
+License: CC-BY-4.0; source: https://doi.org/10.5281/zenodo.16740866
+
+arrays-svc: Clark Barrett; SVC processor verification benchmark, translated using CVC Lite.
+License: CC-BY-4.0; source: https://doi.org/10.5281/zenodo.16740866
+
+blocksworld: Federico Mora; Shah, Mora, and Seshia, An Eager Satisfiability Modulo Theories Solver for Algebraic Datatypes, AAAI 2024.
+License: CC-BY-4.0; source: https://doi.org/10.5281/zenodo.16740866
+
+casc: Albert Oliveras; finite-model benchmarks from the CADE ATP System Competition.
+License: CC-BY-4.0; source: https://doi.org/10.5281/zenodo.16740866
+
+project: Coherence Labs; generated regression fixtures with hand-derived expected status.
+License: GPL-3.0-only; source: LICENSE
+
+File | Attribution source | Modification | Original
+
+axiom-smt/src/engine/encode/euf-cached-min.smt2 | casc | modified/translated | Minimized finite-model benchmark; original source metadata retained
+axiom-smt/tests/fixtures/array/abstract/cvc_read5.roles | arrays-svc | modified/translated | non-incremental/QF_AX/cvc/read5.smt2
+axiom-smt/tests/fixtures/array/abstract/cvc_read5.smt2 | arrays-svc | modified/translated | non-incremental/QF_AX/cvc/read5.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_006.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_006.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_007.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_007.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_008.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_008.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t1_np_nf_ai_00002_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t1_np_nf_ai_00002_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00001_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00001_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00003_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00003_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t1_np_nf_ai_00002_006.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t1_np_nf_ai_00002_006.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_002.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_002.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_009.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_009.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00009_005.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00009_005.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_003.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_003.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_005.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_005.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00002_001.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00002_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00003_003.roles | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2
+axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00003_003.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/models/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2
+axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t1_np_nf_ai_00002_006.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2
+axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t3_np_nf_ai_00002_002.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2
+axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t3_np_nf_ai_00002_009.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2
+axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t3_np_nf_ai_00009_005.lift | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/cvc_read5.smt2 | arrays-svc | modified/translated | non-incremental/QF_AX/cvc/read5.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_006.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_007.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_008.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_t1_np_nf_ai_00002_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_t2_np_nf_ai_00001_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_t2_np_nf_ai_00003_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t1_np_nf_ai_00002_006.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t3_np_nf_ai_00002_002.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t3_np_nf_ai_00002_009.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t3_np_nf_ai_00009_005.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_t1_np_nf_ai_00002_003.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_t1_np_nf_ai_00002_005.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_t2_np_nf_ai_00002_001.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/oracle/swap_swap_t2_np_nf_ai_00003_003.smt2 | arrays-pdpar | modified/translated | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/cvc_read5.smt2 | arrays-svc | unmodified | non-incremental/QF_AX/cvc/read5.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_006.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_007.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_008.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_t1_np_nf_ai_00002_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_t2_np_nf_ai_00001_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_t2_np_nf_ai_00003_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t1_np_nf_ai_00002_006.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t3_np_nf_ai_00002_002.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t3_np_nf_ai_00002_009.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t3_np_nf_ai_00009_005.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_t1_np_nf_ai_00002_003.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_t1_np_nf_ai_00002_005.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_t2_np_nf_ai_00002_001.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2
+axiom-smt/tests/fixtures/array/orig/swap_swap_t2_np_nf_ai_00003_003.smt2 | arrays-pdpar | unmodified | non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2
+axiom-smt/tests/fixtures/dt-slots/blocksworld_from_0_1_3_to_1_1_2_negated_goal_bmc_0.smt2 | blocksworld | unmodified | non-incremental/QF_DT/20230720-blocksworld/blocksworld_from_0_1_3_to_1_1_2_negated_goal_bmc_0.smt2
+axiom-smt/tests/fixtures/dt-slots/blocksworld_from_0_2_1_to_3_0_0_negated_goal_bmc_1.smt2 | blocksworld | unmodified | non-incremental/QF_DT/20230720-blocksworld/blocksworld_from_0_2_1_to_3_0_0_negated_goal_bmc_1.smt2
+axiom-smt/tests/fixtures/dt-slots/blocksworld_from_1_1_0_to_1_0_1_negated_goal_bmc_1.smt2 | blocksworld | unmodified | non-incremental/QF_DT/20230720-blocksworld/blocksworld_from_1_1_0_to_1_0_1_negated_goal_bmc_1.smt2
+axiom-smt/tests/fixtures/qf-uf-z3-split-defined-bool.smt2 | project | modified/translated | Generated regression with hand-derived status
+axiom-smt/tests/fixtures/qf-uf-z3-split-defined-ite.smt2 | project | modified/translated | Generated regression with hand-derived status
+axiom-smt/tests/fixtures/qf-uf-z3-split-distinct.smt2 | project | modified/translated | Generated regression with hand-derived status
+axiom-smt/tests/fixtures/symmetry/PEQ011_size8.smt2 | casc | unmodified | non-incremental/QF_UF/PEQ/PEQ011_size8.smt2
+axiom-smt/tests/fixtures/symmetry/SEQ035_size6.smt2 | casc | unmodified | non-incremental/QF_UF/SEQ/SEQ035_size6.smt2

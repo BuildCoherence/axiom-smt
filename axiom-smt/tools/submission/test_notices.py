@@ -126,9 +126,8 @@ class NoticeTests(unittest.TestCase):
     def documents(self):
         directory = self.source / "tools/submission"
         directory.mkdir(parents=True)
-        payloads = {"LICENSE": b"DEVELOPER DISTRIBUTION TERMS PLACEHOLDER\n",
+        payloads = {"LICENSE": b"GNU GENERAL PUBLIC LICENSE\nVersion 3\n",
                     "system-description.md": b"Description source\n",
-                    "system-description.pdf": b"%PDF-1.7\nSynthetic PDF fixture\n",
                     "THIRD-PARTY-NOTICES.txt": notices.inventory(self.source, self.metadata).encode()}
         for name, payload in payloads.items():
             (directory / name).write_bytes(payload)
@@ -145,14 +144,11 @@ class NoticeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonempty"):
             build.submission_documents(self.source)
 
-    def test_documents_reject_missing_pdf_and_invalid_pdf(self):
-        directory, _ = self.documents()
-        (directory / "system-description.pdf").write_bytes(b"not a PDF")
-        with self.assertRaisesRegex(ValueError, "must be a PDF"):
-            build.submission_documents(self.source)
-        (directory / "system-description.pdf").unlink()
-        with self.assertRaises(FileNotFoundError):
-            build.submission_documents(self.source)
+    def test_documents_do_not_read_a_pdf(self):
+        directory, payloads = self.documents()
+        self.assertEqual(build.submission_documents(self.source), payloads)
+        (directory / "system-description.pdf").mkdir()
+        self.assertEqual(build.submission_documents(self.source), payloads)
 
     def test_package_archives_every_document_and_hashes_it(self):
         _, payloads = self.documents()

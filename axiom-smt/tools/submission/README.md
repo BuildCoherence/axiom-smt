@@ -16,11 +16,11 @@ readelf. The toolchain must target x86-64 GNU/Linux. No network access is used.
    declared license expressions, upstream notice hashes, and verbatim upstream license and copyright texts. Upstream
    legal attributions are retained; package author metadata is excluded. Review redistribution obligations separately
    before distribution.
-2. Review [system-description.md](system-description.md) and its two-page [PDF](system-description.pdf). Keep the PDF
-   synchronized with its source. Complete the required author/affiliation and website fields before submission. Review
-   the archive's [LICENSE](LICENSE) slot: it is explicitly a placeholder, not a grant. The developer chooses terms that
-   permit both public redistribution and free academic evaluation; neither permission replaces the other. Third-party
-   terms remain independently applicable, including native libraries outside Cargo.lock.
+2. Review [system-description.md](system-description.md). Complete the required author/affiliation and website fields
+   before submission. The archive's [LICENSE](LICENSE) is the GNU General Public License, version 3, matching the
+   repository [LICENSE](../../../LICENSE). Third-party terms remain independently applicable; see the repository
+   [NOTICE](../../../NOTICE) for GMP's LGPL terms and fixture attribution. The builder packages the description source;
+   it does not read or include a PDF.
 3. Regenerate [participations.json](participations.json) and its [evidence table](participations-evidence.tsv) with
    [participations.py](participations.py) using the command below. The generator probes every official track/logic pair
    with packaged binaries, replays each applicable organizer CI fixture, and checks up to ten selection files per pair
@@ -38,7 +38,7 @@ readelf. The toolchain must target x86-64 GNU/Linux. No network access is used.
    builder records that label and hashes the solver source. It does not inspect history or verify the label against it.
 5. Inspect `axiom-smt.tar.gz`, `axiom-smt.json`, and `archive-sha256.json` in the output. The archive contains both
    release binaries, the GNU loader and transitive shared libraries, five executable launchers, participation data, a
-   build receipt, the system-description source and PDF, dependency notices, the LICENSE slot, and hashes of every
+   build receipt, the system-description source, dependency notices, the LICENSE, and hashes of every
    payload file except the hash manifest itself. Incremental uses the default binary. Single Query, Model Validation,
    Unsat Core, and Parallel use the certify binary.
 6. Replace the five developer placeholder groups: contributors, contact, website, system description, and archive URL.
@@ -50,99 +50,11 @@ The root JSON command selects Parallel. Other participations select their own la
 archive directory, invokes the bundled loader with only bundled libraries, and forwards arguments unchanged to the
 appropriate `--competition` profile. The runner appends the benchmark filename.
 
-## Rebuild the system description PDF
+## System description
 
-Use the offline toolchain's Python with `markdown_it`, Pango's `pango-view`, and Poppler's `pdfinfo` and `pdfunite`. Set
-`DESCRIPTION` to the absolute path of `system-description.md`, `DESCRIPTION_BUILD` to an absolute scratch directory, and
-`DESCRIPTION_PANGO`, `DESCRIPTION_PDFINFO` and `DESCRIPTION_PDFUNITE` to the absolute executable paths. The source
-contains exactly one explicit page break. This renderer keeps that two-page layout, checks that both text layouts fit
-A4, and writes the adjacent PDF only after both pages render. Keep the identity and license fields as placeholders until
-the developer supplies them.
-
-```sh
-python3 - "$DESCRIPTION" "$DESCRIPTION_BUILD" "$DESCRIPTION_PANGO" "$DESCRIPTION_PDFINFO" "$DESCRIPTION_PDFUNITE" <<'PY'
-from html import escape
-from pathlib import Path
-import re
-import subprocess
-import sys
-from markdown_it import MarkdownIt
-
-source, work, pango, pdfinfo, pdfunite = map(Path, sys.argv[1:])
-if not all(path.is_absolute() for path in (source, work, pango, pdfinfo, pdfunite)):
-    raise ValueError("all description paths must be absolute")
-work.mkdir(parents=True, exist_ok=True)
-pages, heading, row, headers, header = [[]], None, None, [], False
-tags = {"strong_open": "<b>", "strong_close": "</b>", "em_open": "<i>", "em_close": "</i>"}
-
-def inline(token):
-    result = []
-    for child in token.children:
-        if child.type in tags:
-            result.append(tags[child.type])
-        elif child.type in ("softbreak", "hardbreak"):
-            result.append(" ")
-        elif child.type == "code_inline":
-            result.append("<tt>" + escape(child.content) + "</tt>")
-        elif child.type == "text":
-            result.append(escape(child.content))
-        else:
-            raise ValueError("unsupported inline token: " + child.type)
-    return "".join(result)
-
-for token in MarkdownIt("commonmark", {"html": True}).enable("table").parse(source.read_text()):
-    if token.type == "html_block" and 'class="page"' in token.content:
-        pages.append([])
-    elif token.type == "heading_open":
-        heading = token.tag
-    elif token.type == "heading_close":
-        heading = None
-    elif token.type == "thead_open":
-        header = True
-    elif token.type == "thead_close":
-        header = False
-    elif token.type == "tr_open":
-        row = []
-    elif token.type == "tr_close":
-        if header:
-            headers = row
-        else:
-            pages[-1].append("<b>" + row[0] + "</b>: " +
-                "; ".join(label + ": " + value for label, value in zip(headers[1:], row[1:], strict=True)))
-        row = None
-    elif token.type == "inline":
-        text = inline(token)
-        if row is not None:
-            row.append(text)
-        elif heading:
-            size = 17408 if heading == "h1" else 11264
-            pages[-1].append('<span size="' + str(size) + '"><b>' + text + "</b></span>")
-        else:
-            pages[-1].append(text)
-if len(pages) != 2 or not all(pages):
-    raise ValueError("description must contain exactly two nonempty pages")
-rendered = []
-for number, blocks in enumerate(pages, 1):
-    markup = work / ("page-" + str(number) + ".pango")
-    markup.write_text("\n\n".join(blocks))
-    measured = work / ("page-" + str(number) + "-measure.pdf")
-    command = [str(pango), "--no-display", "--markup", "--font=DejaVu Serif 10",
-               "--width=510", "--margin=42", "--dpi=72", str(markup)]
-    subprocess.run(command + ["--output=" + str(measured)], check=True)
-    info = subprocess.check_output([str(pdfinfo), str(measured)], text=True)
-    match = re.search(r"Page size:\s+([\d.]+) x ([\d.]+)", info)
-    if match is None or float(match[1]) > 595.3 or float(match[2]) > 842:
-        raise ValueError("page exceeds A4; shorten the source")
-    page = work / ("page-" + str(number) + ".pdf")
-    subprocess.run(command + ["--height=758", "--output=" + str(page)], check=True)
-    rendered.append(str(page))
-subprocess.run([str(pdfunite), *rendered, str(source.with_suffix(".pdf"))], check=True)
-print(subprocess.check_output([str(pdfinfo), str(source.with_suffix(".pdf"))], text=True))
-PY
-```
-
-Check that `pdfinfo` reports two A4 pages, extract text to verify content, and inspect both rendered pages for clipping
-or unreadable text. An overflow stops the build; shorten the description instead of reducing the font.
+The archive carries [system-description.md](system-description.md). A submission that requires a PDF needs a separately
+reviewed rendering of that source with the same GPL license statement; the builder neither generates nor includes it.
+The submission metadata's description URL remains a developer placeholder.
 
 ## Re-derive participations
 
@@ -203,9 +115,8 @@ original embedded command identities. The output's top-level identity describes 
 supports a bounded review; regenerate all cells without `--only` for a single-revision submission freeze. An existing
 final archive must match both participation data and the current binary receipt.
 
-For `build.py`, the output directory must not exist. The builder refuses missing or empty documents, an invalid PDF
-header, and notices whose recorded lockfile hash differs from Cargo.lock. It packages the reviewed documents; it does
-not regenerate the PDF, select distribution terms, or certify legal compliance. A configuration, document, build, or
+For `build.py`, the output directory must not exist. The builder refuses missing or empty documents and notices whose recorded lockfile hash differs from Cargo.lock. It packages the reviewed documents; it does
+not generate a PDF or certify legal compliance. A configuration, document, build, or
 dependency error stops packaging. Packaging failures remove the incomplete output; existing output is preserved. Correct
 the cause and rerun with an unused directory. Tar entries, ordering, ownership, permissions, and gzip timestamps are
 deterministic for identical payload bytes. The build receipt includes compiler versions and binary hashes; identical
@@ -214,4 +125,4 @@ source alone does not pin the toolchain.
 Run [test_build.py](test_build.py) and [test_notices.py](test_notices.py) with `TMPDIR` set to an absolute writable
 scratch directory. They check track/build binding, launchers, library and document refusals, locked notice provenance,
 deterministic archiving, hashes, and failure cleanup. Existing submission metadata keeps the description URL as a
-developer placeholder; the packaged PDF does not choose its eventual public URL.
+developer placeholder; the builder does not choose its eventual public URL.

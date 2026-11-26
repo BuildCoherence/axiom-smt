@@ -1,0 +1,762 @@
+schema = "axiom-smt-derived-fixtures/1"
+
+[[source]]
+id = "arrays-pdpar"
+license = "CC-BY-4.0"
+attribution = "Alessandro Armando, Maria Paola Bonacina, Silvio Ranise, and Stephan Schulz; PDPAR 2005 benchmark families."
+url = "https://doi.org/10.5281/zenodo.16740866"
+
+[[source]]
+id = "arrays-svc"
+license = "CC-BY-4.0"
+attribution = "Clark Barrett; SVC processor verification benchmark, translated using CVC Lite."
+url = "https://doi.org/10.5281/zenodo.16740866"
+
+[[source]]
+id = "blocksworld"
+license = "CC-BY-4.0"
+attribution = "Federico Mora; Shah, Mora, and Seshia, An Eager Satisfiability Modulo Theories Solver for Algebraic Datatypes, AAAI 2024."
+url = "https://doi.org/10.5281/zenodo.16740866"
+
+[[source]]
+id = "casc"
+license = "CC-BY-4.0"
+attribution = "Albert Oliveras; finite-model benchmarks from the CADE ATP System Competition."
+url = "https://doi.org/10.5281/zenodo.16740866"
+
+[[source]]
+id = "project"
+license = "GPL-3.0-only"
+attribution = "Coherence Labs; generated regression fixtures with hand-derived expected status."
+url = "LICENSE"
+
+[[file]]
+path = "axiom-smt/src/engine/encode/euf-cached-min.smt2"
+source = "casc"
+origin = "Minimized finite-model benchmark; original source metadata retained"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/cvc_read5.roles"
+source = "arrays-svc"
+origin = "non-incremental/QF_AX/cvc/read5.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/cvc_read5.smt2"
+source = "arrays-svc"
+origin = "non-incremental/QF_AX/cvc/read5.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_006.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_007.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_007.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_008.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storecomm_storecomm_t1_np_nf_ai_00010_008.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t1_np_nf_ai_00002_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t1_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00001_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00001_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00003_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/storeinv_storeinv_t2_np_nf_ai_00003_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t1_np_nf_ai_00002_006.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t1_np_nf_ai_00002_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_002.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_002.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_009.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00002_009.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00009_005.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_invalid_t3_np_nf_ai_00009_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_003.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_003.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_005.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t1_np_nf_ai_00002_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00002_001.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00003_003.roles"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/abstract/swap_swap_t2_np_nf_ai_00003_003.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t1_np_nf_ai_00002_006.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t3_np_nf_ai_00002_002.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t3_np_nf_ai_00002_009.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/models/swap_swap_invalid_t3_np_nf_ai_00009_005.lift"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/cvc_read5.smt2"
+source = "arrays-svc"
+origin = "non-incremental/QF_AX/cvc/read5.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_007.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storecomm_storecomm_t1_np_nf_ai_00010_008.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_t1_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_t2_np_nf_ai_00001_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/storeinv_storeinv_t2_np_nf_ai_00003_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t1_np_nf_ai_00002_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t3_np_nf_ai_00002_002.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t3_np_nf_ai_00002_009.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_invalid_t3_np_nf_ai_00009_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_t1_np_nf_ai_00002_003.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_t1_np_nf_ai_00002_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_t2_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/oracle/swap_swap_t2_np_nf_ai_00003_003.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/cvc_read5.smt2"
+source = "arrays-svc"
+origin = "non-incremental/QF_AX/cvc/read5.smt2"
+modified = false
+original_sha256 = "2967e13efb43afc2e5780edaf9f37d135969950a5607667fb6b8331436931cb1"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = false
+original_sha256 = "cb4e265af0d8582aecf54bb4ffd2145d6ba4bee8009a201634e95f64f9bf58e3"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_002.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_002.cvc.smt2"
+modified = false
+original_sha256 = "ba81041fe616d6818fd3cd251e5ac9b23ab7aa0d3111f4c5b7f6fd5bd9f38686"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_005.cvc.smt2"
+modified = false
+original_sha256 = "11dec0c2b20b964587b3298aa0f1383a199aea90dc691ad5f3033719faec1b96"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = false
+original_sha256 = "8558ed048fe63a2b4cff5e65c9593063e6b5bbbd322f73783db34da1953e96bf"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_invalid_t1_np_nf_ai_00010_007.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_invalid_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = false
+original_sha256 = "65a58b08c28adca25ec42ac9bb448312d2a2226170a2536332598b3abb374967"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_001.cvc.smt2"
+modified = false
+original_sha256 = "f88a35d35e31a5f5a9b3c7819c19042656566d7034d01641c41eedaeeb3e1f63"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_006.cvc.smt2"
+modified = false
+original_sha256 = "4ca623865a1c58631a1d39e2ee6253684422242ae2e9ebc93979e5870a331667"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_007.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_007.cvc.smt2"
+modified = false
+original_sha256 = "79cc9aaac310478532fcbf3c5ae65c81701450711296b3af716c72894f8ec337"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storecomm_storecomm_t1_np_nf_ai_00010_008.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storecomm/storecomm_t1_np_nf_ai_00010_008.cvc.smt2"
+modified = false
+original_sha256 = "1b94c8d0dee60ff12bece289b2e7a807623a8b20cb3e81e60d05f3702c80c86b"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_invalid_t1_np_nf_ai_00003_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t1_np_nf_ai_00003_001.cvc.smt2"
+modified = false
+original_sha256 = "cb597a7fd3b2d5162e401ae023113bb4955823e999e02a07e06496520e0efb28"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_invalid_t3_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00002_001.cvc.smt2"
+modified = false
+original_sha256 = "54584d8346b9f61c61d9d742eb61719e6c50289dda1c78e9d51c199d35a50dc2"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_invalid_t3_np_nf_ai_00004_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_invalid_t3_np_nf_ai_00004_001.cvc.smt2"
+modified = false
+original_sha256 = "71c83c7ea61f04299e4023771c62c2477bdc95c39b9ccc245e8c5ac55ce8c19d"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_t1_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t1_np_nf_ai_00002_001.cvc.smt2"
+modified = false
+original_sha256 = "cfb7f1d9de598b4ab7f124ed75048b2d67bcf96cf99eec648b0411362968b256"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_t2_np_nf_ai_00001_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00001_001.cvc.smt2"
+modified = false
+original_sha256 = "8ff9a30b44c4860dac0f36c74291338c1055ed164fb7ab9e83a337efe3dee57a"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/storeinv_storeinv_t2_np_nf_ai_00003_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/storeinv/storeinv_t2_np_nf_ai_00003_001.cvc.smt2"
+modified = false
+original_sha256 = "1d1cb747680ce5063dd40e7cacce155f9ceff4b7e3d186c5ce0d4a3d2ab62bd6"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t1_np_nf_ai_00002_006.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t1_np_nf_ai_00002_006.cvc.smt2"
+modified = false
+original_sha256 = "ef3a7bc2ec7cc744f671b9c9fb46d70095510e83d7eb3fd661b3c1753cf17ae5"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t3_np_nf_ai_00002_002.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_002.cvc.smt2"
+modified = false
+original_sha256 = "ab4bd7b1bebc5e4bd4c31da4c42b1a725e26789b79f6d5fc37a2e79298459ac6"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t3_np_nf_ai_00002_009.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00002_009.cvc.smt2"
+modified = false
+original_sha256 = "d5ad6bb9fded75d487482898ed3aaa2fd923338ed2aee2de3a15c9e2cdb464ae"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_invalid_t3_np_nf_ai_00009_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_invalid_t3_np_nf_ai_00009_005.cvc.smt2"
+modified = false
+original_sha256 = "f2241c765901680297fd2815a8870ac7a92d59316bd27eb493a2dbed053d17b4"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_t1_np_nf_ai_00002_003.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_003.cvc.smt2"
+modified = false
+original_sha256 = "1520dac9253c6af8406b64ff1e58201f984fda33ae94c54fbb94c761405beb89"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_t1_np_nf_ai_00002_005.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t1_np_nf_ai_00002_005.cvc.smt2"
+modified = false
+original_sha256 = "85ac19a50f3c395390189f5188b9166ec08a6e9183188f530563695f130ddc6d"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_t2_np_nf_ai_00002_001.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00002_001.cvc.smt2"
+modified = false
+original_sha256 = "a803a38ddbdf8ad19f8bd9a051f8897f383d2614167a70f15b84f396036ed6a7"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/array/orig/swap_swap_t2_np_nf_ai_00003_003.smt2"
+source = "arrays-pdpar"
+origin = "non-incremental/QF_AX/swap/swap_t2_np_nf_ai_00003_003.cvc.smt2"
+modified = false
+original_sha256 = "e0ab4d4e780c32a385b69b392ba6d45505779e1a07ed4f017729f23977811262"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/dt-slots/blocksworld_from_0_1_3_to_1_1_2_negated_goal_bmc_0.smt2"
+source = "blocksworld"
+origin = "non-incremental/QF_DT/20230720-blocksworld/blocksworld_from_0_1_3_to_1_1_2_negated_goal_bmc_0.smt2"
+modified = false
+original_sha256 = "18b0d943f201e6c9708f62fca87ae22e46ecb25f090345cadea6c0b4924581a2"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/dt-slots/blocksworld_from_0_2_1_to_3_0_0_negated_goal_bmc_1.smt2"
+source = "blocksworld"
+origin = "non-incremental/QF_DT/20230720-blocksworld/blocksworld_from_0_2_1_to_3_0_0_negated_goal_bmc_1.smt2"
+modified = false
+original_sha256 = "b347bb07f42d830ec5bc812b207e3b5cf21459abc327441f51fb3c6b978b99ac"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/dt-slots/blocksworld_from_1_1_0_to_1_0_1_negated_goal_bmc_1.smt2"
+source = "blocksworld"
+origin = "non-incremental/QF_DT/20230720-blocksworld/blocksworld_from_1_1_0_to_1_0_1_negated_goal_bmc_1.smt2"
+modified = false
+original_sha256 = "ea95761fdad62a323d90a96260d1449210c0318a2d4988079be5608b93a6b167"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/qf-uf-z3-split-defined-bool.smt2"
+source = "project"
+origin = "Generated regression with hand-derived status"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/qf-uf-z3-split-defined-ite.smt2"
+source = "project"
+origin = "Generated regression with hand-derived status"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/qf-uf-z3-split-distinct.smt2"
+source = "project"
+origin = "Generated regression with hand-derived status"
+modified = true
+
+[[file]]
+path = "axiom-smt/tests/fixtures/symmetry/PEQ011_size8.smt2"
+source = "casc"
+origin = "non-incremental/QF_UF/PEQ/PEQ011_size8.smt2"
+modified = false
+original_sha256 = "5beaa9e86fa2355fa51156b467ca8a290a54ebe1a003caea4383900159761fb3"
+
+[[file]]
+path = "axiom-smt/tests/fixtures/symmetry/SEQ035_size6.smt2"
+source = "casc"
+origin = "non-incremental/QF_UF/SEQ/SEQ035_size6.smt2"
+modified = false
+original_sha256 = "12fdbd1a5e547daeb1e313f6cb6ec1bcda1736d5e0f080b63a767f1ec828e8eb"
