@@ -27,30 +27,75 @@ PRESERVE = ("HOME", "PATH", "NIX_REMOTE", "CARGO_BUILD_JOBS", "CARGO_PROFILE_TES
             "DENY_TERMS", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "NEEDS_JSON", "CI", "GITHUB_ACTIONS")
 
 
+class ResourceError(ValueError):
+    def __init__(self, path: Path | str, message: str, cause: Exception | None = None):
+        super().__init__(message)
+        self.path = str(path)
+        self.kind = type(cause).__name__ if cause is not None else "ValueError"
+        self.os_error = isinstance(cause, OSError)
+
+
+def read_resource(path: Path) -> str:
+    try:
+        return path.read_text()
+    except OSError as error:
+        raise ResourceError(path, error.strerror or "resource read failed", error) from error
+    except UnicodeError as error:
+        raise ResourceError(path, "resource is not valid UTF-8 text", error) from error
+
+
+def counter(value: str, path: Path) -> int:
+    if not value or not value.isascii() or not value.isdecimal():
+        raise ResourceError(path, "expected a nonnegative integer counter")
+    try:
+        return int(value)
+    except ValueError as error:
+        raise ResourceError(path, "integer counter exceeds the supported size", error) from error
+
+
 def memory_total(path=Path("/proc/meminfo")):
-    for line in path.read_text().splitlines():
+    for line in read_resource(path).splitlines():
         if line.startswith("MemTotal:"):
-            return int(line.split()[1]) * 1024
-    raise ValueError("physical RAM is unavailable")
+            fields = line.split()
+            if len(fields) != 3 or fields[2] != "kB":
+                raise ResourceError(path, "invalid MemTotal field (expected kB)")
+            value = counter(fields[1], path) * 1024
+            if value > 0:
+                return value
+    raise ResourceError(path, "physical RAM MemTotal is unavailable")
 
 
 def cgroup_peak(proc=Path("/proc/self/cgroup"), mount=CGROUP):
-    for line in proc.read_text().splitlines():
+    for line in read_resource(proc).splitlines():
         if line.startswith("0::"):
             relative = Path(line[3:].lstrip("/"))
             if ".." in relative.parts:
-                raise ValueError("invalid cgroup path")
+                raise ResourceError(proc, "invalid cgroup path")
             path = mount / relative / "memory.peak"
             if path.is_file():
                 return path
-    raise ValueError("cgroup v2 memory.peak is unavailable")
+            raise ResourceError(path, "cgroup v2 memory.peak is unavailable")
+    raise ResourceError(proc, "unified cgroup v2 entry is unavailable")
 
 
 def peak(path):
-    value = int(path.read_text().strip())
-    if value < 0:
-        raise ValueError("invalid cgroup peak")
-    return value
+    return counter(read_resource(path).strip(), path)
+
+
+def error_details(error: Exception) -> dict:
+    if isinstance(error, ResourceError):
+        return {"class": error.kind, "message": str(error), "path": error.path}
+    return {"class": type(error).__name__, "message": "resource measurement failed", "path": None}
+
+
+def record_error(record: dict, error: Exception, prefix: str = "measurement_error") -> None:
+    details = error_details(error)
+    record[prefix] = details["class"]
+    record[prefix + "_message"] = details["message"]
+    record[prefix + "_path"] = details["path"]
+    record["measurement_complete"] = False
+    record["workload_tree_peak_bytes"] = None
+    record["job_peak_upper_bound_bytes"] = None
 
 
 def utc():
@@ -105,7 +150,7 @@ class UnitReference:
             except OSError:
                 pass
         if self.library is None:
-            raise ValueError("systemd client library is unavailable")
+            raise ResourceError("systemd:client-library", "systemd client library is unavailable")
         self.bus = ctypes.c_void_p()
         self.library.sd_bus_call_method.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
                                                    ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p,
@@ -113,7 +158,7 @@ class UnitReference:
         self.library.sd_bus_flush_close_unref.argtypes = [ctypes.c_void_p]
         opener = self.library.sd_bus_open_system if system else self.library.sd_bus_open_user
         if opener(ctypes.byref(self.bus)) < 0:
-            raise ValueError("systemd observation connection is unavailable")
+            raise ResourceError("systemd:bus", "systemd observation connection is unavailable")
 
     def retain(self, unit: str) -> None:
         result = self.library.sd_bus_call_method(
@@ -121,7 +166,7 @@ class UnitReference:
             b"org.freedesktop.systemd1.Manager", b"RefUnit", None, None, b"s",
             ctypes.c_char_p(unit.encode()))
         if result < 0:
-            raise ValueError("systemd unit reference is unavailable")
+            raise ResourceError("systemd:" + unit + ":RefUnit", "systemd unit reference is unavailable")
 
     def close(self) -> None:
         if self.bus:
@@ -138,7 +183,7 @@ class SystemUnitReference:
             ["sudo", "-n", sys.executable, str(Path(__file__).resolve()), "--reference-unit", unit],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={"PATH": os.environ["PATH"]})
         if self.process.stdout.readline() != "retained\n":
-            raise ValueError("privileged systemd unit reference is unavailable")
+            raise ResourceError("systemd:" + unit + ":RefUnit", "privileged systemd unit reference is unavailable")
 
     def close(self) -> None:
         if self.process is not None:
@@ -156,7 +201,7 @@ class SystemUnitReference:
 
 def control(args, *command):
     prefix = ["systemctl"] if args.system_scope else ["systemctl", "--user"]
-    if args.system_scope and command[0] == "kill":
+    if args.system_scope and command[0] in ("kill", "stop"):
         prefix = ["sudo", "-n", *prefix]
     return subprocess.run([*prefix, *command], capture_output=True, text=True, timeout=CLEANUP_SECONDS)
 
@@ -184,25 +229,50 @@ def shutdown(args, unit, process):
 
 
 def unit_status(args, unit):
-    result = control(args, "show", unit, "--property=MemoryPeak", "--property=Result", "--property=ActiveState")
-    if result.returncode:
-        raise ValueError("final systemd resource observation is unavailable")
-    values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
-    value = int(values["MemoryPeak"])
-    if value < 0 or value >= 2 ** 64 - 1:
-        raise ValueError("final systemd memory peak is unavailable")
-    return value, values["Result"], values["ActiveState"]
-
-
-def sample(record, path):
+    source = "systemd:" + unit + ":Result,ActiveState"
     try:
-        record["observed_workload_peak_bytes"] = peak(path)
-        record["memory_events"] = dict((name, int(value)) for name, value in
-                                       (line.split() for line in path.with_name("memory.events").read_text().splitlines()))
+        result = control(args, "show", unit, "--property=Result", "--property=ActiveState")
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ResourceError(source, "final systemd status query failed", error) from error
+    if result.returncode:
+        raise ResourceError(source, "final systemd status is unavailable")
+    values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    if not values.get("Result") or values.get("ActiveState") not in (
+            "active", "activating", "deactivating", "inactive", "failed"):
+        raise ResourceError(source, "missing or invalid Result/ActiveState")
+    return values["Result"], values["ActiveState"]
+
+
+def stop_slice(args, unit: str) -> None:
+    source = "systemd:" + unit + ":stop"
+    try:
+        result = control(args, "stop", unit)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ResourceError(source, "owned slice cleanup failed", error) from error
+    if result.returncode:
+        raise ResourceError(source, "owned slice cleanup failed")
+
+
+def sample(record, path, required=False):
+    try:
+        value = peak(path)
+        events_path = path.with_name("memory.events")
+        events = {}
+        for line in read_resource(events_path).splitlines():
+            fields = line.split()
+            if len(fields) != 2 or fields[0] in events:
+                raise ResourceError(events_path, "invalid memory.events entry")
+            events[fields[0]] = counter(fields[1], events_path)
+        if not {"oom", "oom_kill"}.issubset(events):
+            raise ResourceError(events_path, "memory.events lacks required oom/oom_kill counters")
+        record["observed_workload_peak_bytes"] = value
+        record["memory_events"] = events
         record["memory_events_observed"] = utc()
         return True
-    except OSError:
-        return False
+    except ResourceError as error:
+        if not required and error.os_error:
+            return False
+        raise
 
 
 def inside(args):
@@ -225,10 +295,12 @@ def interrupt(number, frame):
 
 def observe(args):
     args.out = args.out.resolve()
-    unit = "axiom-ci-" + uuid.uuid4().hex + ".scope"
+    identifier = uuid.uuid4().hex
+    unit = "axiom-ci-" + identifier + ".scope"
+    owned_slice = "axiomci" + identifier + ".slice"
     record = {"schema": "axiom-ci-resources/2", "started": utc(), "status": "starting",
-              "measurement_complete": False, "unit": unit, "workload_tree_peak_bytes": None,
-              "runner_ram_bytes": memory_total(), "exit_code": None, "termination_signal": None,
+              "measurement_complete": False, "unit": unit, "slice": owned_slice,
+              "workload_tree_peak_bytes": None, "runner_ram_bytes": None, "exit_code": None, "termination_signal": None,
               "memory_events": None, "memory_events_final": False}
     save(combined(record, None), args.out, announce=False)
     reference = None
@@ -239,6 +311,7 @@ def observe(args):
     before = time.monotonic()
     previous = {}
     try:
+        record["runner_ram_bytes"] = memory_total()
         parent_peak = cgroup_peak()
         reference = SystemUnitReference() if args.system_scope else UnitReference(False)
         with tempfile.TemporaryDirectory(prefix="axiom-resources-") as temporary:
@@ -249,7 +322,7 @@ def observe(args):
                 child = [sys.executable, str(Path(__file__).resolve()), "--inside", "--out", str(args.out),
                          "--socket", str(address), "--", *args.command]
                 scope = ["systemd-run", "--quiet", "--scope", "--expand-environment=no",
-                         "--description=Axiom CI workload", "--unit=" + unit,
+                         "--description=Axiom CI workload", "--unit=" + unit, "--slice=" + owned_slice,
                          "--property=MemoryAccounting=yes"]
                 if args.system_scope:
                     preserved = ",".join(name for name in PRESERVE if name in os.environ)
@@ -265,12 +338,14 @@ def observe(args):
                     if select.select([listener], [], [], SAMPLE_SECONDS)[0]:
                         with listener.accept()[0] as connection:
                             raw = connection.makefile("rb").readline(4096)
-                            measured = Path(os.fsdecode(raw.rstrip(b"\n")))
-                            if not measured.is_relative_to(CGROUP) or ".." in measured.parts:
-                                raise ValueError("invalid observed cgroup path")
+                            child_peak = Path(os.fsdecode(raw.rstrip(b"\n")))
+                            if (not child_peak.is_relative_to(CGROUP) or ".." in child_peak.parts
+                                    or child_peak.name != "memory.peak" or child_peak.parent.name != unit
+                                    or child_peak.parent.parent.name != owned_slice):
+                                raise ResourceError("observer:cgroup", "observed cgroup does not belong to the owned scope/slice")
+                            measured = child_peak.parent.parent / "memory.peak"
                             reference.retain(unit)
-                            if not sample(record, measured):
-                                raise ValueError("initial cgroup counters are unavailable")
+                            sample(record, measured, required=True)
                             record["status"] = "running"
                             record["workload_started"] = utc()
                             before = time.monotonic()
@@ -284,16 +359,16 @@ def observe(args):
                     time.sleep(SAMPLE_SECONDS)
                 record["exit_code"] = process.wait()
                 if measured is None:
-                    raise ValueError("workload did not establish resource observation")
+                    raise ResourceError("observer:socket", "workload did not establish resource observation")
                 while True:
-                    workload_peak, result, state = unit_status(args, unit)
+                    result, state = unit_status(args, unit)
                     if state not in ("active", "activating", "deactivating"):
                         break
                     sample(record, measured)
                     save(combined(record, peak(parent_peak)), args.out, announce=False)
                     time.sleep(SAMPLE_SECONDS)
-                record["memory_events_final"] = sample(record, measured)
-                record["workload_tree_peak_bytes"] = workload_peak
+                record["memory_events_final"] = sample(record, measured, required=True)
+                record["workload_tree_peak_bytes"] = record["observed_workload_peak_bytes"]
                 record["systemd_result"] = result
                 code = record["exit_code"]
                 record["termination_signal"] = -code if code < 0 else None
@@ -307,22 +382,29 @@ def observe(args):
         record["measurement_complete"] = False
         record["observer_signal"] = interrupted
     except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
-        record["measurement_error"] = type(error).__name__
+        record_error(record, error)
     finally:
         if process is not None and not record["measurement_complete"]:
             record["cleanup_complete"] = shutdown(args, unit, process)
             record["exit_code"] = process.poll()
             if process.returncode is not None:
                 record["termination_signal"] = -process.returncode if process.returncode < 0 else None
-            if measured is not None:
+            if measured is not None and "measurement_error" not in record:
                 try:
-                    record["memory_events_final"] = sample(record, measured)
-                    workload_peak, result, _ = unit_status(args, unit)
-                    record["workload_tree_peak_bytes"] = workload_peak
+                    record["memory_events_final"] = sample(record, measured, required=True)
+                    result, _ = unit_status(args, unit)
+                    record["workload_tree_peak_bytes"] = record["observed_workload_peak_bytes"]
                     record["systemd_result"] = result
                     combined(record, peak(parent_peak))
-                except (OSError, ValueError, KeyError, subprocess.TimeoutExpired):
-                    pass
+                except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+                    record_error(record, error)
+        if process is not None:
+            try:
+                stop_slice(args, owned_slice)
+                record["slice_cleanup_complete"] = True
+            except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+                record["slice_cleanup_complete"] = False
+                record_error(record, error, "cleanup_error" if "measurement_error" in record else "measurement_error")
         for number, handler in previous.items():
             signal.signal(number, handler)
         if reference is not None:
@@ -362,13 +444,18 @@ def main():
     if args.out is None:
         parser.error("--out is required")
     if args.finish:
-        record = json.loads(args.out.read_text())
+        try:
+            record = json.loads(read_resource(args.out))
+        except json.JSONDecodeError as error:
+            raise ResourceError(args.out, "invalid resource record JSON", error) from error
         if not record.get("measurement_complete"):
             record["status"] = "incomplete"
         try:
             setup_peak = peak(cgroup_peak())
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             setup_peak = None
+            record_error(record, error)
+            record["status"] = "incomplete"
         record["setup_finished"] = utc()
         return not save(combined(record, setup_peak), args.out)
     if args.command[:1] == ["--"]:
@@ -383,6 +470,6 @@ def main():
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (OSError, ValueError):
-        print("resource measurement is unavailable", file=sys.stderr)
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+        print("resource measurement is unavailable: " + json.dumps(error_details(error), sort_keys=True), file=sys.stderr)
         raise SystemExit(1)
