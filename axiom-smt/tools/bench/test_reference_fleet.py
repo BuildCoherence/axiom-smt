@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 import reference_fleet as fleet
+from integration_support import requires_user_cgroups
 
 
 class ReferenceFleetTests(unittest.TestCase):
@@ -54,6 +55,7 @@ class ReferenceFleetTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("runexec") and shutil.which("taskset"),
                          "BenchExec dev shell required")
+    @requires_user_cgroups
     def test_smt_run_retains_status_cost_and_pins(self):
         self.solver("print('sat')")
         job = self.job()
@@ -69,6 +71,7 @@ class ReferenceFleetTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("runexec") and shutil.which("taskset"),
                          "BenchExec dev shell required")
+    @requires_user_cgroups
     def test_cnf_exit_convention_is_separate(self):
         self.solver("import sys\nprint('c solver')\nprint('s UNSATISFIABLE')\nsys.exit(20)")
         record = self.run_case(self.job(protocol="cnf"))
@@ -77,6 +80,7 @@ class ReferenceFleetTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("runexec") and shutil.which("taskset"),
                          "BenchExec dev shell required")
+    @requires_user_cgroups
     def test_malformed_crash_and_timeout_never_supply_answer(self):
         bodies = {
             "malformed": "print('error')\nprint('sat')",
@@ -240,6 +244,7 @@ class ReferenceFleetTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("runexec") and shutil.which("taskset"),
                          "BenchExec dev shell required")
+    @requires_user_cgroups
     def test_published_status_stays_separate_from_matched_sample(self):
         self.solver("print('sat')")
         job = self.job()
@@ -317,6 +322,7 @@ class ReferenceFleetTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("runexec") and shutil.which("taskset"),
                          "BenchExec dev shell required")
+    @requires_user_cgroups
     def test_x11_paired_run_retains_identity_cost_and_missing_leader(self):
         self.solver("print('sat')")
         job = self.job()

@@ -24,6 +24,8 @@ if __name__ == '__main__' and len(sys.argv) >= 4 and sys.argv[1] == '_inject_fd'
     os.execv(sys.argv[3], sys.argv[3:])
 
 import proof_scratch_limit as target
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from integration_support import distinct_allowed_cores, requires_user_cgroups
 
 
 class LauncherValidationTests(unittest.TestCase):
@@ -236,8 +238,6 @@ class LauncherValidationTests(unittest.TestCase):
 
 
 class RealBenchExecConfinementTests(unittest.TestCase):
-    CORES = (0, 1, 2, 3)
-
     @classmethod
     def setUpClass(cls):
         for command, expected in (('runexec', 'runexec 3.27'),
@@ -253,13 +253,7 @@ class RealBenchExecConfinementTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix='proof-scratch-scope-test-', dir='/tmp')
         self.addCleanup(temporary.cleanup)
         self.parent = Path(temporary.name)
-        physical = {
-            tuple((Path('/sys/devices/system/cpu') / f'cpu{cpu}' / 'topology' / part)
-                  .read_text().strip() for part in ('physical_package_id', 'core_id'))
-            for cpu in self.CORES
-        }
-        self.assertEqual(len(physical), 4, 'test requires four distinct physical cores')
-        self.assertTrue(set(self.CORES) <= os.sched_getaffinity(0))
+        self.CORES = distinct_allowed_cores(4)
 
     @staticmethod
     def binding(source, destination):
@@ -366,6 +360,7 @@ class RealBenchExecConfinementTests(unittest.TestCase):
         self.assertGreater(host_mountpoint['inode'], 0)
         return job, escape, result, marker, observed
 
+    @requires_user_cgroups
     def test_actual_owned_scope_smoke(self):
         job, _, _, _, _ = self.execute('smoke', '''
 import errno, json, os, socket
@@ -387,6 +382,7 @@ assert observed == {'fds': [], 'outside_write': errno.EROFS,
 ''')
         self.assertIn(b'"socket": 1', (job / 'tool.stdout').read_bytes())
 
+    @requires_user_cgroups
     def test_inherited_outside_writable_fd_does_not_reach_tool(self):
         job, escape, _, _, _ = self.execute('inherited-fd', '''
 import errno, json, os
@@ -404,6 +400,7 @@ assert result == errno.EBADF and fds == []
         self.assertEqual(escape.read_bytes(), b'')
         self.assertIn(b'"write_fd_99": 9', (job / 'tool.stdout').read_bytes())
 
+    @requires_user_cgroups
     def test_ipc_mount_cgroup_quota_inode_and_rapid_unlink(self):
         job, _, _, marker, _ = self.execute('negative-controls', '''
 import ctypes, errno, json, os, socket
@@ -463,6 +460,7 @@ assert results['open_fds'] == []
         self.assertIn('"rapid_cycles": 32', output)
         self.assertEqual(marker['scratch']['bytes'], 1024 * 1024)
 
+    @requires_user_cgroups
     def test_x32_syscall_number_is_killed(self):
         job, _, result, _, _ = self.execute('x32', '''
 import ctypes
@@ -474,6 +472,7 @@ print('X32_ESCAPED')
         self.assertIn('confined producer exited 159',
                       self.tool_body(job / 'tool.stdout'))
 
+    @requires_user_cgroups
     def test_detached_descendant_cannot_migrate_or_survive_scope(self):
         job, _, _, _, observed = self.execute('detach', '''
 import json, os, time
@@ -510,6 +509,7 @@ print(json.dumps({'role': 'parent', 'pidns_pid': os.getpid()}), flush=True)
             current_ticks = int(raw_stat[raw_stat.rfind(')') + 2:].split()[19])
             self.assertNotEqual(current_ticks, identity['start_ticks'])
 
+    @requires_user_cgroups
     def test_benchexec_cpu_and_memory_accounting_enforce_limits(self):
         spin, _, cpu_result, _, _ = self.execute('spin', 'while True: pass',
                                                  cpu_seconds=1, wall_seconds=8,
@@ -524,6 +524,7 @@ print('ALLOC_ESCAPED')
         self.assertIn('terminationreason=memory', memory_result.stdout)
         self.assertNotIn('ALLOC_ESCAPED', self.tool_body(allocate / 'tool.stdout'))
 
+    @requires_user_cgroups
     def test_tiny_cvc5_cpc_production_and_ethos_check(self):
         missing = locations.missing_inputs('${AXIOM_SMT_STATE}/toolchains/checkpoint-conversion')
         if missing:
@@ -576,6 +577,7 @@ print('ALLOC_ESCAPED')
             readonly_inputs=bindings, wall_seconds=12)
         self.assertIn('correct\n', self.tool_body(checker / 'tool.stdout'))
 
+    @requires_user_cgroups
     def test_live_aggregate_output_cap_with_launcher_child(self):
         job, _, result, _, _ = self.execute('flood-wrapped', '''
 import os

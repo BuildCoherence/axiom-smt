@@ -21,6 +21,7 @@ from unittest.mock import patch
 
 import proof_supervision as proof
 import proof_scratch_limit as scratch
+from integration_support import requires_proof_cgroups
 
 
 def setUpModule():
@@ -350,6 +351,7 @@ class ProofSupervisionTests(unittest.TestCase):
                                       writable_proof=(reservation.writable_proof
                                           if stage == "producer" else None))
 
+    @requires_proof_cgroups
     def test_confined_writable_proof_and_negative_evidence(self):
         destination = str(scratch.PROOF_DESTINATION)
         good = self.reserve("file-proof-good")
@@ -398,6 +400,7 @@ class ProofSupervisionTests(unittest.TestCase):
         binding.source.write_bytes(b"proof\n")
         self.assertFalse(proof.audit(good.job_root / "tool.record", good.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_writable_proof_rejects_extra_write_and_killed_child(self):
         blocked = self.reserve("file-proof-blocked")
         proof.predeclare_writable_proof(blocked, 4096)
@@ -419,6 +422,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertIsNotNone(record["failure_category"])
         self.assertFalse(proof.audit(killed.job_root / "tool.record", killed.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_writable_proof_budget_and_inode_gate(self):
         reservation = self.reserve("file-proof-budget")
         binding = proof.predeclare_writable_proof(reservation, 4096)
@@ -438,6 +442,7 @@ class ProofSupervisionTests(unittest.TestCase):
                                   reservation.job_root / "work", limits or self.limits,
                                   output_cap=output_cap)
 
+    @requires_proof_cgroups
     def test_preflight_does_not_reserve_and_rejects_disk_shortfall(self):
         root = self.parent / "unused"
         result = proof.preflight(root, self.limits)
@@ -456,6 +461,7 @@ class ProofSupervisionTests(unittest.TestCase):
                 ceiling = 3100 if field == "total_seconds" else getattr(proof.Limits(), field)
                 replace(proof.Limits(), **{field: ceiling + 1}).validate()
 
+    @requires_proof_cgroups
     def test_third_gate_stage_has_separate_owned_scope_and_limits(self):
         reservation = self.reserve("three-stages")
         producer = self.execute(reservation, "print('unsat')", label="producer")
@@ -475,6 +481,7 @@ class ProofSupervisionTests(unittest.TestCase):
             self.assertTrue(proof.audit(reservation.job_root / f"{label}.record",
                                         reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_concurrent_reservation_and_crash_after_reservation(self):
         root = self.parent / "race"
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
@@ -504,6 +511,7 @@ class ProofSupervisionTests(unittest.TestCase):
             proof.preflight(linked / "job", self.limits)
         self.assertFalse((proof.LEDGER_ROOT / f"{self.identity('job')}.json").exists())
 
+    @requires_proof_cgroups
     def test_local_original_is_prebounded_and_audited(self):
         source = self.parent / "source.smt2"
         source.write_bytes(b"(set-logic QF_UF)\n")
@@ -524,6 +532,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_oversized_local_original_refused_before_write(self):
         source = self.parent / "source.smt2"
         source.write_bytes(b"x")
@@ -536,6 +545,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(destination.exists())
         self.assertFalse(reservation.labels)
 
+    @requires_proof_cgroups
     def test_root_original_is_prebounded_and_audited(self):
         source = self.parent / "root-source.smt2"
         source.write_bytes(b"(set-logic QF_UF)\n")
@@ -553,6 +563,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_unregistered_root_original_destination_is_refused(self):
         source = self.parent / "root-source.smt2"
         source.write_bytes(b"x")
@@ -563,6 +574,7 @@ class ProofSupervisionTests(unittest.TestCase):
                                  hashlib.sha256(b"x").hexdigest())
         self.assertFalse(destination.exists())
 
+    @requires_proof_cgroups
     def test_scratch_dispatch_requires_supervisor_budget_and_tree_room(self):
         reservation = self.reserve("metadata")
         argv = self.launcher(reservation, "print('never')",
@@ -583,6 +595,7 @@ class ProofSupervisionTests(unittest.TestCase):
                                reservation.job_root / "work", limits, output_cap=1000)
         self.assertFalse(reservation.labels)
 
+    @requires_proof_cgroups
     def test_python_startup_environment_injection_is_refused_before_launch(self):
         reservation = self.reserve("startup-env")
         argv = self.launcher(reservation, "print('never')")
@@ -594,6 +607,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(reservation.labels)
         self.assertFalse((reservation.job_root / "tool.request").exists())
 
+    @requires_proof_cgroups
     def test_counted_and_scratch_markers_are_audited(self):
         reservation = self.reserve()
         self.execute(reservation, "print('ok')")
@@ -669,6 +683,7 @@ class ProofSupervisionTests(unittest.TestCase):
             process.stdout.close()
             process.stderr.close()
 
+    @requires_proof_cgroups
     def test_real_tiny_run_audit_and_second_execute(self):
         reservation = self.reserve()
         record = self.execute(reservation, "import sys; print('hello'); print('err',file=sys.stderr)")
@@ -689,6 +704,7 @@ class ProofSupervisionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "spent attempt"):
             proof.reserve(reservation.identity, reservation.job_root, self.limits)
 
+    @requires_proof_cgroups
     def test_clean_success_does_not_run_orphan_cleanup(self):
         reservation = self.reserve("clean-no-cleanup")
         with patch.object(proof, "_remove_empty_scratch_mountpoint",
@@ -699,6 +715,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertTrue(proof.audit(reservation.job_root / "tool.record",
                                     reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_nonzero_tool_with_clean_launcher_keeps_closed_negative_record(self):
         reservation = self.reserve("nonzero-clean-launcher")
         record = self.execute(reservation, "import sys; sys.exit(7)")
@@ -710,6 +727,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_worker_spawn_failure_cleans_parent_reserved_scratch(self):
         reservation = self.reserve("spawn-failed")
         argv = self.launcher(reservation, "print('never')")
@@ -726,6 +744,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_request_ceiling_rejects_before_spending_stage_label(self):
         reservation = self.reserve("large-request")
         root = reservation.job_root
@@ -777,6 +796,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertIn("negative request contradiction",
                       proof.audit(audit_path, reservation.record_path)["failures"])
 
+    @requires_proof_cgroups
     def test_stage_write_or_sync_failure_rolls_back_for_clean_retry(self):
         for fault in ("write", "file_sync", "parent_sync"):
             with self.subTest(fault=fault):
@@ -814,6 +834,7 @@ class ProofSupervisionTests(unittest.TestCase):
                 self.assertTrue(proof.audit(reservation.job_root / "tool.record",
                                             reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_request_write_failure_retains_closed_negative_record(self):
         reservation = self.reserve("request-failed")
         original = proof.durable_json
@@ -833,6 +854,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_scratch_claim_failure_retains_closed_negative_record(self):
         reservation = self.reserve("claim-failed")
         original = scratch._publish_marker
@@ -854,6 +876,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_worker_exit_before_go_cleans_parent_reserved_scratch(self):
         reservation = self.reserve("pre-go-failed")
         argv = self.launcher(reservation, "print('never')")
@@ -876,6 +899,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_two_stage_audits_cover_complete_retained_tree(self):
         reservation = self.reserve()
         first = self.execute(reservation, "print('first')")
@@ -894,6 +918,7 @@ class ProofSupervisionTests(unittest.TestCase):
         result = proof.audit(reservation.job_root / "checker.record", reservation.record_path)
         self.assertTrue(any("unregistered retained file" in item for item in result["failures"]))
 
+    @requires_proof_cgroups
     def test_nonempty_producer_stderr_blocks_proof_extraction(self):
         reservation = self.reserve()
         record = self.execute(reservation, "import sys; print('error',file=sys.stderr)")
@@ -901,6 +926,7 @@ class ProofSupervisionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stderr is nonempty"):
             proof.proof_room(reservation)
 
+    @requires_proof_cgroups
     def test_audit_checks_independent_accounting_and_request_fields(self):
         reservation = self.reserve()
         self.execute(reservation, "print('ok')")
@@ -919,6 +945,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertIn("worker request contradiction",
                       proof.audit(record_path, reservation.record_path)["failures"])
 
+    @requires_proof_cgroups
     def test_live_output_and_tree_caps_stop_disposable_children(self):
         output = self.reserve("output")
         record = self.execute(output, "import sys,time; sys.stdout.buffer.write(b'x'*2_000_000); sys.stdout.flush(); time.sleep(3)",
@@ -932,6 +959,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertIn(record["failure_category"], ("child_exit", "tool_exit"))
         self.assertFalse(record["cleanup"]["failed"])
 
+    @requires_proof_cgroups
     def test_wall_cpu_and_memory_caps_are_failed_evidence(self):
         cases = (
             ("wall", "import time; time.sleep(3)", 1, 4, 256_000_000, "walltime"),
@@ -954,6 +982,7 @@ class ProofSupervisionTests(unittest.TestCase):
                     self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                                  reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_sigkill_of_owned_launcher_closes_negative_inventory(self):
         reservation = self.reserve("launcher-killed")
         killed = threading.Event()
@@ -1012,6 +1041,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_sigkill_before_setup_marker_uses_parent_scratch_claim(self):
         reservation = self.reserve("startup-killed")
         source = self.parent / "startup-readonly.bin"
@@ -1084,6 +1114,7 @@ class ProofSupervisionTests(unittest.TestCase):
         self.assertFalse(proof.audit(reservation.job_root / "tool.record",
                                      reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_read_only_audit_rejects_missing_accounting_scope_and_cleanup(self):
         reservation = self.reserve()
         self.execute(reservation, "print('ok')")
@@ -1101,6 +1132,7 @@ class ProofSupervisionTests(unittest.TestCase):
         (reservation.job_root / "tool.stdout").write_text("tampered\n")
         self.assertFalse(proof.audit(record_path, reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_same_byte_replacement_and_symlink_are_audit_failures(self):
         reservation = self.reserve()
         self.execute(reservation, "print('ok')")
@@ -1115,6 +1147,7 @@ class ProofSupervisionTests(unittest.TestCase):
         output.symlink_to(reservation.job_root / "tool.stderr")
         self.assertFalse(proof.audit(reservation.job_root / "tool.record", reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_unregistered_retained_file_refuses_launch(self):
         reservation = self.reserve()
         (reservation.job_root / "work" / "unregistered").write_bytes(b"x")
@@ -1122,6 +1155,7 @@ class ProofSupervisionTests(unittest.TestCase):
             self.execute(reservation, "print('never')")
         self.assertNotIn("tool", reservation.labels)
 
+    @requires_proof_cgroups
     def test_outer_sigterm_cleans_only_its_owned_scope(self):
         root = self.parent / "interrupted"
         script = ("import sys; from pathlib import Path; "
@@ -1166,6 +1200,7 @@ class ProofSupervisionTests(unittest.TestCase):
                 os.kill(process.pid, signal.SIGKILL)
                 process.wait(timeout=3)
 
+    @requires_proof_cgroups
     def test_sigterm_at_stage_and_finalization_boundaries_records_failure(self):
         for boundary in ("stage", "final_hash", "record_commit"):
             with self.subTest(boundary=boundary):
@@ -1234,6 +1269,7 @@ assert not p.audit(root / 'tool.record', r.record_path)['valid']
                 else:
                     self.assertIsNone(record["worker_pid"])
 
+    @requires_proof_cgroups
     def test_worker_death_kills_orphaned_child_scope(self):
         reservation = self.reserve()
         record = self.execute(reservation,
@@ -1242,6 +1278,7 @@ assert not p.audit(root / 'tool.record', r.record_path)['valid']
         self.assertFalse(record["cleanup"]["failed"])
         self.assertFalse(proof.audit(reservation.job_root / "tool.record", reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_scope_escape_stop_and_failed_cleanup_are_spent(self):
         escaped = self.reserve("escaped")
         with patch.object(proof, "_observe", return_value=("scope_escape", {}, [])):
@@ -1300,6 +1337,7 @@ class EndOfRunRaceTests(unittest.TestCase):
         self.assertIsNone(record["failure_category"])
         self.assertTrue(proof.audit(reservation.job_root / "tool.record", reservation.record_path)["valid"])
 
+    @requires_proof_cgroups
     def test_a_tool_gone_between_its_identity_and_membership_reads_is_no_escape(self):
         for error in (FileNotFoundError, ProcessLookupError):
             with self.subTest(error=error.__name__):
@@ -1317,6 +1355,7 @@ class EndOfRunRaceTests(unittest.TestCase):
                 self.assert_clean(*self.reading(fail))
                 self.assertTrue(raised)
 
+    @requires_proof_cgroups
     def test_a_marker_read_before_its_writer_finished_is_read_again(self):
         for name in ("tool.scope", "tool.tool"):
             with self.subTest(marker=name):
@@ -1331,6 +1370,7 @@ class EndOfRunRaceTests(unittest.TestCase):
                 self.assert_clean(*self.reading(fail))
                 self.assertEqual(len(seen), 1)
 
+    @requires_proof_cgroups
     def test_a_child_cgroup_removed_during_the_affinity_scan_is_skipped(self):
         seen = []
 
@@ -1343,6 +1383,7 @@ class EndOfRunRaceTests(unittest.TestCase):
         self.assert_clean(*self.reading(fail))
         self.assertEqual(len(seen), 1)
 
+    @requires_proof_cgroups
     def test_a_scope_that_empties_before_the_worker_is_reaped_ends_cleanly(self):
         reservation = self.reserve("emptied")
         observe = proof._observe
