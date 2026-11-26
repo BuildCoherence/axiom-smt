@@ -50,6 +50,7 @@ jobs:
         if-no-files-found: error
         retention-days: 7
   clippy:
+    name: clippy (${{ matrix.feature }})
     runs-on: namespace-profile-standard
     timeout-minutes: 60
     steps:
@@ -74,9 +75,28 @@ jobs:
 
           '
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py clippy "${{ matrix.feature
-        }}"'
+      env:
+        CI_FEATURE: ${{ matrix.feature }}
+        BV_PRODUCT_TEST: ${{ matrix.bv_test }}
+        AXIOM_BV_PRODUCT_OUT: ${{ runner.temp }}/bv-product
+      run: |
+        # shellcheck disable=SC2016 # Expand CI variables only in the Nix child shell.
+        python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- \
+          nix develop .#default --command bash -euo pipefail -c '
+            python3 tools/publish/ci_checks.py clippy "$CI_FEATURE"
+            if [ -n "$BV_PRODUCT_TEST" ]; then
+              cd axiom-smt/tools/bench
+              python3 -m unittest "$BV_PRODUCT_TEST"
+            fi
+          '
+    - name: BV product receipt
+      if: ${{ always() && matrix.bv_test != '' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: bv-product-${{ matrix.feature }}
+        path: ${{ runner.temp }}/bv-product/
+        if-no-files-found: error
+        retention-days: 7
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
@@ -91,12 +111,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        feature:
-        - plain
-        - proofs
-        - certify
-        - proofs-certify
-        - all
+        include:
+        - feature: plain
+          bv_test: test_bv_product.BvProductTests.test_default_product_executes_private_bv_path
+        - feature: proofs
+          bv_test: test_bv_product.BvProductTests.test_proofs_product_executes_private_bv_path
+        - feature: certify
+          bv_test: test_bv_product.BvProductTests.test_certify_product_executes_checked_bv_path
+        - feature: proofs-certify
+          bv_test: test_bv_product.BvProductTests.test_proofs_certify_product_executes_checked_bv_path
+        - feature: all
+          bv_test: ''
   archive:
     runs-on: namespace-profile-standard
     timeout-minutes: 120
@@ -297,7 +322,7 @@ jobs:
       env:
         TMPDIR: /tmp
       run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results"'
+        .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results" --exclude-module axiom-smt/tools/bench/test_bv_product.py'
     - name: Python test accounting
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

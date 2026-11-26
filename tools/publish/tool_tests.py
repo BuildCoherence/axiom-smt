@@ -50,9 +50,20 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--ceiling", type=Path, default=ROOT / "tools/publish/python-skips.json")
     parser.add_argument("--module", type=Path)
+    parser.add_argument("--exclude-module", action="append", default=[], metavar="RELATIVE_PATH",
+                        help="exclude an exact repository-relative tool module from discovery")
     args = parser.parse_args()
     if args.module:
+        if args.exclude_module:
+            parser.error("--exclude-module cannot be combined with --module")
         return run_module(args.module.resolve(), args.out.resolve())
+    root = args.root.resolve()
+    discovered = {path.relative_to(root).as_posix(): path for path in modules(root)}
+    excluded = sorted(set(args.exclude_module))
+    unknown = set(excluded) - discovered.keys()
+    if unknown:
+        parser.error("unknown excluded tool module: " + ", ".join(sorted(unknown)))
+    selected = [path for name, path in discovered.items() if name not in excluded]
     args.out.mkdir(parents=True, exist_ok=True)
     records = []
     failed = False
@@ -62,15 +73,15 @@ def main():
         env.update(AXIOM_SMT_DATA=str(state / "data"), AXIOM_SMT_STATE=str(state / "state"))
         for name in ("data", "state"):
             (state / name).mkdir(mode=0o700)
-        for index, path in enumerate(modules(args.root)):
+        for index, path in enumerate(selected):
             result_path = args.out / f"module-{index:03d}.json"
-            print(f"tool module: {path.relative_to(args.root)}", flush=True)
+            print(f"tool module: {path.relative_to(root)}", flush=True)
             completed = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--module", str(path),
                                         "--out", str(result_path)], env=env)
             failed |= completed.returncode != 0
             if result_path.exists():
                 record = json.loads(result_path.read_text())
-                record["module"] = str(path.relative_to(args.root))
+                record["module"] = str(path.relative_to(root))
                 result_path.write_text(json.dumps(record, indent=2) + "\n")
                 records.append(record)
             else:
@@ -78,7 +89,7 @@ def main():
     skipped, within = check_ceiling(records, json.loads(args.ceiling.read_text()))
     summary = {"modules": len(records), "tests": sum(record["tests"] for record in records),
                "skipped": skipped, "skip_ceiling": within, "passed": not failed and within,
-               "records": records}
+               "records": records, "excluded_modules": excluded}
     (args.out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"Python tools: modules {summary['modules']} tests {summary['tests']} skipped {skipped} ceiling {within}")
     return not summary["passed"]
