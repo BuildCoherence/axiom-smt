@@ -159,6 +159,33 @@ class CandidateSupplementalTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "reviewed definitive-status"):
                     candidate._build(packet, "cli", "out", "a" * 64)
 
+    def test_changed_reviewed_source_is_refused_even_with_reviewed_receipt(self):
+        record = {"interface": "cli", "proofs": "out", "certify": "out",
+                  "source": [{"path": path, "sha256": digest}
+                             for path, digest in candidate.REVIEWED_STATUS_SOURCES.items()]}
+        packet = {"builds": {"cli-out": {"binary": "/tmp/cli-out",
+                                         "receipt": "/tmp/cli-out.json",
+                                         "receipt_sha256": "a" * 64}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relative in candidate.REVIEWED_STATUS_SOURCES:
+                copied = root / relative
+                copied.parent.mkdir(parents=True, exist_ok=True)
+                copied.write_bytes((candidate.REPO / relative).read_bytes())
+            with mock.patch.object(candidate, "REPO", root), \
+                    mock.patch.object(candidate.build_receipt, "verify", return_value=record):
+                candidate._build(packet, "cli", "out", "a" * 64)
+                for relative in candidate.REVIEWED_STATUS_SOURCES:
+                    with self.subTest(relative=relative):
+                        path = root / relative
+                        original = path.read_bytes()
+                        path.write_bytes(original + b"\n")
+                        try:
+                            with self.assertRaisesRegex(ValueError, "reviewed definitive-status"):
+                                candidate._build(packet, "cli", "out", "a" * 64)
+                        finally:
+                            path.write_bytes(original)
+
     def test_unmatched_mode_never_reaches_build_or_child(self):
         packet = {"attestation_root": "/tmp/attestation", "attestation_inventory_sha256": "a" * 64}
         row = {"case_id": "checkpoint-038", "mode": "enabled"}
