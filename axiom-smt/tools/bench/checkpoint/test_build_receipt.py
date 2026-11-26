@@ -28,7 +28,9 @@ class BuildEnvironmentTests(unittest.TestCase):
             self.skipTest("configured repo-root build inputs are absent: " + ", ".join(missing))
         inventory = build_receipt.source_inventory(REPO)
         self.assertLessEqual(
-            {"axiom-smt/src/engine/symmetry.rs", build_receipt.BUILD_SCRIPT, build_receipt.LINKER_SCRIPT},
+            {"axiom-smt/src/engine/symmetry.rs", "axiom-smt/src/engine/strings/build.rs",
+             build_receipt.BUILD_SCRIPT, build_receipt.LINKER_SCRIPT,
+             build_receipt.CARGO_CONFIG, build_receipt.RUSTC_WRAPPER},
             {row["path"] for row in inventory})
 
     def test_mutable_rpath_removed_without_dropping_store_flags(self):
@@ -258,6 +260,29 @@ class BuildReceiptTests(unittest.TestCase):
                                          self.receipts[("native", "out", "out")])
             finally:
                 script.write_bytes(original)
+
+    def test_unreviewed_cargo_config_and_dependency_graph_rejected(self):
+        changes = (
+            (build_receipt.CARGO_CONFIG, '\n[env]\nUNREVIEWED = "value"\n', "Cargo config"),
+            ("axiom-smt/Cargo.toml", '\n[build-dependencies]\ncc = "1"\n', "generated build inputs"),
+        )
+        for relative, addition, error in changes:
+            path = self.root / relative
+            original = path.read_text()
+            try:
+                path.write_text(original + addition)
+                with self.subTest(relative=relative), self.assertRaisesRegex(ValueError, error):
+                    build_receipt.source_inventory(self.root)
+            finally:
+                path.write_text(original)
+        path = self.root / "axiom-smt/Cargo.toml"
+        original = path.read_text()
+        try:
+            path.write_text(original.replace('version = "=0.5.1"', 'version = "=0.5.2"'))
+            with self.assertRaisesRegex(ValueError, "dependency or feature graph"):
+                build_receipt.source_inventory(self.root)
+        finally:
+            path.write_text(original)
 
     def test_explicit_cargo_target_mapping_rejected(self):
         for relative in ("axiom-smt/Cargo.toml", "axiom-smt/tools/bench/native_consumer/Cargo.toml"):

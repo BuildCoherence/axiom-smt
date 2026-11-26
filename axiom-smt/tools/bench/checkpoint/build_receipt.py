@@ -22,11 +22,15 @@ SCRATCH = Path(__file__).resolve().parents[3] / "target/axiom-smt-build-receipt-
 MARKER = ".axiom-build-receipt-owned"
 BUILD_SCRIPT = "axiom-smt/build.rs"
 LINKER_SCRIPT = "axiom-smt/hot-text.ld"
+CARGO_CONFIG = "axiom-smt/.cargo/config.toml"
+RUSTC_WRAPPER = "axiom-smt/tools/bench/rustc_repro.py"
 RUST_INPUTS = (
     "axiom-smt/Cargo.toml",
     "axiom-smt/Cargo.lock",
     BUILD_SCRIPT,
     LINKER_SCRIPT,
+    CARGO_CONFIG,
+    RUSTC_WRAPPER,
     "axiom-smt/tools/bench/native_consumer/Cargo.toml",
     "axiom-smt/tools/bench/native_consumer/Cargo.lock",
 )
@@ -90,13 +94,17 @@ def source_inventory(root: Path) -> list[dict]:
             key in payload.get("package", {}) for key in ("autolib", "autobins")
         ):
             raise ValueError(f"explicit Cargo target mapping needs renewed status-path review: {manifest}")
-    if any(name.endswith("/build.rs") and name != BUILD_SCRIPT for name in paths):
+    if "axiom-smt/tools/bench/native_consumer/build.rs" in paths:
         raise ValueError("build scripts need an explicit generated-input declaration before receipt")
-    if any("/.cargo/" in name or name.startswith(".cargo/") for name in paths):
+    cargo_configs = {name for name in paths if "/.cargo/" in name or name.startswith(".cargo/")}
+    if cargo_configs != {CARGO_CONFIG} or tomllib.loads(checked_file(root, CARGO_CONFIG).read_text()) != {
+        "build": {"rustc-wrapper": "tools/bench/rustc_repro.py"}
+    }:
         raise ValueError("Cargo config needs renewed build-closure review")
     root_manifest = tomllib.loads((root / "axiom-smt/Cargo.toml").read_text())
     native_manifest = tomllib.loads((root / "axiom-smt/tools/bench/native_consumer/Cargo.toml").read_text())
     if root_manifest.get("dependencies") != {
+        "num-bigint": {"version": "=0.5.1", "default-features": False},
         "rug": {"version": "=1.27.0", "default-features": False,
                 "features": ["integer", "rational"]}
     } or native_manifest.get("dependencies") != {
@@ -199,6 +207,7 @@ def build_environment(tools: dict) -> dict[str, str]:
     env["PATH"] = os.environ["PATH"]
     env["CC"] = tools["linker"]["path"]
     env["RUSTC"] = tools["rustc"]["path"]
+    env["RUSTC_WRAPPER"] = str(SCRATCH / "checkout" / RUSTC_WRAPPER)
     env["RUSTFLAGS"] = ""
     env["CARGO_INCREMENTAL"] = "0"
     env["CARGO_HOME"] = str(SCRATCH / "cargo-home")
@@ -382,6 +391,8 @@ def clean_build(root: Path, inventory: list[dict], spec: dict) -> bytes:
                     target = checkout / relative
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(payload)
+                    if relative == RUSTC_WRAPPER:
+                        target.chmod(0o755)
             if source_inventory(root) != inventory:
                 raise ValueError("build inputs changed after inventory")
             env = spec["environment"]
