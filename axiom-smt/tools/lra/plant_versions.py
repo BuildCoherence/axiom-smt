@@ -46,9 +46,9 @@ class PlantedVersionsTest(unittest.TestCase):
         working = self.scratch / "crate"
         working.mkdir(parents=True, exist_ok=True)
         for name in ("Cargo.toml", "Cargo.lock"):
-            shutil.copy2(source / name, working / name)
+            shutil.copy(source / name, working / name)
         for name in ("src", "tests"):
-            shutil.copytree(source / name, working / name, dirs_exist_ok=True)
+            shutil.copytree(source / name, working / name, dirs_exist_ok=True, copy_function=shutil.copy)
         target = self.scratch / "target"
         prefix = ["cargo", "test", "--offline", "--manifest-path", str(working / "Cargo.toml"), "--target-dir", str(target), "--lib"]
         code, text = run(prefix + ["engine::lra::atoms::tests", "--", "--nocapture"], self.scratch / "baseline.log", working)
