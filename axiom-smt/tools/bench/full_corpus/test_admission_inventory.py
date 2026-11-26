@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -20,6 +21,10 @@ class AdmissionInventoryTests(unittest.TestCase):
         target.mkdir(exist_ok=True)
         directory = tempfile.TemporaryDirectory(prefix="admission-test-builds-", dir=target)
         cls.addClassCleanup(directory.cleanup)
+        binaries = Path(directory.name) / "binaries"
+        binaries.mkdir()
+        environment = dict(os.environ, CARGO_PROFILE_DEV_DEBUG="0",
+                           CARGO_INCREMENTAL="0", CARGO_PROFILE_DEV_CODEGEN_UNITS="256")
         cls.binaries = {}
         for proofs in ("out", "in"):
             build_dir = Path(directory.name) / proofs
@@ -29,12 +34,15 @@ class AdmissionInventoryTests(unittest.TestCase):
                  "axiom-native-consumer"),
             ):
                 command = ["cargo", "build", "--locked", "--no-default-features",
-                           "--jobs", "8", "--manifest-path", str(manifest),
+                           "--jobs", "2", "--manifest-path", str(manifest),
                            "--target-dir", str(build_dir), "--bin", executable]
                 if proofs == "in":
                     command.extend(["--features", "proofs"])
-                subprocess.run(command, cwd=SMT_ROOT, check=True)
-                cls.binaries[f"{interface}-{proofs}"] = build_dir / "debug" / executable
+                subprocess.run(command, cwd=SMT_ROOT, env=environment, check=True)
+                binary = binaries / f"{interface}-{proofs}"
+                shutil.copy2(build_dir / "debug" / executable, binary)
+                cls.binaries[f"{interface}-{proofs}"] = binary
+            shutil.rmtree(build_dir)
 
     def attestation_fixture(self):
         selected = []
