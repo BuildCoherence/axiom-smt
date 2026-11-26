@@ -13,6 +13,7 @@ import preflight
 
 
 SOLVERS = ("axiom", "cvc5", "z3", "yices2", "opensmt")
+HOST_MEMORY_BYTES = 128_000_000_000
 CONVENTION = {"status_exit_codes": [0], "unsupported_exit_codes": [0, 1],
               "error_exit_codes": [0, 1]}
 
@@ -32,6 +33,7 @@ class PreflightTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="full-corpus-preflight-")
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
+        self.available_memory_kib = HOST_MEMORY_BYTES // 1024
         self.root = self.base / "run"
         self.root.mkdir()
         files = self.base / "files"
@@ -142,7 +144,7 @@ class PreflightTests(unittest.TestCase):
         self.manifest_path.write_text(json.dumps(self.manifest))
 
     def _host_probe(self, lane, _env):
-        return {"host_memory_bytes": 128_000_000_000,
+        return {"host_memory_bytes": HOST_MEMORY_BYTES,
                 "controllers": ["cpu", "memory"], "delegation": "BenchExec user systemd scope",
                 "cgroup_path": "/fixture",
                 "parent_limits": [{"path": "/fixture", "memory_max": "70000000000",
@@ -151,12 +153,20 @@ class PreflightTests(unittest.TestCase):
 
     def _preflight(self):
         real_which = preflight.shutil.which
+        real_open = Path.open
+
+        def open_file(path, *args, **kwargs):
+            if path == Path("/proc/meminfo"):
+                return io.StringIO(f"MemTotal: {HOST_MEMORY_BYTES // 1024} kB\n"
+                                   f"MemAvailable: {self.available_memory_kib} kB\n")
+            return real_open(path, *args, **kwargs)
 
         def which(name):
             return str({"runexec": self.runexec, "taskset": self.taskset}[name]) \
                 if name in ("runexec", "taskset") else real_which(name)
 
-        with mock.patch.object(preflight.shutil, "which", side_effect=which), \
+        with mock.patch.object(preflight.Path, "open", new=open_file), \
+             mock.patch.object(preflight.shutil, "which", side_effect=which), \
              mock.patch.object(preflight.subprocess, "run") as command, \
              mock.patch.object(preflight.run, "cgroup_preflight", side_effect=self._host_probe), \
              mock.patch.object(preflight.run, "check_physical_cores",
@@ -179,6 +189,7 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(prepared["lanes"], [[0, 1, 2, 3]])
         self.assertEqual(len(prepared["case_by_id"]), 2)
         self.assertTrue(prepared["host"]["shared_host_affinity_is_proxy"])
+        self.assertEqual(prepared["host"]["available_memory_bytes"], HOST_MEMORY_BYTES)
         self.assertTrue((self.root / "payloads" / self.template["cases"][0]["identity"]).is_file())
         self.assertFalse((self.root / "results").exists())
 
@@ -190,6 +201,17 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(prepared["lanes"], [[0, 1, 2, 3], [4, 5, 6, 7]])
         self.assertEqual(prepared["manifest"]["requests"][5]["request"]["physical_cores"],
                          [4, 5, 6, 7])
+
+    def test_rejects_insufficient_available_memory_for_each_lane_count(self):
+        for lanes in ([[0, 1, 2, 3]], [[0, 1, 2, 3], [4, 5, 6, 7]]):
+            with self.subTest(lanes=lanes):
+                self.manifest["selected_lanes"] = lanes
+                self._requests()
+                self._save()
+                allowance = self.template["base_limits"]["memory_bytes"] * len(lanes)
+                self.available_memory_kib = allowance // 1024 - 1
+                with self.assertRaisesRegex(RuntimeError, "available memory below aggregate allowance"):
+                    self._preflight()
 
     def test_rejects_archive_pin_and_materialized_payload_drift(self):
         self.manifest["source_pins"]["archive"]["sha256"] = "0" * 64
@@ -242,7 +264,7 @@ class PreflightTests(unittest.TestCase):
             self._preflight()
         del self.core_check
         with mock.patch.object(self, "_host_probe", side_effect=lambda lane, env: {
-                "host_memory_bytes": 128_000_000_000,
+                "host_memory_bytes": HOST_MEMORY_BYTES,
                 "controllers": ["cpu", "memory"], "delegation": "BenchExec user systemd scope",
                 "cgroup_path": "/fixture",
                 "parent_limits": [{"path": "/fixture", "memory_max": "59000000000",
