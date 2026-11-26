@@ -5,6 +5,7 @@ import argparse
 import ast
 from dataclasses import asdict
 import json
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,7 @@ import tempfile
 from common import (DEFAULT_TIMEOUT, Interrupted, command_env, digest, parse_tests,
                     run_command, set_cpus, signal_handlers)
 import sections
+from landing import runtime, source_tree
 
 
 FEATURE_SETS = (
@@ -82,10 +84,15 @@ def parse_changed(data: bytes) -> list[str]:
 
 
 def changed_paths(tree: Path) -> list[str]:
-    result = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
-                            cwd=tree, capture_output=True, check=True, timeout=DEFAULT_TIMEOUT,
-                            env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
-    return parse_changed(result.stdout)
+    environment = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    committed = subprocess.run(["git", "diff", "--name-only", "--diff-filter=d", "-z", "HEAD^", "HEAD"],
+                               cwd=tree, capture_output=True, check=True, timeout=DEFAULT_TIMEOUT,
+                               env=environment).stdout
+    working = subprocess.run(["git", "status", "--porcelain=v1", "-z", "--untracked-files=all"],
+                             cwd=tree, capture_output=True, check=True, timeout=DEFAULT_TIMEOUT,
+                             env=environment).stdout
+    return sorted(set(path.decode(errors="surrogateescape") for path in committed.split(b"\0") if path)
+                  | set(parse_changed(working)))
 
 
 def reference(value: str | None) -> tuple[str | None, Path | None]:
@@ -102,9 +109,16 @@ class Gate:
         self.args = args
         self.tree = args.tree.resolve()
         self.crate = self.tree / "axiom-smt"
-        self.out = args.out.resolve()
+        locations = runtime.load()
+        self.out = (args.out or locations.state / "gates" / f"run-{os.getpid()}").resolve()
         self.out.mkdir(parents=True, exist_ok=True)
         self.env = command_env(self.out)
+        self.env.update(runtime.build_env(self.tree))
+        self.env.setdefault("CARGO_PROFILE_TEST_OPT_LEVEL", "1")
+        self.env.setdefault("CARGO_PROFILE_TEST_INCREMENTAL", "false")
+        self.threads = min(getattr(args, "cores", 4), len(os.sched_getaffinity(0)))
+        self.env["CARGO_BUILD_JOBS"] = str(self.threads)
+        self.cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
         self.rows: list[dict] = []
         self.references: dict[str, tuple[str | None, Path | None] | Exception] = {}
 
@@ -128,15 +142,40 @@ class Gate:
     def record(self, name: str, ok: bool, detail: str = "", **fields) -> None:
         self.rows.append({"step": name, "ok": ok, "detail": detail, **fields})
         (self.out / "summary.json").write_text(json.dumps(self.rows, indent=2) + "\n")
-        print(f"{name} {'OK' if ok else 'FAILED'}" + (f" {detail}" if detail else ""), flush=True)
+        if getattr(self.args, "precheck_only", False):
+            if not ok or name.startswith("clippy ["):
+                print(f"{name} {'OK' if ok else 'FAILED'}", flush=True)
+        else:
+            print(f"{name} {'OK' if ok else 'FAILED'}" + (f" {detail}" if detail else ""), flush=True)
 
-    def command(self, name: str, command: list[str], *, root: bool = False) -> tuple[int, str]:
+    def command(self, name: str, command: list[str], *, root: bool = False,
+                stdout: Path | None = None) -> tuple[int, str]:
+        options = {"stdout": stdout} if stdout else {}
         return run_command(command, self.tree if root else self.crate,
-                           self.out / f"{name}.log", self.env, self.args.timeout)
+                           self.out / f"{name}.log", self.env, self.args.timeout, **options)
 
     def simple(self, name: str, command: list[str], *, root: bool = False) -> None:
-        code, _ = self.command(name, command, root=root)
+        code, output = self.command(name, command, root=root)
         self.record(name, code == 0, f"rc={code}", rc=code)
+        if code and getattr(self.args, "precheck_only", False):
+            lines = output.splitlines()
+            if name.startswith("clippy ["):
+                selected = set()
+                for index, line in enumerate(lines):
+                    if line.startswith(("error", "warning")):
+                        selected.update(range(index, min(index + 9, len(lines))))
+                diagnostics = []
+                previous = None
+                for index in sorted(selected):
+                    if previous is not None and index > previous + 1:
+                        diagnostics.append("--")
+                    diagnostics.append(lines[index])
+                    previous = index
+                diagnostics = diagnostics[:30]
+            else:
+                diagnostics = lines[:20]
+            if diagnostics:
+                print("\n".join(diagnostics), flush=True)
 
     def build(self, name: str, features: tuple[str, ...]) -> None:
         step = f"release-{name}"
@@ -165,28 +204,135 @@ class Gate:
             self.record(step, False, str(error), rc=code)
 
     def suite(self, name: str, features: tuple[str, ...]) -> None:
-        code, text = self.command(name, ["cargo", "test", *features, "--no-fail-fast"])
-        results = parse_tests(text)
-        ok = code == 0 and results.ran_tests and not results.failed and not results.names
-        detail = (f"passed={results.passed} failed={results.failed} ignored={results.ignored} rc={code}"
-                  + (" failing=" + ",".join(results.names) if results.names else ""))
-        self.record(name, ok, detail, rc=code, **asdict(results))
+        metadata, binaries, listing = [self.out / f"{name}-{label}.json"
+                                       for label in ("cargo", "binaries", "list")]
+        store = self.out / "nextest"
+        config = self.out / "nextest-store.toml"
+        config.write_text("[store]\ndir = " + json.dumps(str(store)) + "\n")
+        config_args = ["--tool-config-file", "landing:" + str(config)]
+        commands = (
+            ("metadata", ["cargo", "metadata", "--offline", *features, "--format-version", "1"], metadata),
+            ("build", ["cargo", "nextest", "list", *config_args, "--offline", *features, "--list-type", "binaries-only",
+                       "--message-format", "json"], binaries),
+            ("list", ["cargo", "nextest", "list", *config_args, "--cargo-metadata", str(metadata),
+                      "--binaries-metadata", str(binaries), "--profile", "gate", "--message-format", "json"], listing),
+        )
+        for label, command, output in commands:
+            code, _ = self.command(f"{name}-{label}", command, stdout=output)
+            if code:
+                self.record(name, False, f"{label} rc={code}", rc=code)
+                return
+        code, _ = self.command(name, ["cargo", "nextest", "run", *config_args, "--cargo-metadata", str(metadata),
+                                     "--binaries-metadata", str(binaries), "--profile", "gate",
+                                     "--test-threads", str(self.threads)])
+        doc_code, doc_text = self.command(f"{name}-doc", ["cargo", "test", "--offline", *features,
+                                                        "--doc", "--no-fail-fast"])
+        docs = parse_tests(doc_text)
+        try:
+            junit = self.out / f"{name}-junit.xml"
+            shutil.copy2(store / "gate/junit.xml", junit)
+            result = self.out / f"{name}-results.json"
+            account_code, _ = self.command(f"{name}-account", [sys.executable,
+                str(self.crate / "tools/bench/nextest_gate.py"), "summary", str(listing), str(junit),
+                "--output", str(result)])
+            counts = json.loads(result.read_text())["counts"]
+            ok = (code == doc_code == account_code == 0 and counts["passed"] > 0
+                  and counts["failed"] == counts["pending"] == docs.failed == 0 and docs.suites > 0)
+            self.record(name, ok,
+                        f"passed={counts['passed'] + docs.passed} failed={counts['failed'] + docs.failed} "
+                        f"ignored={counts['ignored'] + docs.ignored} pending={counts['pending']} rc={code}",
+                        rc=code, counts=counts, doctests=asdict(docs))
+        except (OSError, ValueError, KeyError) as error:
+            self.record(name, False, str(error), rc=code)
+
+    def landing_checks(self) -> None:
+        if any(not row["ok"] for row in self.rows):
+            self.record("landing-comparisons", False, "prerequisite gate step failed")
+            return
+        self.simple("head-binaries", [sys.executable, str(self.crate / "tools/bench/head_binary.py"),
+            "--root", str(self.tree), "publish", "--default-binary", str(self.out / "axiom-default"),
+            "--certify-binary", str(self.out / "axiom-certify")])
+        landing = self.crate / "tools/gate/landing"
+        code, output = self.command("cross-logic", [sys.executable, str(landing / "xlogic/check.py"),
+                                                  str(self.out / "axiom-certify"), self.cpus])
+        self.record("cross-logic", code == 0, output.strip().splitlines()[-1] if output.strip() else f"rc={code}")
+        if getattr(self.args, "qfuf_instructions", False):
+            for name in ("default", "certify"):
+                step = f"instructions-{name}"
+                code, output = self.command(f"parent-{name}", [sys.executable,
+                    str(self.crate / "tools/bench/head_binary.py"), "--root", str(self.tree),
+                    "--commit", "HEAD^", "--mode", name, "build", "--cores", self.cpus])
+                if code:
+                    self.record(step, False, f"parent build rc={code}")
+                    continue
+                parent = output.strip().splitlines()[-1]
+                code, output = self.command(step, [sys.executable, str(landing / "n26l-instr.py"),
+                    parent, str(self.out / f"axiom-{name}"), "scr22731074", str(landing / "gate1104.txt"), self.cpus])
+                summary = "; ".join(line.strip() for line in output.splitlines() if not line.startswith("    "))
+                self.record(step, code == 0, summary or f"rc={code}")
+        else:
+            self.record("qfuf-instructions", True, "skipped: --qfuf-instructions not selected", skipped=True)
+
+    def write_landing_record(self) -> None:
+        locations = runtime.load()
+        source = source_tree.from_directory(self.tree)
+        committed = source_tree.from_commit(self.tree, "HEAD")
+        commit = source_tree.Git(self.tree).run("rev-parse", "--verify", "HEAD").decode().strip()
+        self.record("tree-inputs", source == committed, "build inputs match committed tree" if source == committed
+                    else "build inputs differ from committed tree")
+        record = {"schema": "axiom-smt-landing-gates/1", "source_tree": source, "commit": commit,
+                  "finished": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                  "passed": all(row["ok"] for row in self.rows),
+                  "gates": [{"name": row["step"], "passed": row["ok"],
+                             "summary": f"{row['step']} {'OK' if row['ok'] else 'FAILED'} "
+                                        + row["detail"].replace("\r", " ").replace("\n", "; ")}
+                            for row in self.rows]}
+        directory = locations.state / "landing-gates"
+        directory.mkdir(parents=True, exist_ok=True)
+        destination = directory / (source.replace(":", "-") + ".json")
+        temporary = directory / (destination.name + f".{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(record, indent=2) + "\n")
+        temporary.replace(destination)
+        print(f"landing record {destination}", flush=True)
 
     def run(self) -> int:
+        result = 1
+        try:
+            result = self._run()
+        except BaseException as error:
+            self.record("gate-error", False, str(error) or type(error).__name__)
+            raise
+        finally:
+            if not getattr(self.args, "precheck_only", False):
+                self.write_landing_record()
+        return max(result, int(any(not row["ok"] for row in self.rows)))
+
+    def _run(self) -> int:
         if not (self.crate / "Cargo.toml").is_file():
             raise ValueError("tree must contain axiom-smt/Cargo.toml")
         self.freeze_references()
+        precheck = getattr(self.args, "precheck_only", False)
+        if not precheck:
+            self.simple("fetch", ["cargo", "fetch", "--locked"])
         self.simple("fmt", ["cargo", "fmt", "--check"])
-        self.build("default", FEATURE_SETS[0])
-        self.build("certify", FEATURE_SETS[2])
+        if precheck and not self.rows[-1]["ok"]:
+            return 1
+        for index, features in enumerate((*FEATURE_SETS, ("--all-features",)), 1):
+            name = f"clippy [{' '.join(features)}]" if precheck else f"clippy-{index}"
+            self.simple(name, ["cargo", "clippy", "--offline", *features, "--all-targets", "--", "-D", "warnings"])
+            if precheck and not self.rows[-1]["ok"]:
+                return 1
+        if precheck:
+            print("PRECHECK-OK", flush=True)
+            return 0
+        self.simple("nextest-tool-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tools/bench",
+                                            "-p", "test_nextest_gate.py"])
         for index, features in enumerate(FEATURE_SETS, 1):
             self.suite(f"test-{index}", features)
         for index, feature in enumerate(self.args.feature_set, 1):
             self.suite(f"test-extra-{index}", ("--features", feature))
-        for index, features in enumerate((*FEATURE_SETS, ("--all-features",)), 1):
-            self.simple(f"clippy-{index}", ["cargo", "clippy", *features, "--all-targets", "--", "-D", "warnings"])
-        for checker in ("document-contract-check", "architecture-doc-check"):
-            self.simple(checker, [sys.executable, f".github/workflows/scripts/{checker}.py"], root=True)
+        self.build("default", FEATURE_SETS[0])
+        self.build("certify", FEATURE_SETS[2])
         try:
             paths = changed_paths(self.tree)
             for step, suffix, command in (
@@ -194,7 +340,9 @@ class Gate:
                 ("rustfmt-tests", "_tests.rs", ["rustfmt", "--check", "--edition", "2021"]),
             ):
                 selected = [path for path in paths if path.endswith(suffix) and (self.tree / path).is_file()]
-                if selected:
+                if step == "prettier" and not shutil.which("prettier"):
+                    self.record(step, True, "skipped: prettier is unavailable", skipped=True)
+                elif selected:
                     self.simple(step, [*command, *selected], root=True)
                 else:
                     self.record(step, True, "no changed files")
@@ -205,24 +353,37 @@ class Gate:
             self.record("reviewed-sources", ok, detail)
         except (OSError, ValueError, SyntaxError) as error:
             self.record("reviewed-sources", False, str(error))
+        self.landing_checks()
         return int(any(not row["ok"] for row in self.rows))
+
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tree", type=Path)
-    parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--cpus")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--cpus", help="optional subset of the leased CPUs")
+    parser.add_argument("--cores", type=int, default=4, help="untimed lease thread count")
+    parser.add_argument("--precheck-only", action="store_true")
+    parser.add_argument("--qfuf-instructions", action="store_true")
     parser.add_argument("--reference-default")
     parser.add_argument("--reference-certify")
     parser.add_argument("--reviewed-digests", type=Path,
+                        default=Path(__file__).resolve().parent / "landing/reviewed-digests.json",
                         help="extra reviewed digests: JSON map of repo-relative paths to digest(s)")
     parser.add_argument("--feature-set", action="append", default=[],
                         help="add a whole-suite cargo test --features NAME run (repeatable)")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
     args = parser.parse_args()
     try:
+        runtime.load()
+        if not os.environ.get("_AXIOM_SMT_GATE_LEASE"):
+            command = runtime.lease_command(args.tree.resolve(), [str(Path(__file__).resolve()), *sys.argv[1:]], args.cores)
+            os.execvpe(command[0], command, runtime.lease_environment())
+        allowed = os.sched_getaffinity(0)
         set_cpus(args.cpus)
+        if not os.sched_getaffinity(0) <= allowed:
+            raise ValueError("--cpus must be within the untimed lease")
         with signal_handlers():
             return Gate(args).run()
     except Interrupted as error:

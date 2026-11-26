@@ -1,6 +1,6 @@
 """Shared command execution and cargo test results for the delivery gate."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import hashlib
 import os
@@ -93,12 +93,13 @@ def stop_group(process: subprocess.Popen) -> None:
 
 
 def run_command(command: list[str], cwd: Path, log: Path, env: dict[str, str],
-                timeout: float = DEFAULT_TIMEOUT) -> tuple[int, str]:
+                timeout: float = DEFAULT_TIMEOUT, *, stdout: Path | None = None) -> tuple[int, str]:
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("w") as output:
         try:
-            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=output,
-                                       stderr=subprocess.STDOUT, start_new_session=True)
+            with (stdout.open("w") if stdout else nullcontext(output)) as destination:
+                process = subprocess.Popen(command, cwd=cwd, env=env, stdout=destination,
+                                           stderr=output, start_new_session=True)
         except OSError as error:
             output.write(f"{error}\n")
             return 127, str(error)

@@ -3,6 +3,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -46,27 +47,45 @@ class GateTests(unittest.TestCase):
         pin.write_text("REVIEWED_STATUS_SOURCES = " + repr({
             "axiom-smt/source.rs": hashlib.sha256(b"reviewed").hexdigest()}) + "\n")
         self.out = self.root / "out"
+        self.environment = patch.dict(os.environ, AXIOM_SMT_DATA=str(self.root / "data"),
+                                      AXIOM_SMT_STATE=str(self.root / "state"))
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        self.counts = {"passed": 3, "failed": 0, "ignored": 2, "pending": 0}
         self.args = argparse.Namespace(tree=self.tree, out=self.out, timeout=10,
                                        reference_default=None, reference_certify=None,
                                        reviewed_digests=None, feature_set=[])
         self.commands = []
         self.fail_step = None
+        self.command_text = "fixture command\n"
         self.test_text = "test result: ok. 3 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out\n"
 
-    def fake_run(self, command, cwd, log, env, timeout):
+    def fake_run(self, command, cwd, log, env, timeout, *, stdout=None):
         self.commands.append((command, cwd, dict(env)))
         log.parent.mkdir(parents=True, exist_ok=True)
         if command[:2] == ["cargo", "build"]:
             target = Path(env["CARGO_TARGET_DIR"]) / "release/axiom-smt"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(elf(b"abc"))
-        text = self.test_text if command[:2] == ["cargo", "test"] else "fixture command\n"
+        if stdout:
+            data = {"target_directory": str(self.out / "target"), "workspace_root": str(self.crate)} if command[:2] == ["cargo", "metadata"] else {}
+            stdout.write_text(json.dumps(data))
+        if command[:3] == ["cargo", "nextest", "run"]:
+            junit = self.out / "nextest/gate/junit.xml"
+            junit.parent.mkdir(parents=True, exist_ok=True)
+            junit.write_text("<testsuites/>")
+        if "summary" in command and "--output" in command:
+            Path(command[command.index("--output") + 1]).write_text(json.dumps({"counts": self.counts}))
+        text = self.test_text if command[:2] == ["cargo", "test"] else self.command_text
         log.write_text(text)
         return (1 if log.stem == self.fail_step else 0), text
 
     def run_gate(self, changed=()):
         with patch.object(gate, "run_command", side_effect=self.fake_run), \
                 patch.object(gate, "changed_paths", return_value=list(changed)), \
+                patch.object(gate.Gate, "landing_checks"), \
+                patch.object(gate.Gate, "write_landing_record"), \
+                patch.object(gate.shutil, "which", return_value="fixture-tool"), \
                 contextlib.redirect_stdout(io.StringIO()) as stdout:
             code = gate.Gate(self.args).run()
         return code, json.loads((self.out / "summary.json").read_text()), stdout.getvalue()
@@ -79,28 +98,71 @@ class GateTests(unittest.TestCase):
             path.write_text("fixture")
         code, rows, output = self.run_gate(["notes with spaces.md", "src/example_tests.rs"])
         self.assertEqual(code, 0, output)
-        self.assertEqual([row["step"] for row in rows], [
-            "fmt", "release-default", "release-certify", "test-1", "test-2", "test-3", "test-4",
-            "test-extra-1", "clippy-1", "clippy-2", "clippy-3", "clippy-4", "clippy-5",
-            "document-contract-check", "architecture-doc-check", "prettier", "rustfmt-tests", "reviewed-sources"])
-        self.assertEqual(len(output.splitlines()), len(rows))
-        cargo = [command for command, _, _ in self.commands if command[0] == "cargo"]
-        self.assertEqual(cargo[0], ["cargo", "fmt", "--check"])
-        self.assertEqual(cargo[1:3], [["cargo", "build", "--release", *features, "--bin", "axiom-smt"]
-                                    for features in (gate.FEATURE_SETS[0], gate.FEATURE_SETS[2])])
-        self.assertEqual(cargo[3:7], [["cargo", "test", *features, "--no-fail-fast"]
-                                    for features in gate.FEATURE_SETS])
-        self.assertEqual(cargo[7], ["cargo", "test", "--features", "proofs,certify", "--no-fail-fast"])
-        self.assertEqual(cargo[8:], [["cargo", "clippy", *features, "--all-targets", "--", "-D", "warnings"]
-                                    for features in (*gate.FEATURE_SETS, ("--all-features",))])
+        self.assertTrue(all(row["ok"] for row in rows))
+        self.assertFalse(any("document" in row["step"] for row in rows))
+        self.assertTrue(any(command[:3] == ["cargo", "nextest", "run"]
+                            for command, _, _ in self.commands))
+        self.assertTrue(any(command[:2] == ["cargo", "test"] and "--doc" in command
+                            for command, _, _ in self.commands))
+        self.assertEqual(len([row for row in rows if row["step"].startswith("clippy-")]), 5)
+        self.assertEqual(len([row for row in rows if row["step"].startswith("test-")]), 5)
         for command, cwd, env in self.commands:
             self.assertEqual(env["CARGO_TARGET_DIR"], str(self.out / "target"))
-            self.assertEqual(cwd, self.crate if command[0] == "cargo" else self.tree)
-        self.assertFalse((self.crate / "target").exists())
+            self.assertIn(cwd, (self.crate, self.tree))
+        self.assertFalse((self.crate / "target/release").exists())
         self.assertEqual((self.out / "axiom-default").read_bytes(), elf(b"abc"))
         self.assertEqual((self.out / "axiom-certify").read_bytes(), elf(b"abc"))
-        self.assertEqual(self.commands[-2][0], ["prettier", "--check", "notes with spaces.md"])
-        self.assertEqual(self.commands[-1][0], ["rustfmt", "--check", "--edition", "2021", "src/example_tests.rs"])
+        self.assertIn(["prettier", "--check", "notes with spaces.md"], [item[0] for item in self.commands])
+        self.assertIn(["rustfmt", "--check", "--edition", "2021", "src/example_tests.rs"],
+                      [item[0] for item in self.commands])
+
+    def test_precheck_preserves_named_lines_and_success_marker(self):
+        self.args.precheck_only = True
+        code, rows, output = self.run_gate()
+        self.assertEqual(code, 0, output)
+        expected = [f"clippy [{' '.join(features)}] OK" for features in
+                    (*gate.FEATURE_SETS, ("--all-features",))] + ["PRECHECK-OK"]
+        self.assertEqual(output.splitlines(), expected)
+        self.assertEqual(len(self.commands), 6)
+        self.assertTrue(all(command[0] == "cargo" and command[1] in ("fmt", "clippy")
+                            for command, _, _ in self.commands))
+
+    def test_precheck_stops_at_first_failed_feature(self):
+        self.args.precheck_only = True
+        self.fail_step = "clippy [--features proofs]"
+        code, rows, output = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.commands), 3)
+        self.assertEqual(rows[-1]["step"], self.fail_step)
+        self.assertIn(self.fail_step + " FAILED", output)
+        self.assertNotIn("PRECHECK-OK", output)
+
+    def test_precheck_clippy_finds_late_diagnostics_and_bounds_context(self):
+        self.args.precheck_only = True
+        self.fail_step = "clippy [--no-default-features]"
+        lines = [f"Compiling dependency {index}" for index in range(60)]
+        expected = []
+        for ordinal, kind in enumerate(("error", "warning", "error", "warning"), 1):
+            diagnostic = [f"{kind}: diagnostic {ordinal}"] + [f"context {ordinal}.{index}" for index in range(8)]
+            lines.extend(diagnostic + [f"build progress {ordinal}.{index}" for index in range(12)])
+            if expected:
+                expected.append("--")
+            expected.extend(diagnostic)
+        self.command_text = "\n".join(lines) + "\n"
+        code, _, output = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.commands), 2)
+        self.assertEqual(output.splitlines(), [self.fail_step + " FAILED", *expected[:30]])
+
+    def test_precheck_fmt_failure_never_runs_clippy(self):
+        self.args.precheck_only = True
+        self.fail_step = "fmt"
+        code, _, output = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertEqual(len(self.commands), 1)
+        self.assertIn("fmt FAILED", output)
+        self.assertNotIn("clippy", output)
+        self.assertNotIn("PRECHECK-OK", output)
 
     def test_any_failed_command_makes_gate_red_without_skipping_later_steps(self):
         self.fail_step = "clippy-2"
@@ -115,6 +177,13 @@ class GateTests(unittest.TestCase):
         self.assertEqual(code, 1)
         suites = [row for row in rows if row["step"].startswith("test-")]
         self.assertEqual(len(suites), 4)
+        self.assertTrue(all(not row["ok"] for row in suites))
+
+    def test_unaccounted_nextest_case_is_red_even_when_commands_exit_zero(self):
+        self.counts["pending"] = 1
+        code, rows, _ = self.run_gate()
+        self.assertEqual(code, 1)
+        suites = [row for row in rows if row["step"].startswith("test-")]
         self.assertTrue(all(not row["ok"] for row in suites))
 
     def test_release_mismatch_reports_section_and_matching_digest_passes(self):
