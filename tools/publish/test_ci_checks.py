@@ -126,3 +126,41 @@ class FeatureArtifactTests(unittest.TestCase):
             completed = self.cli(inventories, results)
             self.assertNotEqual(completed.returncode, 0)
             self.assertIn("duplicate test across shards", completed.stderr)
+
+
+
+class CargoBootstrapTests(unittest.TestCase):
+    def exercise(self, failed_call=0):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "calls.jsonl"
+            cargo = root / "cargo"
+            cargo.write_text("#!" + sys.executable + "\n" +
+                             "import json, os, pathlib, sys\n"
+                             "log = pathlib.Path(os.environ['AXIOM_FETCH_PROBE_LOG'])\n"
+                             "with log.open('a') as output:\n"
+                             " output.write(json.dumps({'args': sys.argv[1:], 'cwd': os.getcwd()}) + '\\n')\n"
+                             "count = len(log.read_text().splitlines())\n"
+                             "raise SystemExit(37 if count == int(os.environ['AXIOM_FETCH_PROBE_FAIL_AT']) else 0)\n")
+            cargo.chmod(0o755)
+            env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"],
+                       AXIOM_FETCH_PROBE_LOG=str(log), AXIOM_FETCH_PROBE_FAIL_AT=str(failed_call))
+            completed = subprocess.run([sys.executable, str(Path(ci_checks.__file__)), "fetch"],
+                                       env=env, capture_output=True, text=True)
+            calls = [json.loads(line) for line in log.read_text().splitlines()]
+            return completed, calls
+
+    def test_fetch_prepares_both_locked_manifests_at_cli(self):
+        completed, calls = self.exercise()
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual([row["args"] for row in calls], [
+            ["fetch", "--locked", "--manifest-path", "Cargo.toml"],
+            ["fetch", "--locked", "--manifest-path", "tools/bench/native_consumer/Cargo.toml"]])
+        self.assertTrue(all(row["cwd"] == str(ci_checks.ROOT / "axiom-smt") for row in calls))
+
+    def test_fetch_failure_stops_before_later_consumers(self):
+        for failed_call in (1, 2):
+            with self.subTest(failed_call=failed_call):
+                completed, calls = self.exercise(failed_call)
+                self.assertNotEqual(completed.returncode, 0)
+                self.assertEqual(len(calls), failed_call)

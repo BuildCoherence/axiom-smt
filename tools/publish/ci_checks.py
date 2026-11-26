@@ -80,11 +80,15 @@ def main():
     item = commands.add_parser("account-all")
     item.add_argument("--inventories", type=Path, required=True)
     item.add_argument("--results", type=Path, required=True)
+    commands.add_parser("fetch")
     commands.add_parser("aggregate")
     commands.add_parser("toolchain")
     commands.add_parser("scan")
     args = parser.parse_args()
-    if args.command == "clippy":
+    if args.command == "fetch":
+        for manifest in ("Cargo.toml", "tools/bench/native_consumer/Cargo.toml"):
+            run(["cargo", "fetch", "--locked", "--manifest-path", manifest])
+    elif args.command == "clippy":
         run(["cargo", "clippy", *FEATURES[args.feature], "--all-targets", "--", "-D", "warnings"])
     elif args.command == "archive":
         args.out = args.out.resolve()

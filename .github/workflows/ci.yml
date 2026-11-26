@@ -262,7 +262,7 @@ jobs:
           '
     - name: Check
       run: python3 tools/publish/measure.py --system-scope --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#bench --command bash -euo pipefail -c 'python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results"'
+        .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results"'
     - name: Python test accounting
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
