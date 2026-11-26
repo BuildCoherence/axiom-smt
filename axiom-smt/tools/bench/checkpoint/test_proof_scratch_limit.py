@@ -199,8 +199,12 @@ class LauncherValidationTests(unittest.TestCase):
         fifo = self.root / 'attest'
         os.mkfifo(fifo, 0o600)
         original = target._fifo_identity(fifo)
-        fifo.unlink()
-        os.mkfifo(fifo, 0o600)
+        replacement = self.root / 'replacement'
+        os.mkfifo(replacement, 0o600)
+        incoming = target._fifo_identity(replacement)
+        self.assertNotEqual((original['device'], original['inode']),
+                            (incoming['device'], incoming['inode']))
+        os.replace(replacement, fifo)
         with self.assertRaisesRegex(RuntimeError, 'identity changed'):
             target._fifo_identity(fifo, original)
 
