@@ -234,7 +234,7 @@ print(json.dumps(actual))
                            AXIOM_BV_PRODUCT_OUT=str(output / "receipts"),
                            BV_STUB_LOG=str(output / "cargo.json"), **extra)
         result = subprocess.run([sys.executable, "-m", "unittest", self.rows[feature]["bv_test"]],
-                                cwd=self.repo / "axiom-smt/tools/bench", env=environment,
+                                cwd=self.repo / "tools/bench", env=environment,
                                 capture_output=True, text=True)
         return output, result
 

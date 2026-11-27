@@ -15,7 +15,7 @@ LICENSE_ID = "GPL-3.0-only"
 GPL_SHA256 = "e6037104443f9a7829b2aa7c5370d0789a7bda3ca65a0b904cdc0c2e285d9195"
 LGPL_SHA256 = "a853c2ffec17057872340eee242ae4d96cbf2b520ae27d903e1b2fef1a5f9d1c"
 INVENTORY = "tools/publish/smtlib-derived.toml"
-SUBMISSION = "axiom-smt/tools/submission"
+SUBMISSION = "tools/submission"
 README_LICENSE = """## License
 
 axiom-smt is free software under the GNU General Public License, version 3. Coherence Labs also offers a commercial
@@ -44,7 +44,7 @@ The exact crate-bundled GMP sources are included in https://crates.io/api/v1/cra
 GNU GPLv3: LICENSE; GNU LGPLv3: LICENSES/LGPL-3.0-or-later.txt .
 The source build supplies application source for rebuilding and relinking; a commercial license does not replace
 third-party license obligations.
-Rust dependency licenses and upstream notices: axiom-smt/tools/submission/THIRD-PARTY-NOTICES.txt .
+Rust dependency licenses and upstream notices: tools/submission/THIRD-PARTY-NOTICES.txt .
 
 Benchmark fixture attribution
 
@@ -173,7 +173,7 @@ def check_agreement(repo: Path) -> None:
         raise ValueError("submission LICENSE differs from root LICENSE")
     if digest((repo / "LICENSES/LGPL-3.0-or-later.txt").read_bytes()) != LGPL_SHA256:
         raise ValueError("LGPL document differs from verbatim GNU LGPLv3")
-    for relative in ("axiom-smt/Cargo.toml", "axiom-smt/tools/bench/native_consumer/Cargo.toml"):
+    for relative in ("crates/axiom-smt/Cargo.toml", "crates/native-consumer/Cargo.toml"):
         package = tomllib.loads((repo / relative).read_text())["package"]
         if package.get("license") != LICENSE_ID or package.get("publish") is not False:
             raise ValueError(f"Cargo license or publication policy disagrees: {relative}")
@@ -185,7 +185,7 @@ def render_third_party(repo: Path) -> bytes:
     with tempfile.TemporaryDirectory(prefix="license-notices-") as temporary:
         output = Path(temporary) / "THIRD-PARTY-NOTICES.txt"
         subprocess.run([sys.executable, str(repo / SUBMISSION / "notices.py"),
-                        "--source-dir", str(repo / "axiom-smt"), "--output", str(output)], check=True)
+                        "--source-dir", str(repo), "--output", str(output)], check=True)
         return output.read_bytes()
 
 

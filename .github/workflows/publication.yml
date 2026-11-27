@@ -74,8 +74,7 @@ jobs:
           '
     - name: Check
       run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/licenses.py && cargo deny --manifest-path
-        axiom-smt/Cargo.toml check --config deny.toml licenses bans sources && cargo deny --manifest-path axiom-smt/tools/bench/native_consumer/Cargo.toml
+        .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/licenses.py && cargo deny
         check --config deny.toml licenses bans sources'
     - name: Finalize resource accounting
       if: always()

@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 
 SOURCE = (Path(__file__).resolve().parents[2]
-          / "axiom-smt/tools/bench/full_corpus/test_admission_inventory.py")
+          / "tools/bench/full_corpus/test_admission_inventory.py")
 sys.path.insert(0, str(SOURCE.parent))
 SPEC = importlib.util.spec_from_file_location("admission_build_fixture", SOURCE)
 admission_tests = importlib.util.module_from_spec(SPEC)

@@ -21,8 +21,10 @@ import source_tree
 
 HERE = Path(__file__).resolve().parent
 RELAYED = 'refs/relay/relayed'
-GATE_DIRECTORY = 'axiom-smt/tools/gate/landing/'
-RENDERER = 'axiom-smt/tools/bench/report.py'
+GATE_DIRECTORY = 'tools/gate/landing/'
+RENDERER = 'tools/bench/report.py'
+LEGACY_GATE_DIRECTORY = 'axiom-smt/tools/gate/landing/'
+LEGACY_RENDERER = 'axiom-smt/tools/bench/report.py'
 GATE_SCHEMA = 'axiom-smt-landing-gates/1'
 STALE_DAYS = 10
 DEFAULT_TIMEOUT = 1800
@@ -245,12 +247,13 @@ def prepare(args: argparse.Namespace) -> tuple[Path, Path]:
         source = source_tree.from_commit(git.repo, tip)
         tree = git.tree(tip)
         gates = None
-        if not args.root and any(path.startswith(GATE_DIRECTORY) for path in tree):
+        if not args.root and any(path.startswith((GATE_DIRECTORY, LEGACY_GATE_DIRECTORY)) for path in tree):
             gates = gate_summaries(source, rules)
-        if RENDERER in tree:
+        renderer = next((path for path in (RENDERER, LEGACY_RENDERER) if path in tree), None)
+        if renderer is not None:
             with tempfile.TemporaryDirectory(prefix='relay-render-') as temp:
                 export(git, tip, Path(temp))
-                rendered = subprocess.run([sys.executable, RENDERER, '--check'], cwd=temp,
+                rendered = subprocess.run([sys.executable, renderer, '--check'], cwd=temp,
                                           capture_output=True)
                 if rendered.returncode:
                     raise Refusal('renderer check failed')

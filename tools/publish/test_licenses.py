@@ -17,17 +17,17 @@ class LicenseTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="license-test-")
         self.addCleanup(self.temporary.cleanup)
         self.repo = Path(self.temporary.name)
-        for name in ("LICENSE", "LICENSES/LGPL-3.0-or-later.txt", "axiom-smt/tools/submission/LICENSE"):
+        for name in ("LICENSE", "LICENSES/LGPL-3.0-or-later.txt", "tools/submission/LICENSE"):
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(REAL_REPO / name, path)
-        self.manifests = ("axiom-smt/Cargo.toml", "axiom-smt/tools/bench/native_consumer/Cargo.toml")
+        self.manifests = ("crates/axiom-smt/Cargo.toml", "crates/native-consumer/Cargo.toml")
         for name in self.manifests:
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('[package]\nname = "fixture"\nlicense = "GPL-3.0-only"\npublish = false\n')
         (self.repo / "README.md").write_text(licenses.README_LICENSE)
-        self.benchmark = "axiom-smt/tests/fixtures/example.smt2"
+        self.benchmark = "crates/axiom-smt/tests/fixtures/example.smt2"
         path = self.repo / self.benchmark
         path.parent.mkdir(parents=True)
         path.write_text('(set-info :source |Fixture author|)\n(set-info :license "CC-BY-4.0")\n(check-sat)\n')
@@ -60,7 +60,7 @@ class LicenseTests(unittest.TestCase):
         self.assertEqual(licenses.check(self.repo, self.files), {"benchmarks": 1, "attributed_files": 1})
 
     def test_noncommercial_benchmark_is_rejected(self):
-        path = self.repo / "axiom-smt/tests/fixtures/noncommercial.smt2"
+        path = self.repo / "crates/axiom-smt/tests/fixtures/noncommercial.smt2"
         path.write_text('(set-info :license "https://creativecommons.org/licenses/by-nc/4.0/")\n')
         self.files.append(path.relative_to(self.repo).as_posix())
         with self.assertRaisesRegex(ValueError, "disallowed SMT-LIB license"):
@@ -100,7 +100,7 @@ class LicenseTests(unittest.TestCase):
                     path.write_text(original)
 
     def test_license_copies_and_readme_disagreement_are_rejected(self):
-        for name in ("LICENSE", "axiom-smt/tools/submission/LICENSE", "LICENSES/LGPL-3.0-or-later.txt", "README.md"):
+        for name in ("LICENSE", "tools/submission/LICENSE", "LICENSES/LGPL-3.0-or-later.txt", "README.md"):
             path = self.repo / name
             original = path.read_bytes()
             try:
@@ -126,15 +126,15 @@ class LicenseTests(unittest.TestCase):
                 path.write_bytes(original)
 
     def test_new_source_metadata_requires_attribution(self):
-        path = self.repo / "axiom-smt/tests/fixtures/new.smt2"
+        path = self.repo / "crates/axiom-smt/tests/fixtures/new.smt2"
         path.write_text('(set-info :source |New source|)\n')
         self.files.append(path.relative_to(self.repo).as_posix())
         with self.assertRaisesRegex(ValueError, "missing from attribution"):
             licenses.check(self.repo, self.files)
 
     def test_translated_array_requires_attribution(self):
-        original = "axiom-smt/tests/fixtures/array/orig/example.smt2"
-        translated = "axiom-smt/tests/fixtures/array/abstract/example.smt2"
+        original = "crates/axiom-smt/tests/fixtures/array/orig/example.smt2"
+        translated = "crates/axiom-smt/tests/fixtures/array/abstract/example.smt2"
         for name, content in ((original, '(set-info :source |Original|)\n'), (translated, '(check-sat)\n')):
             path = self.repo / name
             path.parent.mkdir(parents=True, exist_ok=True)

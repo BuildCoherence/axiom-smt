@@ -1,0 +1,82 @@
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+from dataclasses import dataclass
+
+
+RUNTIME_ROOT = Path("/run/user")
+
+
+@dataclass(frozen=True)
+class Locations:
+    data: Path
+    state: Path
+
+    @property
+    def cross_logic(self) -> Path:
+        return self.data / "selection-2026/non-incremental"
+
+    def instructions(self, variant: str) -> Path:
+        if variant == "orig":
+            return self.data / "extracted/non-incremental/QF_UF"
+        if not variant.startswith("scr") or not variant[3:].isdigit():
+            raise ValueError("instruction variant must be orig or scr followed by a seed")
+        return self.data / f"extracted/scrambled-{variant[3:]}/non-incremental/QF_UF"
+
+
+def load() -> Locations:
+    paths = []
+    for key in ("AXIOM_SMT_DATA", "AXIOM_SMT_STATE"):
+        value = os.environ.get(key)
+        if not value:
+            raise ValueError(f"set {key} to an absolute path")
+        path = Path(value)
+        if not path.is_absolute():
+            raise ValueError(f"{key} must be an absolute path")
+        paths.append(path)
+    return Locations(*paths)
+
+
+def solver_env() -> dict[str, str]:
+    return {key: value for key, value in os.environ.items()
+            if not key.startswith(("AXIOM_SMT_", "AXIOM_BENCH_", "_AXIOM_SMT_"))}
+
+
+
+def lease_environment(environment: dict[str, str] | None = None) -> dict[str, str]:
+    result = dict(os.environ if environment is None else environment)
+    uid = os.getuid()
+    directory = Path(result.get("XDG_RUNTIME_DIR") or RUNTIME_ROOT / str(uid))
+    try:
+        info = directory.lstat()
+        if (not directory.is_absolute() or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid != uid or stat.S_IMODE(info.st_mode) != 0o700):
+            raise ValueError("user bus unavailable: runtime directory must be absolute, owned by this user and mode 0700")
+        if not result.get("DBUS_SESSION_BUS_ADDRESS"):
+            bus = directory / "bus"
+            info = bus.lstat()
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != uid:
+                raise ValueError("user bus unavailable: runtime bus must be a socket owned by this user")
+            result["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(bus)
+    except OSError as error:
+        raise ValueError("user bus unavailable: runtime directory or bus socket is missing or inaccessible") from error
+    if not result.get("XDG_RUNTIME_DIR"):
+        result["XDG_RUNTIME_DIR"] = str(directory)
+    return result
+
+
+def lease_command(tree: Path, argv: list[str], cores: int) -> list[str]:
+    locations = load()
+    return [sys.executable, str(tree / "tools/bench/core_lease.py"),
+            "--root", str(locations.state / "core-leases"), "run", "--untimed",
+            "--cores", str(cores), "--worker", f"landing-{os.getpid()}",
+            "--perf", shutil.which("perf") or "perf", "--", "env",
+            "_AXIOM_SMT_GATE_LEASE=1", sys.executable, *argv]
+
+
+def build_env(tree: Path) -> dict[str, str]:
+    locations = load()
+    return {"AXIOM_BENCH_HEAD_CACHE": str(locations.state / "head-bins"),
+            "AXIOM_BENCH_RUN": str(tree / "tools/gate/landing/dev-run.sh")}

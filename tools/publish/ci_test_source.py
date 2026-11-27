@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import stat
 import sys
+import tomllib
 from typing import Iterator, Mapping
 
 
@@ -23,9 +24,13 @@ COHORTS = (
     ("src/elaboration/bv_syntax/lowering/census/survey/cost.rs",
      "src/elaboration/bv_syntax/lowering/census.rs"),
 )
-OMIT_TREES = (Path("target"), Path("tools/bench/native_consumer/target"))
+SOLVER = Path("crates/axiom-smt")
+NATIVE = Path("crates/native-consumer")
+OMIT_TREES = (Path("target"), SOLVER / "target", NATIVE / "target", Path("tools/bench/native_consumer/target"))
 AMBIENT_COMPILER = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")
-REQUIRED = ("Cargo.toml", "Cargo.lock", "src/lib.rs", ".cargo/config.toml", "tools/bench/rustc_repro.py")
+WORKSPACE_INPUTS = tuple(map(Path, ("Cargo.toml", "Cargo.lock", ".cargo", ".config", "tools/bench"))) + (SOLVER, NATIVE)
+REQUIRED = ("Cargo.toml", "Cargo.lock", ".cargo/config.toml", "tools/bench/rustc_repro.py",
+            "crates/axiom-smt/Cargo.toml", "crates/axiom-smt/src/lib.rs", "crates/native-consumer/Cargo.toml")
 DIGEST_READERS = ("src/certify/quantified_eval/reference_reader.rs",
                   "src/certify/quantified_eval/corpus_reader.rs")
 LEGACY_DIGEST_COMMAND = b'Command::new("/nix/store/hqkszxk2c0cxvd04xa4gsaqs182dw8l2-coreutils-9.8/bin/sha256sum")'
@@ -353,7 +358,7 @@ def read_file(path: Path) -> bytes:
         return source.read()
 
 
-def inventory(package: Path) -> dict[str, dict]:
+def inventory(package: Path, roots: tuple[Path, ...] | None = None) -> dict[str, dict]:
     info = package.lstat()
     if not stat.S_ISDIR(info.st_mode):
         raise ValueError("Cargo source root must be a regular directory")
@@ -362,6 +367,9 @@ def inventory(package: Path) -> dict[str, dict]:
     def walk(directory: Path) -> None:
         for path in sorted(directory.iterdir()):
             relative = path.relative_to(package)
+            if roots is not None and not any(relative == root or relative.is_relative_to(root)
+                                             or root.is_relative_to(relative) for root in roots):
+                continue
             if (path.name in (".git", "__pycache__") or path.suffix == ".pyc"
                     or any(relative == omitted or relative.is_relative_to(omitted) for omitted in OMIT_TREES)):
                 continue
@@ -375,7 +383,8 @@ def inventory(package: Path) -> dict[str, dict]:
                     resolved = path.resolve(strict=True)
                 except (OSError, RuntimeError) as error:
                     raise ValueError(f"invalid input symlink: {relative}") from error
-                if not resolved.is_relative_to(package) or relative.is_relative_to("src"):
+                if not resolved.is_relative_to(package) or any(
+                        relative.is_relative_to(source) for source in (Path("src"), SOLVER / "src", NATIVE / "src")):
                     raise ValueError(f"unsupported input symlink: {relative}")
                 row.update(kind="symlink", target=target, resolved=resolved.relative_to(package).as_posix())
             elif stat.S_ISDIR(info.st_mode):
@@ -458,13 +467,13 @@ sys.dont_write_bytecode = True
 CONFIG = ''' + configuration + '''
 original = Path(CONFIG["original"])
 copied = Path(CONFIG["copied"])
-helper = copied / "axiom-smt/tools/bench/rustc_repro.py"
+helper = copied / "tools/bench/rustc_repro.py"
 spec = importlib.util.spec_from_file_location("ci_rustc_repro", helper)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 for name, suffix in (("CARGO_MANIFEST_DIR", ""), ("CARGO_MANIFEST_PATH", "/Cargo.toml")):
-    if os.environ.get(name) == str(copied / "axiom-smt") + suffix:
-        os.environ[name] = str(original / "axiom-smt") + suffix
+    if os.environ.get(name) == str(copied / "crates/axiom-smt") + suffix:
+        os.environ[name] = str(original / "crates/axiom-smt") + suffix
 cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
 flags = module.remap_flags(original, cargo_home)
 for prefix in dict.fromkeys((copied.absolute(), copied.resolve())):
@@ -487,7 +496,8 @@ class Prepared:
         env = dict(os.environ if base is None else base)
         if any(env.get(name) for name in AMBIENT_COMPILER):
             raise ValueError("CI source preparation requires no ambient compiler flags or wrappers")
-        env.update(RUSTC_WRAPPER=str(self.root / "ci-rustc-wrapper.py"), CARGO_TARGET_DIR=str(self.target))
+        env.update(RUSTC_WRAPPER=str(self.root / "ci-rustc-wrapper.py"), CARGO_TARGET_DIR=str(self.target),
+                   AXIOM_SMT_WORKSPACE_ROOT=str(self.root))
         return env
 
 
@@ -506,20 +516,28 @@ def prepare(root: Path, directory: Path, role: str) -> Iterator[Prepared]:
     if role not in ROLES:
         raise ValueError("unknown library role")
     root = root.resolve()
-    package = root / "axiom-smt"
+    package = root / SOLVER
+    if not stat.S_ISDIR(package.lstat().st_mode) or not stat.S_ISDIR((root / NATIVE).lstat().st_mode):
+        raise ValueError("Cargo source root must be a regular directory")
     directory = directory.absolute()
     if directory.is_symlink():
         raise ValueError("source output must not be a symlink")
     resolved = directory.resolve()
-    if resolved.is_relative_to(root) and not resolved.is_relative_to(package / "target"):
+    if resolved.is_relative_to(root) and not resolved.is_relative_to(root / "target"):
         raise ValueError("source output inside checkout must be under its ignored target directory")
     if any(os.environ.get(name) for name in AMBIENT_COMPILER):
         raise ValueError("CI source preparation requires no ambient compiler flags or wrappers")
-    inputs = inventory(package)
+    inputs = inventory(root, WORKSPACE_INPUTS)
     if any(inputs.get(name, {}).get("kind") != "file" for name in REQUIRED):
         raise ValueError("missing required Cargo source inputs")
-    sites, groups = discover(package, inputs)
-    tools = runtime_tools(package, inputs)
+    manifest = tomllib.loads(read_file(root / "Cargo.toml").decode("utf-8"))
+    if "package" in manifest or manifest.get("workspace") != {
+            "members": [SOLVER.as_posix(), NATIVE.as_posix()], "resolver": "2"}:
+        raise ValueError("unsupported copied Cargo workspace membership")
+    package_inputs = {Path(name).relative_to(SOLVER).as_posix(): row for name, row in inputs.items()
+                      if Path(name).is_relative_to(SOLVER)}
+    sites, groups = discover(package, package_inputs)
+    tools = runtime_tools(package, package_inputs)
     renderer = hashlib.sha256(read_file(Path(__file__).resolve())).hexdigest()
     material = {"original": str(root), "role": role, "inputs": inputs, "renderer": renderer, "python": sys.executable,
                 "runtime_tools": tools}
@@ -529,7 +547,7 @@ def prepare(root: Path, directory: Path, role: str) -> Iterator[Prepared]:
     try:
         partial = directory / ".partial"
         copied = directory / ("inputs-" + identity + "-" + role)
-        destination = partial / "axiom-smt"
+        destination = partial
         destination.mkdir(parents=True)
         for name, row in sorted(inputs.items()):
             if not name:
@@ -540,24 +558,25 @@ def prepare(root: Path, directory: Path, role: str) -> Iterator[Prepared]:
             elif row["kind"] == "symlink":
                 target.symlink_to(row["target"])
             else:
-                data = read_file(package / name)
+                data = read_file(root / name)
                 if hashlib.sha256(data).hexdigest() != row["sha256"]:
                     raise ValueError(f"source changed during preparation: {name}")
-                if name in sites and groups[name] != role:
-                    data = render(data.decode("utf-8"), sites[name]).encode("utf-8")
-                data = adapt_runtime_tools(name, data, tools)
+                relative = Path(name).relative_to(SOLVER).as_posix() if Path(name).is_relative_to(SOLVER) else ""
+                if relative in sites and groups[relative] != role:
+                    data = render(data.decode("utf-8"), sites[relative]).encode("utf-8")
+                data = adapt_runtime_tools(relative, data, tools)
                 target.write_bytes(data)
                 target.chmod(row["mode"])
-        for name, row in sorted(inputs.items(), key=lambda item: len(Path(item[0]).parts), reverse=True):
-            if row["kind"] == "directory":
-                (destination / name).chmod(row["mode"])
         wrapper = partial / "ci-rustc-wrapper.py"
         wrapper.write_bytes(wrapper_source(root, copied))
         wrapper.chmod(0o700)
-        if inventory(package) != inputs:
+        for name, row in sorted(inputs.items(), key=lambda item: len(Path(item[0]).parts), reverse=True):
+            if row["kind"] == "directory":
+                (destination / name).chmod(row["mode"])
+        if inventory(root, WORKSPACE_INPUTS) != inputs:
             raise ValueError("source changed during preparation")
         partial.rename(copied)
         target = directory / ("target-" + identity + "-" + role)
-        yield Prepared(copied, copied / "axiom-smt", target, identity, sites, groups)
+        yield Prepared(copied, copied / SOLVER, target, identity, sites, groups)
     finally:
         remove_owned(directory)

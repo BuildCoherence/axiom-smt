@@ -31,13 +31,14 @@ def check(root, execute=subprocess.run):
             if kind in ("smt2", "smtlib", "smtlib2"):
                 case = scratch / f"example-{index}.smt2"
                 case.write_text(body)
-                command = ["cargo", "run", "--quiet", "--manifest-path", str(root / "axiom-smt/Cargo.toml"),
-                           "--no-default-features", "--features", "certify", "--bin", "axiom-smt", "--", str(case)]
-                cwd = root / "axiom-smt"
+                command = ["cargo", "run", "--quiet", "--manifest-path", str(root / "crates/axiom-smt/Cargo.toml"),
+                           "--package", "axiom-smt", "--no-default-features", "--features", "certify",
+                           "--bin", "axiom-smt", "--", str(case)]
+                cwd = root
             else:
                 cwd = scratch / f"example-{index}"
                 (cwd / "src").mkdir(parents=True)
-                crate = json.dumps(str(root / "axiom-smt"))
+                crate = json.dumps(str(root / "crates/axiom-smt"))
                 (cwd / "Cargo.toml").write_text(
                     '[package]\nname = "readme-example"\nversion = "0.0.0"\nedition = "2021"\n'
                     + '[dependencies]\naxiom-smt = { path = ' + crate + ' }\n')

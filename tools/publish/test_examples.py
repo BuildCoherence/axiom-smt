@@ -23,7 +23,7 @@ class ReadmeExamplesTests(unittest.TestCase):
         def run(command, **kwargs):
             calls.append(command)
             self.assertEqual(Path(command[-1]).read_text(), "(check-sat)\n")
-            self.assertIn(str(self.root / "axiom-smt/Cargo.toml"), command)
+            self.assertIn(str(self.root / "crates/axiom-smt/Cargo.toml"), command)
             return SimpleNamespace(returncode=0, stdout="sat\n")
 
         self.assertEqual(examples.check(self.root, run), 1)
@@ -37,7 +37,7 @@ class ReadmeExamplesTests(unittest.TestCase):
 
         def run(command, **kwargs):
             manifest = Path(command[-1])
-            self.assertIn(str(self.root / "axiom-smt"), manifest.read_text())
+            self.assertIn(str(self.root / "crates/axiom-smt"), manifest.read_text())
             self.assertIn("Session", (manifest.parent / "src/main.rs").read_text())
             return SimpleNamespace(returncode=0, stdout="sat\n")
 

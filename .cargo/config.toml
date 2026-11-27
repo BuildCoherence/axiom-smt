@@ -1,0 +1,5 @@
+[build]
+rustc-wrapper = "tools/bench/rustc_repro.py"
+
+[env]
+AXIOM_SMT_WORKSPACE_ROOT = { value = ".", relative = true }

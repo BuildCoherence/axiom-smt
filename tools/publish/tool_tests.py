@@ -16,11 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def modules(root):
-    paths = []
-    for directory in (root / "axiom-smt/tools", root / "tools/publish"):
-        paths.extend(path for path in directory.rglob("test_*.py")
-                     if not any(part in ("target", "__pycache__") for part in path.parts))
-    return sorted(paths)
+    return sorted(path for path in (root / "tools").rglob("test_*.py")
+                  if not any(part in ("target", "__pycache__") for part in path.relative_to(root).parts))
 
 
 def run_module(path, output):

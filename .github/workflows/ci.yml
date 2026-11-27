@@ -36,7 +36,7 @@ jobs:
           '
     - name: Check
       run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'cargo fmt --manifest-path axiom-smt/Cargo.toml --check && python3
+        .#default --command bash -euo pipefail -c 'cargo fmt --all --check && python3
         tools/publish/ci_checks.py toolchain && python3 tools/publish/examples.py'
     - name: Finalize resource accounting
       if: always()
@@ -85,7 +85,7 @@ jobs:
           nix develop .#default --command bash -euo pipefail -c '
             python3 tools/publish/ci_checks.py clippy "$CI_FEATURE"
             if [ -n "$BV_PRODUCT_TEST" ]; then
-              cd axiom-smt/tools/bench
+              cd tools/bench
               python3 -m unittest "$BV_PRODUCT_TEST"
             fi
           '
@@ -322,7 +322,7 @@ jobs:
       env:
         TMPDIR: /tmp
       run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results" --exclude-module axiom-smt/tools/bench/test_bv_product.py'
+        .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results" --exclude-module tools/bench/test_bv_product.py'
     - name: Python test accounting
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

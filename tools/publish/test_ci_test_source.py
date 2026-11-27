@@ -12,7 +12,7 @@ from unittest.mock import patch
 import ci_test_source as source
 
 
-HELPER = Path(__file__).resolve().parents[2] / "axiom-smt/tools/bench/rustc_repro.py"
+HELPER = Path(__file__).resolve().parents[2] / "tools/bench/rustc_repro.py"
 LIB = '''pub fn shared() -> usize { 42 }
 pub const DATA: &str = include_str!("../data.txt");
 #[cfg(test)] mod tests;
@@ -76,6 +76,10 @@ extra = []
 '''
 LOCK = '''version = 4
 [[package]]
+name = "axiom-native-consumer"
+version = "0.1.0"
+dependencies = ["axiom-smt"]
+[[package]]
 name = "axiom-smt"
 version = "0.1.0"
 '''
@@ -92,7 +96,7 @@ def reader_function(path, name):
 
 
 def digest_reader_fixtures(case):
-    package = HELPER.parents[2]
+    package = HELPER.parents[2] / source.SOLVER
     readers = package / "src/certify/quantified_eval"
     fixture = "tests/fixtures/quantified-certification"
     shutil.copytree(package / fixture, case.package / fixture)
@@ -176,10 +180,15 @@ class SourceCopiesTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="axiom-ci-source-")
         self.home = Path(self.temporary.name)
         self.root = self.home / "original"
-        self.package = self.root / "axiom-smt"
+        self.package = self.root / source.SOLVER
         self.package.mkdir(parents=True)
         self.write("Cargo.toml", MANIFEST)
-        self.write("Cargo.lock", LOCK)
+        (self.root / "Cargo.toml").write_text('[workspace]\nmembers=["crates/axiom-smt","crates/native-consumer"]\nresolver="2"\n')
+        (self.root / "Cargo.lock").write_text(LOCK)
+        native = self.root / source.NATIVE
+        (native / "src").mkdir(parents=True)
+        (native / "Cargo.toml").write_text('[package]\nname="axiom-native-consumer"\nversion="0.1.0"\nedition="2021"\n[dependencies]\naxiom-smt={path="../axiom-smt"}\n')
+        (native / "src/lib.rs").write_text('compile_error!("solver CI must not build the native consumer");\n')
         self.write("src/lib.rs", LIB)
         self.write("src/tests.rs", TESTS)
         self.write("src/generated.rs", GENERATED)
@@ -190,12 +199,14 @@ class SourceCopiesTests(unittest.TestCase):
         self.write("src/engine/encode/induction_tests.rs", "#[test] fn uses_completion() { super::completion_tests::completion_support(); }\n")
         self.write("data.txt", "fixture\n")
         self.write("build.rs", 'fn main() { let root=std::env::var("CARGO_MANIFEST_DIR").unwrap(); assert_eq!(std::fs::read_to_string(std::path::Path::new(&root).join("data.txt")).unwrap(),"fixture\\n"); println!("cargo::rerun-if-changed=build.rs"); }\n')
-        self.write(".cargo/config.toml", '[build]\nrustc-wrapper = "tools/bench/rustc_repro.py"\n')
-        helper = self.package / "tools/bench/rustc_repro.py"
+        (self.root / ".cargo").mkdir()
+        (self.root / ".cargo/config.toml").write_text('[build]\nrustc-wrapper = "tools/bench/rustc_repro.py"\n[env]\nAXIOM_SMT_WORKSPACE_ROOT={value=".",relative=true}\n')
+        helper = self.root / "tools/bench/rustc_repro.py"
         helper.parent.mkdir(parents=True)
         shutil.copy2(HELPER, helper)
         self.env = dict(os.environ, CARGO_BUILD_JOBS="1", CARGO_INCREMENTAL="0",
-                        TEST_ORIGINAL_MANIFEST=str(self.package), PYTHONDONTWRITEBYTECODE="1")
+                        TEST_ORIGINAL_MANIFEST=str(self.package), PYTHONDONTWRITEBYTECODE="1",
+                        AXIOM_SMT_WORKSPACE_ROOT=str(self.root))
         for name in source.AMBIENT_COMPILER:
             self.env.pop(name, None)
 
@@ -249,7 +260,7 @@ class SourceCopiesTests(unittest.TestCase):
         for role in source.ROLES:
             directory = self.home / ("part-" + role)
             with source.prepare(self.root, directory, role) as prepared:
-                self.assertEqual(prepared.package, prepared.root / "axiom-smt")
+                self.assertEqual(prepared.package, prepared.root / source.SOLVER)
                 self.assertIn(prepared.identity, str(prepared.target))
                 binary = self.build_binary(prepared.package, prepared.target, prepared.environment(self.env), role)
                 selected = self.listing(binary)
@@ -264,7 +275,7 @@ class SourceCopiesTests(unittest.TestCase):
         self.assertEqual(seen, expected)
         self.assertEqual(skipped, ignored)
         self.assertEqual(source.inventory(self.package), before)
-        self.assertFalse((self.package / "tools/bench/__pycache__").exists())
+        self.assertFalse((self.root / "tools/bench/__pycache__").exists())
 
     def test_cross_file_test_helpers_keep_glob_shadowing_and_the_case_union(self):
         with (self.package / "src/lib.rs").open("a") as output:
@@ -366,7 +377,7 @@ class SourceCopiesTests(unittest.TestCase):
                 self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             self.assertFalse(directory.exists())
             command = ["cargo", "nextest", "run", "--archive-file", str(archive), "--workspace-remap",
-                       str(self.package), "-E", "test(runtime_digest_)", "--test-threads", "1"]
+                       str(self.root), "-E", "test(runtime_digest_)", "--test-threads", "1"]
             completed = subprocess.run(command, cwd=self.package, env=self.env, capture_output=True, text=True)
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertEqual(source.inventory(self.package), before)
@@ -460,6 +471,35 @@ class SourceCopiesTests(unittest.TestCase):
         with source.prepare(self.root, self.home / "different-role", "b") as prepared:
             self.assertNotEqual(prepared.identity, changed)
 
+    def test_workspace_lock_configuration_and_native_inputs_are_bound_without_mutable_state(self):
+        with source.prepare(self.root, self.home / "workspace-original", "a") as prepared:
+            baseline = prepared.identity
+            self.assertEqual((prepared.root / "Cargo.lock").read_bytes(), (self.root / "Cargo.lock").read_bytes())
+            self.assertEqual((prepared.root / source.NATIVE / "src/lib.rs").read_bytes(),
+                             (self.root / source.NATIVE / "src/lib.rs").read_bytes())
+        for index, name in enumerate(("Cargo.toml", "Cargo.lock", ".cargo/config.toml",
+                                      "crates/native-consumer/Cargo.toml", "crates/native-consumer/src/lib.rs")):
+            path = self.root / name
+            original = path.read_bytes()
+            path.write_bytes(original + b"\n")
+            try:
+                with source.prepare(self.root, self.home / f"workspace-changed-{index}", "a") as prepared:
+                    self.assertNotEqual(prepared.identity, baseline, name)
+            finally:
+                path.write_bytes(original)
+        (self.root / ".direnv").mkdir()
+        (self.root / ".direnv/ignored").write_text("mutable shell state")
+        with source.prepare(self.root, self.home / "workspace-ignored", "a") as prepared:
+            self.assertEqual(prepared.identity, baseline)
+            self.assertFalse((prepared.root / ".direnv").exists())
+        manifest = self.root / "Cargo.toml"
+        manifest.write_text('[workspace]\nmembers=["crates/axiom-smt","../foreign"]\nresolver="2"\n')
+        output = self.home / "unsupported-workspace"
+        with self.assertRaisesRegex(ValueError, "workspace membership"):
+            with source.prepare(self.root, output, "a"):
+                self.fail("foreign workspace member accepted")
+        self.assertFalse(output.exists())
+
     def test_unsupported_items_and_incomplete_inputs_leave_no_prepared_output(self):
         for text in ("#[test] static BAD: usize = 1;", "#[test(extra)] fn bad() {}", "mod broken {"):
             with self.subTest(text=text):
@@ -470,7 +510,7 @@ class SourceCopiesTests(unittest.TestCase):
                         self.fail("invalid source accepted")
                 self.assertFalse(directory.exists())
         (self.package / "src/bad.rs").unlink()
-        with patch.object(source, "inventory", side_effect=[source.inventory(self.package), {}]):
+        with patch.object(source, "inventory", side_effect=[source.inventory(self.root, source.WORKSPACE_INPUTS), {}]):
             directory = self.home / "changed-during-copy"
             with self.assertRaisesRegex(ValueError, "source changed"):
                 with source.prepare(self.root, directory, "a"):
@@ -486,7 +526,7 @@ class SourceCopiesTests(unittest.TestCase):
 
     def test_readonly_original_modes_and_content_survive_and_own_copy_is_cleaned(self):
         for path in self.package.rglob("*"):
-            path.chmod(0o555 if path.is_dir() or path == self.package / "tools/bench/rustc_repro.py" else 0o444)
+            path.chmod(0o555 if path.is_dir() else 0o444)
         self.package.chmod(0o555)
         before = source.inventory(self.package)
         directory = self.home / "readonly-copy"
@@ -500,7 +540,12 @@ class SourceCopiesTests(unittest.TestCase):
 
     def test_input_symlink_and_nonregular_boundaries_and_target_exclusion(self):
         self.write("target/do-not-copy.rs", "unbalanced {")
-        self.write("tools/bench/native_consumer/target/do-not-copy.rs", "unbalanced {")
+        (self.root / source.NATIVE / "target").mkdir()
+        (self.root / source.NATIVE / "target/do-not-copy.rs").write_text("unbalanced {")
+        (self.root / "target").mkdir()
+        (self.root / "target/do-not-copy.rs").write_text("unbalanced {")
+        (self.root / ".direnv").mkdir()
+        (self.root / ".direnv/do-not-copy").write_text("mutable shell state")
         self.write("__pycache__/do-not-copy.pyc", "bytecode")
         alias = self.package / "fixture-link"
         alias.symlink_to("data.txt")
@@ -508,7 +553,9 @@ class SourceCopiesTests(unittest.TestCase):
             self.assertTrue((prepared.package / "fixture-link").is_symlink())
             self.assertEqual((prepared.package / "fixture-link").read_text(), "fixture\n")
             self.assertFalse((prepared.package / "target").exists())
-            self.assertFalse((prepared.package / "tools/bench/native_consumer/target").exists())
+            self.assertFalse((prepared.root / source.NATIVE / "target").exists())
+            self.assertFalse((prepared.root / "target").exists())
+            self.assertFalse((prepared.root / ".direnv").exists())
             self.assertFalse((prepared.package / "__pycache__").exists())
         alias.unlink()
         alias.symlink_to(self.home / "outside")
@@ -525,7 +572,8 @@ class SourceCopiesTests(unittest.TestCase):
     def test_package_root_symlink_refuses_without_reading_or_copying_it(self):
         outside_root = self.home / "other-root"
         outside_root.mkdir()
-        (outside_root / "axiom-smt").symlink_to(self.package, target_is_directory=True)
+        (outside_root / "crates").mkdir()
+        (outside_root / source.SOLVER).symlink_to(self.package, target_is_directory=True)
         before = source.inventory(self.package)
         directory = self.home / "escaped-package"
         with self.assertRaisesRegex(ValueError, "regular directory"):
@@ -541,7 +589,8 @@ class SourceCopiesTests(unittest.TestCase):
         with source.prepare(self.root, self.home / "adapter", "a") as prepared:
             for manifest in (str(prepared.package), "/registry/dependency"):
                 env = dict(prepared.environment(self.env), CARGO_MANIFEST_DIR=manifest,
-                           CARGO_MANIFEST_PATH=manifest + "/Cargo.toml")
+                           CARGO_MANIFEST_PATH=manifest + "/Cargo.toml",
+                           CARGO_PKG_NAME="dependency", CARGO_PKG_VERSION="1.0.0")
                 result = subprocess.run([str(prepared.root / "ci-rustc-wrapper.py"), sys.executable,
                                          str(probe), "space argument", "-C", "argument=value"],
                                         env=env, capture_output=True, text=True, check=True)

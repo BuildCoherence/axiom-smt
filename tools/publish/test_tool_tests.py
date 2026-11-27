@@ -25,14 +25,15 @@ class ToolRunnerTests(unittest.TestCase):
             self.assertEqual(record["failures"], 1)
             self.assertEqual(len(record["skipped"]), 1)
 
-    def test_discovery_is_recursive_over_both_tool_roots(self):
+    def test_discovery_visits_the_shared_tool_tree_once(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            for name in ("axiom-smt/tools/nested/test_one.py", "tools/publish/test_two.py"):
+            for name in ("tools/nested/test_one.py", "tools/publish/test_two.py"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("")
-            self.assertEqual(len(tool_tests.modules(root)), 2)
+            self.assertEqual([path.relative_to(root).as_posix() for path in tool_tests.modules(root)],
+                             ["tools/nested/test_one.py", "tools/publish/test_two.py"])
 
     def test_skip_ceiling_cannot_hide_new_skips(self):
         records = [{"skipped": [{"test": "one", "reason": "dataset absent"}]}]
@@ -45,7 +46,7 @@ class ToolRunnerTests(unittest.TestCase):
     def test_cli_excludes_exact_modules_without_importing_or_counting_skips(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            excluded = ["axiom-smt/tools/bench/test_bv_product.py", "tools/publish/test_excluded.py"]
+            excluded = ["tools/bench/test_bv_product.py", "tools/publish/test_excluded.py"]
             markers = []
             for index, name in enumerate(excluded):
                 path = root / name
@@ -57,7 +58,7 @@ class ToolRunnerTests(unittest.TestCase):
                                 'class Excluded(unittest.TestCase):\n'
                                 ' def test_skip(self): self.skipTest("excluded must not be a skip")\n'
                                 ' def test_fail(self): self.fail("excluded module executed")\n')
-            kept = root / "axiom-smt/tools/nested/test_kept.py"
+            kept = root / "tools/nested/test_kept.py"
             kept.parent.mkdir(parents=True)
             kept.write_text('import unittest\nclass Kept(unittest.TestCase):\n'
                             ' def test_pass(self): self.assertTrue(True)\n')
@@ -76,14 +77,14 @@ class ToolRunnerTests(unittest.TestCase):
             self.assertTrue(summary["passed"])
             self.assertTrue(summary["skip_ceiling"])
             self.assertEqual([row["module"] for row in summary["records"]],
-                             ["axiom-smt/tools/nested/test_kept.py"])
+                             ["tools/nested/test_kept.py"])
             self.assertTrue(all(not marker.exists() for marker in markers))
 
     def test_default_cli_still_executes_bv_named_module(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             marker = root / "bv.imported"
-            for name in ("axiom-smt/tools/bench/test_bv_product.py", "tools/publish/test_kept.py"):
+            for name in ("tools/bench/test_bv_product.py", "tools/publish/test_kept.py"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 body = ('import unittest\nclass Probe(unittest.TestCase):\n'
@@ -130,7 +131,7 @@ class ToolRunnerTests(unittest.TestCase):
             output = root / "result.json"
             result = subprocess.run([sys.executable, str(Path(tool_tests.__file__)),
                                      "--module", str(module), "--out", str(output),
-                                     "--exclude-module", "axiom-smt/tools/bench/test_bv_product.py"],
+                                     "--exclude-module", "tools/bench/test_bv_product.py"],
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("--exclude-module cannot be combined with --module", result.stderr)

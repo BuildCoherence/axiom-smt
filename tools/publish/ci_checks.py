@@ -30,11 +30,11 @@ ARCHIVE_CARGO_OPTIONS = ("--config", "profile.test.package.axiom-smt.codegen-uni
 
 
 def run(command, cwd=None, **kwargs):
-    subprocess.run(command, cwd=ROOT / "axiom-smt" if cwd is None else cwd, check=True, **kwargs)
+    subprocess.run(command, cwd=ROOT if cwd is None else cwd, check=True, **kwargs)
 
 
 def nextest_gate():
-    path = ROOT / "axiom-smt/tools/bench/nextest_gate.py"
+    path = ROOT / "tools/bench/nextest_gate.py"
     spec = importlib.util.spec_from_file_location("axiom_nextest_gate", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -181,13 +181,13 @@ def owned_directory(directory):
 
 
 def other_directory(feature):
-    return ROOT / "axiom-smt/target/ci-archive" / feature / "other"
+    return ROOT / "target/ci-archive" / feature / "other"
 
 
 def archive_part(feature, role, directory, env, cwd, targets):
     archive_name = f"archives/{role}.tar.zst"
     listing_name = f"listings/{role}.json"
-    run(["cargo", "nextest", "archive", "--locked", *FEATURES[feature],
+    run(["cargo", "nextest", "archive", "--locked", "--package", "axiom-smt", *FEATURES[feature],
          *ARCHIVE_CARGO_OPTIONS, *targets, "--archive-file", str(directory / archive_name)], env=env, cwd=cwd)
     with owned_directory(Path(env["CARGO_TARGET_DIR"]).parent / "listing-extract") as extraction:
         with (directory / listing_name).open("w") as output:
@@ -204,17 +204,18 @@ def archive(feature, directory):
     empty_output(directory)
     (directory / "archives").mkdir()
     (directory / "listings").mkdir()
-    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "axiom-smt/target")).resolve()
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     manifest = {"version": 1, "feature": feature, "parts": []}
     for role in ci_test_source.ROLES:
         with ci_test_source.prepare(ROOT, target / "ci-parts" / feature / role, role) as prepared:
             manifest["parts"].append(archive_part(feature, role, directory, prepared.environment(),
-                                                  prepared.package, ["--lib"]))
+                                                  prepared.root, ["--lib"]))
     with owned_directory(other_directory(feature)) as other:
         env = dict(os.environ, CARGO_TARGET_DIR=str(other / "target"))
         manifest["parts"].append(archive_part(feature, "other", directory, env,
-                                              ROOT / "axiom-smt", ["--bins", "--test", "*"]))
-        run(["cargo", "test", "--locked", "--doc", *FEATURES[feature], *ARCHIVE_CARGO_OPTIONS], env=env)
+                                              ROOT, ["--bins", "--test", "*"]))
+        run(["cargo", "test", "--locked", "--package", "axiom-smt", "--doc", *FEATURES[feature],
+             *ARCHIVE_CARGO_OPTIONS], env=env)
     feature_inventory(directory, feature, archives=True, manifest=manifest)
     atomic_json(directory / "manifest.json", manifest)
 
@@ -234,7 +235,7 @@ def shard(feature, archive_directory, index, directory):
         config = part / "store.toml"
         config.write_text("[store]\ndir = " + json.dumps(str(store)) + "\n")
         command = ["cargo", "nextest", "run", "--archive-file", str(archive_directory / record["archive"]),
-                   "--tool-config-file", "ci:" + str(config), "--workspace-remap", str(ROOT / "axiom-smt"),
+                   "--tool-config-file", "ci:" + str(config), "--workspace-remap", str(ROOT),
                    "--profile", "gate", "--partition", f"slice:{index}/4", "--test-threads", "2"]
         remaining = SHARD_SECONDS - (time.monotonic() - started)
         if remaining <= 0:
@@ -244,7 +245,7 @@ def shard(feature, archive_directory, index, directory):
             if extraction is not None:
                 command.extend(("--extract-to", str(extraction)))
             try:
-                completed = subprocess.run(command, cwd=ROOT / "axiom-smt", timeout=remaining)
+                completed = subprocess.run(command, cwd=ROOT, timeout=remaining)
             finally:
                 junit = store / "gate/junit.xml"
                 if junit.exists():
@@ -341,10 +342,10 @@ def main():
         commands.add_parser(name)
     args = parser.parse_args()
     if args.command == "fetch":
-        for manifest in ("Cargo.toml", "tools/bench/native_consumer/Cargo.toml"):
-            run(["cargo", "fetch", "--locked", "--manifest-path", manifest])
+        run(["cargo", "fetch", "--locked"])
     elif args.command == "clippy":
-        run(["cargo", "clippy", *FEATURES[args.feature], "--all-targets", "--", "-D", "warnings"])
+        run(["cargo", "clippy", "--package", "axiom-smt", *FEATURES[args.feature],
+             "--all-targets", "--", "-D", "warnings"])
     elif args.command == "archive":
         archive(args.feature, args.out.resolve())
     elif args.command == "shard":

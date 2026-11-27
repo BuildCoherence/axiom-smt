@@ -4,11 +4,12 @@ from pathlib import Path
 import scan
 
 
-PATH = Path(__file__).resolve().parents[2] / "axiom-smt/tools/gate/landing/source_tree.py"
+PATH = Path(__file__).resolve().parents[2] / "tools/gate/landing/source_tree.py"
 SPEC = importlib.util.spec_from_file_location("axiom_source_tree", PATH)
 SOURCE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SOURCE)
 SINGLE_FILES = SOURCE.SINGLE_FILES
+WORKSPACE_SINGLE_FILES = SOURCE.WORKSPACE_SINGLE_FILES
 selected = SOURCE.selected
 
 

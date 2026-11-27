@@ -24,7 +24,7 @@ flowchart LR
     PUB[".github/workflows/publication.yml"]:::neighbour -->|"fetch, scan, aggregate"| C
     OP["Local operator"]:::external -->|"account"| C
     C -->|"native archive and execution commands"| NEXT["Cargo and nextest"]:::external
-    C -->|"case interpretation"| GATE["axiom-smt/tools/bench/nextest_gate.py"]:::neighbour
+    C -->|"case interpretation"| GATE["tools/bench/nextest_gate.py"]:::neighbour
     C -->|"publication scan invocation"| SCAN["tools/publish/scan.py"]:::neighbour
     classDef component fill:#cfe2f3,stroke:#2b6cb0,stroke-width:2px,color:#000;
     classDef neighbour fill:#eeeeee,stroke:#999999,color:#000;
@@ -37,52 +37,54 @@ flowchart LR
 
 ### Owns
 
-| Area | Files | Responsibility |
-| --- | --- | --- |
-| CI commands | `tools/publish/ci_checks.py` | Produces feature artifacts, executes their parts, and accounts for the complete matrix. |
-| Source preparation | `tools/publish/ci_test_source.py` | Produces exclusive copied Cargo inputs and adapters for library roles. |
-| Behavioral checks | `tools/publish/test_ci_checks.py`, `tools/publish/test_ci_test_source.py` | Exercises compiler inputs, native archives, command boundaries, and failure plants. |
+| Area               | Files                                                                     | Responsibility                                                                          |
+| ------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| CI commands        | `tools/publish/ci_checks.py`                                              | Produces feature artifacts, executes their parts, and accounts for the complete matrix. |
+| Source preparation | `tools/publish/ci_test_source.py`                                         | Produces exclusive copied workspace inputs and adapters for library roles.              |
+| Behavioral checks  | `tools/publish/test_ci_checks.py`, `tools/publish/test_ci_test_source.py` | Exercises compiler inputs, native archives, command boundaries, and failure plants.     |
 
 ### Does not own
 
-- **Case semantics** — `axiom-smt/tools/bench/nextest_gate.py` defines listing and JUnit interpretation. No architecture document covers that file.
+- **Case semantics** — `tools/bench/nextest_gate.py` defines listing and JUnit interpretation. No architecture document covers that file.
 - **Job graphs** — No architecture document covers `.github/workflows/ci.yml` or `.github/workflows/publication.yml`. The workflows select runners, including Namespace, and define jobs, timeouts, artifact transfers, and archive profile overrides.
 - **Resource observation** — [Resource observation](architecture-resources.md) owns command memory evidence, descendant completion, and finalization.
-- **Solver semantics** — The Rust components define solver behavior and original test bodies under `axiom-smt/src/`.
+- **Solver semantics** — The Rust components define solver behavior and original test bodies under `crates/axiom-smt/src/`.
 - **Publication scanning** — `tools/publish/scan.py` defines scan policy. No architecture document covers that file.
 
 ### Dependency direction
 
 The helper imports source preparation and existing nextest accounting. Neither dependency imports CI commands.
 
+Source preparation copies the root manifests, lock, Cargo configuration, both crates, and benchmark tool inputs. Mutable targets and checkout metadata remain outside those copies.
+
 ## 2. Seams
 
 Every symbol not listed is internal to this component.
 
-| Seam | Consumer | Counterpart | Contract |
-| --- | --- | --- | --- |
-| `archive` | `.github/workflows/ci.yml` | unowned | Writes one complete feature directory after native builds, archive listings, doctests, and inventory validation succeed (I-1). Binary, integration, and doctest builds use the original source. |
-| `shard` | `.github/workflows/ci.yml` | unowned | Verifies feature artifacts and runs each `PARTS` entry's requested slice within the shared `SHARD_SECONDS` budget, using the producer's original checkout path (I-3, I-7). Separate stores retain each part's raw results. |
-| `account-all` | `.github/workflows/ci.yml` | unowned | Requires inventory artifacts for every `MATRIX_FEATURES` entry and complete result artifacts for every `MATRIX_FEATURES`/`SHARDS` pair. Names match exactly (I-4). |
-| `account` | Local operator | external | Checks one feature inventory against its ordered `SHARDS` result directories; every part uses its own inventory for interpretation. |
-| `clippy` | `.github/workflows/ci.yml` | unowned | Checks all targets for the selected feature configuration with warnings denied. |
-| `fetch` | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Fetches both locked dependency manifests before tool tests consume them. |
-| `aggregate` | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Succeeds only when every required job reports success. |
-| `toolchain` | `.github/workflows/ci.yml` | unowned | Requires the running compiler version to equal the pinned toolchain. |
-| `scan` | `.github/workflows/publication.yml` | unowned | Invokes the existing scanner and selects generic checks for fork pull requests. |
-| CI environment | deployer | external | Supplies Cargo target storage, build settings, and aggregate job outcomes independently of the runner provider. Nonempty inherited settings named by `AMBIENT_COMPILER` reject archive production. |
+| Seam           | Consumer                                                        | Counterpart      | Contract                                                                                                                                                                                                                   |
+| -------------- | --------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive`      | `.github/workflows/ci.yml`                                      | unowned          | Writes one complete feature directory after native builds, archive listings, doctests, and inventory validation succeed (I-1). Binary, integration, and doctest builds use the original source.                            |
+| `shard`        | `.github/workflows/ci.yml`                                      | unowned          | Verifies feature artifacts and runs each `PARTS` entry's requested slice within the shared `SHARD_SECONDS` budget, using the producer's original checkout path (I-3, I-7). Separate stores retain each part's raw results. |
+| `account-all`  | `.github/workflows/ci.yml`                                      | unowned          | Requires inventory artifacts for every `MATRIX_FEATURES` entry and complete result artifacts for every `MATRIX_FEATURES`/`SHARDS` pair. Names match exactly (I-4).                                                         |
+| `account`      | Local operator                                                  | external         | Checks one feature inventory against its ordered `SHARDS` result directories; every part uses its own inventory for interpretation.                                                                                        |
+| `clippy`       | `.github/workflows/ci.yml`                                      | unowned          | Checks every solver target for the selected feature configuration with warnings denied.                                                                                                                                    |
+| `fetch`        | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Fetches the workspace's shared locked dependency graph before tool tests consume it.                                                                                                                                       |
+| `aggregate`    | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Succeeds only when every required job reports success.                                                                                                                                                                     |
+| `toolchain`    | `.github/workflows/ci.yml`                                      | unowned          | Requires the running compiler version to equal the pinned toolchain.                                                                                                                                                       |
+| `scan`         | `.github/workflows/publication.yml`                             | unowned          | Invokes the existing scanner and selects generic checks for fork pull requests.                                                                                                                                            |
+| CI environment | deployer                                                        | external         | Supplies Cargo target storage, build settings, and aggregate job outcomes independently of the runner provider. Nonempty inherited settings named by `AMBIENT_COMPILER` reject archive production.                         |
 
 ## 3. Operational shape
 
 ### Service
 
-| Route/Operation | Outcome classes | Terminal states |
-| --- | --- | --- |
-| `archive` | complete, rejected, child failure | A validated manifest appears last, or partial evidence remains without a manifest. Inventory inputs retain its manifest and listings, excluding executable archives. |
-| `shard` | complete, rejected, child failure, timeout | Completion binds the feature inventory, logical index, and every raw result digest; incomplete runs retain available raw results without completion. |
-| `account`, `account-all` | complete, rejected | Every active case passes once, or the command fails. |
-| `clippy`, `fetch`, `toolchain`, `scan` | success, failure | Child commands and validation retain failure status. |
-| `aggregate` | success, rejected | Every required job succeeds, or the command fails. |
+| Route/Operation                        | Outcome classes                            | Terminal states                                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive`                              | complete, rejected, child failure          | A validated manifest appears last, or partial evidence remains without a manifest. Inventory inputs retain its manifest and listings, excluding executable archives. |
+| `shard`                                | complete, rejected, child failure, timeout | Completion binds the feature inventory, logical index, and every raw result digest; incomplete runs retain available raw results without completion.                 |
+| `account`, `account-all`               | complete, rejected                         | Every active case passes once, or the command fails.                                                                                                                 |
+| `clippy`, `fetch`, `toolchain`, `scan` | success, failure                           | Child commands and validation retain failure status.                                                                                                                 |
+| `aggregate`                            | success, rejected                          | Every required job succeeds, or the command fails.                                                                                                                   |
 
 ## 4. Invariants
 

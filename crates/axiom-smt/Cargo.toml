@@ -1,0 +1,23 @@
+[package]
+name = "axiom-smt"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+default = []
+proofs = []
+certify = []
+test-panic-injection = []
+
+[dependencies]
+num-bigint = { version = "=0.5.1", default-features = false }
+rug = { version = "=1.27.0", default-features = false, features = ["integer", "rational"] }
+
+[[example]]
+name = "bv_product"
+path = "../../tools/bench/bv_product.rs"
+
+[lints.clippy]
+disallowed_methods = "allow"

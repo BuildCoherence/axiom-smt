@@ -195,7 +195,7 @@ class RelayTests(unittest.TestCase):
 
     def test_gate_records_required_validated_and_reused_across_docs(self):
         self.seed_remote()
-        self.write('axiom-smt/tools/gate/landing/gate.py', 'pass\n')
+        self.write('tools/gate/landing/gate.py', 'pass\n')
         tip = self.commit()
         with patch.dict(os.environ):
             os.environ.pop('AXIOM_SMT_STATE', None)
@@ -222,7 +222,7 @@ class RelayTests(unittest.TestCase):
 
     def test_renderer_checks_committed_export_not_worktree(self):
         self.seed_remote()
-        path = self.write('axiom-smt/tools/bench/report.py', 'import sys\nsys.exit(1)\n')
+        path = self.write('tools/bench/report.py', 'import sys\nsys.exit(1)\n')
         tip = self.commit()
         path.write_text('import sys\nsys.exit(0)\n')
         self.refused(self.prepare, 'render', tip)
@@ -858,6 +858,56 @@ class GhActionsApiTests(unittest.TestCase):
 
 
 class SourceTreeTests(unittest.TestCase):
+    def workspace(self, root):
+        for name in (*source_tree.WORKSPACE_SINGLE_FILES,
+                     'crates/axiom-smt/src/lib.rs', 'crates/native-consumer/src/main.rs'):
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'workspace input\n')
+
+    def test_workspace_commit_directory_agreement_and_every_input_is_bound(self):
+        with tempfile.TemporaryDirectory(prefix='source-tree-test-') as temp:
+            root = Path(temp)
+            self.workspace(root)
+            expected = source_tree.from_directory(root)
+            env = dict(os.environ, GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull)
+            for role in ('AUTHOR', 'COMMITTER'):
+                env['GIT_' + role + '_NAME'] = 'Synthetic'
+                env['GIT_' + role + '_EMAIL'] = 'synthetic' + '@example.org'
+            for args in (['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-qm', 'workspace']):
+                subprocess.run(['git', '-C', temp, *args], env=env, check=True, capture_output=True)
+            self.assertEqual(source_tree.from_commit(root, 'main'), expected)
+            (root / 'README.md').write_text('documentation')
+            self.assertEqual(source_tree.from_directory(root), expected)
+            for path in [root / name for name in source_tree.WORKSPACE_SINGLE_FILES] + [
+                    root / 'crates/axiom-smt/src/lib.rs', root / 'crates/native-consumer/src/main.rs']:
+                with self.subTest(path=path.relative_to(root)):
+                    payload = path.read_bytes()
+                    path.write_bytes(payload + b'changed')
+                    self.assertNotEqual(source_tree.from_directory(root), expected)
+                    path.write_bytes(payload)
+
+    def test_incomplete_mixed_and_symlinked_workspace_inputs_refuse(self):
+        with tempfile.TemporaryDirectory(prefix='source-tree-test-') as temp:
+            root = Path(temp)
+            self.workspace(root)
+            required = root / 'Cargo.lock'
+            payload = required.read_bytes()
+            required.unlink()
+            with self.assertRaises(relay.scan.InputError):
+                source_tree.from_directory(root)
+            required.write_bytes(payload)
+            old = root / 'axiom-smt/src/lib.rs'
+            old.parent.mkdir(parents=True)
+            old.write_bytes(b'old layout')
+            with self.assertRaises(relay.scan.InputError):
+                source_tree.from_directory(root)
+            old.unlink()
+            required.unlink()
+            required.symlink_to(root / 'missing')
+            with self.assertRaises(relay.scan.InputError):
+                source_tree.from_directory(root)
+
     def test_literal_vector_commit_and_directory_agree_including_absent_pins(self):
         with tempfile.TemporaryDirectory(prefix='source-tree-test-') as temp:
             root = Path(temp)

@@ -1,0 +1,14 @@
+[package]
+name = "axiom-native-consumer"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+default = []
+proofs = ["axiom-smt/proofs"]
+certify = ["axiom-smt/certify"]
+
+[dependencies]
+axiom-smt = { path = "../axiom-smt", version = "=0.1.0" }

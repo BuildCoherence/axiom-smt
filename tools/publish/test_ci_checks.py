@@ -115,18 +115,23 @@ class ArchiveBoundaryTests(unittest.TestCase):
         for name in ("ci_checks.py", "ci_test_source.py"):
             shutil.copy2(PUBLIC_ROOT / "tools/publish" / name, publish / name)
         self.command = publish / "ci_checks.py"
-        package = self.checkout / "axiom-smt"
+        package = self.checkout / "crates/axiom-smt"
         (package / "src").mkdir(parents=True)
-        (package / ".cargo").mkdir()
-        (package / "tools/bench").mkdir(parents=True)
+        (self.checkout / ".cargo").mkdir()
+        (self.checkout / "tools/bench").mkdir(parents=True)
+        (self.checkout / "Cargo.toml").write_text('[workspace]\nmembers=["crates/axiom-smt","crates/native-consumer"]\nresolver="2"\n')
+        native = self.checkout / "crates/native-consumer"
+        (native / "src").mkdir(parents=True)
+        (native / "Cargo.toml").write_text('[package]\nname="axiom-native-consumer"\nversion="0.1.0"\nedition="2021"\n')
+        (native / "src/lib.rs").write_text('compile_error!("solver jobs must not build this package");\n')
         (package / "Cargo.toml").write_text('[package]\nname="axiom-smt"\nversion="0.1.0"\nedition="2021"\n')
-        (package / "Cargo.lock").write_text('version=4\n[[package]]\nname="axiom-smt"\nversion="0.1.0"\n')
-        (package / ".cargo/config.toml").write_text('[build]\nrustc-wrapper="tools/bench/rustc_repro.py"\n')
+        (self.checkout / "Cargo.lock").write_text('version=4\n[[package]]\nname="axiom-native-consumer"\nversion="0.1.0"\n[[package]]\nname="axiom-smt"\nversion="0.1.0"\n')
+        (self.checkout / ".cargo/config.toml").write_text('[build]\nrustc-wrapper="tools/bench/rustc_repro.py"\n[env]\nAXIOM_SMT_WORKSPACE_ROOT={value=".",relative=true}\n')
         (package / "src/lib.rs").write_text('#[cfg(test)] mod a;\n#[cfg(test)] mod b;\n#[cfg(test)] mod c;\n')
         for role in ("a", "b", "c"):
             (package / "src" / (role + ".rs")).write_text('#[test] fn case() {}\n')
         for name in ("rustc_repro.py", "nextest_gate.py"):
-            shutil.copy2(PUBLIC_ROOT / "axiom-smt/tools/bench" / name, package / "tools/bench" / name)
+            shutil.copy2(PUBLIC_ROOT / "tools/bench" / name, self.checkout / "tools/bench" / name)
         root_patch = patch.object(ci_checks, "ROOT", self.checkout)
         root_patch.start()
         self.addCleanup(root_patch.stop)
@@ -187,16 +192,14 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 part["junit_sha256"] = ci_checks.digest(directory / part["junit"])
             ci_checks.atomic_json(directory / "complete.json", receipt)
 
-    def test_fetch_and_failures_use_both_locked_manifests(self):
+    def test_fetch_uses_one_shared_locked_workspace_graph_and_preserves_failure(self):
         self.assert_ok(self.cli("fetch"))
         self.assertEqual([row["args"] for row in self.calls()], [
-            ["fetch", "--locked", "--manifest-path", "Cargo.toml"],
-            ["fetch", "--locked", "--manifest-path", "tools/bench/native_consumer/Cargo.toml"]])
-        self.assertTrue(all(row["cwd"] == str(ci_checks.ROOT / "axiom-smt") for row in self.calls()))
-        for failed in (1, 2):
-            self.log.unlink()
-            self.assertNotEqual(self.cli("fetch", AXIOM_CARGO_PROBE_FAIL_AT=str(failed)).returncode, 0)
-            self.assertEqual(len(self.calls()), failed)
+            ["fetch", "--locked"]])
+        self.assertEqual(self.calls()[0]["cwd"], str(self.checkout))
+        self.log.unlink()
+        self.assertNotEqual(self.cli("fetch", AXIOM_CARGO_PROBE_FAIL_AT="1").returncode, 0)
+        self.assertEqual(len(self.calls()), 1)
 
     def test_archive_cli_sources_targets_profiles_and_native_listings(self):
         for feature in ci_checks.MATRIX_FEATURES:
@@ -209,7 +212,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 for index, role in enumerate(ci_checks.PARTS):
                     build, listing = calls[index * 2:index * 2 + 2]
                     expected_targets = ["--bins", "--test", "*"] if role == "other" else ["--lib"]
-                    self.assertEqual(build["args"], ["nextest", "archive", "--locked", *ci_checks.FEATURES[feature],
+                    self.assertEqual(build["args"], ["nextest", "archive", "--locked", "--package", "axiom-smt", *ci_checks.FEATURES[feature],
                         *ci_checks.ARCHIVE_CARGO_OPTIONS, *expected_targets,
                         "--archive-file", str(archive / "archives" / (role + ".tar.zst"))])
                     self.assertEqual(listing["args"], ["nextest", "list", "--archive-file", build["args"][-1],
@@ -218,7 +221,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
                     self.assertIsNone(build["env"]["CARGO_ENCODED_RUSTFLAGS"])
                     if role == "other":
                         self.assertIsNone(build["env"]["RUSTC_WRAPPER"])
-                        self.assertEqual(build["cwd"], str(self.checkout / "axiom-smt"))
+                        self.assertEqual(build["cwd"], str(self.checkout))
                     else:
                         self.assertTrue(build["env"]["RUSTC_WRAPPER"].endswith("ci-rustc-wrapper.py"))
                         self.assertIn("inputs-", build["cwd"])
@@ -227,11 +230,11 @@ class ArchiveBoundaryTests(unittest.TestCase):
                     targets.add(build["env"]["CARGO_TARGET_DIR"])
                 self.assertEqual(len(targets), 3)
                 doc = calls[-1]
-                self.assertEqual(doc["args"], ["test", "--locked", "--doc", *ci_checks.FEATURES[feature],
+                self.assertEqual(doc["args"], ["test", "--locked", "--package", "axiom-smt", "--doc", *ci_checks.FEATURES[feature],
                                                *ci_checks.ARCHIVE_CARGO_OPTIONS])
                 self.assertIsNone(doc["env"]["CARGO_ENCODED_RUSTFLAGS"])
                 self.assertEqual(doc["env"], calls[-3]["env"])
-                self.assertEqual(doc["cwd"], str(self.checkout / "axiom-smt"))
+                self.assertEqual(doc["cwd"], str(self.checkout))
                 self.assertTrue(all(row["env"]["CARGO_PROFILE_TEST_LTO"] == "off" for row in calls))
                 _, _, union = ci_checks.feature_inventory(archive, feature, archives=True)
                 self.assertEqual(union["test-count"], 23)
@@ -272,7 +275,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
                     sentinel.write_text("keep")
                     with self.assertRaises((FileExistsError, ValueError)):
                         ci_checks.archive_part("plain", "other", artifacts, environment,
-                                              self.checkout / "axiom-smt", ["--bins", "--test", "*"])
+                                              self.checkout, ["--bins", "--test", "*"])
                     self.assertEqual(sentinel.read_text(), "keep")
                     self.assertEqual(len(self.calls()), 1)
                 if extraction.is_symlink():
@@ -282,7 +285,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
         self.log.unlink()
         with self.assertRaises(subprocess.CalledProcessError):
             ci_checks.archive_part("plain", "other", artifacts,
-                dict(environment, AXIOM_CARGO_PROBE_FAIL_AT="2"), self.checkout / "axiom-smt",
+                dict(environment, AXIOM_CARGO_PROBE_FAIL_AT="2"), self.checkout,
                 ["--bins", "--test", "*"])
         self.assertEqual(len(self.calls()), 2)
         self.assertFalse(extraction.exists())
@@ -318,7 +321,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
         self.assertEqual((foreign / "sentinel").read_text(), "keep")
 
     def test_real_archives_restore_embedded_binary_paths_without_producer_targets(self):
-        package = self.checkout / "axiom-smt"
+        package = self.checkout / "crates/axiom-smt"
         (package / "Cargo.toml").write_text((package / "Cargo.toml").read_text() +
             '\n[[bin]]\nname="axiom-sat"\npath="src/sat.rs"\n')
         (package / "src/main.rs").write_text('fn main() { println!("ok"); }\n')
@@ -331,13 +334,13 @@ class ArchiveBoundaryTests(unittest.TestCase):
         integration += 'fn check() { let out = std::process::Command::new(BIN).output().unwrap(); assert!(out.status.success()); assert_eq!(out.stdout, b"ok\\n"); }\n'
         integration += "".join(f"#[test] fn cli_{index}() {{ check(); }}\n" for index in range(4))
         (package / "tests/cli.rs").write_text(integration)
-        (package / ".config").mkdir()
-        (package / ".config/nextest.toml").write_text(
+        (self.checkout / ".config").mkdir()
+        (self.checkout / ".config/nextest.toml").write_text(
             '[profile.gate]\ntest-threads=2\n[profile.gate.junit]\npath="junit.xml"\n')
         with (package / "src/lib.rs").open("a") as output:
             output.write('\n/// ```\n/// assert_eq!(axiom_smt::documented(), 42);\n/// ```\npub fn documented() -> u32 { 42 }\n')
         trace = self.root / "rustc.jsonl"
-        wrapper = package / "trace.py"
+        wrapper = self.checkout / "trace.py"
         wrapper.write_text("#!" + sys.executable + "\n" +
             "import json, os, sys\nfrom pathlib import Path\n" +
             "with Path(os.environ['AXIOM_TEST_RUSTC_TRACE']).open('a') as output:\n" +
@@ -345,7 +348,8 @@ class ArchiveBoundaryTests(unittest.TestCase):
             "os.execv(sys.executable, [sys.executable, str(Path(__file__).parent / " +
             "'tools/bench/rustc_repro.py'), *sys.argv[1:]])\n")
         wrapper.chmod(0o755)
-        (package / ".cargo/config.toml").write_text('[build]\nrustc-wrapper=' + json.dumps(str(wrapper)) + '\n')
+        (self.checkout / ".cargo/config.toml").write_text('[build]\nrustc-wrapper=' + json.dumps(str(wrapper)) +
+            '\n[env]\nAXIOM_SMT_WORKSPACE_ROOT={value=".",relative=true}\n')
         def library_compiles():
             calls = [json.loads(line) for line in trace.read_text().splitlines()]
             return sum('--crate-name' in args and args[args.index('--crate-name') + 1] == 'axiom_smt'
@@ -368,7 +372,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 payloads[name] = members
                 modes[name] = {path: (extraction / path).stat().st_mode & 0o777 for path in members}
                 return
-            if command[:4] != ["cargo", "test", "--locked", "--doc"]:
+            if command[:2] != ["cargo", "test"] or "--doc" not in command:
                 return original_run(command, **kwargs)
             before = library_compiles()
             frozen = {path: ci_checks.digest(path) for path in archive.rglob("*") if path.is_file()}
@@ -420,8 +424,8 @@ class ArchiveBoundaryTests(unittest.TestCase):
             for role in (*ci_checks.ci_test_source.ROLES, "doc"):
                 self.assertFalse((Path(environment["CARGO_TARGET_DIR"]) / "ci-parts/plain" / role).exists())
             failure = subprocess.run(["cargo", "nextest", "run", "--archive-file",
-                str(archive / "archives/other.tar.zst"), "--workspace-remap", str(package)],
-                cwd=package, env=environment, capture_output=True, text=True)
+                str(archive / "archives/other.tar.zst"), "--workspace-remap", str(self.checkout)],
+                cwd=self.checkout, env=environment, capture_output=True, text=True)
             self.assertNotEqual(failure.returncode, 0)
             self.assertIn("No such file or directory", failure.stdout + failure.stderr)
             results = []
