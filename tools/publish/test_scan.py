@@ -1,4 +1,5 @@
 import gzip
+import contextlib
 import hashlib
 import importlib.util
 import io
@@ -12,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 import zlib
 
@@ -187,11 +189,72 @@ class ScanTests(unittest.TestCase):
         self.write('old.gz', gzip.compress(b'clean'))
         self.assertEqual(self.scan('staged').returncode, 0)
         self.commit()
-        self.write('axiom-smt/tests/fixtures/new.gz', gzip.compress(b'clean'))
+        self.write('crates/axiom-smt/tests/fixtures/new.gz', gzip.compress(b'clean'))
+        self.write('tools/submission/system-description.pdf', pdf_text([b'clean']))
+        self.write('axiom-smt/tests/fixtures/old.gz', gzip.compress(b'clean'))
         self.write('axiom-smt/tools/submission/system-description.pdf', pdf_text([b'clean']))
         self.commit()
         result = self.scan()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_reference_gzip_pin_rejects_changed_bytes_and_still_scans_decompressed_text(self):
+        spec = importlib.util.spec_from_file_location('publication_scan', SCAN)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        paths = ('axiom-smt/tools/bench/evidence/qf_uf_reference.tsv.gz',
+                 'tools/bench/evidence/qf_uf_reference.tsv.gz')
+        decoded = b'reference\n'
+        original = gzip.compress(decoded, mtime=1)
+        changed = gzip.compress(decoded, mtime=0)
+        self.assertNotEqual(original, changed)
+
+        def scan(mode='full'):
+            args = mod.parser().parse_args([mode, '--repo', str(self.repo), '--config', str(self.config),
+                                           '--terms-file', str(self.terms), '--gitleaks', self.gitleaks])
+            output = io.StringIO()
+            with mock.patch.object(mod, 'QF_UF_REFERENCE_SHA256', digest(original)), contextlib.redirect_stdout(output):
+                code = mod.Scanner(args).run()
+            return subprocess.CompletedProcess([], code, output.getvalue(), '')
+
+        self.write('readme', 'clean')
+        self.commit()
+        for path in paths:
+            self.write(path, original)
+        result = scan('staged')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.commit()
+        for path in paths:
+            with self.subTest(path=path):
+                self.write(path, changed)
+                self.hit(scan('staged'), 'compressed blob digest')
+                self.write(path, original)
+        header = next(line for line in decoded.splitlines() if line.strip()).decode()
+        self.terms.write_text('terms = ' + json.dumps([header]) + '\n')
+        result = scan()
+        self.hit(result, 'private term')
+        self.assertNotIn(header, result.stdout + result.stderr)
+
+    def test_frozen_trace_locations_allow_only_existing_names_and_still_scan_payloads(self):
+        self.write('readme', 'clean')
+        self.commit()
+        allowed = []
+        for prefix in ('axiom-smt/tools/bench', 'tools/bench'):
+            for directory, case in (('traces', 1), ('traces-v2', 68)):
+                path = f'{prefix}/checkpoint/{directory}/checkpoint-{case:03d}.trace.gz'
+                allowed.append(path)
+                self.write(path, gzip.compress(b'clean'))
+        result = self.scan('staged')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.commit()
+        result = self.scan()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.write(allowed[0], gzip.compress(self.term.encode()))
+        self.hit(self.scan('staged'), 'private term')
+        self.write(allowed[0], gzip.compress(b'clean'))
+        for directory, case in (('traces', 38), ('traces-v2', 61), ('traces-v2', 69)):
+            self.write(f'tools/bench/checkpoint/{directory}/checkpoint-{case:03d}.trace.gz',
+                       gzip.compress(b'clean'))
+        self.hit(self.scan('staged'), 'compressed location')
 
     def test_gitleaks_tree_and_deleted(self):
         fake = 'gh' + 'p_' + ''.join(secrets.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') for _ in range(36))
@@ -209,15 +272,15 @@ class ScanTests(unittest.TestCase):
     def test_baseline_key_allowlist_needs_rule_path_and_line_shape(self):
         value = hashlib.sha256(b'synthetic baseline row').hexdigest()
         line = '  "baseline_key": "' + value + '",\n'
-        listed = 'axiom-smt/tools/bench/sets/batch/list.json'
+        listed = 'tools/bench/sets/batch/list.json'
         self.write(listed, '{\n' + line + '  "limit": 60\n}\n')
         self.commit()
         result = self.scan()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         cases = {
-            'axiom-smt/tools/bench/other/list.json': line,
-            'axiom-smt/tools/bench/sets/batch/renamed.json': line.replace('baseline_key', 'api_key'),
-            'axiom-smt/tools/bench/sets/batch/token.json': '  "baseline_key": "gh' + 'p_' + value[:36] + '",\n',
+            'tools/bench/other/list.json': line,
+            'tools/bench/sets/batch/renamed.json': line.replace('baseline_key', 'api_key'),
+            'tools/bench/sets/batch/token.json': '  "baseline_key": "gh' + 'p_' + value[:36] + '",\n',
         }
         for path, text in cases.items():
             self.write(path, '{\n' + text + '  "limit": 60\n}\n')

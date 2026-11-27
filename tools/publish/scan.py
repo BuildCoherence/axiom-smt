@@ -23,6 +23,21 @@ CONFIG = Path(__file__).resolve().parent
 CONTENT_EMAIL = 'contact@coherencelabs.net'
 MAX_DEPTH = 32
 HEX256 = re.compile(r'[0-9a-f]{64}')
+FROZEN_TRACE_CASES = {
+    'traces': (*range(1, 38), *range(39, 61), *range(62, 65)),
+    'traces-v2': (*range(1, 61), *range(62, 69)),
+}
+FROZEN_TRACE_LOCATIONS = frozenset(
+    f'{prefix}/checkpoint/{directory}/checkpoint-{case:03d}.trace.gz'
+    for prefix in ('axiom-smt/tools/bench', 'tools/bench')
+    for directory, cases in FROZEN_TRACE_CASES.items()
+    for case in cases
+)
+QF_UF_REFERENCE_PATHS = frozenset((
+    'axiom-smt/tools/bench/evidence/qf_uf_reference.tsv.gz',
+    'tools/bench/evidence/qf_uf_reference.tsv.gz',
+))
+QF_UF_REFERENCE_SHA256 = 'fd45e3c65b879e62b1114e2c6cca3509f2edb90b8f205032a193acd736f8fe8a'
 
 
 class InputError(Exception):
@@ -318,7 +333,14 @@ class Scanner:
 
     def compressed_location(self, entries: dict[str, str], commit: str | None = None) -> None:
         for path, oid in entries.items():
-            if not (path.startswith('axiom-smt/tests/fixtures/') or path == 'axiom-smt/tools/submission/system-description.pdf') and container(self.git.blob(oid)):
+            if path in QF_UF_REFERENCE_PATHS:
+                if sha256(self.git.blob(oid)) != QF_UF_REFERENCE_SHA256:
+                    self.finding(path + (f' (commit {commit})' if commit else ''), 1, 'compressed blob digest')
+                continue
+            allowed = (path.startswith(('axiom-smt/tests/fixtures/', 'crates/axiom-smt/tests/fixtures/'))
+                       or path in ('axiom-smt/tools/submission/system-description.pdf',
+                                   'tools/submission/system-description.pdf'))
+            if not allowed and path not in FROZEN_TRACE_LOCATIONS and container(self.git.blob(oid)):
                 self.finding(path + (f' (commit {commit})' if commit else ''), 1, 'compressed location')
 
     def identity(self, data: bytes, label: str) -> None:
