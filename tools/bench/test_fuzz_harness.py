@@ -216,7 +216,7 @@ class HarnessTests(unittest.TestCase):
 
         def running():
             try:
-                return state_path.read_text().rpartition(")")[2].split()[0] != "Z"
+                return state_path.read_text().rpartition(")")[2].split()[0] not in {"Z", "X", "x"}
             except (FileNotFoundError, ProcessLookupError):
                 return False
 
@@ -227,7 +227,42 @@ class HarnessTests(unittest.TestCase):
             self.assertFalse(running(), f"owned descendant {pid} survived timeout")
         finally:
             if running():
-                os.kill(pid, signal.SIGKILL)
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+    def timeout_with_process_states(self, states, *, kill_error=None):
+        outcome = harness.OutcomeRecord.fake(self.axiom, status="timeout", logical=None,
+                                             stdout=b"424242\n", returncode=None)
+        observations = [f"424242 (nested) {state} 1 2 3" for state in states]
+        with mock.patch.object(harness, "SubprocessRunner") as runner, \
+                mock.patch.object(Path, "read_text", autospec=True, side_effect=observations) as reads, \
+                mock.patch.object(os, "kill", side_effect=kill_error) as kill, \
+                mock.patch.object(time, "monotonic", side_effect=(0.0, 2.0)):
+            runner.return_value.return_value = outcome
+            self.test_timeout_stops_owned_descendants_and_retains_partial_output()
+            runner.assert_called_once_with(1.0)
+            self.assertEqual(reads.call_args_list, [mock.call(Path("/proc/424242/stat"))] * 3)
+        return kill
+
+    def test_timeout_check_treats_zombie_and_dead_process_states_as_stopped(self):
+        for state in ("Z", "X", "x"):
+            with self.subTest(state=state):
+                kill = self.timeout_with_process_states((state, state, state))
+                kill.assert_not_called()
+
+    def test_timeout_cleanup_allows_exit_after_last_proc_observation(self):
+        kill = self.timeout_with_process_states(("Z", "Z", "R"), kill_error=ProcessLookupError())
+        kill.assert_called_once_with(424242, signal.SIGKILL)
+
+    def test_timeout_check_still_refuses_a_live_descendant(self):
+        with self.assertRaisesRegex(AssertionError, "owned descendant 424242 survived timeout"):
+            self.timeout_with_process_states(("R", "R", "R"))
+
+    def test_timeout_cleanup_does_not_hide_permission_errors(self):
+        with self.assertRaises(PermissionError):
+            self.timeout_with_process_states(("Z", "Z", "R"), kill_error=PermissionError())
 
     def test_subprocess_runner_pins_binary_and_retains_exact_raw_output(self):
         with tempfile.TemporaryDirectory() as temporary:
