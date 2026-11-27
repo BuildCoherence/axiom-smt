@@ -121,6 +121,23 @@ class PolicyTests(unittest.TestCase):
         failed = entry(21, event="schedule", branch="main", conclusion="failure", age=timedelta(hours=2))
         self.assertEqual(self.decide(snapshot(failed, entry()), event="prepare")["mode"], "reuse")
 
+    def test_failed_forced_full_push_requires_repair_until_newer_complete_full_pass(self):
+        failed = entry(21, branch="relay/full-12", conclusion="failure", age=timedelta(minutes=30))
+        data = snapshot(entry(), failed)
+        with self.assertRaisesRegex(v.VerificationError, "--repair"):
+            self.decide(data, event="prepare")
+        result = self.decide(data)
+        self.assertEqual(result["mode"], "full")
+        self.assertEqual(result["blocking_failed_at"], failed["run"]["updated_at"])
+        self.assertEqual(self.decide(data, event="prepare", repair=True)["mode"], "full")
+        newer = entry(22, branch="relay/full-13", age=timedelta(minutes=5))
+        self.assertEqual(self.decide(snapshot(*data["runs"], newer), event="prepare")["mode"], "reuse")
+        newer["jobs"].pop()
+        with self.assertRaises(v.VerificationError):
+            self.decide(snapshot(*data["runs"], newer), event="prepare")
+        failed["run"]["head_branch"] = "relay/12"
+        self.assertEqual(self.decide(data, event="prepare")["mode"], "reuse")
+
     def test_pending_new_schedule_keeps_prior_proof_but_pending_rerun_cannot_hide_red(self):
         pending = entry(21, event="schedule", branch="main", status="in_progress", age=timedelta())
         self.assertEqual(self.decide(snapshot(entry(), pending), event="prepare")["mode"], "reuse")
@@ -383,6 +400,51 @@ class FingerprintTests(unittest.TestCase):
 
 
 class ReaderTests(unittest.TestCase):
+    def test_complete_history_exposes_stale_proof_but_legacy_run_bootstraps_full(self):
+        old = entry(20, age=timedelta(days=12))
+        def api(endpoint):
+            if endpoint == "actions/workflows/ci.yml/runs?per_page=100&page=1":
+                return json.dumps({"total_count": 1, "workflow_runs": [old["run"]]}).encode()
+            if endpoint == "actions/workflows/ci.yml/runs?event=schedule&per_page=1&page=1":
+                return b'{"total_count":0,"workflow_runs":[]}'
+            if endpoint == "actions/runs/20/attempts/1/jobs?per_page=100&page=1":
+                return json.dumps({"total_count": len(old["jobs"]), "jobs": old["jobs"]}).encode()
+            raise AssertionError(endpoint)
+        reader = type("Reader", (), {"api": staticmethod(api)})()
+        with patch.object(v, "ancestor", return_value=True), \
+                patch.object(v.source_tree, "from_commit", return_value=SOLVER), \
+                patch.object(v, "proof_inputs", return_value=INPUTS):
+            result = v.collect(reader, REPO, BASE, NOW)
+            with self.assertRaisesRegex(v.VerificationError, "--repair"):
+                v.decide(Path("synthetic-repository"), TIP, result, event="prepare", now=NOW)
+            next(job for job in old["jobs"] if job["name"] == "ci")["steps"] = []
+            result = v.collect(reader, REPO, BASE, NOW)
+            self.assertEqual(v.decide(Path("synthetic-repository"), TIP, result,
+                                      event="prepare", now=NOW)["mode"], "full")
+
+    def test_failed_forced_full_prior_attempt_survives_newer_full_run_id(self):
+        good = entry(30)
+        pending = entry(20, branch="relay/full-12", attempt=2, status="in_progress", age=timedelta())
+        failed = entry(20, branch="relay/full-12", conclusion="failure", age=timedelta(minutes=30))
+        pending["run"]["created_at"] = failed["run"]["created_at"] = v.iso(NOW - timedelta(days=30))
+        def api(endpoint):
+            if endpoint == "actions/workflows/ci.yml/runs?per_page=100&page=1":
+                return json.dumps({"total_count": 2, "workflow_runs": [good["run"], pending["run"]]}).encode()
+            if endpoint == "actions/workflows/ci.yml/runs?event=schedule&per_page=1&page=1":
+                return b'{"total_count":0,"workflow_runs":[]}'
+            if endpoint == "actions/runs/20/attempts/1": return json.dumps(failed["run"]).encode()
+            if endpoint == "actions/runs/30/attempts/1/jobs?per_page=100&page=1":
+                return json.dumps({"total_count": len(good["jobs"]), "jobs": good["jobs"]}).encode()
+            raise AssertionError(endpoint)
+        reader = type("Reader", (), {"api": staticmethod(api)})()
+        result = v.collect(reader, REPO, BASE, NOW)
+        self.assertEqual(len(result["runs"]), 3)
+        with patch.object(v, "ancestor", return_value=True), \
+                patch.object(v.source_tree, "from_commit", return_value=SOLVER), \
+                patch.object(v, "proof_inputs", return_value=INPUTS), \
+                self.assertRaisesRegex(v.VerificationError, "--repair"):
+            v.decide(Path("synthetic-repository"), TIP, result, event="prepare", now=NOW)
+
     def test_old_schedule_does_not_hide_fresh_push_or_prior_failed_dispatch_attempt(self):
         good = entry(30)
         old = entry(10, event="schedule", branch="main", age=timedelta(days=12))
@@ -394,7 +456,7 @@ class ReaderTests(unittest.TestCase):
         calls = []
         def api(endpoint):
             calls.append(endpoint)
-            if endpoint.startswith("actions/workflows/ci.yml/runs?created="):
+            if endpoint == "actions/workflows/ci.yml/runs?per_page=100&page=1":
                 return json.dumps({"total_count": 2, "workflow_runs": [good["run"], pending["run"]]}).encode()
             if endpoint == "actions/workflows/ci.yml/runs?event=schedule&per_page=1&page=1":
                 return json.dumps({"total_count": 1, "workflow_runs": [old["run"]]}).encode()
@@ -413,7 +475,7 @@ class ReaderTests(unittest.TestCase):
         good = entry(20)
         selected = reused_entry(15)
         def api(endpoint):
-            if endpoint.startswith("actions/workflows/ci.yml/runs?created="):
+            if endpoint == "actions/workflows/ci.yml/runs?per_page=100&page=1":
                 return json.dumps({"total_count": 1, "workflow_runs": [good["run"]]}).encode()
             if endpoint == "actions/runs/15": return json.dumps(selected["run"]).encode()
             if endpoint == "actions/workflows/ci.yml/runs?event=schedule&per_page=1&page=1":
@@ -434,7 +496,7 @@ class ReaderTests(unittest.TestCase):
         calls = []
         def api(endpoint):
             calls.append(endpoint)
-            if endpoint.startswith("actions/workflows/ci.yml/runs?created="):
+            if endpoint == "actions/workflows/ci.yml/runs?per_page=100&page=1":
                 return json.dumps({"total_count": 2, "workflow_runs": [pending["run"], good["run"]]}).encode()
             if endpoint == "actions/workflows/ci.yml/runs?event=schedule&per_page=1&page=1":
                 return json.dumps({"total_count": 1, "workflow_runs": [pending["run"]]}).encode()

@@ -319,6 +319,11 @@ def _trusted(run: dict, expected_repo: str) -> bool:
     return run["event"] in ("schedule", "workflow_dispatch") and run["head_branch"] == "main"
 
 
+def _requests_full(run: dict) -> bool:
+    return run["event"] in ("schedule", "workflow_dispatch") or (
+        run["event"] == "push" and REPAIR_RELAY.fullmatch(run["head_branch"]) is not None)
+
+
 def validate_snapshot(snapshot: dict, repository: str | None = None, main_sha: str | None = None,
                       now: datetime | None = None) -> None:
     """Require a fresh, coherent metadata snapshot for the expected repository."""
@@ -423,8 +428,7 @@ def collect(reader: Any, repository: str, main_sha: str, now: datetime | None = 
     """Read complete run attempts through a metadata-only Actions reader."""
     if not valid_repository(repository) or not sha(main_sha) or (run_id is not None and not positive(run_id)):
         raise VerificationError("invalid status repository or main")
-    cutoff = ((now or utc_now()) - MAX_PROOF_AGE - timedelta(days=1)).date().isoformat()
-    runs = _page(reader, "actions/workflows/ci.yml/runs?" + urlencode({"created": ">=" + cutoff}), "workflow_runs")
+    runs = _page(reader, "actions/workflows/ci.yml/runs", "workflow_runs")
     if run_id is not None and not any(run.get("id") == run_id for run in runs):
         selected = parse_json(reader.api(f"actions/runs/{run_id}"))
         if not isinstance(selected, dict) or selected.get("id") != run_id:
@@ -454,7 +458,7 @@ def collect(reader: Any, repository: str, main_sha: str, now: datetime | None = 
         if not _trusted(run, repository):
             continue
         if (found_full and run["id"] not in (scheduled_id, run_id)
-                and run["event"] not in ("schedule", "workflow_dispatch")):
+                and not _requests_full(run)):
             continue
         count = run["run_attempt"]
         if count > MAX_RUN_ATTEMPTS:
@@ -501,7 +505,7 @@ def full_proofs(snapshot: dict, repo: Path, tip: str, now: datetime | None = Non
 def _blocking_failure(snapshot: dict, proofs: list[dict]) -> datetime | None:
     failed = [timestamp(entry["run"]["updated_at"]) for entry in snapshot["runs"]
               if _trusted(entry["run"], snapshot["repository"])
-              and entry["run"]["event"] in ("schedule", "workflow_dispatch")
+              and _requests_full(entry["run"])
               and entry["run"]["status"] == "completed" and entry["run"]["conclusion"] != "success"]
     if not failed:
         return None
@@ -525,7 +529,7 @@ def decide(repo: Path, tip: str, snapshot: dict, event: str = "push", repair: bo
     expired = bool(proofs) and clock - timestamp(proofs[0]["verified_at"]) > MAX_PROOF_AGE
     forced_ref = bool(REPAIR_RELAY.fullmatch(branch))
     if event == "prepare" and not repair and (failed is not None or expired):
-        raise VerificationError("scheduled verification is red or the full proof is older than 10 days; fresh full local checks and --repair are required")
+        raise VerificationError("full verification is red or the full proof is older than 10 days; fresh full local checks and --repair are required")
     decision = {"schema": DECISION_SCHEMA, "tip": tip, "source_tree": solver, "proof_inputs": inputs,
                 "mode": "full", "reason": "no matching complete full proof", "repair": repair,
                 "blocking_failed_at": iso(failed) if failed else None, "proof": None}
@@ -536,7 +540,7 @@ def decide(repo: Path, tip: str, snapshot: dict, event: str = "push", repair: bo
     elif event in ("schedule", "workflow_dispatch"):
         decision["reason"] = "scheduled or on-demand full verification"
     elif failed is not None:
-        decision["reason"] = "scheduled verification is red"
+        decision["reason"] = "full verification is red"
     elif expired:
         decision["reason"] = "full proof is older than 10 days"
     else:
