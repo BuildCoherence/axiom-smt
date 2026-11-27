@@ -189,9 +189,10 @@ def archive_part(feature, role, directory, env, cwd, targets):
     listing_name = f"listings/{role}.json"
     run(["cargo", "nextest", "archive", "--locked", *FEATURES[feature],
          *ARCHIVE_CARGO_OPTIONS, *targets, "--archive-file", str(directory / archive_name)], env=env, cwd=cwd)
-    with (directory / listing_name).open("w") as output:
-        run(["cargo", "nextest", "list", "--archive-file", str(directory / archive_name),
-             "--message-format", "json"], stdout=output, env=env, cwd=cwd)
+    with owned_directory(Path(env["CARGO_TARGET_DIR"]).parent / "listing-extract") as extraction:
+        with (directory / listing_name).open("w") as output:
+            run(["cargo", "nextest", "list", "--archive-file", str(directory / archive_name),
+                 "--extract-to", str(extraction), "--message-format", "json"], stdout=output, env=env, cwd=cwd)
     return {"role": role, "archive": archive_name,
             "archive_sha256": digest(directory / archive_name),
             "listing": listing_name, "listing_sha256": digest(directory / listing_name)}

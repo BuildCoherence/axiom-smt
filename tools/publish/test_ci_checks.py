@@ -1,3 +1,5 @@
+from contextlib import nullcontext
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -41,7 +43,9 @@ def listing(role):
                                                  [('integration-' + str(i), False) for i in range(4)])}
     else:
         suites = {'axiom-smt': suite('axiom-smt', 'axiom_smt', 'lib',
-                  [(role + '-test-' + str(i), False) for i in range(4)] + [(role + '-optional', True)])}
+                  [(part + '-test-' + str(i), False) for part in (('a', 'c') if role == 'a' else ('b',))
+                   for i in range(4)] + [(part + '-optional', True)
+                   for part in (('a', 'c') if role == 'a' else ('b',))])}
     return {'rust-suites': suites, 'test-count': sum(len(s['testcases']) for s in suites.values())}
 
 if args[:2] == ['nextest', 'archive']:
@@ -119,7 +123,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
         (package / "Cargo.lock").write_text('version=4\n[[package]]\nname="axiom-smt"\nversion="0.1.0"\n')
         (package / ".cargo/config.toml").write_text('[build]\nrustc-wrapper="tools/bench/rustc_repro.py"\n')
         (package / "src/lib.rs").write_text('#[cfg(test)] mod a;\n#[cfg(test)] mod b;\n#[cfg(test)] mod c;\n')
-        for role in ci_checks.ci_test_source.ROLES:
+        for role in ("a", "b", "c"):
             (package / "src" / (role + ".rs")).write_text('#[test] fn case() {}\n')
         for name in ("rustc_repro.py", "nextest_gate.py"):
             shutil.copy2(PUBLIC_ROOT / "axiom-smt/tools/bench" / name, package / "tools/bench" / name)
@@ -200,7 +204,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 archive = self.build(feature)
                 calls = self.calls()
-                self.assertEqual(len(calls), 9)
+                self.assertEqual(len(calls), 7)
                 targets = set()
                 for index, role in enumerate(ci_checks.PARTS):
                     build, listing = calls[index * 2:index * 2 + 2]
@@ -209,7 +213,8 @@ class ArchiveBoundaryTests(unittest.TestCase):
                         *ci_checks.ARCHIVE_CARGO_OPTIONS, *expected_targets,
                         "--archive-file", str(archive / "archives" / (role + ".tar.zst"))])
                     self.assertEqual(listing["args"], ["nextest", "list", "--archive-file", build["args"][-1],
-                                                      "--message-format", "json"])
+                        "--extract-to", str(Path(build["env"]["CARGO_TARGET_DIR"]).parent / "listing-extract"),
+                        "--message-format", "json"])
                     self.assertIsNone(build["env"]["CARGO_ENCODED_RUSTFLAGS"])
                     if role == "other":
                         self.assertIsNone(build["env"]["RUSTC_WRAPPER"])
@@ -220,7 +225,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
                     self.assertFalse(Path(build["env"]["CARGO_TARGET_DIR"]).exists())
                     self.assertEqual(build["env"], listing["env"])
                     targets.add(build["env"]["CARGO_TARGET_DIR"])
-                self.assertEqual(len(targets), 4)
+                self.assertEqual(len(targets), 3)
                 doc = calls[-1]
                 self.assertEqual(doc["args"], ["test", "--locked", "--doc", *ci_checks.FEATURES[feature],
                                                *ci_checks.ARCHIVE_CARGO_OPTIONS])
@@ -233,7 +238,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 self.assertEqual(union["rust-suites"]["axiom-smt::bin/axiom-sat"]["testcases"], {})
 
     def test_archive_build_list_doc_failures_never_publish_manifest(self):
-        for failed in range(1, 10):
+        for failed in range(1, 8):
             with self.subTest(failed=failed):
                 self.log.unlink(missing_ok=True)
                 archive = self.root / f"failed-{failed}"
@@ -243,6 +248,45 @@ class ArchiveBoundaryTests(unittest.TestCase):
                 self.assertFalse((archive / "manifest.json").exists())
                 self.assertFalse(ci_checks.other_directory("plain").exists())
                 self.assertTrue(all(not Path(row["env"]["CARGO_TARGET_DIR"]).exists() for row in self.calls()))
+
+    def test_archive_listing_ownership_refuses_foreign_outputs_and_cleans_after_failure(self):
+        parent = self.root / "listing-parent"
+        parent.mkdir()
+        extraction = parent / "listing-extract"
+        foreign = self.root / "foreign-listing"
+        foreign.mkdir()
+        artifacts = self.root / "listing-artifacts"
+        (artifacts / "archives").mkdir(parents=True)
+        (artifacts / "listings").mkdir()
+        environment = dict(self.env, CARGO_TARGET_DIR=str(parent / "target"))
+        for kind in ("stale", "symlink", "concurrent"):
+            with self.subTest(kind=kind):
+                self.log.unlink(missing_ok=True)
+                if kind == "stale":
+                    extraction.mkdir()
+                elif kind == "symlink":
+                    extraction.symlink_to(foreign, target_is_directory=True)
+                claim = ci_checks.owned_directory(extraction) if kind == "concurrent" else nullcontext()
+                with claim:
+                    sentinel = (foreign if kind == "symlink" else extraction) / "sentinel"
+                    sentinel.write_text("keep")
+                    with self.assertRaises((FileExistsError, ValueError)):
+                        ci_checks.archive_part("plain", "other", artifacts, environment,
+                                              self.checkout / "axiom-smt", ["--bins", "--test", "*"])
+                    self.assertEqual(sentinel.read_text(), "keep")
+                    self.assertEqual(len(self.calls()), 1)
+                if extraction.is_symlink():
+                    extraction.unlink()
+                elif extraction.exists():
+                    shutil.rmtree(extraction)
+        self.log.unlink()
+        with self.assertRaises(subprocess.CalledProcessError):
+            ci_checks.archive_part("plain", "other", artifacts,
+                dict(environment, AXIOM_CARGO_PROBE_FAIL_AT="2"), self.checkout / "axiom-smt",
+                ["--bins", "--test", "*"])
+        self.assertEqual(len(self.calls()), 2)
+        self.assertFalse(extraction.exists())
+        self.assertTrue((artifacts / "archives/other.tar.zst").is_file())
 
     def test_ambient_flags_and_stale_outputs_fail_before_cargo(self):
         for flag in ci_checks.ci_test_source.AMBIENT_COMPILER:
@@ -279,7 +323,7 @@ class ArchiveBoundaryTests(unittest.TestCase):
             '\n[[bin]]\nname="axiom-sat"\npath="src/sat.rs"\n')
         (package / "src/main.rs").write_text('fn main() { println!("ok"); }\n')
         (package / "src/sat.rs").write_text('fn main() {}\n')
-        for role in ci_checks.ci_test_source.ROLES:
+        for role in ("a", "b", "c"):
             (package / "src" / (role + ".rs")).write_text("".join(
                 f"#[test] fn case_{index}() {{ assert_eq!(2 + 2, 4); }}\n" for index in range(4)))
         (package / "tests").mkdir()
@@ -308,8 +352,22 @@ class ArchiveBoundaryTests(unittest.TestCase):
                        and '--test' not in args and '--crate-type' in args
                        and args[args.index('--crate-type') + 1] == 'lib' for args in calls)
         observed = []
+        payloads = {}
+        modes = {}
         original_run = ci_checks.run
         def observe_doc(command, **kwargs):
+            if command[:3] == ["cargo", "nextest", "list"]:
+                original_run(command, **kwargs)
+                extraction = Path(command[command.index("--extract-to") + 1])
+                members = {path.relative_to(extraction): path.read_bytes()
+                           for path in extraction.rglob("*") if path.is_file() and not path.is_symlink()}
+                listing = ci_checks.read_json(Path(kwargs["stdout"].name))
+                for suite in listing["rust-suites"].values():
+                    self.assertIn(Path(suite["binary-path"]).relative_to(extraction), members)
+                name = Path(command[command.index("--archive-file") + 1]).name
+                payloads[name] = members
+                modes[name] = {path: (extraction / path).stat().st_mode & 0o777 for path in members}
+                return
             if command[:4] != ["cargo", "test", "--locked", "--doc"]:
                 return original_run(command, **kwargs)
             before = library_compiles()
@@ -331,9 +389,33 @@ class ArchiveBoundaryTests(unittest.TestCase):
             environment.pop(name, None)
         archive = self.root / "real-archive"
         with patch.dict(os.environ, environment, clear=True):
-            with patch.object(ci_checks, "run", side_effect=observe_doc):
-                ci_checks.archive("plain", archive)
-            self.assertEqual(observed, [1, 0, 1])
+            snapshots = []
+            for attempt in range(2):
+                with patch.object(ci_checks, "run", side_effect=observe_doc):
+                    ci_checks.archive("plain", archive)
+                self.assertEqual(observed, [1, 0, 1])
+                ci_checks.feature_inventory(archive, "plain", archives=True)
+                snapshots.append({"payloads": dict(payloads), "modes": dict(modes), "listings": {
+                    path.name: path.read_bytes() for path in (archive / "listings").glob("*.json")}})
+                if attempt == 0:
+                    shutil.rmtree(archive)
+                    shutil.rmtree(self.root / "fresh-doc-target")
+                    trace.unlink()
+                    observed.clear()
+                    payloads.clear()
+                    modes.clear()
+            self.assertEqual(snapshots[0]["listings"].keys(), snapshots[1]["listings"].keys())
+            for name, data in snapshots[0]["listings"].items():
+                self.assertTrue(data == snapshots[1]["listings"][name], "raw listing differs: " + name)
+            self.assertEqual(snapshots[0]["modes"], snapshots[1]["modes"])
+            first, second = snapshots[0]["payloads"], snapshots[1]["payloads"]
+            self.assertEqual(first.keys(), second.keys())
+            for role, members in first.items():
+                self.assertEqual(members.keys(), second[role].keys())
+                for path, data in members.items():
+                    other = second[role][path]
+                    self.assertTrue(data == other, "raw member differs: " + role + "/" + str(path))
+                    self.assertEqual(hashlib.sha256(data).hexdigest(), hashlib.sha256(other).hexdigest())
             self.assertFalse(ci_checks.other_directory("plain").exists())
             for role in (*ci_checks.ci_test_source.ROLES, "doc"):
                 self.assertFalse((Path(environment["CARGO_TARGET_DIR"]) / "ci-parts/plain" / role).exists())
@@ -360,9 +442,9 @@ class ArchiveBoundaryTests(unittest.TestCase):
         self.assertIn('"passed": 20', completed.stdout)
         self.assertIn('"ignored": 3', completed.stdout)
         runs = [row for row in self.calls() if row["args"][:2] == ["nextest", "run"]]
-        self.assertEqual(len(runs), 16)
+        self.assertEqual(len(runs), 12)
         for index in range(1, 5):
-            for row in runs[(index - 1) * 4:index * 4]:
+            for row in runs[(index - 1) * 3:index * 3]:
                 args = row["args"]
                 self.assertEqual(args[args.index("--partition") + 1], f"slice:{index}/4")
                 self.assertEqual(args[args.index("--test-threads") + 1], "2")

@@ -266,6 +266,90 @@ class SourceCopiesTests(unittest.TestCase):
         self.assertEqual(source.inventory(self.package), before)
         self.assertFalse((self.package / "tools/bench/__pycache__").exists())
 
+    def test_cross_file_test_helpers_keep_glob_shadowing_and_the_case_union(self):
+        with (self.package / "src/lib.rs").open("a") as output:
+            output.write("#[cfg(test)] mod elaboration;\n")
+        prefix = "src/elaboration/bv_syntax/lowering/"
+        self.write("src/elaboration/mod.rs", "pub mod bv_syntax;\n")
+        self.write("src/elaboration/bv_syntax/mod.rs", "pub mod lowering;\n")
+        self.write(prefix + "mod.rs", "mod pipe;\n")
+        caller = prefix + "census/survey/cost.rs"
+        helper = prefix + "census.rs"
+        fallback = prefix + "pipe.rs"
+        self.write(fallback, r'''#[test] #[ignore] fn whole_files() {
+    std::fs::write(std::env::var("COHORT_ANSWER").unwrap(), "sat").unwrap();
+}
+#[path = "census.rs"] mod census;
+''')
+        self.write(helper, r'''use super::*;
+#[test] #[ignore] fn whole_files() {
+    std::fs::write(std::env::var("COHORT_ANSWER").unwrap(), "sat").unwrap();
+    std::fs::write(std::env::var("COHORT_DIAGNOSTICS").unwrap(), "accepted").unwrap();
+}
+#[path = "census/survey.rs"] mod survey;
+''')
+        self.write(prefix + "census/survey.rs", r'''use super::*;
+#[test] #[ignore] fn whole_files() {}
+#[path = "survey/cost.rs"] mod cost;
+''')
+        self.write(caller, r'''use super::*;
+#[test] fn answer_rows_require_the_census_diagnostics() {
+    let directory = std::env::temp_dir().join(format!("cohort-helper-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let answer = directory.join("answer");
+    let diagnostics = directory.join("diagnostics");
+    std::env::set_var("COHORT_ANSWER", &answer);
+    std::env::set_var("COHORT_DIAGNOSTICS", &diagnostics);
+    super::super::whole_files();
+    std::env::remove_var("COHORT_ANSWER");
+    std::env::remove_var("COHORT_DIAGNOSTICS");
+    let answer = std::fs::read_to_string(answer);
+    let diagnostics = std::fs::read_to_string(diagnostics);
+    std::fs::remove_dir_all(directory).unwrap();
+    assert_eq!(answer.unwrap(), "sat");
+    assert_eq!(diagnostics.unwrap(), "accepted");
+}
+#[test] #[ignore] fn whole_files() { assert_eq!(crate::shared(), 42); }
+#[test] fn uses_local_helper() { whole_files(); }
+''')
+        before = source.inventory(self.package)
+        wrong_cohort = tuple(cohort for cohort in source.COHORTS if caller not in cohort) + ((caller, fallback),)
+        with patch.object(source, "COHORTS", wrong_cohort):
+            _, groups = source.discover(self.package)
+            self.assertNotEqual(groups[caller], groups[helper])
+            directory = self.home / "wrong-helper"
+            with source.prepare(self.root, directory, groups[caller]) as prepared:
+                binary = self.build_binary(prepared.package, prepared.target, prepared.environment(self.env),
+                                           "wrong-helper-binary")
+            self.assertFalse(directory.exists())
+            result = subprocess.run([str(binary), "--exact",
+                                     "elaboration::bv_syntax::lowering::pipe::census::survey::cost::answer_rows_require_the_census_diagnostics"],
+                                    env=self.env, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("NotFound", result.stdout + result.stderr)
+        baseline = self.build_binary(self.package, self.home / "helper-baseline-target", self.env, "helper-baseline")
+        expected = self.listing(baseline)
+        ignored = self.listing(baseline, True)
+        self.assertEqual(len(expected), 17)
+        self.assertEqual(len(ignored), 5)
+        self.execute(baseline)
+        seen = set()
+        skipped = set()
+        for role in source.ROLES:
+            directory = self.home / ("helper-part-" + role)
+            with source.prepare(self.root, directory, role) as prepared:
+                binary = self.build_binary(prepared.package, prepared.target, prepared.environment(self.env),
+                                           "helper-" + role)
+                selected = self.listing(binary)
+                self.assertFalse(seen & selected)
+                seen.update(selected)
+                skipped.update(self.listing(binary, True))
+            self.assertFalse(directory.exists())
+            self.execute(binary)
+        self.assertEqual(seen, expected)
+        self.assertEqual(skipped, ignored)
+        self.assertEqual(source.inventory(self.package), before)
+
     def test_runtime_digest_archives_keep_actual_fixture_checks_after_source_cleanup(self):
         digest_reader_fixtures(self)
         before = source.inventory(self.package)

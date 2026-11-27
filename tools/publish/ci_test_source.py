@@ -13,13 +13,15 @@ import sys
 from typing import Iterator, Mapping
 
 
-ROLES = ("a", "b", "c")
+ROLES = ("a", "b")
 GROUP_CLOSE = {"(": ")", "[": "]", "{": "}"}
 COHORTS = (
     ("src/engine/encode/inspection_chain_tests.rs",
      "src/engine/encode/retirement_continuation_tests.rs",
      "src/engine/encode/structural_recapture_tests.rs"),
     ("src/engine/encode/completion_tests.rs", "src/engine/encode/induction_tests.rs"),
+    ("src/elaboration/bv_syntax/lowering/census/survey/cost.rs",
+     "src/elaboration/bv_syntax/lowering/census.rs"),
 )
 OMIT_TREES = (Path("target"), Path("tools/bench/native_consumer/target"))
 AMBIENT_COMPILER = ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER")
