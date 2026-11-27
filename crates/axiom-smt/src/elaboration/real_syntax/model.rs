@@ -5,6 +5,18 @@ use crate::check_control::StopReason;
 use crate::exact::{ExactInteger, ExactRational};
 use crate::reader::{SExpr, SourceSpan};
 
+#[cfg(test)]
+thread_local! {
+    static SIGNATURE_CHECKS: crate::check_control::test_work::Counter = const {
+        crate::check_control::test_work::Counter::new()
+    };
+}
+
+#[cfg(test)]
+pub(crate) fn measured_signature_checks<R>(action: impl FnOnce() -> R) -> (R, usize) {
+    SIGNATURE_CHECKS.with(|counter| counter.measure(action))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(crate) enum RealSyntaxSort {
     Boolean,
@@ -297,6 +309,8 @@ impl RealSyntaxEnvironment {
     }
 
     fn check_real_signature(&self) -> Result<(), RealSyntaxErrorKind> {
+        #[cfg(test)]
+        SIGNATURE_CHECKS.with(crate::check_control::test_work::Counter::step);
         let mut names = std::collections::HashSet::new();
         for symbol in &self.symbols {
             if super::heads::admitted(symbol.name.as_ref(), self).is_some()

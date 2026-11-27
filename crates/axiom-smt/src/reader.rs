@@ -1,6 +1,18 @@
 use std::fmt;
 use std::sync::Arc;
 
+#[cfg(test)]
+thread_local! {
+    static SYNTAX_STEPS: crate::check_control::test_work::Counter = const {
+        crate::check_control::test_work::Counter::new()
+    };
+}
+
+#[cfg(test)]
+pub(crate) fn measured_syntax_steps<R>(action: impl FnOnce() -> R) -> (R, usize) {
+    SYNTAX_STEPS.with(|counter| counter.measure(action))
+}
+
 /// A half-open byte range in one UTF-8 source.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SourceSpan {
@@ -679,6 +691,8 @@ impl Syntax {
     /// Returns the index of the node that follows `index`'s subtree.
     #[inline]
     pub(crate) fn next(&self, index: usize) -> usize {
+        #[cfg(test)]
+        SYNTAX_STEPS.with(crate::check_control::test_work::Counter::step);
         match self.nodes[index].kind {
             SyntaxKind::Atom { .. } => index + 1,
             SyntaxKind::List { next, .. } => next,

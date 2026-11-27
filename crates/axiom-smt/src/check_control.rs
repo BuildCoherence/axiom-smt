@@ -844,6 +844,129 @@ impl CheckControl {
 }
 
 #[cfg(test)]
+pub(crate) mod test_work {
+    use std::cell::Cell;
+
+    pub(crate) struct Counter(Cell<Option<usize>>);
+
+    impl Counter {
+        pub(crate) const fn new() -> Self {
+            Self(Cell::new(None))
+        }
+
+        pub(crate) fn step(&self) {
+            if let Some(value) = self.0.get() {
+                self.0.set(Some(value + 1));
+            }
+        }
+
+        /// Measures this scope's steps, restoring any enclosing scope on return or unwind.
+        pub(crate) fn measure<R>(&self, action: impl FnOnce() -> R) -> (R, usize) {
+            struct Reset<'a> {
+                counter: &'a Counter,
+                previous: Option<usize>,
+            }
+            impl Drop for Reset<'_> {
+                fn drop(&mut self) {
+                    self.counter.0.set(self.previous);
+                }
+            }
+            let _reset = Reset {
+                counter: self,
+                previous: self.0.replace(Some(0)),
+            };
+            let result = action();
+            (result, self.0.get().unwrap())
+        }
+    }
+
+    #[test]
+    fn scopes_count_steps_and_preserve_return_values() {
+        let counter = Counter::new();
+        counter.step();
+        assert_eq!(counter.0.get(), None);
+        assert_eq!(
+            counter.measure(|| {
+                counter.step();
+                counter.step();
+                "result"
+            }),
+            ("result", 2)
+        );
+        counter.step();
+        assert_eq!(counter.0.get(), None);
+        assert_eq!(counter.measure(|| ()), ((), 0));
+    }
+
+    #[test]
+    fn nested_scopes_restore_the_enclosing_count() {
+        let counter = Counter::new();
+        assert_eq!(
+            counter.measure(|| {
+                counter.step();
+                assert_eq!(counter.measure(|| counter.step()), ((), 1));
+                assert_eq!(counter.0.get(), Some(1));
+                counter.step();
+            }),
+            ((), 2)
+        );
+        assert_eq!(counter.0.get(), None);
+    }
+
+    #[test]
+    fn unwinding_restores_enclosing_and_inactive_scopes() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+
+        let counter = Counter::new();
+        let panic_in_scope = || {
+            counter.measure(|| {
+                counter.step();
+                panic!("work counter unwind");
+            });
+        };
+        assert_eq!(
+            counter.measure(|| {
+                counter.step();
+                assert!(catch_unwind(AssertUnwindSafe(panic_in_scope)).is_err());
+                assert_eq!(counter.0.get(), Some(1));
+                counter.step();
+            }),
+            ((), 2)
+        );
+        assert!(catch_unwind(AssertUnwindSafe(panic_in_scope)).is_err());
+        assert_eq!(counter.0.get(), None);
+        assert_eq!(counter.measure(|| counter.step()), ((), 1));
+    }
+
+    #[test]
+    fn thread_local_scopes_are_independent() {
+        thread_local! {
+            static COUNTER: Counter = const { Counter::new() };
+        }
+
+        assert_eq!(
+            COUNTER.with(|counter| counter.measure(|| {
+                counter.step();
+                let child = std::thread::spawn(|| {
+                    COUNTER.with(|counter| {
+                        assert_eq!(counter.0.get(), None);
+                        counter.measure(|| {
+                            counter.step();
+                            counter.step();
+                            counter.step();
+                        })
+                    })
+                });
+                assert_eq!(child.join().unwrap(), ((), 3));
+                assert_eq!(counter.0.get(), Some(1));
+                counter.step();
+            })),
+            ((), 2)
+        );
+    }
+}
+
+#[cfg(test)]
 pub(crate) mod test_allocations {
     use std::cell::Cell;
 

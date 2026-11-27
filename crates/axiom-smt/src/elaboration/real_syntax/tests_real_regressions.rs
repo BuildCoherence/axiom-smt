@@ -2,9 +2,8 @@ use super::*;
 use crate::check_control::CheckControl;
 use crate::exact::{ExactInteger, ExactRational};
 use crate::query::CheckLimits;
-use crate::reader::{ReadOutcome, SExpr, SExprReader, Syntax};
+use crate::reader::{measured_syntax_steps, NodeKind, ReadOutcome, SExpr, SExprReader, Syntax};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 fn form(text: &str) -> SExpr {
     let mut reader = SExprReader::new("term.smt2");
@@ -281,28 +280,11 @@ fn duplicate_real_declarations_are_refused_without_uses() {
         }
     );
 }
-/// Runs of each size timed; the fastest of each is kept, so a run the scheduler preempted does
-/// not decide the comparison.
-const TIMED_RUNS: usize = 5;
-/// The larger size is this many times the smaller one.
 const SIZE_FACTOR: usize = 4;
-/// A linear cost grows by `SIZE_FACTOR` (4) and a quadratic one by its square (16); the bound sits
-/// a factor of two from each.
-const LINEAR_GROWTH_LIMIT: f64 = 8.0;
+const LINEAR_GROWTH_LIMIT: usize = SIZE_FACTOR * 2;
 
-/// The fastest run of `large` over the fastest run of `small`, the runs interleaved: the machine's
-/// load slows both sides alike, so the ratio keeps what a single wall-clock bound loses.
-fn fastest_ratio(mut small: impl FnMut(), mut large: impl FnMut()) -> f64 {
-    let mut fastest = [Duration::MAX; 2];
-    for _ in 0..TIMED_RUNS {
-        let start = Instant::now();
-        small();
-        fastest[0] = fastest[0].min(start.elapsed());
-        let start = Instant::now();
-        large();
-        fastest[1] = fastest[1].min(start.elapsed());
-    }
-    fastest[1].as_secs_f64() / fastest[0].as_secs_f64().max(f64::MIN_POSITIVE)
+fn linear_growth(small: usize, large: usize) -> bool {
+    small > 0 && large < small * LINEAR_GROWTH_LIMIT
 }
 fn let_chain(bindings: usize) -> String {
     let mut text = String::from("(let (");
@@ -318,11 +300,29 @@ fn annotation(attributes: usize) -> String {
 fn assert_linear(build: fn(usize) -> String, small: usize) {
     let env = environment(RealSyntaxLogic::QfLra);
     let [small_text, large_text] = [small, small * SIZE_FACTOR].map(build);
-    let ratio = fastest_ratio(
-        || drop(graph(&env, &small_text)),
-        || drop(graph(&env, &large_text)),
+    let [small_steps, large_steps] =
+        [&small_text, &large_text].map(|text| measured_syntax_steps(|| drop(graph(&env, text))).1);
+    assert!(
+        linear_growth(small_steps, large_steps),
+        "syntax traversal grew from {small_steps} to {large_steps} steps"
     );
-    assert!(ratio < LINEAR_GROWTH_LIMIT, "growth {ratio:.2}");
+}
+#[test]
+fn linear_work_guard_rejects_indexed_child_rescans() {
+    let [small, large] = [16, 16 * SIZE_FACTOR].map(|size| {
+        let syntax = Syntax::from_tree(&form(&format!("({})", "0 ".repeat(size))));
+        let NodeKind::List(items) = syntax.root().kind() else {
+            panic!("list")
+        };
+        measured_syntax_steps(|| {
+            for index in 0..items.len() {
+                std::hint::black_box(items.get(index));
+            }
+        })
+        .1
+    });
+    assert_eq!([small, large], [16 * 15 / 2, 64 * 63 / 2]);
+    assert!(!linear_growth(small, large));
 }
 #[test]
 fn one_hundred_thousand_real_let_bindings_prepare_in_linear_time() {
@@ -427,7 +427,7 @@ fn borrowed_symbol_lookups_preserve_declaration_identity() {
 
 #[test]
 fn repeated_real_terms_do_not_rescan_unchanged_signatures() {
-    let [small, large] = [250, 250 * SIZE_FACTOR * SIZE_FACTOR].map(|symbols| {
+    let environments = [250, 250 * SIZE_FACTOR * SIZE_FACTOR].map(|symbols| {
         let mut env = environment(RealSyntaxLogic::QfLra);
         for i in 0..symbols {
             env.add_symbol(Arc::from(format!("s{i}")), vec![], RealSyntaxSort::Real);
@@ -436,21 +436,21 @@ fn repeated_real_terms_do_not_rescan_unchanged_signatures() {
     });
     let syntax = Syntax::from_tree(&form("true"));
     let control = CheckControl::new(&CheckLimits::default());
-    let prepare_terms = |env: &RealSyntaxEnvironment| {
-        for _ in 0..8_000 {
+    for env in &environments {
+        let prepare_one = || {
             assert!(matches!(
                 prepare_term(syntax.root(), env, &control, 100),
                 RealSyntaxOutcome::Prepared(_)
             ));
-        }
-    };
-    // The declarations grow sixteenfold: an unchanged per-term cost keeps the ratio near 1, a
-    // rescan per term takes it towards 16; the bound sits a factor of two below the rescan.
-    let ratio = fastest_ratio(|| prepare_terms(&small), || prepare_terms(&large));
-    assert!(
-        ratio < (SIZE_FACTOR * SIZE_FACTOR / 2) as f64,
-        "growth {ratio:.2}"
-    );
+        };
+        assert_eq!(measured_signature_checks(prepare_one).1, 1);
+        let (_, checks) = measured_signature_checks(|| {
+            for _ in 0..8_000 {
+                prepare_one();
+            }
+        });
+        assert_eq!(checks, 0, "unchanged signature was rescanned");
+    }
 }
 #[test]
 fn real_signature_checks_survive_declarations_clones_and_logic_changes() {
