@@ -42,6 +42,9 @@ class GateTests(unittest.TestCase):
         (self.crate / "Cargo.toml").write_text("")
         self.source = self.crate / "source.rs"
         self.source.write_bytes(b"reviewed")
+        example = self.tree / "tools/bench/bv_product.rs"
+        example.parent.mkdir(parents=True)
+        example.write_text("fn main() {}\n")
         pin = self.tree / gate.PIN_FILE
         pin.parent.mkdir(parents=True)
         pin.write_text("REVIEWED_STATUS_SOURCES = " + repr({
@@ -69,6 +72,9 @@ class GateTests(unittest.TestCase):
             target.write_bytes(elf(b"abc"))
         if stdout:
             data = {"target_directory": str(self.out / "target"), "workspace_root": str(self.crate)} if command[:2] == ["cargo", "metadata"] else {}
+            if log.stem == "manifest-targets":
+                data["packages"] = [{"name": "axiom-smt", "targets": [{"name": "bv_product", "kind": ["example"],
+                    "src_path": str(self.tree / "tools/bench/bv_product.rs")}]}]
             stdout.write_text(json.dumps(data))
         if command[:3] == ["cargo", "nextest", "run"]:
             junit = self.out / "nextest/gate/junit.xml"
@@ -85,6 +91,7 @@ class GateTests(unittest.TestCase):
                 patch.object(gate, "changed_paths", return_value=list(changed)), \
                 patch.object(gate.Gate, "landing_checks"), \
                 patch.object(gate.Gate, "write_landing_record"), \
+                patch.object(gate.runtime, "gate_memory_bounded", return_value=True), \
                 patch.object(gate.shutil, "which", return_value="fixture-tool"), \
                 contextlib.redirect_stdout(io.StringIO()) as stdout:
             code = gate.Gate(self.args).run()
@@ -123,16 +130,16 @@ class GateTests(unittest.TestCase):
         expected = [f"clippy [{' '.join(features)}] OK" for features in
                     (*gate.FEATURE_SETS, ("--all-features",))] + ["PRECHECK-OK"]
         self.assertEqual(output.splitlines(), expected)
-        self.assertEqual(len(self.commands), 6)
-        self.assertTrue(all(command[0] == "cargo" and command[1] in ("fmt", "clippy")
-                            for command, _, _ in self.commands))
+        self.assertEqual(len([command for command, _, _ in self.commands if command[:2] == ["cargo", "clippy"]]), 5)
+        self.assertFalse(any(command[:2] in (["cargo", "build"], ["cargo", "test"], ["cargo", "nextest"])
+                             for command, _, _ in self.commands))
 
     def test_precheck_stops_at_first_failed_feature(self):
         self.args.precheck_only = True
         self.fail_step = "clippy [--features proofs]"
         code, rows, output = self.run_gate()
         self.assertEqual(code, 1)
-        self.assertEqual(len(self.commands), 3)
+        self.assertEqual(len([command for command, _, _ in self.commands if command[:2] in (["cargo", "fmt"], ["cargo", "clippy"])]), 3)
         self.assertEqual(rows[-1]["step"], self.fail_step)
         self.assertIn(self.fail_step + " FAILED", output)
         self.assertNotIn("PRECHECK-OK", output)
@@ -151,7 +158,7 @@ class GateTests(unittest.TestCase):
         self.command_text = "\n".join(lines) + "\n"
         code, _, output = self.run_gate()
         self.assertEqual(code, 1)
-        self.assertEqual(len(self.commands), 2)
+        self.assertEqual(len([command for command, _, _ in self.commands if command[:2] in (["cargo", "fmt"], ["cargo", "clippy"])]), 2)
         self.assertEqual(output.splitlines(), [self.fail_step + " FAILED", *expected[:30]])
 
     def test_precheck_fmt_failure_never_runs_clippy(self):
@@ -164,12 +171,104 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("clippy", output)
         self.assertNotIn("PRECHECK-OK", output)
 
-    def test_any_failed_command_makes_gate_red_without_skipping_later_steps(self):
+    def test_failed_clippy_finishes_lints_and_never_starts_heavy_checks(self):
         self.fail_step = "clippy-2"
         code, rows, _ = self.run_gate()
         self.assertEqual(code, 1)
         self.assertFalse(next(row for row in rows if row["step"] == "clippy-2")["ok"])
-        self.assertEqual(rows[-1]["step"], "reviewed-sources")
+        self.assertEqual(rows[-1]["step"], "clippy-5")
+        self.assertFalse(any(command[:2] in (["cargo", "build"], ["cargo", "test"], ["cargo", "nextest"])
+                             for command, _, _ in self.commands))
+
+    def test_failed_cheap_checks_start_no_compiler_or_heavy_work(self):
+        for step in ("prettier", "rustfmt-tests", "manifest-targets", "fixture-array_reference_vectors"):
+            with self.subTest(step=step):
+                self.commands.clear()
+                self.fail_step = step
+                for relative in ("notes.md", "src/example_tests.rs"):
+                    path = self.tree / relative
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("fixture")
+                code, rows, _ = self.run_gate(["notes.md", "src/example_tests.rs"])
+                self.assertEqual(code, 1)
+                self.assertTrue(any(not row["ok"] for row in rows))
+                self.assertFalse(any(command[:2] in (["cargo", "clippy"], ["cargo", "build"], ["cargo", "test"], ["cargo", "nextest"])
+                                     for command, _, _ in self.commands))
+
+    def test_missing_example_and_stale_reviewed_pin_fail_before_heavy_work(self):
+        (self.tree / "tools/bench/bv_product.rs").unlink()
+        code, _, _ = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertFalse(any(command[:2] == ["cargo", "clippy"] for command, _, _ in self.commands))
+        self.commands.clear()
+        self.source.write_bytes(b"unreviewed")
+        code, _, _ = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertFalse(any(command[:2] == ["cargo", "metadata"] for command, _, _ in self.commands))
+
+    def test_inherited_lease_marker_does_not_bypass_the_real_memory_boundary(self):
+        with patch.dict(os.environ, _AXIOM_SMT_GATE_LEASE="1"), \
+                patch("sys.argv", [str(Path(gate.__file__)), str(self.tree), "--out", str(self.out)]), \
+                patch.object(gate.runtime, "gate_memory_bounded", return_value=False), \
+                patch.object(gate.runtime, "memory_command", return_value=["bounded-observer"]) as wrapper, \
+                patch.object(os, "execvpe", side_effect=RuntimeError("bounded launch")), \
+                patch.object(gate.runtime, "lease_environment", return_value=dict(os.environ)), \
+                patch.object(gate.Gate, "run") as run:
+            with self.assertRaisesRegex(RuntimeError, "bounded launch"):
+                gate.main()
+            run.assert_not_called()
+            self.assertEqual(wrapper.call_args.args[-1], 17179869184)
+
+    def test_unenforced_memory_and_pending_failure_never_publish_passing_evidence(self):
+        runner = gate.Gate(self.args)
+        with patch.object(gate.runtime, "gate_memory_bounded", side_effect=ValueError("missing cap")):
+            with self.assertRaisesRegex(ValueError, "missing cap"):
+                runner.run()
+        self.assertEqual(self.commands, [])
+        source = "st1:" + "0" * 64
+        with patch.object(gate.runtime, "gate_memory_bounded", return_value=True), \
+                patch.object(gate.source_tree, "from_directory", return_value=source), \
+                patch.object(gate.source_tree, "from_commit", return_value=source), \
+                patch.object(gate.source_tree.Git, "run", return_value=b"a" * 40), \
+                patch.object(runner, "_run", return_value=1), contextlib.redirect_stdout(io.StringIO()):
+            runner.write_landing_record(pending=True)
+            path = self.root / "state/landing-gates" / (source.replace(":", "-") + ".json")
+            self.assertFalse(json.loads(path.read_text())["passed"])
+            self.assertEqual(runner.run(), 1)
+            self.assertFalse(json.loads(path.read_text())["passed"])
+
+    def test_full_gate_keeps_twenty_two_names_and_precheck_leaves_full_record_untouched(self):
+        source = "st1:" + "0" * 64
+        path = self.root / "state/landing-gates" / (source.replace(":", "-") + ".json")
+        observed_pending = []
+
+        def execute(command, *args, **kwargs):
+            if command[:2] in (["cargo", "build"], ["cargo", "nextest"]):
+                observed_pending.append(json.loads(path.read_text())["passed"])
+            return self.fake_run(command, *args, **kwargs)
+
+        def landing(runner):
+            for name in ("head-binaries", "cross-logic", "instructions-default", "instructions-certify"):
+                runner.record(name, True, "fixture")
+
+        with patch.object(gate, "run_command", side_effect=execute), \
+                patch.object(gate, "changed_paths", return_value=[]), \
+                patch.object(gate.Gate, "landing_checks", landing), \
+                patch.object(gate.runtime, "gate_memory_bounded", return_value=True), \
+                patch.object(gate.source_tree, "from_directory", return_value=source), \
+                patch.object(gate.source_tree, "from_commit", return_value=source), \
+                patch.object(gate.source_tree.Git, "run", return_value=b"a" * 40), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gate.Gate(self.args).run(), 0)
+            record = json.loads(path.read_text())
+            self.assertTrue(record["passed"])
+            self.assertEqual(len(record["gates"]), 22)
+            self.assertTrue(observed_pending)
+            self.assertEqual(set(observed_pending), {False})
+            before = path.read_bytes()
+            self.args.precheck_only = True
+            self.assertEqual(gate.Gate(self.args).run(), 0)
+            self.assertEqual(path.read_bytes(), before)
 
     def test_suite_with_no_results_is_red_even_when_command_exits_zero(self):
         self.test_text = "cargo completed without running a suite\n"

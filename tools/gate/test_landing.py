@@ -77,6 +77,7 @@ class LandingTests(unittest.TestCase):
             runner.landing_checks()
             source = source_tree.from_directory(self.tree)
             with patch.object(source_tree, "from_commit", return_value=source), \
+                    patch.object(runtime, "gate_memory_bounded", return_value=True), \
                     patch.object(source_tree.Git, "run", return_value=b"a" * 40):
                 runner.write_landing_record()
         row = next(item for item in runner.rows if item["step"] == "cross-logic")
@@ -139,6 +140,8 @@ class LandingTests(unittest.TestCase):
         self.assertIn("--untimed", command)
         self.assertIn(str(self.state / "core-leases"), command)
         self.assertNotIn("--timed", command)
+        capped = runtime.lease_command(self.tree, ["gate.py"], 4, memory_max=runtime.GATE_MEMORY_MAX)
+        self.assertEqual(capped[capped.index("--memory-max") + 1], "17179869184")
 
     def test_user_bus_discovery_is_private_and_preserves_supplied_values(self):
         directory = self.root / str(os.getuid())

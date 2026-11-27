@@ -1,4 +1,5 @@
 import os
+import importlib.util
 from pathlib import Path
 import shutil
 import stat
@@ -7,6 +8,26 @@ from dataclasses import dataclass
 
 
 RUNTIME_ROOT = Path("/run/user")
+GATE_MEMORY_MAX = 16 * 1024 ** 3
+
+
+def memory_observer(tree: Path):
+    spec = importlib.util.spec_from_file_location("axiom_gate_resources", tree / "tools/publish/measure.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def gate_memory_bounded(tree: Path, maximum: int, *, require=False, check_oom=False):
+    return memory_observer(tree).memory_bounded(maximum, require=require, check_oom=check_oom)
+
+
+def memory_command(tree: Path, argv: list[str], output: Path, maximum: int) -> list[str]:
+    if type(maximum) is not int or maximum <= 0:
+        raise ValueError("memory ceiling must be a positive byte count")
+    return [sys.executable, str(tree / "tools/publish/measure.py"), "--out", str(output),
+            "--memory-max", str(maximum), "--", sys.executable, *argv]
 
 
 @dataclass(frozen=True)
@@ -67,11 +88,17 @@ def lease_environment(environment: dict[str, str] | None = None) -> dict[str, st
     return result
 
 
-def lease_command(tree: Path, argv: list[str], cores: int) -> list[str]:
+def lease_command(tree: Path, argv: list[str], cores: int, *, memory_max: int | None = None) -> list[str]:
     locations = load()
+    budget = []
+    if memory_max is not None:
+        if type(memory_max) is not int or memory_max <= 0:
+            raise ValueError("memory ceiling must be a positive byte count")
+        budget = ["--memory-max", str(memory_max)]
     return [sys.executable, str(tree / "tools/bench/core_lease.py"),
             "--root", str(locations.state / "core-leases"), "run", "--untimed",
             "--cores", str(cores), "--worker", f"landing-{os.getpid()}",
+            *budget,
             "--perf", shutil.which("perf") or "perf", "--", "env",
             "_AXIOM_SMT_GATE_LEASE=1", sys.executable, *argv]
 

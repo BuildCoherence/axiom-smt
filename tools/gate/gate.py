@@ -28,6 +28,14 @@ FEATURE_SETS = (
 )
 DIGEST = re.compile(r"[0-9a-fA-F]{64}\Z")
 PIN_FILE = "tools/bench/checkpoint/candidate_supplemental.py"
+FIXTURE_CHECKS = tuple((name, ("check",)) for name in (
+    "array_reference_vectors", "bv_formula_vectors", "bv_reference_vectors", "bv_shape_vectors",
+    "bv_shift_division_vectors", "bv_wide_reference_vectors", "bv_wide_vectors",
+    "int_reference_vectors", "real_reference_vectors", "nfa_reference_vectors")) + tuple(
+    (name, ("--selftest",)) for name in (
+        "string_reference_vectors", "regex_membership_vectors", "string_formula_vectors")) + tuple(
+    (name, ()) for name in ("test_string_reference_vectors", "test_regex_membership_vectors",
+        "test_string_formula_vectors", "test_quantified_instance_vectors", "test_quantified_skolem_vectors"))
 
 
 def reviewed_sources(tree: Path, extra: Path | None) -> tuple[bool, str]:
@@ -120,6 +128,7 @@ class Gate:
         self.env["CARGO_BUILD_JOBS"] = str(self.threads)
         self.cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
         self.rows: list[dict] = []
+        self.completed = False
         self.references: dict[str, tuple[str | None, Path | None] | Exception] = {}
 
     def freeze_references(self) -> None:
@@ -273,16 +282,19 @@ class Gate:
         else:
             self.record("qfuf-instructions", True, "skipped: --qfuf-instructions not selected", skipped=True)
 
-    def write_landing_record(self) -> None:
+    def write_landing_record(self, *, pending=False) -> None:
         locations = runtime.load()
         source = source_tree.from_directory(self.tree)
         committed = source_tree.from_commit(self.tree, "HEAD")
         commit = source_tree.Git(self.tree).run("rev-parse", "--verify", "HEAD").decode().strip()
-        self.record("tree-inputs", source == committed, "build inputs match committed tree" if source == committed
-                    else "build inputs differ from committed tree")
+        if not pending:
+            runtime.gate_memory_bounded(self.tree, getattr(self.args, "memory_max", runtime.GATE_MEMORY_MAX),
+                                        require=True, check_oom=True)
+            self.record("tree-inputs", source == committed, "build inputs match committed tree" if source == committed
+                        else "build inputs differ from committed tree")
         record = {"schema": "axiom-smt-landing-gates/1", "source_tree": source, "commit": commit,
                   "finished": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-                  "passed": all(row["ok"] for row in self.rows),
+                  "passed": not pending and self.completed and all(row["ok"] for row in self.rows),
                   "gates": [{"name": row["step"], "passed": row["ok"],
                              "summary": f"{row['step']} {'OK' if row['ok'] else 'FAILED'} "
                                         + row["detail"].replace("\r", " ").replace("\n", "; ")}
@@ -297,8 +309,13 @@ class Gate:
 
     def run(self) -> int:
         result = 1
+        runtime.gate_memory_bounded(self.tree, getattr(self.args, "memory_max", runtime.GATE_MEMORY_MAX),
+                                    require=True, check_oom=True)
+        if not getattr(self.args, "precheck_only", False):
+            self.write_landing_record(pending=True)
         try:
             result = self._run()
+            self.completed = result == 0
         except BaseException as error:
             self.record("gate-error", False, str(error) or type(error).__name__)
             raise
@@ -307,32 +324,33 @@ class Gate:
                 self.write_landing_record()
         return max(result, int(any(not row["ok"] for row in self.rows)))
 
-    def _run(self) -> int:
-        if not (self.crate / "Cargo.toml").is_file():
-            raise ValueError("tree must contain crates/axiom-smt/Cargo.toml")
-        self.freeze_references()
-        precheck = getattr(self.args, "precheck_only", False)
-        if not precheck:
-            self.simple("fetch", ["cargo", "fetch", "--locked"])
+    def input_checks(self) -> tuple[bool, str]:
+        ok, detail = reviewed_sources(self.tree, self.args.reviewed_digests)
+        if not ok:
+            return ok, detail
+        metadata = self.out / "manifest-targets.json"
+        code, _ = self.command("manifest-targets", ["cargo", "metadata", "--locked", "--offline", "--no-deps",
+                                                  "--format-version", "1"], stdout=metadata)
+        if code:
+            return False, f"manifest metadata rc={code}"
+        packages = [package for package in json.loads(metadata.read_text())["packages"]
+                    if package["name"] == "axiom-smt"]
+        examples = [target for package in packages for target in package["targets"]
+                    if target["name"] == "bv_product" and "example" in target["kind"]]
+        expected = self.tree / "tools/bench/bv_product.rs"
+        if (len(packages) != 1 or len(examples) != 1
+                or Path(examples[0]["src_path"]).resolve() != expected.resolve() or not expected.is_file()):
+            return False, "manifest must resolve the existing BV example target"
+        for name, arguments in FIXTURE_CHECKS:
+            code, _ = self.command("fixture-" + name, [sys.executable, str(self.tree / "tools/bench" / (name + ".py")), *arguments])
+            if code:
+                return False, f"canonical fixture check {name} rc={code}"
+        return True, detail + "; manifest target and canonical fixture checks passed"
+
+    def cheap_checks(self) -> bool:
         self.simple("fmt", ["cargo", "fmt", "--check"])
-        if precheck and not self.rows[-1]["ok"]:
-            return 1
-        for index, features in enumerate((*FEATURE_SETS, ("--all-features",)), 1):
-            name = f"clippy [{' '.join(features)}]" if precheck else f"clippy-{index}"
-            self.simple(name, ["cargo", "clippy", "--package", "axiom-smt", "--offline", *features, "--all-targets", "--", "-D", "warnings"])
-            if precheck and not self.rows[-1]["ok"]:
-                return 1
-        if precheck:
-            print("PRECHECK-OK", flush=True)
-            return 0
-        self.simple("nextest-tool-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tools/bench",
-                                            "-p", "test_nextest_gate.py"])
-        for index, features in enumerate(FEATURE_SETS, 1):
-            self.suite(f"test-{index}", features)
-        for index, feature in enumerate(self.args.feature_set, 1):
-            self.suite(f"test-extra-{index}", ("--features", feature))
-        self.build("default", FEATURE_SETS[0])
-        self.build("certify", FEATURE_SETS[2])
+        if not self.rows[-1]["ok"]:
+            return False
         try:
             paths = changed_paths(self.tree)
             for step, suffix, command in (
@@ -348,11 +366,44 @@ class Gate:
                     self.record(step, True, "no changed files")
         except (OSError, ValueError, subprocess.SubprocessError, StopIteration) as error:
             self.record("changed-files", False, str(error))
+        if any(not row["ok"] for row in self.rows):
+            return False
         try:
-            ok, detail = reviewed_sources(self.tree, self.args.reviewed_digests)
+            ok, detail = self.input_checks()
             self.record("reviewed-sources", ok, detail)
-        except (OSError, ValueError, SyntaxError) as error:
+        except (OSError, ValueError, SyntaxError, KeyError, TypeError) as error:
             self.record("reviewed-sources", False, str(error))
+        return all(row["ok"] for row in self.rows)
+
+    def _run(self) -> int:
+        if not (self.crate / "Cargo.toml").is_file():
+            raise ValueError("tree must contain crates/axiom-smt/Cargo.toml")
+        self.freeze_references()
+        precheck = getattr(self.args, "precheck_only", False)
+        if not self.cheap_checks():
+            return 1
+        if not precheck:
+            self.simple("fetch", ["cargo", "fetch", "--locked"])
+            if not self.rows[-1]["ok"]:
+                return 1
+        for index, features in enumerate((*FEATURE_SETS, ("--all-features",)), 1):
+            name = f"clippy [{' '.join(features)}]" if precheck else f"clippy-{index}"
+            self.simple(name, ["cargo", "clippy", "--package", "axiom-smt", "--offline", *features, "--all-targets", "--", "-D", "warnings"])
+            if precheck and not self.rows[-1]["ok"]:
+                return 1
+        if any(not row["ok"] for row in self.rows):
+            return 1
+        if precheck:
+            print("PRECHECK-OK", flush=True)
+            return 0
+        self.simple("nextest-tool-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tools/bench",
+                                            "-p", "test_nextest_gate.py"])
+        for index, features in enumerate(FEATURE_SETS, 1):
+            self.suite(f"test-{index}", features)
+        for index, feature in enumerate(self.args.feature_set, 1):
+            self.suite(f"test-extra-{index}", ("--features", feature))
+        self.build("default", FEATURE_SETS[0])
+        self.build("certify", FEATURE_SETS[2])
         self.landing_checks()
         return int(any(not row["ok"] for row in self.rows))
 
@@ -374,11 +425,23 @@ def main() -> int:
     parser.add_argument("--feature-set", action="append", default=[],
                         help="add a whole-suite cargo test --features NAME run (repeatable)")
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
+    parser.add_argument("--memory-max", type=int, default=runtime.GATE_MEMORY_MAX,
+                        help="local workload ceiling in bytes (default: 16 GiB), with swap disabled")
     args = parser.parse_args()
     try:
         runtime.load()
+        if args.memory_max <= 0:
+            raise ValueError("memory ceiling must be a positive byte count")
         if not os.environ.get("_AXIOM_SMT_GATE_LEASE"):
-            command = runtime.lease_command(args.tree.resolve(), [str(Path(__file__).resolve()), *sys.argv[1:]], args.cores)
+            command = runtime.lease_command(args.tree.resolve(), [str(Path(__file__).resolve()), *sys.argv[1:]],
+                                            args.cores, memory_max=args.memory_max)
+            os.execvpe(command[0], command, runtime.lease_environment())
+        if not runtime.gate_memory_bounded(args.tree.resolve(), args.memory_max):
+            output = (args.out or runtime.load().state / "gates" / f"run-{os.getpid()}").resolve()
+            argv = [str(Path(__file__).resolve()), *sys.argv[1:]]
+            if args.out is None:
+                argv += ["--out", str(output)]
+            command = runtime.memory_command(args.tree.resolve(), argv, output / "resources.json", args.memory_max)
             os.execvpe(command[0], command, runtime.lease_environment())
         allowed = os.sched_getaffinity(0)
         set_cpus(args.cpus)

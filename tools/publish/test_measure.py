@@ -9,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -17,6 +18,132 @@ import measure
 
 
 class ResourceMeasurementTests(unittest.TestCase):
+    def test_memory_ceiling_reads_ancestors_and_refuses_missing_or_invalid_controls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            child = root / "child"
+            child.mkdir()
+            for directory, memory, swap in ((root, "80", "0"), (child, "100", "max")):
+                (directory / "memory.max").write_text(memory)
+                (directory / "memory.swap.max").write_text(swap)
+            location = measure.CgroupLocation(child, root, Path("/bounded"), "/child")
+            with patch.object(measure, "cgroup_location", return_value=location):
+                self.assertEqual(measure.memory_limits(), {"memory.max": 80, "memory.swap.max": 0})
+                self.assertTrue(measure.memory_bounded(90, require=True))
+                self.assertFalse(measure.memory_bounded(70))
+                with self.assertRaises(measure.ResourceError):
+                    measure.memory_bounded(70, require=True)
+                for bad in (0, -1, None, True):
+                    with self.subTest(bad=bad), self.assertRaises(ValueError):
+                        measure.memory_bounded(bad)
+                (root / "memory.swap.max").unlink()
+                with self.assertRaises(measure.ResourceError):
+                    measure.memory_bounded(90)
+                (root / "memory.swap.max").write_text("invalid")
+                with self.assertRaises(measure.ResourceError):
+                    measure.memory_bounded(90)
+
+    def test_bounded_scope_refuses_oom_counters_before_accepting_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "memory.max").write_text("100")
+            (root / "memory.swap.max").write_text("0")
+            (root / "memory.events").write_text("oom 1\noom_kill 0\n")
+            with patch.object(measure, "cgroup_location", return_value=measure.CgroupLocation(root, root, Path("/bounded"), "/")):
+                with self.assertRaisesRegex(measure.ResourceError, "OOM"):
+                    measure.memory_bounded(100, require=True, check_oom=True)
+
+    def test_bounded_scope_rejects_nonhierarchical_events_before_workload_launch(self):
+        with tempfile.TemporaryDirectory() as temporary, redirect_stdout(io.StringIO()):
+            root = Path(temporary)
+            marker = root / "started"
+            args = SimpleNamespace(out=root / "resources.json", system_scope=False, memory_max=128 * 1024 ** 2,
+                command=[sys.executable, "-c", "from pathlib import Path; import sys; Path(sys.argv[1]).touch()", str(marker)])
+            location = measure.CgroupLocation(root, root, Path("/bounded"), "/", True)
+            with patch.object(measure, "cgroup_location", return_value=location), \
+                    patch.object(subprocess, "Popen") as launch:
+                self.assertEqual(measure.observe(args), 1)
+                launch.assert_not_called()
+                with self.assertRaisesRegex(measure.ResourceError, "memory_localevents"):
+                    measure.memory_bounded(args.memory_max, require=True)
+            self.assertFalse(marker.exists())
+            record = json.loads(args.out.read_text())
+            self.assertEqual(record["measurement_error_path"], "/proc/self/mountinfo")
+            self.assertIn("memory_localevents", record["measurement_error_message"])
+            self.assertFalse(record["measurement_complete"])
+            self.assertEqual(record["status"], "incomplete")
+        with patch.object(measure, "require_hierarchical_events", side_effect=AssertionError("uncapped scope changed")):
+            self.assertEqual(self.hosted_observation()[0], 0)
+
+    def test_memory_ceiling_rejects_incompatible_cli_backends_without_workload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = str(Path(temporary) / "resources.json")
+            for options in (("--memory-max", "0"), ("--memory-max", "-1"),
+                            ("--memory-max", "100", "--job-cgroup"), ("--memory-max", "100", "--finish")):
+                with self.subTest(options=options), patch("sys.argv", ["measure.py", "--out", output, *options, "--", "true"]), \
+                        patch.object(measure, "observe") as observe, redirect_stdout(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        measure.main()
+                    observe.assert_not_called()
+
+    def test_real_bounded_scope_normal_oom_descendants_and_sibling_movement(self):
+        environment = dict(os.environ)
+        runtime = Path(environment.get("XDG_RUNTIME_DIR", "/run/user/" + str(os.getuid())))
+        if not (runtime / "bus").is_socket():
+            self.skipTest("user systemd bus unavailable for bounded scope integration")
+        environment.setdefault("XDG_RUNTIME_DIR", str(runtime))
+        environment.setdefault("DBUS_SESSION_BUS_ADDRESS", "unix:path=" + str(runtime / "bus"))
+        try:
+            with patch.dict(os.environ, environment):
+                reference = measure.UnitReference(False)
+                reference.close()
+        except (OSError, ValueError):
+            self.skipTest("user systemd connection unavailable for bounded scope integration")
+        with tempfile.TemporaryDirectory(prefix="bounded-scope-") as temporary:
+            root = Path(temporary)
+            ceiling = 128 * 1024 ** 2
+            executable = str(Path(measure.__file__).resolve())
+            paths = (str(Path(measure.__file__).resolve().parent), str(root))
+            programs = {
+                "normal": "import os; assert os.environ['BOUND_TEST']=='yes'; print('bounded')",
+                "default": "import os; assert os.environ['BOUND_TEST']=='yes'; print('bounded default')",
+                "oom": "allocation=bytearray(256*1024**2); print(len(allocation))",
+                "descendant": "import subprocess,sys; subprocess.run([sys.executable,'-c','allocation=bytearray(256*1024**2)']); print('parent survived')",
+                "sibling": ("import json,os,subprocess,sys; sys.path.insert(0,sys.argv[1]); import measure; "
+                    "assert measure.memory_bounded(int(sys.argv[3]),require=True); "
+                    "p=subprocess.run([sys.executable,sys.argv[4],'--out',sys.argv[2]+'/sibling.json','--',sys.executable,'-c',"
+                    "\"import sys; sys.path.insert(0,sys.argv[1]); import measure; "
+                    "assert not measure.memory_bounded(int(sys.argv[2])); print('escaped marker rejected')\","
+                    "sys.argv[1],sys.argv[3]],capture_output=True,text=True); "
+                    "assert p.returncode==0,(p.returncode,p.stdout,p.stderr); print(p.stdout)")
+            }
+            for name, program in programs.items():
+                with self.subTest(name=name):
+                    maximum = 16 * 1024 ** 3 if name == "default" else ceiling
+                    output = root / (name + ".json")
+                    command = [sys.executable, executable, "--memory-max", str(maximum), "--out", str(output), "--",
+                               sys.executable, "-c", program, *paths, str(maximum), executable]
+                    before = time.monotonic()
+                    result = subprocess.run(command, env=dict(environment, BOUND_TEST="yes", _AXIOM_SMT_GATE_LEASE="1"),
+                                            capture_output=True, text=True, timeout=30)
+                    record = json.loads(output.read_text())
+                    self.assertTrue(record["slice_cleanup_complete"], result.stderr)
+                    self.assertTrue(record["workload_memory_limit_verified"])
+                    self.assertLessEqual(record["workload_memory_max_bytes"], maximum)
+                    self.assertEqual(record["workload_memory_swap_max_bytes"], 0)
+                    if name in ("oom", "descendant"):
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertNotEqual(record["status"], "success")
+                        self.assertGreater(record["memory_events"]["oom"], 0)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    print(json.dumps({"bounded_case": name, "seconds": time.monotonic()-before,
+                                      "peak_bytes": record["workload_tree_peak_bytes"], "cap_bytes": maximum,
+                                      "effective_cap_bytes": record["workload_memory_max_bytes"],
+                                      "swap_bytes": record["workload_memory_swap_max_bytes"],
+                                      "memory_events": record["memory_events"],
+                                      "cleanup_complete": record["slice_cleanup_complete"], "status": record["status"]}))
+
     def test_cgroup_peak_uses_the_current_nonroot_group(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

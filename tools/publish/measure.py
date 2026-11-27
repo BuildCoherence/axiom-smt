@@ -195,6 +195,54 @@ def peak(path):
     return counter(read_resource(path).strip(), path)
 
 
+def require_hierarchical_events(location):
+    if location.local_events:
+        raise ResourceError("/proc/self/mountinfo", "memory_localevents prevents hierarchical cgroup OOM observation")
+
+
+def memory_limits(directory=None):
+    location = cgroup_location()
+    require_hierarchical_events(location)
+    directory = directory or location.path
+    if not directory.is_relative_to(location.mount):
+        raise ResourceError(directory, "workload cgroup is outside its visible mount")
+    result = {"memory.max": None, "memory.swap.max": None}
+    while True:
+        for name in result:
+            path = directory / name
+            try:
+                value = read_resource(path).strip()
+            except ResourceError as error:
+                if (error.kind == "FileNotFoundError" and directory == location.mount
+                        and location.root == Path("/") and not (directory / "memory.peak").exists()):
+                    continue
+                raise
+            if value != "max":
+                maximum = counter(value, path)
+                if maximum == 0 and name == "memory.max":
+                    raise ResourceError(path, "workload memory ceiling is zero")
+                result[name] = maximum if result[name] is None else min(result[name], maximum)
+        if directory == location.mount:
+            return result
+        directory = directory.parent
+
+
+def memory_bounded(maximum, directory=None, *, require=False, check_oom=False):
+    if type(maximum) is not int or maximum <= 0:
+        raise ValueError("memory ceiling must be a positive byte count")
+    directory = directory or cgroup_location().path
+    limits = memory_limits(directory)
+    memory = limits["memory.max"]
+    bounded = memory is not None and 0 < memory <= maximum and limits["memory.swap.max"] == 0
+    if require and not bounded:
+        raise ResourceError(directory / "memory.max", "workload memory ceiling or disabled swap is not enforced")
+    if check_oom:
+        events = memory_events(directory / "memory.events")
+        if any(events.get(name, 0) for name in ("oom", "oom_kill", "oom_group_kill")):
+            raise ResourceError(directory / "memory.events", "bounded workload recorded an OOM event")
+    return bounded
+
+
 def error_details(error: Exception) -> dict:
     if isinstance(error, ResourceError):
         return {"class": error.kind, "message": str(error), "path": error.path}
@@ -491,8 +539,7 @@ class DescendantSupervisor:
 
 
 def job_identity(location):
-    if location.local_events:
-        raise ResourceError("/proc/self/mountinfo", "memory_localevents prevents hierarchical cgroup OOM observation")
+    require_hierarchical_events(location)
     try:
         directory = location.mount.stat()
         observer = location.path.stat()
@@ -645,6 +692,8 @@ def finish_job(record, output):
 
 
 def inside(args):
+    if args.memory_max is not None:
+        memory_bounded(args.memory_max, require=True)
     if args.signal_mask is not None:
         mask = [int(number) for number in args.signal_mask.split(",") if number]
         signal.pthread_sigmask(signal.SIG_SETMASK, mask)
@@ -684,6 +733,11 @@ def observe(args):
     before = time.monotonic()
     previous = {}
     try:
+        maximum = getattr(args, "memory_max", None)
+        if maximum is not None and (type(maximum) is not int or maximum <= 0):
+            raise ValueError("memory ceiling must be a positive byte count")
+        if maximum is not None:
+            require_hierarchical_events(cgroup_location())
         record["runner_ram_bytes"] = memory_total()
         parent_peak = cgroup_peak()
         reference = SystemUnitReference() if args.system_scope else UnitReference(False)
@@ -694,9 +748,14 @@ def observe(args):
                 listener.listen(1)
                 child = [sys.executable, str(Path(__file__).resolve()), "--inside", "--out", str(args.out),
                          "--socket", str(address), "--", *args.command]
+                if maximum is not None:
+                    child[2:2] = ["--memory-max", str(maximum)]
+                    record["requested_memory_max_bytes"] = maximum
                 scope = ["systemd-run", "--quiet", "--scope", "--expand-environment=no",
                          "--description=Axiom CI workload", "--unit=" + unit, "--slice=" + owned_slice,
                          "--property=MemoryAccounting=yes"]
+                if maximum is not None:
+                    scope += ["--property=MemoryMax=" + str(maximum), "--property=MemorySwapMax=0"]
                 if args.system_scope:
                     preserved = ",".join(name for name in PRESERVE if name in os.environ)
                     scope = ["sudo", "-n", "--preserve-env=" + preserved, *scope,
@@ -717,6 +776,12 @@ def observe(args):
                                     or child_peak.parent.parent.name != owned_slice):
                                 raise ResourceError("observer:cgroup", "observed cgroup does not belong to the owned scope/slice")
                             measured = child_peak.parent.parent / "memory.peak"
+                            if maximum is not None:
+                                memory_bounded(maximum, child_peak.parent, require=True)
+                                limits = memory_limits(child_peak.parent)
+                                record.update(workload_memory_max_bytes=limits["memory.max"],
+                                              workload_memory_swap_max_bytes=limits["memory.swap.max"],
+                                              workload_memory_limit_verified=True)
                             reference.retain(unit)
                             sample(record, measured, required=True)
                             record["status"] = "running"
@@ -748,6 +813,10 @@ def observe(args):
                 record["status"] = ("oom-kill" if record["systemd_result"] == "oom-kill" else
                                     "signaled" if code < 0 else "success"
                                     if code == 0 and record["systemd_result"] == "success" else "failed")
+                if maximum is not None and any(record["memory_events"].get(name, 0)
+                        for name in ("oom", "oom_kill", "oom_group_kill")):
+                    record["status"] = "failed"
+                    record["memory_limit_exceeded"] = True
                 combined(record, peak(parent_peak))
                 record["measurement_complete"] = True
     except ObserverInterrupted as error:
@@ -807,8 +876,11 @@ def main():
     parser.add_argument("--signal-mask", help=argparse.SUPPRESS)
     parser.add_argument("--socket", type=Path)
     parser.add_argument("--finish", action="store_true")
+    parser.add_argument("--memory-max", type=int, help="positive byte ceiling for an owned scope, with swap disabled")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.memory_max is not None and (args.memory_max <= 0 or args.job_cgroup or args.finish or args.reference_unit):
+        parser.error("--memory-max requires a positive byte count and an owned scope command")
     if args.reference_unit:
         reference = UnitReference(True)
         try:
