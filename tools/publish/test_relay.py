@@ -699,9 +699,8 @@ class PrivateStatusTests(unittest.TestCase):
         job = {'id': 1201, 'run_id': 12, 'head_sha': commit, 'name': 'ci',
                'status': 'completed', 'conclusion': 'success', 'started_at': completed,
                'completed_at': completed, 'steps': []}
-        cutoff = (now - timedelta(days=11)).date().isoformat()
         api = {
-            'actions/workflows/ci.yml/runs?created=%3E%3D' + cutoff + '&per_page=100&page=1':
+            'actions/workflows/ci.yml/runs?per_page=100&page=1':
                 {'total_count': 1, 'workflow_runs': [run]},
             'actions/workflows/ci.yml/runs?event=schedule&per_page=1&page=1':
                 {'total_count': 0, 'workflow_runs': []},
