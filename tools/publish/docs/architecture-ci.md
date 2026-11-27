@@ -3,12 +3,18 @@ type: architecture
 component: axiom-ci
 lifecycle: implemented
 shape: [service]
-summary: "The CI command helper builds native test archives, executes logical shards, and verifies complete feature-matrix results."
+summary: "CI commands select full verification or validated reuse, isolate Python tool tests, and account for native feature-matrix execution."
 owns:
   - tools/publish/ci_checks.py
   - tools/publish/test_ci_checks.py
   - tools/publish/ci_test_source.py
   - tools/publish/test_ci_test_source.py
+  - tools/publish/verification.py
+  - tools/publish/test_verification.py
+  - tools/publish/tool_tests.py
+  - tools/publish/test_tool_tests.py
+  - tools/publish/python-tiers.json
+  - tools/publish/python-skips.json
 ---
 
 # CI commands — `tools/publish/ci_checks.py`
@@ -16,14 +22,18 @@ owns:
 > Architecture document: rationale settled before implementation is cited, not restated; a "<key> § N" reference resolves
 > against the matching cites key.
 
-The CI command helper builds native test archives, executes logical shards, and verifies complete feature-matrix results.
+CI commands select full verification or validated reuse, isolate Python tool tests, and account for native feature-matrix execution.
 
 ```mermaid
 flowchart LR
-    CI[".github/workflows/ci.yml"]:::neighbour -->|"archive, shard, account-all, clippy, fetch, aggregate, toolchain"| C["CI commands"]:::component
+    CI[".github/workflows/ci.yml"]:::neighbour -->|"archive, shard, account-all, clippy, fetch, aggregate, toolchain, smoke, decision, tool_tests.py --tier"| C["CI commands"]:::component
     PUB[".github/workflows/publication.yml"]:::neighbour -->|"fetch, scan, aggregate"| C
     OP["Local operator"]:::external -->|"account"| C
+    RELAY["tools/publish/relay.py"]:::neighbour -->|"proof_inputs, parse_json, collect, validate_snapshot, decide, validate_decision, require_ci_run, require_full, VerificationError"| C
+    LOCAL["tools/gate/landing/runtime.py"]:::neighbour -->|"proof_inputs, proof_inputs_from_directory"| C
     C -->|"native archive and execution commands"| NEXT["Cargo and nextest"]:::external
+    C -->|"run and job metadata GET requests"| GH["GitHub Actions"]:::external
+    C -->|"solver identity and Git tree access"| SOURCE["source_tree.py"]:::neighbour
     C -->|"case interpretation"| GATE["tools/bench/nextest_gate.py"]:::neighbour
     C -->|"publication scan invocation"| SCAN["tools/publish/scan.py"]:::neighbour
     classDef component fill:#cfe2f3,stroke:#2b6cb0,stroke-width:2px,color:#000;
@@ -31,60 +41,82 @@ flowchart LR
     classDef external fill:#fff2cc,stroke:#d6b656,color:#000;
 ```
 
-**Figure 1** — CI commands connect workflow jobs to native test tools and existing accounting.
+**Figure 1** — CI commands connect workflows and local consumers to verification policy, native execution, and metadata readers.
 
 ## 1. Boundary
 
 ### Owns
 
-| Area               | Files                                                                     | Responsibility                                                                          |
-| ------------------ | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| CI commands        | `tools/publish/ci_checks.py`                                              | Produces feature artifacts, executes their parts, and accounts for the complete matrix. |
-| Source preparation | `tools/publish/ci_test_source.py`                                         | Produces exclusive copied workspace inputs and adapters for library roles.              |
-| Behavioral checks  | `tools/publish/test_ci_checks.py`, `tools/publish/test_ci_test_source.py` | Exercises compiler inputs, native archives, command boundaries, and failure plants.     |
+| Area                     | Files                                                                                                                                               | Responsibility                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| CI commands              | `tools/publish/ci_checks.py`                                                                                                                        | Produces feature artifacts, executes their parts, checks smoke answers, and accounts for the matrix. |
+| Source preparation       | `tools/publish/ci_test_source.py`                                                                                                                   | Produces exclusive copied workspace inputs and adapters for library roles.                           |
+| Full verification policy | `tools/publish/verification.py`                                                                                                                     | Binds input identities and complete hosted evidence to full or reused decisions.                     |
+| Python tool execution    | `tools/publish/tool_tests.py`                                                                                                                       | Discovers classified modules, runs one selected tier, and records timed results with bounded skips.  |
+| Python configuration     | `tools/publish/python-tiers.json`, `tools/publish/python-skips.json`                                                                                | Declares complete module tiers, full input dependencies, and skip ceilings.                          |
+| Behavioral checks        | `tools/publish/test_ci_checks.py`, `tools/publish/test_ci_test_source.py`, `tools/publish/test_verification.py`, `tools/publish/test_tool_tests.py` | Exercises native artifacts, source isolation, proof provenance, and module execution boundaries.     |
 
 ### Does not own
 
 - **Case semantics** — `tools/bench/nextest_gate.py` defines listing and JUnit interpretation. No architecture document covers that file.
-- **Job graphs** — No architecture document covers `.github/workflows/ci.yml` or `.github/workflows/publication.yml`. The workflows select runners, including Namespace, and define jobs, timeouts, artifact transfers, and archive profile overrides.
+- **Job graphs** — `.github/workflows/ci.yml` and `.github/workflows/publication.yml` select runners and define jobs, schedules, permissions, and artifact transfers. No architecture document covers those files.
 - **Resource observation** — [Resource observation](architecture-resources.md) owns command memory evidence, descendant completion, and finalization.
 - **Solver semantics** — The Rust components define solver behavior and original test bodies under `crates/axiom-smt/src/`.
 - **Publication scanning** — `tools/publish/scan.py` defines scan policy. No architecture document covers that file.
+- **Source identity** — `tools/publish/source_tree.py` delegates historical solver identity and Git access to `tools/gate/landing/source_tree.py`. No architecture document covers those files.
+- **Landing and transport** — `tools/gate/landing/runtime.py` binds local gate inputs. `tools/publish/relay.py` validates bundles, transports status snapshots, and advances remote references. No architecture document covers those files.
 
 ### Dependency direction
 
-The helper imports source preparation and existing nextest accounting. Neither dependency imports CI commands.
-
-Source preparation copies the root manifests, lock, Cargo configuration, both crates, and benchmark tool inputs. Mutable targets and checkout metadata remain outside those copies.
+CI commands depend on source preparation, verification policy, and nextest accounting. Verification policy depends on source identity and metadata readers, without importing relay transport. Source preparation excludes mutable targets and checkout metadata from copied build inputs.
 
 ## 2. Seams
 
 Every symbol not listed is internal to this component.
 
-| Seam           | Consumer                                                        | Counterpart      | Contract                                                                                                                                                                                                                   |
-| -------------- | --------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `archive`      | `.github/workflows/ci.yml`                                      | unowned          | Writes one complete feature directory after native builds, archive listings, doctests, and inventory validation succeed (I-1). Binary, integration, and doctest builds use the original source.                            |
-| `shard`        | `.github/workflows/ci.yml`                                      | unowned          | Verifies feature artifacts and runs each `PARTS` entry's requested slice within the shared `SHARD_SECONDS` budget, using the producer's original checkout path (I-3, I-7). Separate stores retain each part's raw results. |
-| `account-all`  | `.github/workflows/ci.yml`                                      | unowned          | Requires inventory artifacts for every `MATRIX_FEATURES` entry and complete result artifacts for every `MATRIX_FEATURES`/`SHARDS` pair. Names match exactly (I-4).                                                         |
-| `account`      | Local operator                                                  | external         | Checks one feature inventory against its ordered `SHARDS` result directories; every part uses its own inventory for interpretation.                                                                                        |
-| `clippy`       | `.github/workflows/ci.yml`                                      | unowned          | Checks every solver target for the selected feature configuration with warnings denied.                                                                                                                                    |
-| `fetch`        | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Fetches the workspace's shared locked dependency graph before tool tests consume it.                                                                                                                                       |
-| `aggregate`    | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Succeeds only when every required job reports success.                                                                                                                                                                     |
-| `toolchain`    | `.github/workflows/ci.yml`                                      | unowned          | Requires the running compiler version to equal the pinned toolchain.                                                                                                                                                       |
-| `scan`         | `.github/workflows/publication.yml`                             | unowned          | Invokes the existing scanner and selects generic checks for fork pull requests.                                                                                                                                            |
-| CI environment | deployer                                                        | external         | Supplies Cargo target storage, build settings, and aggregate job outcomes independently of the runner provider. Nonempty inherited settings named by `AMBIENT_COMPILER` reject archive production.                         |
+| Seam                          | Consumer                                                        | Counterpart      | Contract                                                                                                                                                                                                                   |
+| ----------------------------- | --------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive`                     | `.github/workflows/ci.yml`                                      | unowned          | Writes one complete feature directory after native builds, archive listings, doctests, and inventory validation succeed (I-1). Binary, integration, and doctest builds use the original source.                            |
+| `shard`                       | `.github/workflows/ci.yml`                                      | unowned          | Verifies feature artifacts and runs each `PARTS` entry's requested slice within the shared `SHARD_SECONDS` budget, using the producer's original checkout path (I-3, I-7). Separate stores retain each part's raw results. |
+| `account-all`                 | `.github/workflows/ci.yml`                                      | unowned          | Requires inventory artifacts for every `MATRIX_FEATURES` entry and complete result artifacts for every `MATRIX_FEATURES`/`SHARDS` pair. Names match exactly (I-4).                                                         |
+| `account`                     | Local operator                                                  | external         | Checks one feature inventory against its ordered `SHARDS` result directories; every part uses its own inventory for interpretation.                                                                                        |
+| `clippy`                      | `.github/workflows/ci.yml`                                      | unowned          | Checks every solver target for the selected feature configuration with warnings denied.                                                                                                                                    |
+| `fetch`                       | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Fetches the workspace's shared locked dependency graph.                                                                                                                                                                    |
+| `aggregate`                   | `.github/workflows/ci.yml`, `.github/workflows/publication.yml` | unowned, unowned | Generic aggregation requires every job's success. Tiered aggregation permits only the validated decision's heavy skips (I-10).                                                                                             |
+| `toolchain`                   | `.github/workflows/ci.yml`                                      | unowned          | Requires the running compiler version to equal the pinned toolchain.                                                                                                                                                       |
+| `scan`                        | `.github/workflows/publication.yml`                             | unowned          | Invokes the existing scanner and selects generic checks for fork pull requests.                                                                                                                                            |
+| `smoke`                       | `.github/workflows/ci.yml`                                      | unowned          | Builds the debug solver and requires exact SAT and UNSAT answers before publishing its receipt.                                                                                                                            |
+| `decision`                    | `.github/workflows/ci.yml`                                      | unowned          | Emits full or reuse mode with exact input identities and original full-proof provenance. Schedules, dispatches, and repair references force full work.                                                                     |
+| `tool_tests.py --tier`        | `.github/workflows/ci.yml`                                      | unowned          | Runs each selected module once. Full mode includes both tiers; fast receipts name reused full-tier omissions separately from counted skips (I-11). Explicit exclusions are recorded independently.                         |
+| `proof_inputs`                | `tools/publish/relay.py`, `tools/gate/landing/runtime.py`       | unowned, unowned | Computes committed proof identity independently of the historical solver identity format.                                                                                                                                  |
+| `proof_inputs_from_directory` | `tools/gate/landing/runtime.py`                                 | unowned          | Computes matching proof identity from actual working files and rejects unsafe input paths.                                                                                                                                 |
+| `parse_json`                  | `tools/publish/relay.py`                                        | unowned          | Rejects duplicate or malformed status JSON fields.                                                                                                                                                                         |
+| `collect`                     | `tools/publish/relay.py`                                        | unowned          | Reads bounded run and attempt-specific job metadata through the supplied `api` reader. The reader preserves complete pagination and failed prior attempts.                                                                 |
+| `validate_snapshot`           | `tools/publish/relay.py`                                        | unowned          | Requires coherent repository, main, clocks, attempts, and metadata within `MAX_SNAPSHOT_AGE`.                                                                                                                              |
+| `decide`                      | `tools/publish/relay.py`                                        | unowned          | Selects full work or an eligible identical-input proof. Ordinary preparation rejects expired or contradicted scheduled evidence (I-8, I-9).                                                                                |
+| `validate_decision`           | `tools/publish/relay.py`                                        | unowned          | Recomputes candidate and ancestor proof identities before accepting provenance. Repair decisions require full mode.                                                                                                        |
+| `require_ci_run`              | `tools/publish/relay.py`                                        | unowned          | Validates the selected successful relay push's exact branch, attempt, and full or explicitly reused job graph.                                                                                                             |
+| `require_full`                | `tools/publish/relay.py`                                        | unowned          | Requires complete fresh full evidence for the exact requested commit and supplied run constraints (I-12).                                                                                                                  |
+| `VerificationError`           | `tools/publish/relay.py`                                        | unowned          | Reports invalid identity, metadata, provenance, or completion as a rejected verification request.                                                                                                                          |
+| CI environment                | deployer                                                        | external         | Supplies compiler storage/settings, aggregate outcomes, and repository-scoped metadata credentials. `AMBIENT_COMPILER` settings reject archive production.                                                                 |
+| Python tier configuration     | deployer                                                        | external         | Classifies every discovered module and supplies full-input dependencies with separate fast and full skip ceilings. Unknown or stale classifications reject execution.                                                      |
 
 ## 3. Operational shape
 
 ### Service
 
-| Route/Operation                        | Outcome classes                            | Terminal states                                                                                                                                                      |
-| -------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `archive`                              | complete, rejected, child failure          | A validated manifest appears last, or partial evidence remains without a manifest. Inventory inputs retain its manifest and listings, excluding executable archives. |
-| `shard`                                | complete, rejected, child failure, timeout | Completion binds the feature inventory, logical index, and every raw result digest; incomplete runs retain available raw results without completion.                 |
-| `account`, `account-all`               | complete, rejected                         | Every active case passes once, or the command fails.                                                                                                                 |
-| `clippy`, `fetch`, `toolchain`, `scan` | success, failure                           | Child commands and validation retain failure status.                                                                                                                 |
-| `aggregate`                            | success, rejected                          | Every required job succeeds, or the command fails.                                                                                                                   |
+| Route/Operation                                       | Outcome classes                            | Terminal states                                                                                                                                                      |
+| ----------------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `archive`                                             | complete, rejected, child failure          | A validated manifest appears last, or partial evidence remains without a manifest. Inventory inputs retain its manifest and listings, excluding executable archives. |
+| `shard`                                               | complete, rejected, child failure, timeout | Completion binds the feature inventory, logical index, and every raw result digest; incomplete runs retain available raw results without completion.                 |
+| `account`, `account-all`                              | complete, rejected                         | Every active case passes once, or accounting fails.                                                                                                                  |
+| `clippy`, `fetch`, `toolchain`, `scan`, `smoke`       | success, failure                           | Child failures and contradicted smoke answers fail the command.                                                                                                      |
+| `decision`, `decide`                                  | full, reuse, rejected                      | A decision binds candidate inputs and original full provenance, or policy rejects the request.                                                                       |
+| `collect`, `validate_snapshot`                        | complete, rejected                         | Complete bounded metadata passes identity and freshness checks, or policy rejects the snapshot.                                                                      |
+| `tool_tests.py --tier`                                | complete, test failure, rejected           | Timed receipts retain tests and counted skips. Fast receipts also name omitted modules and the reused commit.                                                        |
+| `proof_inputs`, `proof_inputs_from_directory`         | complete, rejected                         | Regular selected inputs produce a proof digest, or unsafe inputs reject identity computation.                                                                        |
+| `require_ci_run`, `require_full`, `validate_decision` | complete, rejected                         | Exact evidence satisfies provenance constraints, or policy rejects the proof.                                                                                        |
+| `aggregate`                                           | success, rejected                          | Every fast job succeeds and heavy results satisfy the decision, or aggregation fails. Generic aggregation requires all jobs to succeed.                              |
 
 ## 4. Invariants
 
@@ -130,6 +162,36 @@ If extraction moves embedded binary paths, integration tests cannot execute the 
 
 Guard: test:test_real_archives_restore_embedded_binary_paths_without_producer_targets, test:test_other_target_ownership_refuses_stale_concurrent_and_symlink_outputs.
 
+### I-8. Reused results bind identical inputs to a complete trusted ancestor's full run and attempt.
+
+If metadata substitutes aggregate success for complete job evidence, skipped correctness work appears verified. If input identities differ, consumers reuse unrelated results.
+
+Guard: test:test_solver_or_verification_input_change_forces_full, test:test_missing_or_skipped_full_job_and_wrong_marker_never_create_proof.
+
+### I-9. Reuse retains original full completion age and cannot hide a newer failed scheduled verification.
+
+If reuse or a partial rerun refreshes completion age, unverified inputs retain a fresh proof indefinitely. If newer failed evidence disappears, ordinary preparation accepts contradicted results.
+
+Guard: test:test_partial_rerun_cannot_renew_old_full_age, test:test_pending_new_schedule_keeps_prior_proof_but_pending_rerun_cannot_hide_red.
+
+### I-10. Tiered aggregation accepts heavy skips only with validated reuse and successful fast jobs.
+
+If aggregation accepts arbitrary skipped jobs, an incomplete full run appears successful. If the decision changes between jobs, unrelated proof provenance authorizes skipped work.
+
+Guard: test:test_ci_aggregate_requires_exact_expected_statuses_and_decision, test:test_reused_decision_must_bind_current_and_original_git_identity.
+
+### I-11. Python execution accounts every classified module once and records reused omissions separately from counted skips.
+
+If discovery admits unclassified modules, a Rust builder executes on the fast path. If omissions count as skips, skip ceilings obscure missing module execution.
+
+Guard: test:test_full_and_fast_tiers_cover_modules_once_and_name_reused_omissions, test:test_registry_refuses_unknown_stale_duplicate_and_invalid_entries_before_importing.
+
+### I-12. Exact full verification binds the requested commit despite equal ancestor input identities.
+
+If an equal-input ancestor substitutes for the requested commit, the public flip lacks full evidence for its published bytes.
+
+Guard: test:test_exact_full_requires_selected_sha_run_attempt_branch_and_fresh_session.
+
 ## 5. Decisions and alternatives
 
 - **Native archives remain separate through execution.** Each archive carries its own nextest executable metadata. Overlaying archive payloads lets repeated library identities overwrite each other. Rejected: combined tarballs or invented merged native metadata, because neither preserves the native archive contract.
@@ -141,3 +203,7 @@ Guard: test:test_real_archives_restore_embedded_binary_paths_without_producer_ta
 - **Other-target archives restore the embedded binary path.** Integration tests embed Cargo binary paths at compilation. Their original-source build and extraction share `other_directory`; consumers reject existing output rather than overwriting it. Rejected: default temporary extraction, because runtime metadata relocation does not rewrite embedded strings.
 
 - **Copied quantified test readers use the current shell digest tool.** Source preparation binds its executable path into input identity and preserves the executable basename for multicall tools. Hash, status, and line-count checks remain intact. Rejected: installing an obsolete workstation store closure, because tests need the declared shell tool rather than an unrelated historical closure.
+
+- **Reuse refers to complete evidence, without restoring compiled outputs.** Git identities and original run/attempt metadata determine eligibility. Rejected: trusting compiled cache entries, because stale or poisoned output can give a wrong pass.
+- **Proof inputs extend the historical solver identity independently.** Full Python dependencies and verification recipes invalidate correctness evidence without rewriting benchmark history. Rejected: hashing every repository file, because unrelated scanner, documentation, and inventory-only changes would force expensive execution.
+- **The Python registry names both execution tiers explicitly.** Discovery rejects unclassified modules rather than inferring purity from filenames. Rejected: counted skips for omitted modules, because omissions would consume the ceiling that detects lost test capability.

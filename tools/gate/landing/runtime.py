@@ -30,6 +30,22 @@ def memory_command(tree: Path, argv: list[str], output: Path, maximum: int) -> l
             "--memory-max", str(maximum), "--", sys.executable, *argv]
 
 
+def verification_inputs(tree: Path, *, directory: bool = False) -> str | None:
+    path = tree / "tools/publish/verification.py"
+    if not path.is_file():
+        return None
+    previous = list(sys.path)
+    try:
+        sys.path.insert(0, str(path.parent))
+        spec = importlib.util.spec_from_file_location("axiom_gate_verification", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        return module.proof_inputs_from_directory(tree) if directory else module.proof_inputs(tree, "HEAD")
+    finally:
+        sys.path[:] = previous
+
+
 @dataclass(frozen=True)
 class Locations:
     data: Path

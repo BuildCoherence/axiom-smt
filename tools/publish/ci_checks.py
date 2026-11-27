@@ -306,6 +306,36 @@ def aggregate(needs):
     print(f"aggregate: {len(needs)} jobs succeeded")
 
 
+def smoke(output=None):
+    if output is not None and (output.exists() or output.is_symlink()):
+        raise ValueError("solver smoke receipt must be a new file")
+    command = ["cargo", "build", "--locked", "--package", "axiom-smt", "--bin", "axiom-smt",
+               "--no-default-features"]
+    run(command)
+    target = ROOT / os.environ.get("CARGO_TARGET_DIR", "target")
+    binary = target / "debug/axiom-smt"
+    prefix = ("(set-logic QF_UF)\n(declare-sort U 0)\n(declare-const a U)\n(declare-const b U)\n"
+              "(declare-fun f (U) U)\n(assert (= a b))\n")
+    cases = (("sat", "(assert (= (f a) (f b)))\n"),
+             ("unsat", "(assert (distinct (f a) (f b)))\n"))
+    results = []
+    for expected, assertion in cases:
+        source = prefix + assertion + "(check-sat)\n"
+        result = subprocess.run([str(binary)], input=source, text=True, cwd=ROOT,
+                                capture_output=True, timeout=30)
+        observed = result.stdout.strip()
+        if result.returncode != 0 or observed != expected:
+            raise ValueError(f"solver smoke expected {expected}, received {observed!r}, exit {result.returncode}")
+        results.append({"expected": expected, "observed": observed,
+                        "input_sha256": hashlib.sha256(source.encode()).hexdigest()})
+    receipt = {"schema": "axiom-smt-smoke/1", "profile": "dev", "feature": "plain",
+               "command": command, "results": results}
+    if output is not None:
+        atomic_json(output, receipt)
+    print("solver smoke: sat and unsat passed")
+    return receipt
+
+
 def scan():
     fork = False
     if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
@@ -338,7 +368,11 @@ def main():
     item = commands.add_parser("account-all")
     item.add_argument("--inventories", type=Path, required=True)
     item.add_argument("--results", type=Path, required=True)
-    for name in ("fetch", "aggregate", "toolchain", "scan"):
+    item = commands.add_parser("aggregate")
+    item.add_argument("--tiered", action="store_true")
+    item = commands.add_parser("smoke")
+    item.add_argument("--out", type=Path)
+    for name in ("fetch", "toolchain", "scan"):
         commands.add_parser(name)
     args = parser.parse_args()
     if args.command == "fetch":
@@ -360,7 +394,19 @@ def main():
             results = [args.results / f"shard-{feature}-{index}" for index in SHARDS]
             account(feature, inventory, results)
     elif args.command == "aggregate":
-        aggregate(json.loads(os.environ["NEEDS_JSON"]))
+        needs = json.loads(os.environ["NEEDS_JSON"])
+        if args.tiered:
+            import verification
+            decision = json.loads(needs["decision"]["outputs"]["decision"])
+            verification.validate_ci_needs(ROOT, os.environ["GITHUB_SHA"], needs, decision)
+            if decision["mode"] == "reuse":
+                print("reused from " + decision["proof"]["sha"])
+            else:
+                print("full verification passed")
+        else:
+            aggregate(needs)
+    elif args.command == "smoke":
+        smoke(args.out)
     elif args.command == "toolchain":
         expected = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
         actual = subprocess.check_output(["rustc", "--version"], text=True).split()[1]

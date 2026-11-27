@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import io
 import json
 import math
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tarfile
@@ -17,6 +18,7 @@ import time
 
 import scan
 import source_tree
+import verification
 
 
 HERE = Path(__file__).resolve().parent
@@ -32,6 +34,15 @@ DEFAULT_POLL = 10
 HEX_SHA = re.compile(r'(?:[0-9a-f]{40}|[0-9a-f]{64})')
 HASH_LINE = re.compile(r'^term-list sha256: ([0-9a-f]{64})$', re.MULTILINE)
 LEAK_PROCEDURE = 'docs/sop/axiom-smt-publication.md#pre-flip-leak-procedure'
+VERIFICATION_SCRIPT = 'tools/publish/verification.py'
+REPAIR_LOCAL_AGE = timedelta(hours=24)
+RELAY_BRANCH = re.compile(r'relay/(full-)?([0-9]+)')
+FULL_GATE_NAMES = frozenset((
+    'fetch', 'fmt', *(f'clippy-{index}' for index in range(1, 6)), 'nextest-tool-tests',
+    *(f'test-{index}' for index in range(1, 5)), 'release-default', 'release-certify',
+    'prettier', 'rustfmt-tests', 'reviewed-sources', 'head-binaries', 'cross-logic',
+    'instructions-default', 'instructions-certify', 'tree-inputs',
+))
 
 
 class Refusal(Exception):
@@ -163,7 +174,9 @@ def timestamp(value: str) -> datetime:
     return result.astimezone(timezone.utc)
 
 
-def gate_summaries(source: str, rules: scan.Rules) -> list[str]:
+def gate_evidence(source: str, rules: scan.Rules, *, git: scan.Git | None = None,
+                  tip: str | None = None, proof_inputs: str | None = None, repair: bool = False,
+                  not_before: str | None = None, now: datetime | None = None) -> dict:
     state = os.environ.get('AXIOM_SMT_STATE')
     if not state:
         raise Refusal('landing gates require AXIOM_SMT_STATE')
@@ -177,6 +190,23 @@ def gate_summaries(source: str, rules: scan.Rules) -> list[str]:
                 or finished.utcoffset() != timezone.utc.utcoffset(finished)
                 or not isinstance(gates, list) or not gates):
             raise ValueError()
+        if proof_inputs is not None:
+            names = [gate['name'] for gate in gates]
+            if len(names) != len(FULL_GATE_NAMES) or set(names) != FULL_GATE_NAMES:
+                raise ValueError()
+            if (git is None or tip is None or record.get('proof_inputs') != proof_inputs
+                    or not ancestor(git, record['commit'], tip)
+                    or source_tree.from_commit(git.repo, record['commit']) != source
+                    or verification.proof_inputs(git.repo, record['commit']) != proof_inputs
+                    or any(gate.get('skipped') or re.search(r'\bskipped\s*:', gate['summary'], re.IGNORECASE)
+                           for gate in gates)):
+                raise ValueError()
+            clock = now or datetime.now(timezone.utc)
+            if finished > clock:
+                raise ValueError()
+            if repair and (clock - finished > REPAIR_LOCAL_AGE
+                           or (not_before is not None and finished < timestamp(not_before))):
+                raise Refusal('repair requires fresh full local checks after the blocking failure')
         summaries = []
         for gate in gates:
             if (gate['passed'] is not True or not isinstance(gate['name'], str) or not gate['name']
@@ -184,9 +214,78 @@ def gate_summaries(source: str, rules: scan.Rules) -> list[str]:
                     or '\n' in gate['summary'] or '\r' in gate['summary']):
                 raise ValueError()
             summaries.append(rules.safe_label(strip_terminal(gate['summary'])))
-        return summaries
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {'summaries': summaries, 'commit': record['commit'], 'finished': record['finished'],
+                'proof_inputs': record.get('proof_inputs')}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, scan.InputError):
         raise Refusal('missing, invalid or failing landing-gate summary') from None
+
+
+def gate_summaries(source: str, rules: scan.Rules) -> list[str]:
+    return gate_evidence(source, rules)['summaries']
+
+
+def policy_call(function, *args, **kwargs):
+    try:
+        return function(*args, **kwargs)
+    except verification.VerificationError as error:
+        raise Refusal(str(error)) from None
+
+
+def repository_name(git: scan.Git) -> str:
+    remote = git.run('remote', 'get-url', 'origin', optional=True).decode().strip()
+    if not remote:
+        raise Refusal('tiered verification requires a GitHub origin')
+    return GhActions(remote).repository
+
+
+def private_status_path(path: Path, repo: Path) -> Path:
+    path = path.absolute()
+    if any(parent.is_symlink() for parent in (path, *path.parents)):
+        raise Refusal('verification status must not traverse a symlink')
+    if path.is_relative_to(repo.resolve()) or path.is_relative_to(HERE.parents[1].resolve()):
+        raise Refusal('verification status must stay outside the repository')
+    for parent in path.parents:
+        if ((parent / '.git').exists() or ((parent / 'HEAD').is_file()
+                and (parent / 'objects').is_dir() and (parent / 'refs').is_dir())):
+            raise Refusal('verification status must stay outside git')
+    return path
+
+
+def status_descriptor(path: Path) -> int:
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        details = os.fstat(descriptor)
+        if (not stat.S_ISREG(details.st_mode) or details.st_uid != os.getuid()
+                or stat.S_IMODE(details.st_mode) != 0o600):
+            raise Refusal('verification status must be an owned regular file with mode 600')
+        return descriptor
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def read_status(path: Path | None, repo: Path) -> dict:
+    if path is None:
+        raise Refusal('tiered verification requires --status-file from the desktop status command')
+    path = private_status_path(path, repo)
+    with os.fdopen(status_descriptor(path)) as source:
+        return policy_call(verification.parse_json, source.read())
+
+
+def write_status(path: Path, repo: Path, snapshot: dict) -> None:
+    path = private_status_path(path, repo)
+    if path.exists():
+        os.close(status_descriptor(path))
+    descriptor, temporary = tempfile.mkstemp(prefix=path.name + '.', dir=path.parent)
+    try:
+        with os.fdopen(descriptor, 'w') as target:
+            os.fchmod(target.fileno(), 0o600)
+            json.dump(snapshot, target, indent=2)
+            target.write('\n')
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def measurement(git: scan.Git, tip: str, source: str, tree: dict[str, str]) -> dict:
@@ -226,6 +325,8 @@ def prepare(args: argparse.Namespace) -> tuple[Path, Path]:
     with context(git, commits or [tip], rules):
         root_commits = roots(git, commits)
         if args.root:
+            if getattr(args, 'repair', False):
+                raise Refusal('--repair cannot be combined with --root')
             if len(commits) != 1 or root_commits != [tip]:
                 raise Refusal('--root requires exactly one root commit on main')
             if args.byte_identity_file is None:
@@ -246,9 +347,26 @@ def prepare(args: argparse.Namespace) -> tuple[Path, Path]:
         result = run_scan(git, HERE, args.terms_file, base, tip, rules)
         source = source_tree.from_commit(git.repo, tip)
         tree = git.tree(tip)
+        if not args.root and VERIFICATION_SCRIPT in git.tree(base) and VERIFICATION_SCRIPT not in tree:
+            raise Refusal('tiered verification module cannot be removed by a range relay')
         gates = None
+        decision = None
+        local_gates = None
+        tiered = not args.root and VERIFICATION_SCRIPT in tree
+        if tiered:
+            snapshot = read_status(getattr(args, 'status_file', None), git.repo)
+            policy_call(verification.validate_snapshot, snapshot, repository=repository_name(git), main_sha=base)
+            decision = policy_call(verification.decide, git.repo, tip, snapshot, event='prepare',
+                                   repair=getattr(args, 'repair', False))
+            local_gates = gate_evidence(source, rules, git=git, tip=tip,
+                proof_inputs=decision['proof_inputs'], repair=decision['repair'],
+                not_before=decision.get('blocking_failed_at'))
+            gates = local_gates.pop('summaries')
+        elif getattr(args, 'repair', False):
+            raise Refusal('repair requires the tiered verification feature')
         if not args.root and any(path.startswith((GATE_DIRECTORY, LEGACY_GATE_DIRECTORY)) for path in tree):
-            gates = gate_summaries(source, rules)
+            if not tiered:
+                gates = gate_summaries(source, rules)
         renderer = next((path for path in (RENDERER, LEGACY_RENDERER) if path in tree), None)
         if renderer is not None:
             with tempfile.TemporaryDirectory(prefix='relay-render-') as temp:
@@ -262,6 +380,9 @@ def prepare(args: argparse.Namespace) -> tuple[Path, Path]:
                 'source_tree': source}
         if args.root:
             note['byte_identity'] = evidence
+        if decision is not None:
+            note['verification'] = decision
+            note['local_gates'] = local_gates
         note.update(measurement(git, tip, source, tree))
         args.out.mkdir(parents=True, exist_ok=True)
         stem = 'relay-' + tip[:12]
@@ -270,6 +391,11 @@ def prepare(args: argparse.Namespace) -> tuple[Path, Path]:
         git.run('bundle', 'create', str(bundle), RELAYED + '..main' if base else 'main')
         note_path.write_text(json.dumps(note, indent=2) + '\n')
         emit('prepared ' + tip + ': ' + str(len(commits)) + ' commits; ' + source, rules)
+        if decision is not None:
+            label = 'repair relay; full verification required' if decision['repair'] else decision['mode'] + ' verification'
+            if decision['mode'] == 'reuse':
+                label += '; reused from ' + decision['proof']['sha']
+            emit(label, rules)
         if 'measured' in note:
             emit('latest axiom point ' + note['latest_point']['id'] + ': measured=' + str(note['measured'])
                  + '; age days=' + str(round(note['latest_point']['age_days'], 2)), rules)
@@ -315,6 +441,13 @@ def push_trigger(text: str) -> bool:
 class StubActions:
     def __init__(self, path: Path):
         self.data = json.loads(path.read_text())
+        self.repository = self.data.get('repository')
+
+    def api(self, endpoint: str) -> bytes:
+        try:
+            return json.dumps(self.data['api'][endpoint]).encode()
+        except KeyError:
+            raise Refusal('stub Actions response is missing') from None
 
     def runs(self, sha: str, workflow_file: str) -> list[dict]:
         return [run for run in self.data.get('runs', {}).get(workflow_file, []) if run.get('sha', sha) == sha]
@@ -399,12 +532,13 @@ class GhActions:
 
 
 def wait_actions(reader, sha: str, workflows: list[str], term_hash: str, timeout: float,
-                 poll: float, rules: scan.Rules) -> None:
+                 poll: float, rules: scan.Rules, *, branch: str | None = None) -> dict[str, dict]:
     deadline = time.monotonic() + timeout
     while True:
-        passed = set()
+        passed = {}
         for workflow in workflows:
-            runs = [run for run in reader.runs(sha, workflow) if run['event'] == 'push']
+            runs = [run for run in reader.runs(sha, workflow) if run['event'] == 'push'
+                    and (branch is None or run.get('head_branch') == branch)]
             if not runs:
                 continue
             run = max(runs, key=lambda item: (int(item['id']), int(item.get('run_attempt', 1))))
@@ -424,13 +558,33 @@ def wait_actions(reader, sha: str, workflows: list[str], term_hash: str, timeout
                 hashes = HASH_LINE.findall(scan_log(reader.log(run['id'], 'scan')))
                 if not hashes or set(hashes) != {term_hash}:
                     raise Refusal('publication term-list hash differs or is missing')
-            passed.add(workflow)
-        if passed == set(workflows):
-            return
+            passed[workflow] = run
+        if set(passed) == set(workflows):
+            return passed
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise Refusal('timeout waiting for passed push workflows: ' + ', '.join(sorted(set(workflows) - passed)))
+            raise Refusal('timeout waiting for passed push workflows: ' + ', '.join(sorted(set(workflows) - set(passed))))
         time.sleep(min(poll, remaining))
+
+
+def actions_reader(remote: str, actions: str):
+    return StubActions(Path(actions[5:])) if actions.startswith('stub:') else GhActions(remote)
+
+
+def status(args: argparse.Namespace, reader=None) -> None:
+    git = scan.Git(args.repo)
+    remote = args.remote or git.run('remote', 'get-url', 'origin').decode().strip()
+    reader = reader or actions_reader(remote, args.actions)
+    repository = reader.repository or getattr(args, 'repository', None)
+    if not repository:
+        raise Refusal('status reader requires a repository identity')
+    main = remote_branches(git, remote).get('refs/heads/main')
+    if main is None:
+        raise Refusal('verification status requires remote main')
+    snapshot = policy_call(verification.collect, reader, repository, main)
+    policy_call(verification.validate_snapshot, snapshot, repository=repository, main_sha=main)
+    write_status(args.out, git.repo, snapshot)
+    print('verification status captured for remote main ' + main)
 
 
 def push_ref(git: scan.Git, remote: str, tip: str, ref: str) -> None:
@@ -446,6 +600,46 @@ def remote_branches(git: scan.Git, remote: str) -> dict[str, str]:
         oid, ref = line.split('\t')
         result[ref] = oid
     return result
+
+
+def local_note_evidence(git: scan.Git, tip: str, note: dict, decision: dict,
+                        *, blocking_failed_at: str | None = None, now: datetime | None = None) -> None:
+    local = note.get('local_gates')
+    if not isinstance(local, dict) or set(local) != {'commit', 'finished', 'proof_inputs'}:
+        raise Refusal('tiered note lacks bound full local gate evidence')
+    commit = local['commit']
+    if (not isinstance(commit, str) or not HEX_SHA.fullmatch(commit)
+            or not ancestor(git, commit, tip)
+            or source_tree.from_commit(git.repo, commit) != decision['source_tree']
+            or verification.proof_inputs(git.repo, commit) != decision['proof_inputs']
+            or local['proof_inputs'] != decision['proof_inputs']):
+        raise Refusal('local gate evidence differs from the bundled inputs')
+    finished = timestamp(local['finished'])
+    clock = now or datetime.now(timezone.utc)
+    if finished > clock:
+        raise Refusal('local gate evidence is from the future')
+    summaries = note.get('gates')
+    if (not isinstance(summaries, list) or len(summaries) != len(FULL_GATE_NAMES)
+            or any(not isinstance(summary, str) for summary in summaries)):
+        raise Refusal('tiered note requires every full local gate')
+    names = [summary.split(' OK', 1)[0] for summary in summaries]
+    if (set(names) != FULL_GATE_NAMES or any(
+            not (summary == name + ' OK' or summary.startswith(name + ' OK '))
+            or '\n' in summary or '\r' in summary or 'skipped:' in summary.casefold()
+            for name, summary in zip(names, summaries))):
+        raise Refusal('tiered note requires passing, unskipped full local gates')
+    if decision['repair'] and (clock - finished > REPAIR_LOCAL_AGE
+            or (blocking_failed_at is not None and finished < timestamp(blocking_failed_at))):
+        raise Refusal('repair requires fresh full local checks after the blocking failure')
+
+
+def live_status(reader, main_sha: str, *, run_id: int | None = None) -> dict:
+    repository = getattr(reader, 'repository', None)
+    if not repository:
+        raise Refusal('tiered verification requires an identified Actions reader')
+    snapshot = policy_call(verification.collect, reader, repository, main_sha, run_id=run_id)
+    policy_call(verification.validate_snapshot, snapshot, repository=repository, main_sha=main_sha)
+    return snapshot
 
 
 def push(args: argparse.Namespace, reader=None) -> None:
@@ -471,8 +665,8 @@ def push(args: argparse.Namespace, reader=None) -> None:
                 raise Refusal('invalid note commit list')
             resume_ref = None
             if args.resume is not None:
-                if not re.fullmatch(r'relay/[0-9]+', args.resume):
-                    raise Refusal('--resume requires relay/<decimal>')
+                if not RELAY_BRANCH.fullmatch(args.resume):
+                    raise Refusal('--resume requires relay/<decimal> or relay/full-<decimal>')
                 if note.get('mode') != 'range':
                     raise Refusal('--resume requires a range bundle')
                 resume_ref = 'refs/heads/' + args.resume
@@ -496,6 +690,20 @@ def push(args: argparse.Namespace, reader=None) -> None:
                     raise Refusal('bundle commit list differs from note')
                 if note['term_list_sha256'] != rules.term_hash:
                     raise Refusal('workstation and desktop term-list hash differ')
+                tree = git.tree(tip)
+                if (mode == 'range' and base and VERIFICATION_SCRIPT in git.tree(base)
+                        and VERIFICATION_SCRIPT not in tree):
+                    raise Refusal('tiered verification module cannot be removed by a range relay')
+                tiered = mode == 'range' and VERIFICATION_SCRIPT in tree
+                decision = note.get('verification')
+                if tiered:
+                    policy_call(verification.validate_decision, git.repo, tip, decision)
+                    if note.get('source_tree') != decision['source_tree']:
+                        raise Refusal('verification note source_tree differs from bundle')
+                    local_note_evidence(git, tip, note, decision,
+                                        blocking_failed_at=decision.get('blocking_failed_at'))
+                elif decision is not None:
+                    raise Refusal('verification note differs from the bundled feature')
                 if mode == 'root':
                     if branches:
                         raise Refusal('root push requires an empty remote with no branches')
@@ -521,12 +729,24 @@ def push(args: argparse.Namespace, reader=None) -> None:
                            else git.run('ls-tree', '-r', '--name-only', tip, '--', 'tools/publish/', '.github/'))
                 emit('Read tools/publish/ and .github/ changes:\n' + changed.decode('utf-8', 'replace').rstrip(), rules)
                 if mode == 'range':
+                    if tiered:
+                        reader = reader or actions_reader(args.remote, args.actions)
+                        snapshot = live_status(reader, base)
+                        current = policy_call(verification.decide, git.repo, tip, snapshot, event='prepare',
+                                              repair=decision['repair'])
+                        local_note_evidence(git, tip, note, decision,
+                                            blocking_failed_at=current.get('blocking_failed_at'))
+                    relay_ref = resume_ref
                     if resume_ref:
+                        full_ref = RELAY_BRANCH.fullmatch(args.resume).group(1) is not None
+                        if tiered and full_ref != (decision['mode'] == 'full'):
+                            raise Refusal('resumed relay ref differs from the note verification mode')
                         emit('resuming ' + tip + ' from ' + resume_ref, rules)
                     else:
-                        numbers = [int(ref.removeprefix('refs/heads/relay/')) for ref in branches
-                                   if re.fullmatch(r'refs/heads/relay/[0-9]+', ref)]
-                        relay_ref = 'refs/heads/relay/' + str(max(numbers, default=0) + 1)
+                        numbers = [int(match.group(2)) for ref in branches
+                                   if (match := RELAY_BRANCH.fullmatch(ref.removeprefix('refs/heads/')))]
+                        prefix = 'full-' if tiered and decision['mode'] == 'full' else ''
+                        relay_ref = 'refs/heads/relay/' + prefix + str(max(numbers, default=0) + 1)
                         push_ref(git, args.remote, tip, relay_ref)
                         emit('pushed ' + tip + ' to ' + relay_ref, rules)
                     workflows = sorted(Path(path).name for path, oid in git.tree(tip).items()
@@ -534,11 +754,40 @@ def push(args: argparse.Namespace, reader=None) -> None:
                                        and push_trigger(git.blob(oid).decode('utf-8')))
                     if workflows:
                         if reader is None:
-                            reader = (StubActions(Path(args.actions[5:])) if args.actions.startswith('stub:')
-                                      else GhActions(args.remote))
-                        wait_actions(reader, tip, workflows, rules.term_hash, args.timeout, args.poll, rules)
+                            reader = actions_reader(args.remote, args.actions)
+                        selected = wait_actions(reader, tip, workflows, rules.term_hash, args.timeout, args.poll, rules,
+                                                branch=relay_ref.removeprefix('refs/heads/') if tiered else None)
+                    else:
+                        selected = {}
                     if resume_ref and remote_branches(git, args.remote).get(resume_ref) != tip:
                         raise Refusal('resumed relay ref changed or no longer matches bundle tip')
+                    if tiered:
+                        if 'ci.yml' not in selected:
+                            raise Refusal('tiered relay requires its CI push run')
+                        current_refs = remote_branches(git, args.remote)
+                        if current_refs.get(relay_ref) != tip:
+                            raise Refusal('relay ref changed or no longer matches bundle tip')
+                        if current_refs.get('refs/heads/main') != base:
+                            raise Refusal('remote main changed before final verification')
+                        snapshot = live_status(reader, base, run_id=selected['ci.yml']['id'])
+                        branch = relay_ref.removeprefix('refs/heads/')
+                        actual = policy_call(verification.require_ci_run, snapshot, git.repo, tip,
+                            run_id=selected['ci.yml']['id'], run_attempt=selected['ci.yml'].get('run_attempt', 1),
+                            branch=branch)
+                        if decision['mode'] == 'full' and actual['mode'] != 'full':
+                            raise Refusal('full relay note cannot advance on reused CI')
+                        if decision['repair']:
+                            policy_call(verification.require_full, snapshot, git.repo, tip,
+                                run_id=selected['ci.yml']['id'], run_attempt=selected['ci.yml'].get('run_attempt', 1),
+                                branch=branch)
+                        current = policy_call(verification.decide, git.repo, tip, snapshot, event='prepare')
+                        if decision['mode'] == 'reuse' and current['mode'] != 'reuse' and actual['mode'] != 'full':
+                            raise Refusal('reused CI no longer has a current full proof')
+                        current_refs = remote_branches(git, args.remote)
+                        if current_refs.get(relay_ref) != tip:
+                            raise Refusal('relay ref changed during final verification')
+                        if current_refs.get('refs/heads/main') != base:
+                            raise Refusal('remote main changed during final verification')
                 elif remote_branches(git, args.remote):
                     raise Refusal('root push requires an empty remote; remote changed during scan')
                 push_ref(git, args.remote, tip, 'refs/heads/main')
@@ -586,15 +835,23 @@ def parser() -> argparse.ArgumentParser:
     prepare_parser.add_argument('--terms-file', type=Path, required=True)
     prepare_parser.add_argument('--root', action='store_true')
     prepare_parser.add_argument('--byte-identity-file', type=Path)
+    prepare_parser.add_argument('--status-file', type=Path, help='private desktop verification snapshot, at most 15 minutes old')
+    prepare_parser.add_argument('--repair', action='store_true', help='require fresh local and full hosted verification to repair red or stale status')
     push_parser = commands.add_parser('push', help='scan, relay through push CI, and fast-forward remote main')
     push_parser.add_argument('--bundle', type=Path, required=True)
     push_parser.add_argument('--note', type=Path, required=True)
     push_parser.add_argument('--remote', required=True)
     push_parser.add_argument('--terms-file', type=Path, required=True)
     push_parser.add_argument('--actions', default='gh', help='gh (default) or stub:<json-file>')
-    push_parser.add_argument('--resume', metavar='relay/<decimal>', help='reuse an existing relay branch at the bundle tip')
+    push_parser.add_argument('--resume', metavar='relay/[full-]<decimal>', help='reuse an existing relay branch at the bundle tip')
     push_parser.add_argument('--timeout', type=nonnegative, default=DEFAULT_TIMEOUT)
     push_parser.add_argument('--poll', type=nonnegative, default=DEFAULT_POLL)
+    status_parser = commands.add_parser('status', help='desktop only: export fresh read-only verification status')
+    status_parser.add_argument('--repo', type=Path, required=True)
+    status_parser.add_argument('--remote', help='GitHub remote URL; defaults to the checkout origin')
+    status_parser.add_argument('--repository', help='repository identity for a local stub reader')
+    status_parser.add_argument('--actions', default='gh', help='gh (default) or stub:<json-file>')
+    status_parser.add_argument('--out', type=Path, required=True)
     advance_parser = commands.add_parser('advance', help='brain only: record a confirmed remote main SHA locally')
     advance_parser.add_argument('--repo', type=Path, required=True)
     advance_parser.add_argument('--terms-file', type=Path, help='redact commit subjects in refusals')
@@ -605,7 +862,7 @@ def parser() -> argparse.ArgumentParser:
 def main() -> int:
     args = parser().parse_args()
     try:
-        {'prepare': prepare, 'push': push, 'advance': advance}[args.command](args)
+        {'prepare': prepare, 'push': push, 'status': status, 'advance': advance}[args.command](args)
         return 0
     except (Refusal, scan.InputError) as exc:
         print(str(exc), file=sys.stderr)

@@ -104,6 +104,60 @@ class AggregateTests(unittest.TestCase):
                         self.assertEqual("--generic-only" in run.call_args.args[0], fork)
 
 
+class SmokeTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="ci-smoke-")
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.binary = self.root / "target/debug/axiom-smt"
+        self.binary.parent.mkdir(parents=True)
+        self.receipt = self.root / "smoke.json"
+        self.environment = patch.dict(os.environ, CARGO_TARGET_DIR="target")
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def binary_script(self, body):
+        self.binary.write_text("#!" + sys.executable + "\n" + body)
+        self.binary.chmod(0o755)
+
+    def test_debug_build_and_both_expected_answers_produce_receipt(self):
+        self.binary_script("import sys\nprint('unsat' if '(distinct' in sys.stdin.read() else 'sat')\n")
+        with patch.object(ci_checks, "ROOT", self.root), patch.object(ci_checks, "run") as build:
+            ci_checks.smoke(self.receipt)
+        command = build.call_args.args[0]
+        self.assertEqual(command[command.index("--package") + 1], "axiom-smt")
+        self.assertNotIn("--release", command)
+        record = json.loads(self.receipt.read_text())
+        self.assertEqual([r["observed"] for r in record["results"]], ["sat", "unsat"])
+        self.assertEqual(record["profile"], "dev")
+
+    def test_contradiction_unknown_and_process_failure_never_produce_receipt(self):
+        for body in ("print('sat')\n", "print('unknown')\n", "raise SystemExit(7)\n"):
+            with self.subTest(body=body):
+                self.binary_script(body)
+                with patch.object(ci_checks, "ROOT", self.root), patch.object(ci_checks, "run"), \
+                        self.assertRaises(ValueError):
+                    ci_checks.smoke(self.receipt)
+                self.assertFalse(self.receipt.exists())
+
+    def test_failed_build_does_not_execute_existing_binary(self):
+        marker = self.root / "executed"
+        self.binary_script("from pathlib import Path\nPath(" + repr(str(marker)) + ").write_text('bad')\n")
+        with patch.object(ci_checks, "ROOT", self.root), \
+                patch.object(ci_checks, "run", side_effect=subprocess.CalledProcessError(17, ["cargo"])), \
+                self.assertRaises(subprocess.CalledProcessError):
+            ci_checks.smoke(self.receipt)
+        self.assertFalse(marker.exists())
+        self.assertFalse(self.receipt.exists())
+
+    def test_old_receipt_is_preserved_and_never_presented_as_a_new_smoke(self):
+        self.receipt.write_text("old evidence")
+        with patch.object(ci_checks, "run") as build, self.assertRaises(ValueError):
+            ci_checks.smoke(self.receipt)
+        build.assert_not_called()
+        self.assertEqual(self.receipt.read_text(), "old evidence")
+
+
 class ArchiveBoundaryTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

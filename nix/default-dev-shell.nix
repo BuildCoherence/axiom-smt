@@ -21,6 +21,24 @@
         packages = tools ++ [ python ];
         NIX_NO_SELF_RPATH = "1";
       };
+      devShells.ci-tools = pkgs.mkShell {
+        packages = [
+          benchPython
+          pkgs.benchexec
+          pkgs.gitleaks
+          pkgs.git
+          pkgs.coreutils
+          pkgs.findutils
+          pkgs.binutils
+          pkgs.util-linux
+          pkgs.zstd
+          pkgs.bubblewrap
+          pkgs.libseccomp.lib
+        ];
+        shellHook = ''
+          export PATH=${lib.makeBinPath [ (lib.getBin pkgs.systemd) ]}:$PATH
+        '';
+      };
       devShells.bench = pkgs.mkShell {
         packages = tools ++ [
           benchPython

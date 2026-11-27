@@ -129,6 +129,7 @@ class Gate:
         self.cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
         self.rows: list[dict] = []
         self.completed = False
+        self.proof_inputs: str | None = None
         self.references: dict[str, tuple[str | None, Path | None] | Exception] = {}
 
     def freeze_references(self) -> None:
@@ -292,6 +293,10 @@ class Gate:
                                         require=True, check_oom=True)
             self.record("tree-inputs", source == committed, "build inputs match committed tree" if source == committed
                         else "build inputs differ from committed tree")
+            if self.proof_inputs is not None and (
+                    runtime.verification_inputs(self.tree) != self.proof_inputs
+                    or runtime.verification_inputs(self.tree, directory=True) != self.proof_inputs):
+                self.record("proof-inputs", False, "verification inputs changed during the gate")
         record = {"schema": "axiom-smt-landing-gates/1", "source_tree": source, "commit": commit,
                   "finished": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                   "passed": not pending and self.completed and all(row["ok"] for row in self.rows),
@@ -299,6 +304,8 @@ class Gate:
                              "summary": f"{row['step']} {'OK' if row['ok'] else 'FAILED'} "
                                         + row["detail"].replace("\r", " ").replace("\n", "; ")}
                             for row in self.rows]}
+        if self.proof_inputs is not None:
+            record["proof_inputs"] = self.proof_inputs
         directory = locations.state / "landing-gates"
         directory.mkdir(parents=True, exist_ok=True)
         destination = directory / (source.replace(":", "-") + ".json")
@@ -312,6 +319,10 @@ class Gate:
         runtime.gate_memory_bounded(self.tree, getattr(self.args, "memory_max", runtime.GATE_MEMORY_MAX),
                                     require=True, check_oom=True)
         if not getattr(self.args, "precheck_only", False):
+            self.proof_inputs = runtime.verification_inputs(self.tree)
+            if (self.proof_inputs is not None
+                    and runtime.verification_inputs(self.tree, directory=True) != self.proof_inputs):
+                raise ValueError("verification inputs must match the committed tree before the gate")
             self.write_landing_record(pending=True)
         try:
             result = self._run()

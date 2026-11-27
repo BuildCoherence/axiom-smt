@@ -19,6 +19,24 @@ def workflow():
                                                         {"run": "true"}]}}}
 
 
+def tiered_workflow():
+    data = workflow()
+    template = data["jobs"]["check"]
+    data["on"] = {"push": {"branches": ["relay/*"]},
+                  "schedule": [{"cron": rules.WEEKLY_CRON}], "workflow_dispatch": {}}
+    data["jobs"] = {name: copy.deepcopy(template) for name in
+                    ("decision", "checks", "clippy", "archive", "test", "account", "python", "ci")}
+    for name, job in data["jobs"].items():
+        if name not in ("decision", "ci"):
+            job["needs"] = ["decision"]
+        if name in rules.HEAVY_JOBS:
+            job["if"] = rules.FULL_CONDITION
+    data["jobs"]["decision"]["permissions"] = {"contents": "read", "actions": "read"}
+    data["jobs"]["ci"].update(name="ci", needs=[name for name in data["jobs"] if name != "ci"],
+                                  **{"if": "always()"})
+    return data
+
+
 class WorkflowRuleTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -194,6 +212,70 @@ class WorkflowRuleTests(unittest.TestCase):
             changed["jobs"]["ci"][key] = value
             self.write(changed)
             self.assertTrue(rules.check(self.path))
+
+
+class TieredWorkflowTests(unittest.TestCase):
+    write = WorkflowRuleTests.write
+    assert_cli = WorkflowRuleTests.assert_cli
+
+    def setUp(self):
+        WorkflowRuleTests.setUp(self)
+        self.path = self.directory / "ci.yml"
+
+    def test_only_the_decision_job_receives_actions_read(self):
+        data = tiered_workflow()
+        self.assert_cli(data, True)
+        for name in data["jobs"]:
+            if name == "decision":
+                continue
+            changed = copy.deepcopy(data)
+            changed["jobs"][name]["permissions"] = {"contents": "read", "actions": "read"}
+            with self.subTest(job=name):
+                self.assert_cli(changed, False)
+        for scope in ({"contents": "read", "actions": "write"}, {"actions": "read"}, "read-all"):
+            changed = copy.deepcopy(data)
+            changed["jobs"]["decision"]["permissions"] = scope
+            with self.subTest(scope=scope):
+                self.assert_cli(changed, False)
+
+    def test_conditional_full_families_and_always_aggregate_are_required(self):
+        data = tiered_workflow()
+        for name in data["jobs"]:
+            changed = copy.deepcopy(data)
+            if name in rules.HEAVY_JOBS:
+                changed["jobs"][name]["if"] = "${{ needs.decision.outputs.mode == 'reuse' }}"
+            elif name == "ci":
+                changed["jobs"][name]["needs"].remove("archive")
+            else:
+                changed["jobs"][name]["if"] = "false"
+            with self.subTest(job=name):
+                self.assert_cli(changed, False)
+        for name in ("checks", "python", *rules.HEAVY_JOBS):
+            changed = copy.deepcopy(data)
+            changed["jobs"][name]["needs"] = []
+            with self.subTest(missing_decision=name):
+                self.assert_cli(changed, False)
+
+    def test_schedule_dispatch_filters_and_runner_switch(self):
+        data = tiered_workflow()
+        for runner in ("namespace-profile-standard", "ubuntu-24.04"):
+            changed = copy.deepcopy(data)
+            for job in changed["jobs"].values():
+                job["runs-on"] = runner
+            with self.subTest(runner=runner):
+                self.assert_cli(changed, True)
+        for event in ("schedule", "workflow_dispatch"):
+            changed = copy.deepcopy(data)
+            del changed["on"][event]
+            self.assert_cli(changed, False)
+        changed = copy.deepcopy(data)
+        changed["on"]["push"]["paths"] = ["crates/**"]
+        self.assert_cli(changed, False)
+        changed = copy.deepcopy(data)
+        changed["on"]["schedule"] = [{"cron": "* * * * *"}]
+        self.assert_cli(changed, False)
+        self.path = self.directory / "publication.yml"
+        self.assert_cli(data, False)
 
 
 class BvProductMatrixTests(unittest.TestCase):

@@ -3,6 +3,9 @@ name: CI
   push:
     branches:
     - relay/*
+  schedule:
+  - cron: 27 4 * * 2
+  workflow_dispatch: {}
 permissions:
   contents: read
 env:
@@ -10,6 +13,41 @@ env:
   CARGO_PROFILE_TEST_OPT_LEVEL: '1'
   CARGO_PROFILE_TEST_INCREMENTAL: 'false'
 jobs:
+  decision:
+    runs-on: namespace-profile-standard
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.13'
+    - name: Check
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3 tools/publish/verification.py
+        decision --repo .
+      id: plan
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - name: Finalize resource accounting
+      if: always()
+      run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
+    - name: Resource measurements
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: resources-decision
+        path: ${{ runner.temp }}/resources.json
+        if-no-files-found: error
+        retention-days: 7
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      decision: ${{ steps.plan.outputs.decision }}
+      reused_sha: ${{ steps.plan.outputs.reused_sha }}
   checks:
     runs-on: namespace-profile-standard
     timeout-minutes: 60
@@ -27,17 +65,25 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'cargo fmt --all --check && python3
-        tools/publish/ci_checks.py toolchain && python3 tools/publish/examples.py'
+      run: |
+        python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" --   nix develop .#default --command bash -euo pipefail -c '
+            cargo fmt --all --check
+            python3 tools/publish/ci_checks.py toolchain
+            python3 tools/publish/examples.py
+            python3 tools/publish/ci_checks.py smoke --out "${{ runner.temp }}/smoke.json"
+          '
+    - name: Solver smoke receipt
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: solver-smoke
+        path: ${{ runner.temp }}/smoke.json
+        if-no-files-found: error
+        retention-days: 7
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
@@ -49,6 +95,8 @@ jobs:
         path: ${{ runner.temp }}/resources.json
         if-no-files-found: error
         retention-days: 7
+    needs:
+    - decision
   clippy:
     name: clippy (${{ matrix.feature }})
     runs-on: namespace-profile-standard
@@ -67,13 +115,10 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - name: Check
       env:
         CI_FEATURE: ${{ matrix.feature }}
@@ -122,6 +167,9 @@ jobs:
           bv_test: test_bv_product.BvProductTests.test_proofs_certify_product_executes_checked_bv_path
         - feature: all
           bv_test: ''
+    needs:
+    - decision
+    if: ${{ needs.decision.outputs.mode == 'full' }}
   archive:
     runs-on: namespace-profile-standard
     timeout-minutes: 120
@@ -144,17 +192,14 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py archive "${{ matrix.feature
-        }}" --out "${{ runner.temp }}/archive"'
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop .#default
+        --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py archive "${{ matrix.feature }}" --out "${{ runner.temp
+        }}/archive"'
     - name: Test archive
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
@@ -190,6 +235,9 @@ jobs:
         - proofs
         - certify
         - proofs-certify
+    needs:
+    - decision
+    if: ${{ needs.decision.outputs.mode == 'full' }}
   test:
     runs-on: namespace-profile-standard
     timeout-minutes: 30
@@ -207,22 +255,18 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         name: archive-${{ matrix.feature }}
         path: ${{ runner.temp }}/archive
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py shard "${{ matrix.feature
-        }}" --archive "${{ runner.temp }}/archive" --index "${{ matrix.shard }}" --out "${{ runner.temp
-        }}/shard"'
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop .#default
+        --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py shard "${{ matrix.feature }}" --archive "${{ runner.temp
+        }}/archive" --index "${{ matrix.shard }}" --out "${{ runner.temp }}/shard"'
     - name: Shard results
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -243,6 +287,7 @@ jobs:
         if-no-files-found: error
         retention-days: 7
     needs:
+    - decision
     - archive
     strategy:
       fail-fast: false
@@ -257,6 +302,7 @@ jobs:
         - 2
         - 3
         - 4
+    if: ${{ needs.decision.outputs.mode == 'full' }}
   account:
     runs-on: namespace-profile-standard
     timeout-minutes: 60
@@ -277,9 +323,8 @@ jobs:
         pattern: shard-*
         path: ${{ runner.temp }}/results
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3
-        tools/publish/ci_checks.py account-all --inventories "${{ runner.temp }}/inventories" --results "${{ runner.temp
-        }}/results"
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3 tools/publish/ci_checks.py
+        account-all --inventories "${{ runner.temp }}/inventories" --results "${{ runner.temp }}/results"
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
@@ -292,8 +337,10 @@ jobs:
         if-no-files-found: error
         retention-days: 7
     needs:
+    - decision
     - archive
     - test
+    if: ${{ needs.decision.outputs.mode == 'full' }}
   python:
     runs-on: namespace-profile-standard
     timeout-minutes: 120
@@ -311,18 +358,26 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - name: Check
       env:
         TMPDIR: /tmp
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#bench --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/tool_tests.py --out "${{ runner.temp }}/python-results" --exclude-module tools/bench/test_bv_product.py'
+        CI_MODE: ${{ needs.decision.outputs.mode }}
+        CI_REUSED_SHA: ${{ needs.decision.outputs.reused_sha }}
+        CI_SHELL: ${{ needs.decision.outputs.mode == 'full' && 'bench' || 'ci-tools' }}
+      run: |
+        # shellcheck disable=SC2016 # Expand CI variables only in the Nix child shell.
+        python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" --   nix develop ".#$CI_SHELL" --command bash -euo pipefail -c '
+            if [ "$CI_MODE" = full ]; then
+              python3 tools/publish/ci_checks.py fetch
+              python3 tools/publish/tool_tests.py --tier full --out "${{ runner.temp }}/python-results" --exclude-module tools/bench/test_bv_product.py
+            else
+              python3 tools/publish/tool_tests.py --tier fast --reused-from "$CI_REUSED_SHA" --out "${{ runner.temp }}/python-results" --exclude-module tools/bench/test_bv_product.py
+            fi
+          '
     - name: Python test accounting
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -342,6 +397,8 @@ jobs:
         path: ${{ runner.temp }}/resources.json
         if-no-files-found: error
         retention-days: 7
+    needs:
+    - decision
   ci:
     runs-on: namespace-profile-standard
     timeout-minutes: 60
@@ -354,8 +411,14 @@ jobs:
       with:
         python-version: '3.13'
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3
-        tools/publish/ci_checks.py aggregate
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3 tools/publish/ci_checks.py
+        aggregate --tiered
+    - name: Full verification completed
+      if: ${{ success() && needs.decision.outputs.mode == 'full' }}
+      run: python3 -c "print('full verification completed')"
+    - name: Reused verification completed
+      if: ${{ success() && needs.decision.outputs.mode == 'reuse' }}
+      run: python3 -c "print('reused verification completed')"
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
@@ -369,6 +432,7 @@ jobs:
         retention-days: 7
     name: ci
     needs:
+    - decision
     - checks
     - clippy
     - archive

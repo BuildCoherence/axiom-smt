@@ -239,6 +239,7 @@ class GateTests(unittest.TestCase):
 
     def test_full_gate_keeps_twenty_two_names_and_precheck_leaves_full_record_untouched(self):
         source = "st1:" + "0" * 64
+        proof = "pi1:" + "1" * 64
         path = self.root / "state/landing-gates" / (source.replace(":", "-") + ".json")
         observed_pending = []
 
@@ -255,6 +256,7 @@ class GateTests(unittest.TestCase):
                 patch.object(gate, "changed_paths", return_value=[]), \
                 patch.object(gate.Gate, "landing_checks", landing), \
                 patch.object(gate.runtime, "gate_memory_bounded", return_value=True), \
+                patch.object(gate.runtime, "verification_inputs", return_value=proof), \
                 patch.object(gate.source_tree, "from_directory", return_value=source), \
                 patch.object(gate.source_tree, "from_commit", return_value=source), \
                 patch.object(gate.source_tree.Git, "run", return_value=b"a" * 40), \
@@ -262,6 +264,7 @@ class GateTests(unittest.TestCase):
             self.assertEqual(gate.Gate(self.args).run(), 0)
             record = json.loads(path.read_text())
             self.assertTrue(record["passed"])
+            self.assertEqual(record["proof_inputs"], proof)
             self.assertEqual(len(record["gates"]), 22)
             self.assertTrue(observed_pending)
             self.assertEqual(set(observed_pending), {False})
@@ -269,6 +272,43 @@ class GateTests(unittest.TestCase):
             self.args.precheck_only = True
             self.assertEqual(gate.Gate(self.args).run(), 0)
             self.assertEqual(path.read_bytes(), before)
+
+    def test_dirty_verification_inputs_refuse_before_work(self):
+        with patch.object(gate.runtime, "gate_memory_bounded", return_value=True), \
+                patch.object(gate.runtime, "verification_inputs", side_effect=("pi1:" + "1" * 64,
+                                                                              "pi1:" + "2" * 64)), \
+                self.assertRaisesRegex(ValueError, "verification inputs must match"):
+            gate.Gate(self.args).run()
+        self.assertEqual(self.commands, [])
+
+    def test_verification_input_drift_cannot_publish_a_passing_gate(self):
+        source = "st1:" + "0" * 64
+        proof = "pi1:" + "1" * 64
+        changed = False
+
+        def identity(tree, *, directory=False):
+            return "pi1:" + "2" * 64 if directory and changed else proof
+
+        def execute(command, *args, **kwargs):
+            nonlocal changed
+            if command[:2] == ["cargo", "build"]:
+                changed = True
+            return self.fake_run(command, *args, **kwargs)
+
+        with patch.object(gate, "run_command", side_effect=execute), \
+                patch.object(gate, "changed_paths", return_value=[]), \
+                patch.object(gate.Gate, "landing_checks"), \
+                patch.object(gate.runtime, "gate_memory_bounded", return_value=True), \
+                patch.object(gate.runtime, "verification_inputs", side_effect=identity), \
+                patch.object(gate.source_tree, "from_directory", return_value=source), \
+                patch.object(gate.source_tree, "from_commit", return_value=source), \
+                patch.object(gate.source_tree.Git, "run", return_value=b"a" * 40), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gate.Gate(self.args).run(), 1)
+        path = self.root / "state/landing-gates" / (source.replace(":", "-") + ".json")
+        record = json.loads(path.read_text())
+        self.assertFalse(record["passed"])
+        self.assertTrue(any(row["name"] == "proof-inputs" and not row["passed"] for row in record["gates"]))
 
     def test_suite_with_no_results_is_red_even_when_command_exits_zero(self):
         self.test_text = "cargo completed without running a suite\n"

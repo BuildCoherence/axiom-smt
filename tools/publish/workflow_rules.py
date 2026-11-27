@@ -16,6 +16,9 @@ NAMESPACE_RUNNER = "namespace-profile-standard"
 NAMESPACE_EVENTS = frozenset(("push", "schedule", "workflow_dispatch"))
 ACTION = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_./-]+)?@[0-9a-fA-F]{40}")
 FORBIDDEN_EVENTS = frozenset(("pull_request_target", "workflow_run"))
+FULL_CONDITION = "${{ needs.decision.outputs.mode == 'full' }}"
+HEAVY_JOBS = frozenset(("clippy", "archive", "test", "account"))
+WEEKLY_CRON = "27 4 * * 2"
 
 
 class RulesError(ValueError):
@@ -67,6 +70,14 @@ def permissions(value):
                                             for key, item in value.items())
 
 
+def dependencies(value: object) -> list[str] | None:
+    value = [value] if isinstance(value, str) else value
+    if (not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value)
+            or len(value) != len(set(value))):
+        return None
+    return value
+
+
 def check(path):
     workflow = load(path)
     errors = []
@@ -84,6 +95,7 @@ def check(path):
     jobs = workflow.get("jobs")
     if not isinstance(jobs, dict) or not jobs:
         return errors + ["missing jobs"]
+    tiered = path.stem == "ci" and "decision" in jobs
     outside = {key: value for key, value in workflow.items() if key != "jobs"}
     if contains(outside, "DENY_TERMS"):
         errors.append("private terms outside scan job")
@@ -97,7 +109,9 @@ def check(path):
                 errors.append(f"{name}: Namespace runner requires only push, schedule, or workflow_dispatch events")
         elif not isinstance(runner, str) or runner not in HOSTED_RUNNERS:
             errors.append(f"{name}: runner must be one allowed hosted label or {NAMESPACE_RUNNER}")
-        if "permissions" in job and not permissions(job["permissions"]):
+        decision_access = (tiered and name == "decision"
+                           and job.get("permissions") == {"contents": "read", "actions": "read"})
+        if "permissions" in job and not permissions(job["permissions"]) and not decision_access:
             errors.append(f"{name}: broader job permissions")
         allowed_scan = path.stem == "publication" and name == "scan"
         if not allowed_scan and contains(job, "DENY_TERMS"):
@@ -118,22 +132,45 @@ def check(path):
     aggregate = path.stem
     if aggregate in ("ci", "publication"):
         final = jobs.get(aggregate, {})
-        needed = final.get("needs", [])
-        if isinstance(needed, str):
-            needed = [needed]
-        if (final.get("name") != aggregate or set(needed) != set(jobs) - {aggregate}
+        needed = dependencies(final.get("needs", []))
+        if (final.get("name") != aggregate or needed is None or set(needed) != set(jobs) - {aggregate}
                 or final.get("if") not in ("always()", "${{ always() }}")):
             errors.append("aggregate must always depend on every job")
         for name, job in jobs.items():
-            if name != aggregate and isinstance(job, dict) and "if" in job:
+            conditional_full = (tiered and name in HEAVY_JOBS and isinstance(job, dict)
+                                and job.get("if") == FULL_CONDITION)
+            if name != aggregate and isinstance(job, dict) and "if" in job and not conditional_full:
                 errors.append(f"{name}: job-level conditions are forbidden")
         namespace = any(isinstance(job, dict) and job.get("runs-on") == NAMESPACE_RUNNER
                         for job in jobs.values())
-        expected_events = {"push"} if namespace else {"push", "pull_request"}
+        expected_events = ({"push", "schedule", "workflow_dispatch"} if tiered else
+                           {"push"} if namespace else {"push", "pull_request"})
         if (not isinstance(events, dict) or set(events) != expected_events
                 or events.get("push") != {"branches": ["relay/*"]}):
-            errors.append("workflow triggers must cover only relay pushes on Namespace, "
+            errors.append("tiered CI triggers must cover relay pushes, weekly schedule and dispatch" if tiered else
+                          "workflow triggers must cover only relay pushes on Namespace, "
                           "or relay pushes and pull requests on hosted runners")
+        if tiered:
+            if set(jobs) != {"decision", "checks", "clippy", "archive", "test", "account", "python", "ci"}:
+                errors.append("tiered CI requires the complete fast and full job graph")
+            decision_job = jobs["decision"] if isinstance(jobs["decision"], dict) else {}
+            if decision_job.get("permissions") != {"contents": "read", "actions": "read"}:
+                errors.append("decision must have only contents: read and actions: read")
+            event_map = events if isinstance(events, dict) else {}
+            if (event_map.get("schedule") != [{"cron": WEEKLY_CRON}]
+                    or event_map.get("workflow_dispatch") != {}):
+                errors.append("tiered CI requires the weekly schedule and full on-demand dispatch")
+            for name in HEAVY_JOBS:
+                job = jobs.get(name, {})
+                job = job if isinstance(job, dict) else {}
+                needed = dependencies(job.get("needs", []))
+                if job.get("if") != FULL_CONDITION or needed is None or "decision" not in needed:
+                    errors.append(f"{name}: full jobs must depend on the decision and its exact full condition")
+            for name in ("checks", "python"):
+                job = jobs.get(name, {})
+                needed = dependencies(job.get("needs", [])) if isinstance(job, dict) else None
+                if needed is None or "decision" not in needed:
+                    errors.append(f"{name}: fast jobs must depend on the decision")
         if contains(events, "paths"):
             errors.append("path filters are forbidden")
     return errors

@@ -27,16 +27,13 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#bench --command bash -euo pipefail -c 'python3 tools/publish/workflow_rules.py'
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop .#ci-tools
+        --command bash -euo pipefail -c 'python3 tools/publish/workflow_rules.py'
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
@@ -65,17 +62,14 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/licenses.py && cargo deny
-        check --config deny.toml licenses bans sources'
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop .#default
+        --command bash -euo pipefail -c 'python3 tools/publish/ci_checks.py fetch && python3 tools/publish/licenses.py &&
+        cargo deny check --config deny.toml licenses bans sources'
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"
@@ -104,16 +98,13 @@ jobs:
     - uses: cachix/install-nix-action@08dcb3a5e62fa31e2da3d490afc4176ef55ecd72
       with:
         enable_kvm: false
-        extra_nix_config: 'experimental-features = nix-command flakes
-
+        extra_nix_config: |
+          experimental-features = nix-command flakes
           max-jobs = 2
-
           cores = 2
-
-          '
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop
-        .#default --command bash -euo pipefail -c 'git fetch --no-tags origin "+refs/*:refs/scan/*" && python3 tools/publish/ci_checks.py
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- nix develop .#default
+        --command bash -euo pipefail -c 'git fetch --no-tags origin "+refs/*:refs/scan/*" && python3 tools/publish/ci_checks.py
         scan'
     - name: Finalize resource accounting
       if: always()
@@ -141,8 +132,8 @@ jobs:
       with:
         python-version: '3.13'
     - name: Check
-      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3
-        tools/publish/ci_checks.py aggregate
+      run: python3 tools/publish/measure.py --job-cgroup --out "${{ runner.temp }}/resources.json" -- python3 tools/publish/ci_checks.py
+        aggregate
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"

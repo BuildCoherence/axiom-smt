@@ -144,6 +144,21 @@ class RelayTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', relay.RELAYED), self.root)
         self.refused(lambda: self.push(bundle, note), 'empty', self.root)
 
+    def test_root_recovery_keeps_existing_rules_when_tiered_module_is_present(self):
+        self.write(relay.VERIFICATION_SCRIPT, 'pass\n')
+        self.git('commit', '--amend', '--no-edit', '-q')
+        self.root = self.git('rev-parse', 'HEAD')
+        with patch.object(relay, 'read_status', side_effect=AssertionError('root read range status')), \
+                patch.object(relay.verification, 'decide', side_effect=AssertionError('root used range policy')):
+            bundle, note = self.prepare(root=True)
+            self.assertNotIn('verification', json.loads(note.read_text()))
+            self.push(bundle, note)
+        self.assertEqual(self.remote_tip(), self.root)
+        args = self.args('prepare', '--repo', self.repo, '--out', self.base / 'out',
+                         '--terms-file', self.terms, '--root', '--byte-identity-file', self.evidence,
+                         '--repair')
+        self.refused(lambda: relay.prepare(args), 'cannot be combined', self.root)
+
     def test_range_refuses_unrelated_root_and_advance_requires_main_ancestry(self):
         self.git('checkout', '--orphan', 'other', '-q')
         other = self.commit('other root')
@@ -392,7 +407,7 @@ class RelayTests(unittest.TestCase):
         self.assertIn('planning scan', self.stdout.getvalue())
         self.git('update-ref', relay.RELAYED, self.tip)
         for path in HERE.iterdir():
-            if path.is_file() and path.name != 'test_relay.py':
+            if path.is_file() and path.name not in ('test_relay.py', 'verification.py', 'test_verification.py'):
                 self.write('tools/publish/' + path.name, path.read_text())
         trusted = self.commit()
         self.git('push', str(self.remote), 'main:refs/heads/main')
@@ -579,7 +594,7 @@ class RelayTests(unittest.TestCase):
 
     def test_resume_still_uses_remote_main_trusted_scan(self):
         for path in HERE.iterdir():
-            if path.is_file() and path.name != 'test_relay.py':
+            if path.is_file() and path.name not in ('test_relay.py', 'verification.py', 'test_verification.py'):
                 self.write('tools/publish/' + path.name, path.read_text())
         self.root = self.commit()
         bundle, note = self.seed_resume('ci.yml')
@@ -624,6 +639,294 @@ class RelayTests(unittest.TestCase):
         source = (HERE / 'relay.py').read_text()
         for flag in forbidden:
             self.assertNotIn(repr(flag), source)
+
+
+class PrivateStatusTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='relay-status-', dir=Path.home())
+        self.addCleanup(temporary.cleanup)
+        self.base = Path(temporary.name)
+        self.repo = self.base / 'repo'
+        self.repo.mkdir()
+        (self.repo / '.git').mkdir()
+        self.path = self.base / 'status.json'
+
+    def test_status_is_private_atomic_refreshable_and_outside_git(self):
+        relay.write_status(self.path, self.repo, {'snapshot': 1})
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(relay.read_status(self.path, self.repo), {'snapshot': 1})
+        self.path.write_text('interrupted old snapshot')
+        relay.write_status(self.path, self.repo, {'snapshot': 2})
+        self.assertEqual(relay.read_status(self.path, self.repo), {'snapshot': 2})
+        self.assertEqual(list(self.base.glob('status.json.*')), [])
+        with self.assertRaisesRegex(relay.Refusal, 'outside'):
+            relay.write_status(self.repo / 'status.json', self.repo, {})
+
+    def test_status_rejects_symlinks_public_modes_and_missing_snapshot(self):
+        self.path.write_text('{}')
+        self.path.chmod(0o644)
+        with self.assertRaisesRegex(relay.Refusal, 'mode 600'):
+            relay.read_status(self.path, self.repo)
+        with self.assertRaisesRegex(relay.Refusal, 'mode 600'):
+            relay.write_status(self.path, self.repo, {})
+        self.path.chmod(0o600)
+        link = self.base / 'linked.json'
+        link.symlink_to(self.path)
+        with self.assertRaisesRegex(relay.Refusal, 'symlink'):
+            relay.read_status(link, self.repo)
+        with self.assertRaisesRegex(relay.Refusal, 'status-file'):
+            relay.read_status(None, self.repo)
+
+    def test_nonregular_status_refuses_without_waiting_for_a_writer(self):
+        os.mkfifo(self.path, mode=0o600)
+        script = ('from pathlib import Path; import sys,relay\n'
+                  'try: relay.read_status(Path(sys.argv[1]),Path(sys.argv[2]))\n'
+                  'except relay.Refusal: raise SystemExit(0)\n'
+                  'raise SystemExit(1)\n')
+        completed = subprocess.run([sys.executable, '-c', script, str(self.path), str(self.repo)],
+                                   cwd=HERE, capture_output=True, timeout=5)
+        self.assertEqual(completed.returncode, 0, completed.stderr.decode())
+
+    def test_status_command_collects_raw_metadata_through_the_existing_stub_reader(self):
+        now = datetime.now(timezone.utc)
+        completed = (now - timedelta(minutes=5)).isoformat()
+        commit = 'a' * 40
+        run = {'id': 12, 'run_attempt': 1, 'head_sha': commit, 'head_branch': 'relay/full-12',
+               'event': 'push', 'path': '.github/workflows/ci.yml', 'status': 'completed',
+               'conclusion': 'success', 'created_at': completed, 'updated_at': completed,
+               'repository': {'full_name': 'example/project'},
+               'head_repository': {'full_name': 'example/project'}}
+        job = {'id': 1201, 'run_id': 12, 'head_sha': commit, 'name': 'ci',
+               'status': 'completed', 'conclusion': 'success', 'started_at': completed,
+               'completed_at': completed, 'steps': []}
+        cutoff = (now - timedelta(days=11)).date().isoformat()
+        api = {
+            'actions/workflows/ci.yml/runs?created=%3E%3D' + cutoff + '&per_page=100&page=1':
+                {'total_count': 1, 'workflow_runs': [run]},
+            'actions/workflows/ci.yml/runs?event=schedule&per_page=1&page=1':
+                {'total_count': 0, 'workflow_runs': []},
+            'actions/runs/12/attempts/1/jobs?per_page=100&page=1':
+                {'total_count': 1, 'jobs': [job]},
+        }
+        stub = self.base / 'reader.json'
+        stub.write_text(json.dumps({'repository': 'example/project', 'api': api}))
+        args = relay.parser().parse_args(['status', '--repo', str(self.repo), '--remote',
+            'https://github.com/example/project.git', '--actions', 'stub:' + str(stub),
+            '--out', str(self.path)])
+        output = io.StringIO()
+        with patch.object(relay.scan, 'Git') as git, \
+                patch.object(relay, 'remote_branches', return_value={'refs/heads/main': commit}), \
+                patch.object(relay.verification, 'utc_now', return_value=now), redirect_stdout(output):
+            git.return_value.repo = self.repo
+            relay.status(args)
+        snapshot = relay.read_status(self.path, self.repo)
+        self.assertEqual(snapshot['main_sha'], commit)
+        self.assertEqual(snapshot['runs'], [{'run': run, 'jobs': [job]}])
+        self.assertNotIn('workflow_runs', output.getvalue())
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+
+class TieredWaitActionsTests(unittest.TestCase):
+    def test_wait_selects_only_the_exact_push_branch_and_returns_run_identity(self):
+        class Reader:
+            def runs(self, sha, workflow):
+                return [
+                    {'id': 99, 'run_attempt': 2, 'event': 'push', 'head_branch': 'relay/plant-1',
+                     'status': 'completed', 'conclusion': 'success'},
+                    {'id': 4, 'run_attempt': 3, 'event': 'push', 'head_branch': 'relay/full-12',
+                     'status': 'completed', 'conclusion': 'success'},
+                ]
+        selected = relay.wait_actions(Reader(), 'b' * 40, ['ci.yml'], 'a' * 64, 0, 0, None,
+                                      branch='relay/full-12')
+        self.assertEqual((selected['ci.yml']['id'], selected['ci.yml']['run_attempt']), (4, 3))
+        with self.assertRaisesRegex(relay.Refusal, 'timeout'):
+            relay.wait_actions(Reader(), 'b' * 40, ['ci.yml'], 'a' * 64, 0, 0, None, branch='relay/12')
+
+
+class TieredRelayTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        RelayTests.setUpClass()
+
+    def setUp(self):
+        self.fixture = RelayTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.doCleanups)
+        fixture = self.fixture
+        fixture.git('remote', 'add', 'origin', 'https://github.com/example/project.git')
+        fixture.seed_remote()
+        fixture.write(relay.VERIFICATION_SCRIPT, 'pass\n')
+        fixture.write('tools/gate/landing/gate.py', 'pass\n')
+        fixture.write('.github/workflows/ci.yml', "'on': push\n")
+        fixture.tip = fixture.commit('tiered fixture')
+        self.inputs = 'pi1:' + 'a' * 64
+        self.mode = 'full'
+        self.blocking = None
+        status_directory = tempfile.TemporaryDirectory(prefix='relay-status-', dir=Path.home())
+        self.addCleanup(status_directory.cleanup)
+        self.path = Path(status_directory.name) / 'status.json'
+        self.snapshot = {'schema': 'axiom-smt-verification-status/1', 'repository': 'example/project',
+                         'main_sha': fixture.root, 'fetched_at': datetime.now(timezone.utc).isoformat(), 'runs': []}
+        relay.write_status(self.path, fixture.repo, self.snapshot)
+        self.state = fixture.base / 'state'
+        self.environment = patch.dict(os.environ, AXIOM_SMT_STATE=str(self.state))
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        self.inputs_patch = patch.object(relay.verification, 'proof_inputs', return_value=self.inputs)
+        self.inputs_patch.start()
+        self.addCleanup(self.inputs_patch.stop)
+        self.decision_patch = patch.object(relay.verification, 'decide', side_effect=self.decision)
+        self.decision_patch.start()
+        self.addCleanup(self.decision_patch.stop)
+        self.record_path = self.state / 'landing-gates' / (
+            source_tree.from_commit(fixture.repo, fixture.tip).replace(':', '-') + '.json')
+        self.record_path.parent.mkdir(parents=True)
+        self.record = {'schema': relay.GATE_SCHEMA, 'source_tree': source_tree.from_commit(fixture.repo, fixture.tip),
+                       'proof_inputs': self.inputs, 'commit': fixture.tip,
+                       'finished': datetime.now(timezone.utc).isoformat(), 'passed': True,
+                       'gates': [{'name': name, 'passed': True, 'summary': name + ' OK tested'}
+                                 for name in sorted(relay.FULL_GATE_NAMES)]}
+        self.record_path.write_text(json.dumps(self.record))
+
+    def decision(self, repo, tip, snapshot, event='push', repair=False, branch='', now=None):
+        if snapshot.get('red') and not repair:
+            raise relay.verification.VerificationError('scheduled verification is red')
+        proof = None
+        mode = 'full' if repair else self.mode
+        if mode == 'reuse':
+            proof = {'sha': self.fixture.root, 'run_id': 1, 'run_attempt': 1,
+                     'verified_at': datetime.now(timezone.utc).isoformat(), 'source_tree': self.record['source_tree'],
+                     'proof_inputs': self.inputs, 'event': 'push', 'branch': 'relay/1'}
+        return {'schema': 'axiom-smt-verification-decision/1', 'tip': tip,
+                'source_tree': source_tree.from_commit(repo, tip), 'proof_inputs': self.inputs,
+                'mode': mode, 'reason': 'fixture full proof' if mode == 'full' else 'identical verified inputs',
+                'repair': repair, 'blocking_failed_at': self.blocking, 'proof': proof}
+
+    def prepare(self, repair=False):
+        fixture = self.fixture
+        args = fixture.args('prepare', '--repo', fixture.repo, '--out', fixture.base / 'out',
+                            '--terms-file', fixture.terms, '--status-file', self.path)
+        args.repair = repair
+        return relay.prepare(args)
+
+    def test_prepare_binds_full_record_and_reuses_it_only_for_identical_inputs(self):
+        _, note = self.prepare()
+        data = json.loads(note.read_text())
+        self.assertEqual(data['verification']['mode'], 'full')
+        self.assertEqual(data['local_gates']['commit'], self.fixture.tip)
+        self.fixture.write('readme', 'pure documentation\n')
+        self.fixture.tip = self.fixture.commit('docs')
+        self.mode = 'reuse'
+        _, note = self.prepare()
+        data = json.loads(note.read_text())
+        self.assertEqual(data['verification']['proof']['sha'], self.fixture.root)
+        self.assertEqual(data['local_gates']['commit'], self.record['commit'])
+        self.fixture.write('axiom-smt/src/main.rs', 'fn main() { println!("changed"); }\n')
+        self.fixture.tip = self.fixture.commit('source')
+        with self.assertRaisesRegex(relay.Refusal, 'gate'):
+            self.prepare()
+
+    def test_prepare_rejects_stale_foreign_main_and_nonprivate_status(self):
+        for replacement, message in [
+                ({'fetched_at': (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()}, '15 minutes'),
+                ({'repository': 'other/project'}, 'repository'), ({'main_sha': 'c' * 40}, 'main')]:
+            with self.subTest(replacement=replacement):
+                self.path.write_text(json.dumps(dict(self.snapshot, **replacement)))
+                with self.assertRaisesRegex(relay.Refusal, message):
+                    self.prepare()
+        self.path.write_text(json.dumps(self.snapshot))
+        self.path.chmod(0o644)
+        with self.assertRaisesRegex(relay.Refusal, 'mode 600'):
+            self.prepare()
+
+    def test_prepare_and_desktop_refuse_removing_an_existing_tiered_module(self):
+        fixture = self.fixture
+        _, old_note = self.prepare()
+        data = json.loads(old_note.read_text())
+        base = fixture.tip
+        fixture.git('push', str(fixture.remote), base + ':refs/heads/main')
+        fixture.git('update-ref', relay.RELAYED, base)
+        fixture.git('rm', relay.VERIFICATION_SCRIPT)
+        fixture.tip = fixture.commit('remove verification module')
+        with self.assertRaisesRegex(relay.Refusal, 'cannot be removed'):
+            self.prepare()
+        bundle = fixture.base / 'downgrade.bundle'
+        fixture.git('bundle', 'create', str(bundle), relay.RELAYED + '..main')
+        data.update(base=base, tip=fixture.tip, commits=[fixture.tip])
+        data.pop('verification')
+        data.pop('local_gates')
+        note = fixture.base / 'downgrade.note.json'
+        note.write_text(json.dumps(data))
+        with self.assertRaisesRegex(relay.Refusal, 'cannot be removed'):
+            fixture.push(bundle, note)
+        self.assertEqual(fixture.remote_tip(), base)
+
+    def test_full_local_record_rejects_missing_duplicate_skipped_and_wrong_origin(self):
+        variants = [dict(self.record, gates=self.record['gates'][:-1]),
+                    dict(self.record, gates=[self.record['gates'][0]] * len(relay.FULL_GATE_NAMES)),
+                    dict(self.record, proof_inputs='pi1:' + 'b' * 64), dict(self.record, passed=False),
+                    dict(self.record, commit='c' * 40),
+                    dict(self.record, gates=[dict(gate, summary=gate['name'] + ' OK skipped: fixture')
+                                            for gate in self.record['gates']])]
+        for record in variants:
+            with self.subTest(record=record):
+                self.record_path.write_text(json.dumps(record))
+                with self.assertRaisesRegex(relay.Refusal, 'gate'):
+                    self.prepare()
+
+    def test_repair_requires_new_full_local_checks_and_is_named_in_note(self):
+        self.blocking = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        for finished in ((datetime.now(timezone.utc) - timedelta(hours=25)).isoformat(),
+                         (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()):
+            self.record_path.write_text(json.dumps(dict(self.record, finished=finished)))
+            with self.assertRaisesRegex(relay.Refusal, 'fresh full local'):
+                self.prepare(repair=True)
+        self.record_path.write_text(json.dumps(self.record))
+        _, note = self.prepare(repair=True)
+        self.assertTrue(json.loads(note.read_text())['verification']['repair'])
+        self.assertIn('repair relay', self.fixture.stdout.getvalue())
+
+    def reader(self, branch):
+        class Reader:
+            repository = 'example/project'
+            def runs(self, sha, workflow):
+                return [{'id': 5, 'run_attempt': 1, 'event': 'push', 'head_sha': sha,
+                         'head_branch': branch, 'status': 'completed', 'conclusion': 'success'}]
+        return Reader()
+
+    def test_repair_full_ref_counter_resume_and_live_checks_precede_main(self):
+        fixture = self.fixture
+        fixture.git('push', str(fixture.remote), fixture.root + ':refs/heads/relay/full-8')
+        fixture.git('push', str(fixture.remote), fixture.root + ':refs/heads/relay/plant-99')
+        bundle, note = self.prepare(repair=True)
+        with patch.object(relay, 'live_status', return_value=self.snapshot) as live, \
+                patch.object(relay.verification, 'require_ci_run', return_value={'mode': 'full'}) as selected, \
+                patch.object(relay.verification, 'require_full', return_value={}) as full:
+            fixture.push(bundle, note, reader=self.reader('relay/full-9'))
+        self.assertEqual(fixture.remote_tip(), fixture.tip)
+        self.assertEqual(live.call_count, 2)
+        self.assertEqual(live.call_args_list[-1].kwargs, {'run_id': 5})
+        self.assertEqual(selected.call_args.kwargs['branch'], 'relay/full-9')
+        self.assertEqual(full.call_args.kwargs['run_id'], 5)
+
+    def test_live_red_after_snapshot_and_repair_reused_run_never_advance(self):
+        fixture = self.fixture
+        bundle, note = self.prepare()
+        with patch.object(relay, 'live_status', return_value={'red': True}):
+            with self.assertRaisesRegex(relay.Refusal, 'scheduled verification is red'):
+                fixture.push(bundle, note, reader=self.reader('relay/full-1'))
+        self.assertEqual(fixture.remote_tip(), fixture.root)
+        bundle, note = self.prepare(repair=True)
+        with patch.object(relay, 'live_status', return_value=self.snapshot), \
+                patch.object(relay.verification, 'require_ci_run', return_value={'mode': 'reuse'}):
+            with self.assertRaisesRegex(relay.Refusal, 'full relay note'):
+                fixture.push(bundle, note, reader=self.reader('relay/full-1'))
+        self.assertEqual(fixture.remote_tip(), fixture.root)
+        with patch.object(relay, 'live_status', return_value=self.snapshot), \
+                patch.object(relay.verification, 'require_ci_run', return_value={'mode': 'full'}), \
+                patch.object(relay.verification, 'require_full', return_value={}):
+            fixture.push(bundle, note, reader=self.reader('relay/full-1'), resume='relay/full-1')
+        self.assertEqual(fixture.remote_tip(), fixture.tip)
 
 
 class GhActionsLogTests(unittest.TestCase):
