@@ -589,9 +589,9 @@ def validate_decision(repo: Path, tip: str, decision: dict, now: datetime | None
         raise VerificationError("reused proof has an untrusted workflow ref")
 
 
-def validate_ci_needs(repo: Path, tip: str, needs: dict, decision: dict) -> None:
+def validate_ci_needs(repo: Path, tip: str, needs: dict, decision: dict, *, branch: str) -> None:
     """Reject unexpected skips and bind the CI aggregate to its decision."""
-    validate_decision(repo, tip, decision, branch=os.environ.get("GITHUB_REF_NAME", ""))
+    validate_decision(repo, tip, decision, branch=branch)
     if not isinstance(needs, dict) or set(needs) != FAST_FAMILIES | HEAVY_FAMILIES:
         raise VerificationError("CI needs an exact verification job graph")
     for name, value in needs.items():

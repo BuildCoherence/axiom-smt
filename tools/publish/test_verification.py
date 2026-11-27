@@ -4,6 +4,8 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -65,7 +67,10 @@ def reused_entry(identifier=30, expanded=False, branch="relay/12"):
 
 class PolicyTests(unittest.TestCase):
     def setUp(self):
-        self.patches = [patch.object(v.source_tree, "from_commit", return_value=SOLVER),
+        environment = {name: value for name, value in os.environ.items()
+                       if not name.startswith("GITHUB_") and name != "GH_TOKEN"}
+        self.patches = [patch.dict(os.environ, environment, clear=True),
+                        patch.object(v.source_tree, "from_commit", return_value=SOLVER),
                         patch.object(v, "proof_inputs", return_value=INPUTS),
                         patch.object(v, "ancestor", side_effect=lambda repo, older, newer: older != "f" * 40)]
         for item in self.patches:
@@ -233,14 +238,31 @@ class PolicyTests(unittest.TestCase):
                      for name in v.FAST_FAMILIES | v.HEAVY_FAMILIES}
             needs["decision"]["outputs"] = {"decision": json.dumps(decision)}
             with patch.object(v, "utc_now", return_value=NOW):
-                v.validate_ci_needs(self.repo, TIP, needs, decision)
+                v.validate_ci_needs(self.repo, TIP, needs, decision, branch="relay/13")
                 for name in needs:
                     bad = copy.deepcopy(needs)
                     bad[name]["result"] = "cancelled"
-                    with self.assertRaises(v.VerificationError): v.validate_ci_needs(self.repo, TIP, bad, decision)
+                    with self.assertRaises(v.VerificationError):
+                        v.validate_ci_needs(self.repo, TIP, bad, decision, branch="relay/13")
                 bad = copy.deepcopy(needs)
                 bad["untracked"] = {"result": "success"}
-                with self.assertRaises(v.VerificationError): v.validate_ci_needs(self.repo, TIP, bad, decision)
+                with self.assertRaises(v.VerificationError):
+                    v.validate_ci_needs(self.repo, TIP, bad, decision, branch="relay/13")
+
+    def test_ci_aggregate_uses_explicit_branch_despite_conflicting_environment(self):
+        for mode in ("full", "reuse"):
+            decision = self.decide(event="schedule") if mode == "full" else self.decide()
+            needs = {name: {"result": "skipped" if mode == "reuse" and name in v.HEAVY_FAMILIES else "success"}
+                     for name in v.FAST_FAMILIES | v.HEAVY_FAMILIES}
+            needs["decision"]["outputs"] = {"decision": json.dumps(decision)}
+            for branch, ambient in (("relay/13", "relay/full-13"), ("relay/full-13", "relay/13")):
+                with self.subTest(mode=mode, branch=branch), \
+                        patch.dict(os.environ, GITHUB_REF_NAME=ambient), patch.object(v, "utc_now", return_value=NOW):
+                    if mode == "reuse" and branch == "relay/full-13":
+                        with self.assertRaisesRegex(v.VerificationError, "full relay ref lost its full decision"):
+                            v.validate_ci_needs(self.repo, TIP, needs, decision, branch=branch)
+                    else:
+                        v.validate_ci_needs(self.repo, TIP, needs, decision, branch=branch)
 
     def test_exact_full_requires_selected_sha_run_attempt_branch_and_fresh_session(self):
         data = snapshot(entry())
@@ -292,8 +314,10 @@ class PolicyTests(unittest.TestCase):
         for event, branch in (("schedule", "main"), ("workflow_dispatch", "main"), ("push", "relay/full-12")):
             with self.subTest(event=event), tempfile.TemporaryDirectory() as temp:
                 output = Path(temp) / "output"
+                summary = Path(temp) / "summary"
                 environment = {"GITHUB_REPOSITORY": REPO, "GITHUB_SHA": TIP, "GITHUB_EVENT_NAME": event,
-                               "GITHUB_REF_NAME": branch, "GITHUB_OUTPUT": str(output)}
+                               "GITHUB_REF_NAME": branch, "GITHUB_OUTPUT": str(output),
+                               "GITHUB_STEP_SUMMARY": str(summary)}
                 with patch.dict(os.environ, environment), patch.object(v, "utc_now", return_value=NOW), \
                         patch.object(v.SOURCE_IMPL, "Git") as git, patch.object(v, "HttpActions") as http, \
                         patch.object(v, "ancestor", side_effect=lambda repo, older, newer:
@@ -311,6 +335,7 @@ class PolicyTests(unittest.TestCase):
                                            if line.startswith("decision=")))
                 self.assertIsNone(decision["proof"])
                 self.assertFalse(decision["repair"])
+                self.assertEqual(summary.read_text(), "full verification: " + decision["reason"] + "\n")
 
 
 class FingerprintTests(unittest.TestCase):
@@ -539,6 +564,36 @@ class ReaderTests(unittest.TestCase):
             with self.assertRaises(v.VerificationError) as caught: reader.api("actions/workflows/ci.yml/runs")
             self.assertNotIn("synthetic-secret-token", str(caught.exception))
             self.assertNotIn("secret body", str(caught.exception))
+
+
+class EnvironmentSuiteTests(unittest.TestCase):
+    def test_suite_under_full_normal_and_unset_runner_refs(self):
+        classes = sorted(name for name, value in globals().items()
+                         if isinstance(value, type) and issubclass(value, unittest.TestCase)
+                         and value.__module__ == __name__ and value is not type(self))
+        self.assertTrue(classes)
+        expected = sum(unittest.defaultTestLoader.loadTestsFromTestCase(globals()[name]).countTestCases()
+                       for name in classes)
+        command = [sys.executable, "-m", "unittest", *["test_verification." + name for name in classes]]
+        for branch in ("relay/full-13", "relay/13", None):
+            with self.subTest(branch=branch), tempfile.TemporaryDirectory() as temp:
+                output, summary = Path(temp) / "output", Path(temp) / "summary"
+                output.write_text("runner output sentinel\n")
+                summary.write_text("runner summary sentinel\n")
+                environment = {name: value for name, value in os.environ.items()
+                               if not name.startswith("GITHUB_") and name != "GH_TOKEN"}
+                environment.update(GITHUB_REPOSITORY=REPO, GITHUB_SHA=TIP, GITHUB_EVENT_NAME="push",
+                                   GITHUB_ACTIONS="true", GITHUB_OUTPUT=str(output),
+                                   GITHUB_STEP_SUMMARY=str(summary), GH_TOKEN="synthetic-runner-token")
+                if branch is not None:
+                    environment["GITHUB_REF_NAME"] = branch
+                completed = subprocess.run(command, cwd=Path(__file__).resolve().parent, env=environment,
+                                           capture_output=True, text=True, timeout=60)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                self.assertIn(f"Ran {expected} tests in ", completed.stderr)
+                self.assertTrue(completed.stderr.rstrip().endswith("OK"), completed.stderr)
+                self.assertEqual(output.read_text(), "runner output sentinel\n")
+                self.assertEqual(summary.read_text(), "runner summary sentinel\n")
 
 
 if __name__ == "__main__":

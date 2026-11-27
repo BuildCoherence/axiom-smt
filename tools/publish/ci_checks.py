@@ -336,13 +336,7 @@ def smoke(output=None):
     return receipt
 
 
-def scan():
-    fork = False
-    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
-        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-        head = event["pull_request"]["head"]["repo"]
-        base = event["pull_request"]["base"]["repo"]
-        fork = head["full_name"] != base["full_name"]
+def scan(fork: bool = False) -> None:
     command = [sys.executable, str(ROOT / "tools/publish/scan.py"), "full", "--repo", str(ROOT)]
     if fork:
         command.append("--generic-only")
@@ -398,7 +392,8 @@ def main():
         if args.tiered:
             import verification
             decision = json.loads(needs["decision"]["outputs"]["decision"])
-            verification.validate_ci_needs(ROOT, os.environ["GITHUB_SHA"], needs, decision)
+            verification.validate_ci_needs(ROOT, os.environ["GITHUB_SHA"], needs, decision,
+                                           branch=os.environ.get("GITHUB_REF_NAME", ""))
             if decision["mode"] == "reuse":
                 print("reused from " + decision["proof"]["sha"])
             else:
@@ -414,7 +409,13 @@ def main():
             raise ValueError("rust-toolchain.toml differs from the flake compiler")
         print(f"toolchain agreement: {actual}")
     else:
-        scan()
+        fork = False
+        if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+            event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+            head = event["pull_request"]["head"]["repo"]
+            base = event["pull_request"]["base"]["repo"]
+            fork = head["full_name"] != base["full_name"]
+        scan(fork=fork)
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,8 @@ import unittest
 from unittest.mock import patch
 
 import ci_checks
+import test_verification as verification_fixtures
+import verification
 
 PUBLIC_ROOT = ci_checks.ROOT
 
@@ -79,6 +82,13 @@ elif args[:2] == ['nextest', 'run']:
 
 
 class AggregateTests(unittest.TestCase):
+    def setUp(self):
+        environment = {name: value for name, value in os.environ.items()
+                       if not name.startswith("GITHUB_") and name != "GH_TOKEN"}
+        clean = patch.dict(os.environ, environment, clear=True)
+        clean.start()
+        self.addCleanup(clean.stop)
+
     def test_every_nonsuccess_is_red_at_cli(self):
         for outcome in ("failure", "cancelled", "skipped", "unknown"):
             with self.subTest(outcome=outcome):
@@ -98,10 +108,67 @@ class AggregateTests(unittest.TestCase):
                 event.write_text(json.dumps({"pull_request": {
                     "head": {"repo": {"full_name": "external/project" if fork else "owner/project"}},
                     "base": {"repo": {"full_name": "owner/project"}}}}))
-                with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event)):
-                    with patch.object(ci_checks.subprocess, "run") as run:
-                        ci_checks.scan()
-                        self.assertEqual("--generic-only" in run.call_args.args[0], fork)
+                with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH=str(event)), \
+                        patch.object(ci_checks.sys, "argv", ["ci_checks.py", "scan"]), \
+                        patch.object(ci_checks.subprocess, "run") as run:
+                    ci_checks.main()
+                    self.assertEqual("--generic-only" in run.call_args.args[0], fork)
+
+    def test_scan_library_uses_explicit_fork_despite_ambient_event(self):
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="pull_request", GITHUB_EVENT_PATH="missing-event.json"):
+            for fork in (False, True):
+                with self.subTest(fork=fork), patch.object(ci_checks.subprocess, "run") as run:
+                    ci_checks.scan(fork=fork)
+                    self.assertEqual("--generic-only" in run.call_args.args[0], fork)
+            with patch.object(ci_checks.subprocess, "run") as run:
+                ci_checks.scan()
+                self.assertNotIn("--generic-only", run.call_args.args[0])
+
+    def test_scan_cli_refuses_missing_or_malformed_pull_request_payload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            event = Path(temporary) / "event.json"
+            cases = ((None, KeyError), ("{", json.JSONDecodeError), ("{}", KeyError),
+                     ('{"pull_request":{"head":null}}', TypeError))
+            for payload, error in cases:
+                with self.subTest(payload=payload):
+                    environment = {"GITHUB_EVENT_NAME": "pull_request"}
+                    if payload is not None:
+                        event.write_text(payload)
+                        environment["GITHUB_EVENT_PATH"] = str(event)
+                    with patch.dict(os.environ, environment), \
+                            patch.object(ci_checks.sys, "argv", ["ci_checks.py", "scan"]), \
+                            patch.object(ci_checks.subprocess, "run") as run, self.assertRaises(error):
+                        ci_checks.main()
+                    run.assert_not_called()
+
+    def test_tiered_aggregate_forwards_cli_branch_to_policy(self):
+        fixture = verification_fixtures
+        repo = Path("synthetic-repository")
+        with patch.object(verification.source_tree, "from_commit", return_value=fixture.SOLVER), \
+                patch.object(verification, "proof_inputs", return_value=fixture.INPUTS), \
+                patch.object(verification, "ancestor", return_value=True), \
+                patch.object(verification, "utc_now", return_value=fixture.NOW), \
+                patch.object(ci_checks, "ROOT", repo), \
+                patch.object(ci_checks.sys, "argv", ["ci_checks.py", "aggregate", "--tiered"]):
+            for mode, branch in (("reuse", "relay/13"), ("reuse", "relay/full-13"), ("reuse", None),
+                                 ("full", "relay/full-13")):
+                decision = verification.decide(repo, fixture.TIP, fixture.snapshot(fixture.entry()),
+                                               event="schedule" if mode == "full" else "push", now=fixture.NOW)
+                needs = {name: {"result": "skipped" if mode == "reuse" and name in verification.HEAVY_FAMILIES else "success"}
+                         for name in verification.FAST_FAMILIES | verification.HEAVY_FAMILIES}
+                needs["decision"]["outputs"] = {"decision": json.dumps(decision)}
+                environment = {"GITHUB_SHA": fixture.TIP, "NEEDS_JSON": json.dumps(needs)}
+                if branch is not None:
+                    environment["GITHUB_REF_NAME"] = branch
+                with self.subTest(mode=mode, branch=branch), patch.dict(os.environ, environment), \
+                        patch("sys.stdout", new=io.StringIO()) as output:
+                    if mode == "reuse" and branch == "relay/full-13":
+                        with self.assertRaisesRegex(verification.VerificationError, "full relay ref lost its full decision"):
+                            ci_checks.main()
+                    else:
+                        ci_checks.main()
+                        self.assertEqual(output.getvalue().strip(), "reused from " + fixture.BASE if mode == "reuse"
+                                         else "full verification passed")
 
 
 class SmokeTests(unittest.TestCase):
