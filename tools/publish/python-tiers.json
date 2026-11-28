@@ -82,6 +82,7 @@
     "tools/bench/test_nfa_reference_vectors.py": "fast",
     "tools/bench/test_paired_preflight.py": "full",
     "tools/bench/test_qbench.py": "fast",
+    "tools/bench/test_qfe_session.py": "fast",
     "tools/bench/test_quantified_certification_statuses.py": "full",
     "tools/bench/test_quantified_instance_vectors.py": "fast",
     "tools/bench/test_quantified_reference_corpus.py": "fast",
