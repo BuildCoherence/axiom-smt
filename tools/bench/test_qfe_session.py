@@ -91,6 +91,8 @@ class SessionTest(unittest.TestCase):
         point, rows = metrics.load_point(self.repo / "bench" / "points" / "2026" / f"{result['id']}.json")
         self.assertEqual(point["same_session"], ["Yices2"])
         self.assertEqual(point["harness"]["launch"], "direct")
+        self.assertEqual(point["machine"]["slots_held"], 1)
+        self.assertIn("load_end", point["machine"])
         verdicts = {(r["solver"], r["logic"]): r["verdict"] for r in rows}
         self.assertEqual(verdicts[("axiom-smt", "QF_AX")], "disputed")
         self.assertEqual(verdicts[("axiom-smt", "QF_UF")], "correct")

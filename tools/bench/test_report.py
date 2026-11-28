@@ -200,6 +200,19 @@ class RendererTest(unittest.TestCase):
                          {"A": "z3-BooledASS-base", "B": "z3-BooledASS-base"})
         self.assertEqual(entries["A"]["z3-BooledASS"].points, 1.0)
 
+    def test_later_division_scoped_point_replaces_only_that_division(self):
+        self.axiom()
+        slower = [row(f, metrics.AXIOM, rep, cpu=0.9) for rep in (1, 2, 3) for f in FILES if f[0] == "QF_Equality"]
+        session = [row(f, "Yices2", rep, cpu=0.5) for rep in (1, 2, 3) for f in FILES if f[0] == "QF_Equality"]
+        write_point(self.points, "qfe", "axiom", slower + session, scope="QF_Equality", started="2026-11-29T00:00:00Z",
+                    same_session=["Yices2"], solver={"name": "axiom-smt", "commit": "d" * 40,
+                                                     "features": ["certify"], "arguments": ["{input}"]})
+        text = self.readme()
+        self.assertIn("ranks second of the 4 solvers in our QF_Equality comparison", text)
+        self.assertIn("| QF_Bitvec | 2 of 4 | 0.60 (estimate) |", text)
+        self.assertIn("QF_Equality comes from the later data point of 2026-11-29", text)
+        self.assertIn("axiom-smt 1.8 s wall and 1.8 s CPU", text)
+
     def test_no_data_point_renders_the_skeleton(self):
         for path in self.points.iterdir():
             path.unlink()

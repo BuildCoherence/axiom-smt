@@ -87,6 +87,7 @@ def run_session(args: argparse.Namespace) -> dict:
                                                     "limits": LIMITS, "env": SOLVER_ENV,
                                                     "runner_sha256": capture.digest(Path(run.__file__))}, indent=1))
     started = datetime.now(timezone.utc).isoformat()
+    load_start = round(os.getloadavg()[0], 2)
     lock = threading.Lock()
     pending = queue.Queue()
     for job in jobs:
@@ -111,7 +112,8 @@ def run_session(args: argparse.Namespace) -> dict:
                 list(pool.map(work, cores))
     usage = resource.getrusage(resource.RUSAGE_SELF)
     summary = {"jobs": len(jobs), "started": started, "ended": datetime.now(timezone.utc).isoformat(),
-               "cores": cores, "peak_rss_bytes": usage.ru_maxrss * 1024}
+               "cores": cores, "load_start": load_start, "load_end": round(os.getloadavg()[0], 2),
+               "peak_rss_bytes": usage.ru_maxrss * 1024}
     (args.out / "session.json").write_text(json.dumps(summary, indent=1))
     return summary
 
@@ -212,7 +214,9 @@ def export(args: argparse.Namespace) -> dict:
              "solver": {"name": metrics.AXIOM, "commit": args.commit, "features": args.features.split(","),
                         "binary_sha256": axiom["binary_sha256"],
                         "arguments": axiom["arguments"]},
-             "spec": json.loads(args.spec_ref), "machine": json.loads(args.machine_ref),
+             "spec": json.loads(args.spec_ref),
+             "machine": {**json.loads(args.machine_ref), "slots_held": len(summary["cores"]),
+                         **{key: summary[key] for key in ("load_start", "load_end")}},
              "harness": {"launch": launches.pop(), "benchexec": "3.27", "runner_sha256": runner},
              "started": datetime.fromisoformat(summary["started"]).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "ended": datetime.fromisoformat(summary["ended"]).strftime("%Y-%m-%dT%H:%M:%SZ"),

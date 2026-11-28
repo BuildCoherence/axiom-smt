@@ -76,8 +76,28 @@ def check_wrong_answers(point: dict, rows: list[dict], entries: list[dict]) -> N
 
 
 def latest_axiom(inputs: Inputs) -> tuple[dict, list[dict]] | None:
-    live = [(p, r) for p, r in inputs.points if p["kind"] == "axiom" and p["id"] not in inputs.corrections]
+    live = [(p, r) for p, r in inputs.points
+            if p["kind"] == "axiom" and not p.get("scope") and p["id"] not in inputs.corrections]
     return max(live, key=lambda item: (item[0]["started"], item[0]["id"])) if live else None
+
+
+def compose(inputs: Inputs, base: dict, rows: list[dict]) -> tuple[dict, list[dict], list[dict]]:
+    """Replace the full data point's rows of a division with a later live data point scoped to that division."""
+    scoped: dict[str, tuple[dict, list[dict]]] = {}
+    for point, point_rows in inputs.points:
+        if (point["kind"] == "axiom" and point.get("scope") and point["id"] not in inputs.corrections
+                and point["started"] > base["started"]):
+            current = scoped.get(point["scope"])
+            if current is None or (point["started"], point["id"]) > (current[0]["started"], current[0]["id"]):
+                scoped[point["scope"]] = (point, point_rows)
+    if not scoped:
+        return base, rows, []
+    view = [r for r in rows if r["division"] not in scoped] + [r for _, rs in scoped.values() for r in rs]
+    flags = set(base["flags"]).union(*(set(p["flags"]) for p, _ in scoped.values()))
+    same_session = set(base.get("same_session", [])).union(
+        *(set(p.get("same_session", [])) for p, _ in scoped.values()))
+    return ({**base, "flags": sorted(flags), "same_session": sorted(same_session)}, view,
+            [p for p, _ in sorted(scoped.values(), key=lambda item: item[0]["scope"])])
 
 
 def references_for(inputs: Inputs, point: dict) -> list[dict]:
@@ -224,7 +244,7 @@ def _measured_cell(row: dict, solver: str, link: str) -> str:
     return fmt(entry.points)
 
 
-def render_divisions(inputs: Inputs, point: dict, table: dict) -> str:
+def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict]) -> str:
     measured = table["measured_solvers"]
     reference_rows = next((p["rows"]["path"] for p, _ in inputs.points if p["id"] in point["compared_with"]), "")
     link = f"bench/points/2026/{reference_rows}"
@@ -288,7 +308,13 @@ def render_divisions(inputs: Inputs, point: dict, table: dict) -> str:
                  else "")
               + " Data point of "
               f"{point['started'][:10]}" + (f", flagged {', '.join(sorted(HOLLOW_FLAGS & set(point['flags'])))}"
-                                            if HOLLOW_FLAGS & set(point["flags"]) else "") + "."]
+                                            if HOLLOW_FLAGS & set(point["flags"]) else "") + "."
+              + "".join(f" {p['scope']} comes from the later data point of {p['started'][:10]}: commit "
+                        f"`{p['solver']['commit'][:12]}`, `{'`, `'.join(p['solver']['features'])}` build, run as "
+                        f"`axiom-smt {' '.join(p['solver']['arguments']).replace('{input}', 'FILE')}`, with "
+                        f"{_join(p.get('same_session', []))} in the same session, {p['machine']['slots_held']} runs "
+                        "at once, each solver binary started by BenchExec with no wrapper inside the measured "
+                        "time." for p in scoped)]
     return "\n".join(lines) + "\n"
 
 
@@ -342,7 +368,7 @@ def _svg(theme: str, marks: list[dict]) -> str:
 def chart_marks(inputs: Inputs) -> list[dict]:
     marks = []
     for point, rows in sorted(inputs.points, key=lambda item: item[0]["started"]):
-        if point["kind"] != "axiom":
+        if point["kind"] != "axiom" or point.get("scope"):
             continue
         table = division_table(inputs, point, rows)
         hollow = point["id"] in inputs.corrections or bool(HOLLOW_FLAGS & set(point["flags"]))
@@ -498,17 +524,17 @@ def render(root: Path) -> dict[Path, str]:
         regions.update({"full_logics": "", "scope": "no data point yet"})
         outputs = {}
     else:
-        point, rows = latest
         if not inputs.logic_bridge:
             raise RenderRefused("bench/official/2026/sq-24s-logics-on-sample.tsv is missing")
         for p, r in inputs.points:
             check_wrong_answers(p, r, inputs.wrong_answers)
+        point, rows, scoped = compose(inputs, *latest)
         table = division_table(inputs, point, rows)
         data = support(inputs, point, rows, table)
         full_logics, scope = render_intro(data, table)
         regions = {"headline": render_headline(inputs, point, rows, table),
                    "chart": render_chart(inputs, point, table),
-                   "divisions": render_divisions(inputs, point, table),
+                   "divisions": render_divisions(inputs, point, table, scoped),
                    "support": render_support(inputs, point, data, table),
                    "full_logics": full_logics, "scope": scope}
         marks = chart_marks(inputs)
