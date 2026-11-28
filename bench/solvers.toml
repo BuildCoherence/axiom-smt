@@ -1,0 +1,10 @@
+schema = "axiom-smt-solvers/1"
+
+[[solver]]
+entry = "Yices2"
+family = "Yices2"
+source = "SMT-COMP 2026 submission, Zenodo record 20639538"
+version = "2.7.0"
+build_date = "2026-06-08"
+archive_sha256 = "0d9ee518d59613d28172a85a7f056e829255e1b1b1e15ee5d2e02f4f392e4777"
+binary_sha256 = "a643da127cec5e392a271a0cbad84d54e4158816da6be96761f9c8763d484811"

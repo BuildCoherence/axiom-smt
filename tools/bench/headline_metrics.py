@@ -202,16 +202,28 @@ def family(entry: str) -> str:
     return name
 
 
-def official_entries(bridge_rows: Iterable[dict]) -> dict[str, dict[str, Entry]]:
-    """Return {division: {family: best official entry}} from the committed official 24-second rows."""
+def representatives(bridge_rows: Iterable[dict]) -> dict[str, str]:
+    """Return {family: entry}: each family enters with its highest official 24-second total (master plan)."""
+    totals: dict[str, float] = defaultdict(float)
+    for row in bridge_rows:
+        totals[row["solver"]] += float(row["points_24s"])
+    best: dict[str, str] = {}
+    for entry, total in sorted(totals.items()):
+        current = best.get(family(entry))
+        if current is None or total > totals[current]:
+            best[family(entry)] = entry
+    return best
+
+
+def official_entries(bridge_rows: list[dict]) -> dict[str, dict[str, Entry]]:
+    """Return {division: {family: representative entry}} from the committed official 24-second rows."""
+    chosen = set(representatives(bridge_rows).values())
     result: dict[str, dict[str, Entry]] = defaultdict(dict)
     for row in bridge_rows:
-        entry = Entry(family(row["solver"]), row["solver"], float(row["points_24s"]), float(row["wall_s_24s"]),
-                      float(row["cpu_s_24s"]), OFFICIAL, int(row["errors_24s"]))
-        current = result[row["division"]].get(entry.family)
-        if current is None or (-entry.points, entry.wall_s, entry.entry) < (-current.points, current.wall_s,
-                                                                             current.entry):
-            result[row["division"]][entry.family] = entry
+        if row["solver"] in chosen:
+            result[row["division"]][family(row["solver"])] = Entry(
+                family(row["solver"]), row["solver"], float(row["points_24s"]), float(row["wall_s_24s"]),
+                float(row["cpu_s_24s"]), OFFICIAL, int(row["errors_24s"]))
     return dict(result)
 
 

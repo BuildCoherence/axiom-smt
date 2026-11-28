@@ -16,8 +16,8 @@
 <text x="542" y="20.0" fill="#1f6feb" font-weight="bold">QF_Equality 100%</text>
 <circle cx="61" cy="266" r="5" fill="#1f6feb"/>
 <text x="72" y="270" fill="#24292f">QF_Equality, against the best compared solver</text>
-<circle cx="293.0" cy="91.7" r="5" fill="#bf3989" stroke="#bf3989" stroke-width="2"/>
-<text x="542" y="95.7" fill="#bf3989" font-weight="bold">All divisions 64%</text>
+<circle cx="293.0" cy="91.6" r="5" fill="#bf3989" stroke="#bf3989" stroke-width="2"/>
+<text x="542" y="95.6" fill="#bf3989" font-weight="bold">All divisions 64%</text>
 <circle cx="61" cy="284" r="5" fill="#bf3989"/>
 <text x="72" y="288" fill="#24292f">All divisions, against the best single solver (indicative)</text>
 </svg>

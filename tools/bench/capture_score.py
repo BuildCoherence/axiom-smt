@@ -33,6 +33,7 @@ SESSION_PHASE = "axiom-and-yices-same-session"
 REFERENCE_PHASE = "yices-reference"
 DRIFT_BAND = (0.85, 1.15)
 LIST_FIELDS = ("division", "logic", "path", "input_sha256", "expected")
+LOGIC_FIELDS = ("division", "logic", "solver", "family", "files", "decided_24s")
 BRIDGE_FIELDS = ("division", "solver", "family", "competitive", "points_24s", "decided_24s", "errors_24s",
                  "wall_s_24s", "cpu_s_24s", "points_20min", "points_24s_on_sample")
 
@@ -260,7 +261,7 @@ def official_bridge(root: Path, listed: dict[str, dict]) -> dict:
             answer = outcome["answer"] if outcome["answer"] in scorer.ANSWERED else "unknown"
             sample_rows.append({"division": names[benchmarks[(track, identity)]["division"]],
                                 "logic": benchmarks[(track, identity)]["logic"], "path": path, "solver": solver,
-                                "rep": 1, "answer": answer, "expected": expected,
+                                "rep": 1, "answer": answer, "end": "done", "expected": expected,
                                 "verdict": "wrong" if expected in scorer.ANSWERED and answer in scorer.ANSWERED
                                 and answer != expected else "correct",
                                 "wall_s": float(outcome["wall_seconds"]), "cpu_s": float(outcome["cpu_seconds"])})
@@ -283,7 +284,14 @@ def official_bridge(root: Path, listed: dict[str, dict]) -> dict:
                        "points_20min": f"{sequential[(row['division'], row['solver'])]['points']:.6f}",
                        "points_24s_on_sample": f"{on_sample['points']:.6f}" if on_sample else "0.000000"})
     bridge.sort(key=lambda r: (r["division"], -float(r["points_24s"]), r["solver"]))
-    return {"verified_rows": verified, "bridge": bridge,
+    logics = []
+    for solver, solver_rows in sorted(sample_by_solver.items()):
+        for (division, logic), counts in sorted(metrics.logic_outcomes(solver_rows, solver).items()):
+            logics.append({"division": division, "logic": logic, "solver": solver,
+                           "family": metrics.family(solver), "files": counts["files"],
+                           "decided_24s": counts["sat"] + counts["unsat"]})
+    logics.sort(key=lambda r: (r["division"], r["logic"], r["solver"]))
+    return {"verified_rows": verified, "bridge": bridge, "logics": logics,
             "sizes": {d: dict(sorted(l.items())) for d, l in sorted(sizes.items())},
             "sources": {name: digest(root / name) for name in sorted(
                 ["benchmarks-2026.json.gz", "defs.py", "results-sq-2026.json.gz"])},
@@ -362,6 +370,7 @@ def export(args: argparse.Namespace) -> dict:
     files[bench / "machines" / f"{MACHINE_ID}.toml"] = _machine_toml(facts, config["slots"]).encode()
     official_dir = bench / "official" / "2026"
     files[official_dir / "sq-24s-divisions.tsv"] = _tsv(bridge["bridge"], BRIDGE_FIELDS)
+    files[official_dir / "sq-24s-logics-on-sample.tsv"] = _tsv(bridge["logics"], LOGIC_FIELDS)
     files[official_dir / "sq-logic-sizes.tsv"] = _tsv(
         [{"division": d, "logic": l, "scored_files": n} for d, logics in bridge["sizes"].items()
          for l, n in logics.items()], ("division", "logic", "scored_files"))

@@ -15,6 +15,8 @@ import report  # noqa: E402
 
 README = """# axiom-smt
 
+In the run, <!-- generated:full_logics --><!-- end:full_logics --><!-- generated:scope --><!-- end:scope -->.
+
 ## Status
 
 <!-- generated:headline -->
@@ -27,6 +29,9 @@ README = """# axiom-smt
 <!-- end:divisions -->
 
 ## How answers are checked
+
+<!-- generated:support -->
+<!-- end:support -->
 """
 FILES = [("QF_Equality", "QF_UF", f"non-incremental/QF_UF/{n}.smt2", "sat") for n in "ab"] + \
         [("QF_Bitvec", "QF_BV", f"non-incremental/QF_BV/{n}.smt2", "unsat") for n in "cd"]
@@ -71,6 +76,12 @@ class RendererTest(unittest.TestCase):
             lines.append("\t".join([division, solver, metrics.family(solver), "true", str(points), "1", "0",
                                     str(wall), str(wall), str(points), str(points)]))
         (bench / "official" / "2026" / "sq-24s-divisions.tsv").write_text("\n".join(lines) + "\n")
+        (bench / "official" / "2026" / "sq-24s-logics-on-sample.tsv").write_text(
+            "division\tlogic\tsolver\tfamily\tfiles\tdecided_24s\n"
+            "QF_Bitvec\tQF_BV\tBitwuzla\tBitwuzla\t2\t2\nQF_Bitvec\tQF_BV\tYices2\tYices2\t2\t2\n"
+            "QF_Equality\tQF_UF\tYices2\tYices2\t2\t2\nQF_Equality\tQF_UF\tcvc5\tcvc5\t2\t1\n")
+        (bench / "specs").mkdir()
+        shutil.copy(Path(__file__).resolve().parents[2] / "bench" / "specs" / "sq2026-24s.toml", bench / "specs")
         self.points = bench / "points" / "2026"
         write_point(self.points, "ref", "reference", [row(f, "Yices2", cpu=0.5) for f in FILES])
 
@@ -110,7 +121,7 @@ class RendererTest(unittest.TestCase):
         self.assertIn("| QF_Equality | 2 of 2 |", text)
         self.assertIn("| first of 4 |", text)
         self.assertIn("On QF_UF it decides all 2 files", text)
-        self.assertIn("placed by their official SMT-COMP 2026 results on other hardware", text)
+        self.assertIn(f"placed by their official results ({metrics.OFFICIAL})", text)
         self.assertIn("summed: 0.90 (measured here)", text)
 
     def test_qf_uf_sentence_disappears_when_the_claim_rule_fails(self):
@@ -132,7 +143,9 @@ class RendererTest(unittest.TestCase):
         (self.root / "bench" / "wrong-answers.toml").write_text(
             '[[entry]]\ninput_sha256 = "' + "0" * 64 + '"\nanswer = "unsat"\nbead = "axs-1"\n')
         text = self.readme()
-        self.assertIn(f"| QF_Equality | 2 of 2 | {report.fmt(-2 * math.log10(2))} |", text)
+        self.assertIn(f"| QF_Equality | 2 of 2 | {report.fmt(-2 * math.log10(2))}, [{metrics.WRONG_LABEL}]", text)
+        self.assertIn("| QF_UF | 2 | 1 / 0 | 2 (Yices2, measured here) | 0 | - | - | - | "
+                      f"partial ([{metrics.WRONG_LABEL}]", text)
         self.assertNotIn("On QF_UF", text)
 
     def test_compared_wrong_answer_is_labelled_not_counted_for_axiom(self):
@@ -143,6 +156,49 @@ class RendererTest(unittest.TestCase):
         text = self.readme()
         self.assertIn(metrics.WRONG_LABEL, text)
         self.assertIn("bench/points/2026/ref.rows.tsv", text)
+
+    def with_support(self, ours):
+        self.axiom(ours=ours)
+        return self.readme()
+
+    def test_support_lists_every_logic_and_keeps_sampled_logics_out_of_full_logics(self):
+        text = self.with_support(None)
+        self.assertIn("<!-- generated:full_logics -->it decides every QF_UF file; <!-- end:full_logics -->", text)
+        self.assertIn("| QF_UF | 2 | 2 / 0 | 2 (Yices2, measured here) | 0 |", text)
+        self.assertIn("| QF_BV | 2 | 0 / 2 | 2 (Yices2, measured here) | 0 |", text)
+        self.assertIn("it is on par in 1 more logic and partial in 0 logics", text)
+
+    def test_without_a_fully_decided_logic_the_intro_renders_scope_alone(self):
+        ours = [row(f, metrics.AXIOM, rep, cpu=0.2, answer="none" if f[2].endswith("a.smt2") else None)
+                for rep in (1, 2, 3) for f in FILES if rep == 1 or f[0] == "QF_Equality"]
+        text = self.with_support(ours)
+        self.assertIn("In the run, <!-- generated:full_logics --><!-- end:full_logics --><!-- generated:scope -->"
+                      "against the best compared solver", text)
+
+    def test_logic_with_nothing_decided_stays_listed_as_none_yet(self):
+        ours = [row(f, metrics.AXIOM, rep, cpu=0.2, answer=None if f[0] == "QF_Equality" else "none")
+                for rep in (1, 2, 3) for f in FILES if rep == 1 or f[0] == "QF_Equality"]
+        text = self.with_support(ours)
+        self.assertRegex(text, r"\| QF_BV \| 2 \| 0 / 0 \| .* \| 2 \| .* \| none yet \|")
+
+    def test_declared_unsupported_response_renders_refused(self):
+        ours = [row(f, metrics.AXIOM, rep, cpu=0.2) for rep in (1, 2, 3)
+                for f in FILES if rep == 1 or f[0] == "QF_Equality"]
+        for item in ours:
+            if item["logic"] == "QF_BV":
+                item.update(answer="none", end="unsupported", verdict="undecided")
+        text = self.with_support(ours)
+        self.assertRegex(text, r"\| QF_BV \| 2 \| 0 / 0 \| .* \| refused \|")
+
+    def test_each_family_enters_with_its_highest_total_entry_in_every_division(self):
+        bridge = [{"division": d, "solver": s, "points_24s": str(p), "wall_s_24s": "1", "cpu_s_24s": "1",
+                   "errors_24s": "0"}
+                  for d, s, p in (("A", "z3-BooledASS", 2.0), ("B", "z3-BooledASS", 0.1),
+                                  ("A", "z3-BooledASS-base", 1.0), ("B", "z3-BooledASS-base", 1.5))]
+        entries = metrics.official_entries(bridge)
+        self.assertEqual({d: e["z3-BooledASS"].entry for d, e in entries.items()},
+                         {"A": "z3-BooledASS-base", "B": "z3-BooledASS-base"})
+        self.assertEqual(entries["A"]["z3-BooledASS"].points, 1.0)
 
     def test_no_data_point_renders_the_skeleton(self):
         for path in self.points.iterdir():

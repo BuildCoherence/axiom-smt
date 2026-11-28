@@ -1,0 +1,46 @@
+name: Wrong answer
+description: axiom-smt printed sat or unsat and the correct answer is the other one.
+title: "Wrong answer: "
+labels: ["soundness"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      description: The output of `axiom-smt --version`, or the commit you built.
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command line, including any `--competition` option.
+      placeholder: axiom-smt problem.smt2
+    validations:
+      required: true
+  - type: dropdown
+    id: build
+    attributes:
+      label: Build
+      options:
+        - certify
+        - default
+        - proofs
+        - not sure
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: The smallest SMT-LIB file that shows the wrong answer, or a link to it.
+      render: smt2
+    validations:
+      required: true
+  - type: textarea
+    id: answers
+    attributes:
+      label: Answers
+      description: What axiom-smt printed, the answer you expected, and why you expect it (for example the file's `:status`, another solver's answer, or a model).
+    validations:
+      required: true
