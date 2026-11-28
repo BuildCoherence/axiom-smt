@@ -31,6 +31,8 @@ CGROUP_ROOT = Path("/sys/fs/cgroup")
 BENCH_SCOPE = re.compile(r"benchexec_[A-Za-z0-9_-]+\.scope\Z")
 CGROUP_SAMPLE_SECONDS = 0.02
 MIN_TARGET_MEMORY_BYTES = 30000000000
+LAUNCHES = ("shim", "direct")
+RUNEXEC_SESSION_KEYS = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
 
 
 class SupervisorInterrupted(Exception):
@@ -285,6 +287,8 @@ def validate_request(request):
             raise ValueError(f"{key} must be a positive integer")
     if request.get("cleanup_seconds", DEFAULT_CLEANUP_SECONDS) > DEFAULT_CLEANUP_SECONDS:
         raise ValueError("cleanup_seconds exceeds the two-second cleanup envelope")
+    if request.get("launch", "shim") not in LAUNCHES:
+        raise ValueError("launch must be shim or direct")
     if request.get("probe_label") is not None and request["probe_label"] not in (
             "nominal", "stdin_closed", "affinity_tree", "root_exit_tree", "cpu_tree",
             "wall_tree", "memory_baseline", "memory_tree", "crash", "malformed"):
@@ -472,8 +476,8 @@ def supervise(command, env, deadline, cleanup_seconds, job_dir):
         state_before = cgroup_state(scope)
         cleanup_intervened = (bool(state_before["populated"]) or group_alive(pgid)) and not (
             timed_out or interrupted or received_signal or supervisor_error)
+        cleanup_until = time.monotonic() + cleanup_seconds
         if timed_out or interrupted or supervisor_error or cleanup_intervened:
-            cleanup_until = time.monotonic() + cleanup_seconds
             error = kill_owned_scope(scope)
             if error:
                 cleanup_errors.append(error)
@@ -506,6 +510,11 @@ def supervise(command, env, deadline, cleanup_seconds, job_dir):
                     break
                 time.sleep(min(0.02, max(0, cleanup_until - time.monotonic())))
         state_after = cgroup_state(scope)
+        # A scope that systemd is removing can still stat as present while its files fail with ENODEV.
+        # Re-read within the cleanup envelope; a state still unknown when it ends remains a failed cleanup.
+        while scope is not None and state_after["populated"] is None and time.monotonic() < cleanup_until:
+            time.sleep(min(CGROUP_SAMPLE_SECONDS, max(0, cleanup_until - time.monotonic())))
+            state_after = cgroup_state(scope)
         group_survived = group_alive(pgid)
         cleanup_failed = (group_survived or process.poll() is None or
                           state_after["populated"] is not False or bool(state_after["pids"]) or
@@ -554,9 +563,12 @@ def run_job(request):
     try:
         runner_env = {key: os.environ[key] for key in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR",
                                                       "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS") if key in os.environ}
+        direct = request.get("launch", "shim") == "direct"
+        record["launch"] = "direct" if direct else "shim"
         record["runner_env"] = runner_env
         record["solver_env"] = request["env"]
-        record["solver_env_policy"] = "replace inherited environment"
+        record["solver_env_policy"] = ("request env plus runexec's session keys; BenchExec sets HOME and TMPDIR"
+                                       if direct else "replace inherited environment")
         preflight = cgroup_preflight(request["physical_cores"], runner_env)
         record["preflight"] = preflight
         runexec = shutil.which("runexec")
@@ -579,13 +591,16 @@ def run_job(request):
             if not taskset:
                 raise RuntimeError("taskset unavailable for inherited CPU affinity")
             command = [taskset, "--cpu-list", ",".join(map(str, request["physical_cores"])), *command]
-        launch_argv = [sys.executable, str(shim), str(job_dir / "request.json")]
+        # A shim's interpreter start runs inside runexec's accounting; direct launch measures the solver alone.
+        launch_argv = list(request["argv"]) if direct else [sys.executable, str(shim), str(job_dir / "request.json")]
+        launch_env = ({**{key: runner_env[key] for key in RUNEXEC_SESSION_KEYS if key in runner_env}, **request["env"]}
+                      if direct else runner_env)
         command += ["--", *launch_argv]
         record["command"] = command
         record["solver_argv"] = request["argv"]
         deadline = request.get("supervisor_deadline_seconds", request["wall_seconds"] + DEFAULT_SUPERVISOR_MARGIN_SECONDS)
         cleanup = request.get("cleanup_seconds", DEFAULT_CLEANUP_SECONDS)
-        record["supervisor"] = supervise(command, runner_env, deadline, cleanup, job_dir)
+        record["supervisor"] = supervise(command, launch_env, deadline, cleanup, job_dir)
         tool_file = job_dir / "tool.output"
         output = tool_file.read_bytes() if tool_file.exists() else None
         record["outcome"] = parse_result((job_dir / "runner.stdout").read_bytes(),

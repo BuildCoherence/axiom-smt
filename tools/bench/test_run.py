@@ -173,6 +173,41 @@ class EnvironmentAndSupervisorTests(unittest.TestCase):
             self.assertEqual(record["outcome"]["execution_status"], "completed")
             self.assertEqual(record["solver_env"], {"ONLY": "exact"})
 
+    def test_direct_launch_measures_the_solver_without_the_shim(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            request = {"run_id": "direct", "argv": ["/bin/solver", "input.smt2"], "cwd": temporary,
+                       "output_dir": temporary, "env": {"ONLY": "exact"}, "physical_cores": [0],
+                       "cpu_seconds": 1, "wall_seconds": 1, "memory_bytes": 1000000, "launch": "direct"}
+
+            def fake_supervise(command, runner_env, _deadline, _cleanup, job_dir):
+                launch_argv = command[command.index("--") + 1:]
+                self.assertEqual(launch_argv, ["/bin/solver", "input.smt2"])
+                self.assertEqual(runner_env, {"XDG_RUNTIME_DIR": "/run/user/1", "ONLY": "exact"})
+                (job_dir / "runner.stdout").write_bytes(metrics())
+                (job_dir / "runner.stderr").write_bytes(b"")
+                (job_dir / "tool.output").write_bytes(output(b"unsat\n", launch_argv))
+                return {"runner_returncode": 0, "supervisor_deadline_hit": False,
+                        "interrupted": None, "cleanup_intervened": False, "cleanup_failed": False}
+
+            with patch.dict(bench_run.os.environ, {"XDG_RUNTIME_DIR": "/run/user/1", "HOME": "/srv/x"}, clear=True), \
+                 patch.object(bench_run, "cgroup_preflight", return_value={"affinity": "omitted"}), \
+                 patch.object(bench_run.shutil, "which", return_value="/nix/runexec"), \
+                 patch.object(bench_run.subprocess, "run", return_value=Mock(stdout="runexec 3.27")), \
+                 patch.object(bench_run, "supervise", side_effect=fake_supervise):
+                record = bench_run.run_job(request)
+            self.assertEqual(record["launch"], "direct")
+            self.assertEqual(record["outcome"]["execution_status"], "completed")
+            self.assertEqual(record["outcome"]["logical_result"], "unsat")
+            self.assertFalse((Path(temporary) / "direct" / "tool.cgroup").exists())
+
+    def test_unknown_launch_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            request = {"run_id": "bad", "argv": ["/bin/solver"], "cwd": temporary, "output_dir": temporary,
+                       "env": {}, "physical_cores": [0], "cpu_seconds": 1, "wall_seconds": 1,
+                       "memory_bytes": 1000000, "launch": "wrapper"}
+            with self.assertRaisesRegex(ValueError, "launch"):
+                bench_run.validate_request(request)
+
     def test_keyboard_interrupt_cleans_owned_process_group(self):
         with tempfile.TemporaryDirectory() as temporary:
             process = Mock(pid=12345, returncode=-15)
@@ -281,6 +316,26 @@ class EnvironmentAndSupervisorTests(unittest.TestCase):
             self.assertIsNone(result["survivor_process_group"])
             self.assertIsNone(result["cgroup_after_cleanup"]["populated"])
             self.assertIn("error", result["cgroup_after_cleanup"])
+
+    def test_scope_mid_removal_settles_within_the_cleanup_envelope(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            job_dir = Path(temporary)
+            scope = job_dir / "benchexec_test.scope"
+            process = Mock(pid=12345, returncode=0)
+            process.communicate.return_value = (metrics(), b"")
+            process.poll.return_value = 0
+            removing = {"path": str(scope), "present": True, "populated": None, "pids": [],
+                        "error": "[Errno 19] No such device"}
+            gone = {"path": str(scope), "present": False, "populated": False, "pids": []}
+            with patch.object(bench_run.subprocess, "Popen", return_value=process), \
+                 patch.object(bench_run, "owned_scope", return_value=(scope, "runexec")), \
+                 patch.object(bench_run, "group_alive", return_value=False), \
+                 patch.object(bench_run, "cgroup_state", side_effect=[gone, removing, removing, gone]) as state:
+                result = bench_run.supervise(["/bin/solver"], {}, 3, 2, job_dir)
+            self.assertFalse(result["cleanup_failed"])
+            self.assertFalse(result["cleanup_intervened"])
+            self.assertFalse(result["cgroup_after_cleanup"]["present"])
+            self.assertEqual(state.call_count, 4)
 
     def test_live_process_group_is_reported_independently(self):
         with tempfile.TemporaryDirectory() as temporary:
