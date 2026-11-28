@@ -1,0 +1,25 @@
+schema = "axiom-smt-headline/1"
+spec = "sq2026-24s"
+
+[[lead]]
+metric = "share_of_best"
+by = "division"
+first = ["QF_Equality"]
+order = "share"
+
+[[lead]]
+metric = "bo_total"
+compare = ["best_single", "best_per_division"]
+
+[[lead]]
+metric = "tie_cpu_ratio"
+scope = "logic:QF_UF"
+against = "fastest_equal"
+sentence = "qf_uf_lead"
+
+[chart]
+panels = ["bo_total", "division_strip", "tie_cpu_ratio"]
+
+[support]
+on_par = 0.95
+min_files = 10

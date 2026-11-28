@@ -1,0 +1,9 @@
+schema = "axiom-smt-machine/1"
+id = "tr9970x-1"
+cpu_model = "AMD Ryzen Threadripper 9970X 32-Cores"
+physical_cores = 32
+logical_cpus = 64
+ram_bytes = 269537447936
+governor = "powersave"
+slots = 18
+isolation = "Shared machine; each run holds both hardware threads of one physical core and uses one; other users' processes are not excluded; load is recorded per data point"

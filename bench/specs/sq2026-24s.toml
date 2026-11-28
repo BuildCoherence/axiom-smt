@@ -1,0 +1,17 @@
+schema = "axiom-smt-spec/1"
+id = "sq2026-24s"
+selection = "SMT-COMP 2026 Single Query selection (SMT-LIB 2025), official revision cd15cbe"
+track = "SingleQuery"
+view = "24"
+list = "sq2026-24s.tsv"
+list_sha256 = "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf"
+sample = "All QF_Equality and QF_Datatypes files; every other division a seeded sample of 600 stratified by logic, at least min(10, logic size) per logic, the rest proportional to the official scored logic sizes"
+seed = 22731074
+scrambler_revision = "2f2dbcd"
+scrambler_arguments = ["-term_annot", "pattern", "-seed", "22731074"]
+scored_wall_seconds = 24
+kill_wall_seconds = 25
+cpu_seconds_per_core = 25
+memory_bytes = 8589934592
+cores_per_run = 1
+scoring = "Best Overall Scorer, 2026 rules, 24-second view; stratified decided share over logics; log10 weight from the official scored division size; scored figures read repetition 1"

@@ -1,0 +1,9 @@
+schema = "axiom-smt-official/1"
+source = "SMT-COMP 2026 published per-file results"
+source_revision = "cd15cbedd4ef312d615448100797a80e922cf575"
+reproduced_published_rows = 2119
+label = "official result, other hardware, indicative"
+[sha256]
+"benchmarks-2026.json.gz" = "ba855e47e1ed88e2e6bb26272e84a20a0e8f0c320adc704b062f4c287e586a54"
+"defs.py" = "5d2ee752d639a60980f5d80a4291e8ee18c5dc9c6831b1dbd678013456729d33"
+"results-sq-2026.json.gz" = "7abe5cadf800cc84db00506f85176378f714cdaa8c02a0e491059835f5039c58"

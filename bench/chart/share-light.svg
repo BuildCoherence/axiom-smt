@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 300" width="680" height="300" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" role="img" aria-labelledby="t">
+<title id="t">axiom-smt share of best per measured commit</title>
+<rect width="680" height="300" fill="#ffffff"/>
+<line x1="56" y1="224.0" x2="530" y2="224.0" stroke="#e4e3df"/>
+<text x="48" y="228.0" text-anchor="end" fill="#57606a">0%</text>
+<line x1="56" y1="172.0" x2="530" y2="172.0" stroke="#e4e3df"/>
+<text x="48" y="176.0" text-anchor="end" fill="#57606a">25%</text>
+<line x1="56" y1="120.0" x2="530" y2="120.0" stroke="#e4e3df"/>
+<text x="48" y="124.0" text-anchor="end" fill="#57606a">50%</text>
+<line x1="56" y1="68.0" x2="530" y2="68.0" stroke="#e4e3df"/>
+<text x="48" y="72.0" text-anchor="end" fill="#57606a">75%</text>
+<line x1="56" y1="16.0" x2="530" y2="16.0" stroke="#e4e3df"/>
+<text x="48" y="20.0" text-anchor="end" fill="#57606a">100%</text>
+<text x="293.0" y="242" text-anchor="middle" fill="#57606a">2026-11-28</text>
+<circle cx="293.0" cy="16.0" r="5" fill="#1f6feb" stroke="#1f6feb" stroke-width="2"/>
+<text x="542" y="20.0" fill="#1f6feb" font-weight="bold">QF_Equality 100%</text>
+<circle cx="61" cy="266" r="5" fill="#1f6feb"/>
+<text x="72" y="270" fill="#24292f">QF_Equality, against the best compared solver</text>
+<circle cx="293.0" cy="91.7" r="5" fill="#bf3989" stroke="#bf3989" stroke-width="2"/>
+<text x="542" y="95.7" fill="#bf3989" font-weight="bold">All divisions 64%</text>
+<circle cx="61" cy="284" r="5" fill="#bf3989"/>
+<text x="72" y="288" fill="#24292f">All divisions, against the best single solver (indicative)</text>
+</svg>
