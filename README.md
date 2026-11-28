@@ -398,6 +398,8 @@ number in this README and the chart from those files and fails if any differs.
 
 ## What we are improving next
 
+- Match Yices2's time on QF_UF and QF_AX.
+- Decide more files in floating-point and quantified logics.
 - Run the other compared solvers on our machine, so no comparison relies on official results from other hardware.
 - Check every `sat` model with Dolmen in each benchmark run.
 - Add a `reproduce` command that rebuilds a data point's commit and reruns it.
