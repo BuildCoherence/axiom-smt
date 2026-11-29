@@ -3,8 +3,19 @@ use crate::certify::{QfUfNode, QfUfOrderedStep, QfUfTerm, TheoryPayload};
 use crate::engine::hash::FxHashMap;
 use crate::engine::lit::Lit;
 
+#[cfg(test)]
+#[path = "witness_reference.rs"]
+pub(super) mod reference;
+
 impl Euf {
     pub(crate) fn certificate_payload(&self, clause: &[Lit]) -> Option<TheoryPayload> {
+        // A test call runs again for its result and compares the reference kernel's payload.
+        #[cfg(test)]
+        if let Some(_entered) = reference::Entered::enter() {
+            let payload = self.certificate_payload(clause);
+            assert_eq!(payload, self.certificate_payload_reference(clause));
+            return payload;
+        }
         let literals = clause
             .iter()
             .map(|lit| {
@@ -13,10 +24,7 @@ impl Euf {
             })
             .collect::<Option<Box<[_]>>>()?;
         let mut kernel = Kernel::new(self, clause)?;
-        #[cfg(any(test, feature = "certify"))]
         let mut pending = std::mem::take(&mut kernel.pending);
-        #[cfg(not(any(test, feature = "certify")))]
-        let mut pending = Vec::new();
         pending.clear();
         pending.extend(
             self.explainer
@@ -47,7 +55,6 @@ impl Euf {
                 None => true,
             });
             if let Some(conflict) = kernel.conflict() {
-                #[cfg(any(test, feature = "certify"))]
                 {
                     kernel.pending = pending;
                 }
@@ -60,7 +67,6 @@ impl Euf {
                 break;
             }
         }
-        #[cfg(any(test, feature = "certify"))]
         {
             kernel.pending = pending;
         }
@@ -240,13 +246,10 @@ pub(super) struct Scratch {
     steps: Vec<QfUfOrderedStep>,
     dependencies: Vec<std::ops::Range<usize>>,
     dependency_pairs: Vec<(u32, u32)>,
-    #[cfg(any(test, feature = "certify"))]
     pending: Vec<Merge>,
-    #[cfg(any(test, feature = "certify"))]
     pruning: Pruning,
 }
 
-#[cfg(any(test, feature = "certify"))]
 #[derive(Default)]
 struct Pruning {
     keep: Vec<bool>,
@@ -255,7 +258,6 @@ struct Pruning {
     walk: u32,
 }
 
-#[cfg(any(test, feature = "certify"))]
 impl Pruning {
     fn highest(up: &mut [usize], mut node: usize) -> usize {
         while up[node] != node {
@@ -310,19 +312,11 @@ impl<'a> Kernel<'a> {
         self.atoms.clear();
         self.disequalities.clear();
         self.indices.clear();
-        #[cfg(any(test, feature = "certify"))]
         for i in 0..self.nodes.len() {
             let node = self.nodes[i] as usize;
             self.roots[node] = usize::MAX;
         }
         self.nodes.clear();
-        #[cfg(not(any(test, feature = "certify")))]
-        {
-            self.roots.clear();
-            self.sizes.clear();
-            self.parent.clear();
-            self.reason.clear();
-        }
         self.steps.clear();
         self.dependencies.clear();
         self.dependency_pairs.clear();
@@ -346,22 +340,6 @@ impl<'a> Kernel<'a> {
         Some(())
     }
 
-    #[cfg(not(any(test, feature = "certify")))]
-    fn index(&mut self, node: u32) -> usize {
-        if let Some(&index) = self.indices.get(&node) {
-            return index;
-        }
-        let index = self.nodes.len();
-        self.indices.insert(node, index);
-        self.nodes.push(node);
-        self.roots.push(index);
-        self.sizes.push(1);
-        self.parent.push(None);
-        self.reason.push(None);
-        index
-    }
-
-    #[cfg(any(test, feature = "certify"))]
     fn index(&mut self, node: u32) -> usize {
         let index = node as usize;
         if self.roots.len() <= index {
@@ -391,13 +369,8 @@ impl<'a> Kernel<'a> {
     fn root(&mut self, node: u32) -> u32 {
         let index = self.index(node);
         let root = self.find(index);
-        #[cfg(any(test, feature = "certify"))]
         {
             root as u32
-        }
-        #[cfg(not(any(test, feature = "certify")))]
-        {
-            self.nodes[root]
         }
     }
 
@@ -546,7 +519,6 @@ impl<'a> Kernel<'a> {
         None
     }
 
-    #[cfg(any(test, feature = "certify"))]
     fn prune(&mut self, conflict: (u32, u32)) -> Box<[QfUfOrderedStep]> {
         let Scratch {
             nodes,
@@ -597,76 +569,6 @@ impl<'a> Kernel<'a> {
             .iter()
             .zip(&pruning.keep)
             .filter(|(_, keep)| **keep)
-            .map(|(step, _)| step.clone())
-            .collect()
-    }
-
-    #[cfg(not(any(test, feature = "certify")))]
-    fn prune(&mut self, conflict: (u32, u32)) -> Box<[QfUfOrderedStep]> {
-        let Scratch {
-            nodes,
-            parent,
-            reason,
-            steps,
-            dependencies,
-            dependency_pairs,
-            indices,
-            ..
-        } = &mut *self.scratch;
-        let mut keep = vec![false; steps.len()];
-        let mut up: Vec<usize> = (0..nodes.len()).collect();
-        let up = up.as_mut_slice();
-        let mut ancestors = FxHashMap::default();
-        let mut todo = vec![conflict];
-        fn highest(up: &mut [usize], mut x: usize) -> usize {
-            while up[x] != x {
-                up[x] = up[up[x]];
-                x = up[x];
-            }
-            x
-        }
-        let mut left = Vec::new();
-        let mut right = Vec::new();
-        while let Some((a, b)) = todo.pop() {
-            let (mut a, mut b) = (highest(up, indices[&a]), highest(up, indices[&b]));
-            if a == b {
-                continue;
-            }
-            ancestors.clear();
-            left.clear();
-            loop {
-                ancestors.insert(a, left.len());
-                let Some(parent) = parent[a] else {
-                    break;
-                };
-                left.push(a);
-                a = highest(up, parent);
-            }
-            right.clear();
-            let keep_left = loop {
-                let index = ancestors.get(&b);
-                if let Some(&index) = index {
-                    break index;
-                }
-                right.push(b);
-                b = highest(up, parent[b].expect("equal proof classes"));
-            };
-            left.truncate(keep_left);
-            left.extend_from_slice(&right);
-            for node in left.drain(..) {
-                if let Some(step) = reason[node] {
-                    if !keep[step] {
-                        keep[step] = true;
-                        todo.extend_from_slice(&dependency_pairs[dependencies[step].clone()]);
-                    }
-                }
-                up[node] = highest(up, parent[node].expect("proof edge"));
-            }
-        }
-        steps
-            .iter()
-            .zip(keep)
-            .filter(|(_, keep)| *keep)
             .map(|(step, _)| step.clone())
             .collect()
     }
