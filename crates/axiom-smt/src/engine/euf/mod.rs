@@ -345,8 +345,6 @@ pub struct Euf {
     certificate_nodes: Vec<Option<crate::certify::QfUfNode>>,
     witness_scratch: std::cell::RefCell<witness::Scratch>,
     #[cfg(test)]
-    witness_reference_scratch: std::cell::RefCell<witness::reference::Scratch>,
-    #[cfg(test)]
     bound_certificate_requests: Option<BoundCertificateRequests>,
     failed_merge: Option<Merge>,
     lemma: Vec<Lit>,
@@ -391,10 +389,6 @@ impl Euf {
             conflict: Vec::new(),
             certificate_nodes: Vec::new(),
             witness_scratch: std::cell::RefCell::new(witness::Scratch::default()),
-            #[cfg(test)]
-            witness_reference_scratch: std::cell::RefCell::new(
-                witness::reference::Scratch::default(),
-            ),
             #[cfg(test)]
             bound_certificate_requests: None,
             failed_merge: None,

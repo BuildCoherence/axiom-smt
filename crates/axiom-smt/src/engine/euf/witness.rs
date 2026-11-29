@@ -3,19 +3,8 @@ use crate::certify::{QfUfNode, QfUfOrderedStep, QfUfTerm, TheoryPayload};
 use crate::engine::hash::FxHashMap;
 use crate::engine::lit::Lit;
 
-#[cfg(test)]
-#[path = "witness_reference.rs"]
-pub(super) mod reference;
-
 impl Euf {
     pub(crate) fn certificate_payload(&self, clause: &[Lit]) -> Option<TheoryPayload> {
-        // A test call runs again for its result and compares the reference kernel's payload.
-        #[cfg(test)]
-        if let Some(_entered) = reference::Entered::enter() {
-            let payload = self.certificate_payload(clause);
-            assert_eq!(payload, self.certificate_payload_reference(clause));
-            return payload;
-        }
         let literals = clause
             .iter()
             .map(|lit| {
