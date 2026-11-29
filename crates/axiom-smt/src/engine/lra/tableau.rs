@@ -1140,6 +1140,13 @@ impl Simplex {
         for entry in &self.variables {
             for side in [Side::Lower, Side::Upper] {
                 if let Some(bound) = entry.bounds.get(side) {
+                    let restricts = match side {
+                        Side::Lower => entry.value.infinitesimal < bound.value.infinitesimal,
+                        Side::Upper => bound.value.infinitesimal < entry.value.infinitesimal,
+                    };
+                    if !restricts {
+                        continue;
+                    }
                     let gap = match side {
                         Side::Lower => entry.value.sub(&bound.value),
                         Side::Upper => bound.value.sub(&entry.value),
@@ -1264,6 +1271,55 @@ impl Simplex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concrete_models_respect_both_epsilon_restricting_sides_after_backtracking() {
+        let mut simplex = Simplex::new();
+        let x = simplex.new_variable().unwrap();
+        let y = simplex.new_variable().unwrap();
+        let z = simplex.new_variable().unwrap();
+        for (variable, side, value, strict, tag) in [
+            (x, Side::Lower, "0", true, 0),
+            (x, Side::Upper, "1/10", false, 1),
+            (y, Side::Upper, "0", true, 2),
+            (z, Side::Lower, "-1", false, 3),
+            (z, Side::Upper, "1", false, 4),
+        ] {
+            simplex
+                .assert_bound(
+                    variable,
+                    side,
+                    ExactRational::parse(value).unwrap(),
+                    strict,
+                    tag,
+                )
+                .unwrap();
+        }
+        let control = CheckControl::new(&crate::query::CheckLimits::default());
+        assert_eq!(simplex.check(&control, 100), CheckResult::Feasible);
+        let initial = simplex.model().unwrap();
+        assert_eq!(initial[0], ExactRational::parse("1/20").unwrap());
+        assert_eq!(initial[1], ExactRational::parse("-1/20").unwrap());
+        assert_eq!(initial[2], rational(0));
+        let mark = simplex.mark();
+        simplex
+            .assert_bound(
+                y,
+                Side::Lower,
+                ExactRational::parse("-1/100").unwrap(),
+                false,
+                5,
+            )
+            .unwrap();
+        assert_eq!(simplex.check(&control, 100), CheckResult::Feasible);
+        let tightened = simplex.model().unwrap();
+        assert_eq!(tightened[0], ExactRational::parse("1/200").unwrap());
+        assert_eq!(tightened[1], ExactRational::parse("-1/200").unwrap());
+        assert_eq!(tightened[2], rational(0));
+        simplex.backtrack_to(mark).unwrap();
+        assert_eq!(simplex.check(&control, 100), CheckResult::Feasible);
+        assert_eq!(simplex.model().unwrap(), initial);
+    }
 
     #[test]
     fn an_empty_basic_row_refutes_a_positive_lower_bound() {
