@@ -192,35 +192,33 @@ pub(crate) fn reduce_with(
             .find(|(sort, _)| *sort == array.roles.index)
             .expect("admitted array index sort")
             .1;
-        for &store in &array.stores {
+        for &index in terms {
             poll(control)?;
-            let read = context.apply(array.roles.select, &[store.term, store.index])?;
-            let term = context.equal(read, store.element)?;
-            reduction.lemmas.push(ArrayLemma {
-                term,
-                instance: ArrayInstance::SameIndex {
-                    array: array.roles.array,
-                    store,
-                },
-            });
-            for &index in terms {
+            for &store in &array.stores {
                 poll(control)?;
-                if index == store.index {
-                    continue;
-                }
                 let stored = context.apply(array.roles.select, &[store.term, index])?;
-                let original = context.apply(array.roles.select, &[store.array, index])?;
-                let reads_equal = context.equal(stored, original)?;
-                let indices_equal = context.equal(store.index, index)?;
-                let term = context.or(&[indices_equal, reads_equal])?;
-                reduction.lemmas.push(ArrayLemma {
-                    term,
-                    instance: ArrayInstance::OtherIndex {
-                        array: array.roles.array,
-                        store,
-                        index,
-                    },
-                });
+                let (term, instance) = if index == store.index {
+                    (
+                        context.equal(stored, store.element)?,
+                        ArrayInstance::SameIndex {
+                            array: array.roles.array,
+                            store,
+                        },
+                    )
+                } else {
+                    let original = context.apply(array.roles.select, &[store.array, index])?;
+                    let reads_equal = context.equal(stored, original)?;
+                    let indices_equal = context.equal(store.index, index)?;
+                    (
+                        context.or(&[indices_equal, reads_equal])?,
+                        ArrayInstance::OtherIndex {
+                            array: array.roles.array,
+                            store,
+                            index,
+                        },
+                    )
+                };
+                reduction.lemmas.push(ArrayLemma { term, instance });
             }
         }
     }
