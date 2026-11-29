@@ -78,6 +78,8 @@ pub(crate) mod string_handoff;
 pub(crate) mod strings;
 mod symmetry;
 pub(crate) mod ufla;
+#[cfg(test)]
+pub(crate) use checker::measured_validated_steps;
 pub(crate) use checker::AcceptedFinal;
 
 pub(crate) type CertificateCheckerDeclaration<'a> = checker::CertificateChecker<'a>;

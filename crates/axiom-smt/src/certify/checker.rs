@@ -37,6 +37,19 @@ use super::symmetry::{OrbitTerm, QfUfOrbitStateV1, QfUfOrbitTransitionV1};
 
 static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(test)]
+thread_local! {
+    static VALIDATED_STEPS: crate::check_control::test_work::Counter = const {
+        crate::check_control::test_work::Counter::new()
+    };
+}
+
+/// Measures the steps any checker on this thread validates while `action` runs.
+#[cfg(test)]
+pub(crate) fn measured_validated_steps<R>(action: impl FnOnce() -> R) -> (R, usize) {
+    VALIDATED_STEPS.with(|counter| counter.measure(action))
+}
+
 pub(super) fn new_stream() -> u64 {
     let stream = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
     assert_ne!(stream, 0, "certificate stream identity exhausted");
@@ -961,6 +974,8 @@ impl<'a> CertificateChecker<'a> {
         step: &CertificateStep,
         retain: bool,
     ) -> Result<CheckedStep, CertificateError> {
+        #[cfg(test)]
+        VALIDATED_STEPS.with(crate::check_control::test_work::Counter::step);
         match &step.rule {
             CertificateRule::SatDefaultEncoding {
                 term,

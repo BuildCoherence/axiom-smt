@@ -431,6 +431,8 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         self.preserve_guards(&mut clause, artifact)?;
         let reason = match partner {
             Some(i) if cache && clause.len() <= CACHE_THEORY_CLAUSE => {
+                #[cfg(test)]
+                super::observe::theory_branch(|branches| &mut branches.cached_explanations);
                 // The swap above moved the antecedent at index 0 to the end.
                 let at = if i == 0 { last } else { i };
                 clause.swap(1, at);
@@ -452,6 +454,8 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 self.add_learnt_clause(&clause, glue, artifact).reason()
             }
             _ => {
+                #[cfg(test)]
+                super::observe::theory_branch(|branches| &mut branches.uncached_explanations);
                 check_theory(
                     &mut self.certificate,
                     || {

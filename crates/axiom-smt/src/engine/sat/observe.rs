@@ -104,6 +104,46 @@ pub(crate) fn record(event: impl FnOnce() -> Event) {
     });
 }
 
+/// Theory conflicts and explanations counted by the branch that stores their clause.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TheoryBranches {
+    /// Conflicts at level 0 or longer than `CACHE_THEORY_CLAUSE`, analyzed without a learned clause.
+    pub(crate) long_conflicts: usize,
+    /// Short conflicts with two literals on the conflict level, swapped to the watches and learned.
+    pub(crate) swapped_conflicts: usize,
+    /// Short conflicts with one literal on the conflict level.
+    pub(crate) other_conflicts: usize,
+    /// Explanations stored as watched learned clauses.
+    pub(crate) cached_explanations: usize,
+    /// Explanations stored as unwatched reasons.
+    pub(crate) uncached_explanations: usize,
+}
+
+thread_local! {
+    static THEORY_BRANCHES: Cell<TheoryBranches> = const {
+        Cell::new(TheoryBranches {
+            long_conflicts: 0,
+            swapped_conflicts: 0,
+            other_conflicts: 0,
+            cached_explanations: 0,
+            uncached_explanations: 0,
+        })
+    };
+}
+
+pub(super) fn theory_branch(branch: fn(&mut TheoryBranches) -> &mut usize) {
+    THEORY_BRANCHES.with(|cell| {
+        let mut branches = cell.get();
+        *branch(&mut branches) += 1;
+        cell.set(branches);
+    });
+}
+
+/// Returns this thread's branch counts since the last call and resets them.
+pub(crate) fn take_theory_branches_for_test() -> TheoryBranches {
+    THEORY_BRANCHES.with(Cell::take)
+}
+
 pub(crate) fn explanation_cache_limit_for_test() -> usize {
     super::analyze::CACHE_THEORY_CLAUSE
 }

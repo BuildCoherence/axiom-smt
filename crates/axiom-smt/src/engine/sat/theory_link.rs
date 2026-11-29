@@ -448,6 +448,8 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             .max()
             .unwrap_or(0);
         if level == 0 || self.conflict_lits.len() > CACHE_THEORY_CLAUSE {
+            #[cfg(test)]
+            super::observe::theory_branch(|branches| &mut branches.long_conflicts);
             check_theory(
                 &mut self.certificate,
                 || {
@@ -475,6 +477,8 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             .map(|(i, _)| i);
         let conflict = match (top.next(), top.next()) {
             (Some(a), Some(b)) => {
+                #[cfg(test)]
+                super::observe::theory_branch(|branches| &mut branches.swapped_conflicts);
                 clause.swap(0, a);
                 clause.swap(1, b);
                 check_theory(
@@ -495,6 +499,8 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 self.add_learnt_clause(&clause, glue, artifact)
             }
             _ => {
+                #[cfg(test)]
+                super::observe::theory_branch(|branches| &mut branches.other_conflicts);
                 check_theory(
                     &mut self.certificate,
                     || {

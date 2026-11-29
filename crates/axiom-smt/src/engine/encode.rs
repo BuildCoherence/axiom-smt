@@ -350,6 +350,10 @@ trait CertificateEmission: super::sat::certificate::ConsumptionSink + Sized {
     fn insertion_clause(&self, _clause: &[Lit]) -> Option<Vec<Lit>> {
         None
     }
+    #[cfg(test)]
+    fn emitted_step_count(&self) -> Option<u32> {
+        None
+    }
     fn ready_for_search(&self) -> bool {
         !Self::ENABLED
     }
@@ -421,8 +425,26 @@ pub(crate) struct CertificateCensus {
     pub(crate) final_conflicts: usize,
 }
 
+/// The checker's counts at the count guard's marks: emitted steps when the search starts and when
+/// it returns, and emitted steps and ordered checks when the answer is finished.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CheckerMarks {
+    pub(crate) search_start: Option<u32>,
+    pub(crate) search_end: Option<u32>,
+    pub(crate) finish: Option<(u32, usize)>,
+}
+
+#[cfg(test)]
+pub(crate) fn take_checker_marks_for_test() -> CheckerMarks {
+    CHECKER_MARKS.take()
+}
+
 #[cfg(test)]
 thread_local! {
+    static CHECKER_MARKS: std::cell::Cell<CheckerMarks> = const {
+        std::cell::Cell::new(CheckerMarks { search_start: None, search_end: None, finish: None })
+    };
     static CERTIFICATE_CENSUS: std::cell::Cell<CertificateCensus> = const {
         std::cell::Cell::new(CertificateCensus {
             sources: 0, rewrites: 0, operators: 0, transient_sites: 0,
@@ -1101,6 +1123,11 @@ checking_certificate_methods! {
             lowered_roots: self.counts.lowered_roots,
             final_conflicts: self.counts.final_conflicts,
             ..self.census
+        });
+        #[cfg(test)]
+        CHECKER_MARKS.set(CheckerMarks {
+            finish: Some((self.checker.emitted_step_count(), self.checker.ordered_checks)),
+            ..CHECKER_MARKS.get()
         });
         let level = self.checker.certified_level();
         let answer = match self.certificate_precedence() {
@@ -1894,6 +1921,10 @@ checking_certificate_emission! {
     #[cfg(any(test, feature = "certify"))]
     fn source_scoped_equalities(&self) -> bool {
         self.current_map.is_some()
+    }
+    #[cfg(test)]
+    fn emitted_step_count(&self) -> Option<u32> {
+        Some(self.checker.emitted_step_count())
     }
     fn activation_prefix(&self) -> Vec<Lit> {
         self.current_map.as_ref().map_or_else(Vec::new, |map| map.activation().to_vec())
@@ -7125,6 +7156,8 @@ fn solve_with_encoder<C: CertificateEmission>(
     let mut assumptions = encoder.engine.solver.certificate.activation_prefix();
     assumptions.extend(encoder.assumption_lits());
     let mut stopped = None;
+    #[cfg(test)]
+    let search_start = encoder.solver.certificate.emitted_step_count();
     // A sink that takes lemmas during its search replaces the search.
     let solver = &mut encoder.solver;
     let result = (C::SEARCH)(solver, &assumptions, &mut || match control.poll() {
@@ -7133,6 +7166,12 @@ fn solve_with_encoder<C: CertificateEmission>(
             stopped = Some(reason);
             true
         }
+    });
+    #[cfg(test)]
+    CHECKER_MARKS.set(CheckerMarks {
+        search_start,
+        search_end: encoder.solver.certificate.emitted_step_count(),
+        finish: None,
     });
     stats.search_time = lap(mark);
     encoder.record_sizes(stats);
@@ -7350,6 +7389,9 @@ pub(crate) fn solve_with_missing_transient_payload(
     assert!(matches!(answer, EngineAnswer::CertificateFailure(error) if !error.is_rejected()));
     answer
 }
+
+#[cfg(test)]
+mod count_guard_tests;
 
 #[cfg(test)]
 mod witness_tests;
