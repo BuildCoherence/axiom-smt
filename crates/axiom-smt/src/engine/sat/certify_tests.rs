@@ -343,9 +343,10 @@ fn rejected_request_conflict_precedes_literal_assertions() {
     assert_eq!(solver.stats.conflicts, 0);
 }
 
+// The conflict's only submission is its producer's: `theory_conflict` repeats no unchanged clause.
 #[test]
 fn rejected_transient_root_conflict_never_sets_unsat() {
-    let mut solver = fixture(TransientSite::TheoryConflict, 2);
+    let mut solver = fixture(TransientSite::RequestConflict, 2);
     solver.add_clause(&[Var(0).pos()]);
     solver.add_clause(&[Var(1).pos()]);
     let unknown = solver.artifacts.len() as u32;
@@ -353,14 +354,105 @@ fn rejected_transient_root_conflict_never_sets_unsat() {
     solver.reasons[1] = Reason::unit(ArtifactId::from_raw(unknown + 1));
     solver.theory.action = Action::Conflict(vec![Var(0).pos(), Var(1).pos()]);
     assert_eq!(solver.solve(&[], &mut || false), SolveResult::Unknown);
-    rejected(&solver, TransientSite::TheoryConflict);
+    rejected(&solver, TransientSite::RequestConflict);
+    assert!(solver
+        .certificate
+        .events
+        .iter()
+        .all(|event| event.site != TransientSite::TheoryConflict));
     assert_eq!(solver.stats.conflicts, 0);
 }
 
+/// Two decision levels under a theory conflict over `antecedents`: `Var(0)` decided at level 1,
+/// `Var(1)` at level 2, and `Var(2)`, when the fixture has it, propagated by the theory from
+/// `Var(1)` at level 2.
+fn leveled_conflict(site: TransientSite, vars: u32, antecedents: &[u32]) -> Solver<Mock, Probe> {
+    let mut solver = fixture(site, vars);
+    solver.new_level();
+    solver.assign(Var(0).pos(), Reason::DECISION);
+    solver.new_level();
+    solver.assign(Var(1).pos(), Reason::DECISION);
+    if vars > 2 {
+        solver.assign(Var(2).pos(), Reason::theory(ArtifactId::LOCAL));
+        solver.theory.explanation = vec![Var(1).pos()];
+    }
+    solver.theory.action =
+        Action::Conflict(antecedents.iter().map(|&var| Var(var).pos()).collect());
+    solver
+}
+
+#[test]
+fn theory_conflict_is_checked_again_only_after_deduplication() {
+    // One literal on the conflict level, then two, which are swapped to the watches and learned.
+    for (vars, antecedents) in [(2, &[0, 1][..]), (3, &[0, 1, 2][..])] {
+        for repeated in [false, true] {
+            let mut antecedents = antecedents.to_vec();
+            if repeated {
+                antecedents.push(antecedents[antecedents.len() - 1]);
+            }
+            let mut solver = leveled_conflict(TransientSite::TheoryConflict, vars, &antecedents);
+            solver.certificate.reject = None;
+            assert!(matches!(solver.theory_assert(), Step::Progress));
+            let submissions: Vec<_> = solver
+                .certificate
+                .events
+                .iter()
+                .filter(|event| {
+                    matches!(
+                        event.site,
+                        TransientSite::RequestConflict | TransientSite::TheoryConflict
+                    )
+                })
+                .map(|event| (event.site, event.clause.to_vec()))
+                .collect();
+            let produced: Vec<_> = antecedents
+                .iter()
+                .map(|&var| crate::certify::SatLiteral::from(Var(var).neg()))
+                .collect();
+            if repeated {
+                let mut unique = produced.clone();
+                unique.sort_unstable_by_key(|lit| (lit.variable, lit.positive));
+                unique.dedup();
+                let [(TransientSite::RequestConflict, first), (TransientSite::TheoryConflict, second)] =
+                    submissions.as_slice()
+                else {
+                    panic!("deduplication keeps the second check: {submissions:?}");
+                };
+                assert_eq!(*first, produced);
+                let mut second = second.clone();
+                second.sort_unstable_by_key(|lit| (lit.variable, lit.positive));
+                assert_eq!(second, unique);
+            } else {
+                assert_eq!(
+                    submissions,
+                    [(TransientSite::RequestConflict, produced)],
+                    "an unchanged conflict is submitted once"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rejected_deduplicated_theory_conflict_never_learns() {
+    let mut solver = leveled_conflict(TransientSite::TheoryConflict, 3, &[0, 1, 2, 2]);
+    assert!(matches!(solver.theory_assert(), Step::Certificate(_)));
+    assert_eq!(
+        solver.certificate.events.last().unwrap().site,
+        TransientSite::TheoryConflict
+    );
+    assert!(solver.ok);
+    assert!(solver.artifacts.failure().is_none());
+    assert_eq!(solver.stats.conflicts, 0);
+    assert_eq!(solver.stats.learned_clauses, 0);
+    assert!(solver.learnts.is_empty());
+}
+
+// The conflict's only submission is its producer's: `theory_conflict` repeats no unchanged clause.
 #[test]
 fn rejected_uncached_theory_conflict_never_learns() {
     let count = super::analyze::CACHE_THEORY_CLAUSE + 1;
-    let mut solver = fixture(TransientSite::TheoryConflict, count as u32);
+    let mut solver = fixture(TransientSite::RequestConflict, count as u32);
     let mut antecedents = Vec::new();
     for v in 0..count as u32 {
         solver.new_level();
@@ -373,6 +465,10 @@ fn rejected_uncached_theory_conflict_never_learns() {
     solver.reasons[1] = Reason::decision(ArtifactId::from_raw(unknown + 1));
     solver.theory.action = Action::Conflict(antecedents);
     assert!(matches!(solver.theory_assert(), Step::Certificate(_)));
+    assert_eq!(
+        solver.certificate.events.last().unwrap().site,
+        TransientSite::RequestConflict
+    );
     assert!(solver.ok);
     assert!(solver.artifacts.failure().is_none());
     assert_eq!(solver.stats.learned_clauses, 0);
@@ -460,12 +556,18 @@ fn cached_and_uncached_theory_reasons_share_certificate_hook() {
         solver.assign(Var(2).pos(), Reason::theory(ArtifactId::LOCAL));
         solver.theory.explanation = vec![Var(0).pos(), Var(1).pos()];
         solver.explain_var(Var(2), cache).unwrap();
-        let consumed = match solver.reasons[2].kind() {
+        let mut consumed = match solver.reasons[2].kind() {
             ReasonKind::Binary(other) => vec![Var(2).pos(), other],
             ReasonKind::Clause(cref) => solver.arena.lits(cref).to_vec(),
             _ => panic!("unmaterialized reason"),
         };
-        assert_eq!(solver.certificate.last_clause(), consumed);
+        // The one submission has the consumed literals in the theory's order; the stored reason
+        // has them reordered for its watches.
+        let mut submitted = solver.certificate.last_clause();
+        submitted.sort_unstable();
+        consumed.sort_unstable();
+        assert_eq!(submitted, consumed);
+        assert_eq!(solver.certificate.events.len(), 1);
         assert!(solver
             .certificate
             .events

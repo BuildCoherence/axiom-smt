@@ -182,10 +182,12 @@ fn unstored_consumed_conflict_leaves_no_link_or_owned_copy() {
     assert_eq!(probe.capture_failure, None, "no capture failure");
     assert!(!probe.cert_failed, "the certificate is not failed");
 
-    let conflict_body = probe.transient[2].1.clone();
+    // The producer's submission is 0; the selector guards appended to the conflict keep its
+    // second check, submission 1.
+    let conflict_body = probe.transient[1].1.clone();
 
     assert_eq!(
-        probe.transient[2].0,
+        probe.transient[1].0,
         crate::certify::TransientSite::TheoryConflict,
         "the consumed conflict is not a TheoryConflict submission today"
     );
@@ -235,7 +237,7 @@ fn unstored_terminal_conflict_leaves_no_link() {
 
     assert_eq!(probe.result, SolveResult::Unsat, "the check completes");
     assert_eq!(
-        probe.transient[5].0,
+        probe.transient[4].0,
         crate::certify::TransientSite::TerminalConflict,
         "the final submission is not a TerminalConflict today"
     );
@@ -248,7 +250,7 @@ fn unstored_terminal_conflict_leaves_no_link() {
         "links differ from today's: {:?}",
         probe.links
     );
-    let learned_body = probe.transient[3].1.clone();
+    let learned_body = probe.transient[2].1.clone();
     assert!(
         same_set(&probe.links[0].3, &learned_body),
         "the only link is not the learned clause's body: {:?}",
@@ -272,9 +274,9 @@ fn unstored_assumption_analysis_leaves_no_link() {
 
     assert_eq!(probe.result, SolveResult::Unsat, "the check completes");
     assert_eq!(
-        probe.transient[4].0,
+        probe.transient[3].0,
         crate::certify::TransientSite::AssumptionAnalysis,
-        "submission 4 is not an AssumptionAnalysis today"
+        "submission 3 is not an AssumptionAnalysis today"
     );
     // The assumption analysis is never stored, so it links nothing: only the learned store
     // produces a link. (Its body equals the learned body here, so the check is by link
@@ -302,8 +304,8 @@ fn stale_conflict_records_dropped_at_the_next_store() {
     let probe = solve_and_read(&mut encoder, &snapshot, &control);
 
     assert_eq!(probe.result, SolveResult::Unsat, "the check completes");
-    let learned_body = probe.transient[3].1.clone();
-    for i in 0..3 {
+    let learned_body = probe.transient[2].1.clone();
+    for i in 0..2 {
         let body = probe.transient[i].1.clone();
 
         assert!(
@@ -332,7 +334,7 @@ fn stale_conflict_records_dropped_at_the_next_store() {
     );
     let cap = &encoder.solver.certificate.structural_capture;
     assert!(
-        cap.never_stored_submissions() >= 3,
+        cap.never_stored_submissions() >= 2,
         "the stale submissions were not counted dropped: never_stored={}",
         cap.never_stored_submissions()
     );
@@ -382,7 +384,7 @@ fn solve_start_clears_pending_before_the_search() {
         "the store linked the pre-search pending entry: {:?}",
         probe.links
     );
-    let learned_body = probe.transient[3].1.clone();
+    let learned_body = probe.transient[2].1.clone();
     assert_eq!(
         probe
             .links
@@ -428,7 +430,7 @@ fn injected_rejection_clears_pending_and_aborts_the_check() {
     );
     assert_eq!(
         probe.transient.len(),
-        4,
+        3,
         "the recorded submissions differ from today's"
     );
     assert!(

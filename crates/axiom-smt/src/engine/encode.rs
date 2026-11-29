@@ -14100,7 +14100,12 @@ mod lrat_tests {
             solver.certificate.failure
         );
         replay_live_unit(&mut solver.certificate, Var(0).pos());
+        // The root conflict is checked once, at its producer.
         assert!(solver
+            .certificate
+            .transient_sites()
+            .contains(&crate::certify::TransientSite::RequestConflict));
+        assert!(!solver
             .certificate
             .transient_sites()
             .contains(&crate::certify::TransientSite::TheoryConflict));

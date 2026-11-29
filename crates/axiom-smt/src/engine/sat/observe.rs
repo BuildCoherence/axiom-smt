@@ -89,6 +89,7 @@ pub(super) fn physical_reason<T: Theory, C: ConsumptionSink>(
 
 thread_local! {
     static UNCACHED: Cell<bool> = const { Cell::new(false) };
+    static REPEATED: Cell<bool> = const { Cell::new(false) };
     static EVENTS: RefCell<Option<Vec<Event>>> = const { RefCell::new(None) };
 }
 
@@ -144,12 +145,91 @@ pub(crate) fn take_theory_branches_for_test() -> TheoryBranches {
     THEORY_BRANCHES.with(Cell::take)
 }
 
+/// Repeated theory clause checks by outcome, and `explain_var` calls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RepeatedChecks {
+    /// Calls of `explain_var`.
+    pub(crate) explained: usize,
+    /// Submissions left out because the check before them accepted the same literals.
+    pub(crate) skipped: usize,
+    /// Second checks kept because selector guards were added or duplicates removed.
+    pub(crate) kept: usize,
+}
+
+thread_local! {
+    static REPEATED_CHECKS: Cell<RepeatedChecks> = const {
+        Cell::new(RepeatedChecks {
+            explained: 0,
+            skipped: 0,
+            kept: 0,
+        })
+    };
+    static ACCEPTED_THEORY_CLAUSE: RefCell<Option<Vec<Lit>>> = const { RefCell::new(None) };
+}
+
+fn repeated_check(count: fn(&mut RepeatedChecks) -> &mut usize) {
+    REPEATED_CHECKS.with(|cell| {
+        let mut checks = cell.get();
+        *count(&mut checks) += 1;
+        cell.set(checks);
+    });
+}
+
+pub(super) fn explained_var() {
+    repeated_check(|checks| &mut checks.explained);
+}
+
+/// Notes the literals, in submission order, of the theory clause a check has just accepted.
+pub(super) fn theory_clause_accepted(clause: &[Lit]) {
+    ACCEPTED_THEORY_CLAUSE.with(|accepted| *accepted.borrow_mut() = Some(clause.to_vec()));
+}
+
+/// Counts a theory clause check left out as a repeat. Under a checking sink, the check before it
+/// must have accepted the same literals, sorted with duplicates kept, as retained capture matches
+/// a stored body to its pending submissions. `last` consumes that acceptance, so no later repeat
+/// can lean on it.
+pub(super) fn repeated_theory_check_skipped<C: ConsumptionSink>(clause: &[Lit], last: bool) {
+    if C::CHECK_TRANSIENT {
+        let accepted = ACCEPTED_THEORY_CLAUSE.with(|accepted| {
+            let mut accepted = accepted.borrow_mut();
+            if last {
+                accepted.take()
+            } else {
+                accepted.clone()
+            }
+        });
+        let mut accepted = accepted.expect("a check accepted the repeated theory clause");
+        let mut repeated = clause.to_vec();
+        accepted.sort_unstable();
+        repeated.sort_unstable();
+        assert_eq!(
+            repeated, accepted,
+            "a skipped theory clause check has other literals than the accepted one"
+        );
+    }
+    repeated_check(|checks| &mut checks.skipped);
+}
+
+pub(super) fn repeated_theory_check_kept() {
+    repeated_check(|checks| &mut checks.kept);
+}
+
+/// Returns this thread's repeated check counts since the last call and resets them.
+pub(crate) fn take_repeated_checks_for_test() -> RepeatedChecks {
+    REPEATED_CHECKS.with(Cell::take)
+}
+
 pub(crate) fn explanation_cache_limit_for_test() -> usize {
     super::analyze::CACHE_THEORY_CLAUSE
 }
 
 pub(crate) fn explanation_cache(requested: bool) -> bool {
     requested && !UNCACHED.with(Cell::get)
+}
+
+/// Whether an observation keeps every second theory clause check, unchanged literals included.
+pub(super) fn keeps_repeated_checks() -> bool {
+    REPEATED.with(Cell::get)
 }
 
 #[derive(Clone, Debug)]
@@ -247,6 +327,13 @@ impl Observation {
         UNCACHED.with(|cache| cache.set(true));
     }
 
+    /// Keeps the second check of every theory conflict and explanation, as before repeat removal,
+    /// so a stored clause links both submissions of its literals: a fixture for origins with
+    /// several links, which search no longer produces on its own.
+    pub(crate) fn keep_repeated_checks(&self) {
+        REPEATED.with(|repeated| repeated.set(true));
+    }
+
     pub(crate) fn take(&self) -> Vec<Event> {
         EVENTS.with(|events| std::mem::take(events.borrow_mut().as_mut().unwrap()))
     }
@@ -256,6 +343,7 @@ impl Drop for Observation {
     fn drop(&mut self) {
         EVENTS.with(|events| *events.borrow_mut() = None);
         UNCACHED.with(|cache| cache.set(false));
+        REPEATED.with(|repeated| repeated.set(false));
     }
 }
 

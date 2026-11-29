@@ -529,35 +529,51 @@ pub(super) fn check_theory<C: ConsumptionSink, T: Theory>(
 ) -> Result<(), C::Error> {
     if C::CHECK_TRANSIENT {
         let clause: Vec<_> = clause.into_iter().collect();
-        if let Some(record) = theory.theory_witness_record(&clause) {
-            return sink.check_theory_witness_record(&record, &clause);
+        let checked = check_theory_clause(sink, issuer, theory, site, &clause);
+        #[cfg(test)]
+        if checked.is_ok() {
+            super::observe::theory_clause_accepted(&clause);
         }
-        if !sink.has_clause_projection() {
-            return check_transient(sink, site, clause.iter().copied(), || {
-                TransientPayload::Theory(theory.certificate_payload(&clause))
-            });
-        }
-        sink.check_projection_issuer(issuer().as_ref())
-            .map_err(C::certificate_error)?;
-        let mut next = 0u32;
-        let positions = clause
-            .iter()
-            .map(|&lit| {
-                let mapped = sink
-                    .project_literal(lit.into())
-                    .map_err(C::certificate_error)?;
-                Ok(mapped.map(|_| {
-                    let position = next;
-                    next += 1;
-                    position
-                }))
-            })
-            .collect::<Result<Vec<_>, C::Error>>()?;
-        check_transient(sink, site, clause.iter().copied(), || {
-            TransientPayload::Theory(theory.certificate_payload_bound(&clause, &positions))
-        })?;
+        return checked;
     }
     Ok(())
+}
+
+#[inline]
+fn check_theory_clause<C: ConsumptionSink, T: Theory>(
+    sink: &mut C,
+    issuer: impl FnOnce() -> Option<super::retained::RetainedCheckId>,
+    theory: &T,
+    site: TransientSite,
+    clause: &[Lit],
+) -> Result<(), C::Error> {
+    if let Some(record) = theory.theory_witness_record(clause) {
+        return sink.check_theory_witness_record(&record, clause);
+    }
+    if !sink.has_clause_projection() {
+        return check_transient(sink, site, clause.iter().copied(), || {
+            TransientPayload::Theory(theory.certificate_payload(clause))
+        });
+    }
+    sink.check_projection_issuer(issuer().as_ref())
+        .map_err(C::certificate_error)?;
+    let mut next = 0u32;
+    let positions = clause
+        .iter()
+        .map(|&lit| {
+            let mapped = sink
+                .project_literal(lit.into())
+                .map_err(C::certificate_error)?;
+            Ok(mapped.map(|_| {
+                let position = next;
+                next += 1;
+                position
+            }))
+        })
+        .collect::<Result<Vec<_>, C::Error>>()?;
+    check_transient(sink, site, clause.iter().copied(), || {
+        TransientPayload::Theory(theory.certificate_payload_bound(clause, &positions))
+    })
 }
 
 #[inline(always)]

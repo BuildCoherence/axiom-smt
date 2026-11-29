@@ -421,26 +421,24 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
     /// Learns from the false clause in `conflict_lits`, keeping it as a learned clause when it is
     /// short and two of its literals are on the conflict level (Yices `cache_tclauses`).
+    ///
+    /// The caller has checked `conflict_lits`, in this order and with no theory change since, so
+    /// the clause is checked again only once its literals change: when selector guards are added
+    /// or duplicates removed.
     fn theory_conflict(&mut self) -> Result<bool, C::Error> {
-        check_theory(
-            &mut self.certificate,
-            || {
-                self.retained
-                    .as_deref()
-                    .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-            },
-            &self.theory,
-            TransientSite::TheoryConflict,
-            self.conflict_lits.iter().copied(),
-        )?;
+        #[cfg(test)]
+        super::observe::repeated_theory_check_skipped::<C>(&self.conflict_lits, false);
         self.stats.theory_conflicts += 1;
         let artifact = self.false_clause_artifact()?;
+        let checked = self.conflict_lits.len();
         if self.retained.is_some() {
             let mut guarded = std::mem::take(&mut self.conflict_lits);
             let result = self.preserve_guards(&mut guarded, artifact);
             self.conflict_lits = guarded;
             result?;
         }
+        // Guards are only appended, so an unchanged length means none was added.
+        let guarded = self.conflict_lits.len() != checked;
         let level = self
             .conflict_lits
             .iter()
@@ -450,17 +448,11 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         if level == 0 || self.conflict_lits.len() > CACHE_THEORY_CLAUSE {
             #[cfg(test)]
             super::observe::theory_branch(|branches| &mut branches.long_conflicts);
-            check_theory(
-                &mut self.certificate,
-                || {
-                    self.retained
-                        .as_deref()
-                        .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                },
-                &self.theory,
-                TransientSite::TheoryConflict,
-                self.conflict_lits.iter().copied(),
-            )?;
+            let clause = std::mem::take(&mut self.conflict_lits);
+            let result =
+                self.recheck_theory_clause(TransientSite::TheoryConflict, &clause, guarded);
+            self.conflict_lits = clause;
+            result?;
             #[cfg(any(test, feature = "certify", feature = "proofs"))]
             if level != 0 {
                 self.certificate.end_theory_event();
@@ -468,8 +460,11 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             return self.on_conflict(Conflict::Lits(artifact), level);
         }
         let mut clause = std::mem::take(&mut self.conflict_lits);
+        let before = clause.len();
         clause.sort_unstable();
         clause.dedup();
+        // Each length is compared on its own, so a removed duplicate cannot hide an added guard.
+        let changed = guarded || clause.len() != before;
         let mut top = clause
             .iter()
             .enumerate()
@@ -481,17 +476,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 super::observe::theory_branch(|branches| &mut branches.swapped_conflicts);
                 clause.swap(0, a);
                 clause.swap(1, b);
-                check_theory(
-                    &mut self.certificate,
-                    || {
-                        self.retained
-                            .as_deref()
-                            .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                    },
-                    &self.theory,
-                    TransientSite::TheoryConflict,
-                    clause.iter().copied(),
-                )?;
+                self.recheck_theory_clause(TransientSite::TheoryConflict, &clause, changed)?;
                 let glue = self.clause_quality_glue(&clause);
                 if C::CAPTURE_ROOTS {
                     self.capture_stored_transient(&clause, self.storage_artifact(artifact))?;
@@ -501,17 +486,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             _ => {
                 #[cfg(test)]
                 super::observe::theory_branch(|branches| &mut branches.other_conflicts);
-                check_theory(
-                    &mut self.certificate,
-                    || {
-                        self.retained
-                            .as_deref()
-                            .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                    },
-                    &self.theory,
-                    TransientSite::TheoryConflict,
-                    clause.iter().copied(),
-                )?;
+                self.recheck_theory_clause(TransientSite::TheoryConflict, &clause, changed)?;
                 Conflict::Lits(artifact)
             }
         };
@@ -519,6 +494,37 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         #[cfg(any(test, feature = "certify", feature = "proofs"))]
         self.certificate.end_theory_event();
         self.on_conflict(conflict, level)
+    }
+
+    /// Checks a theory clause again at `site` when its literals `changed` since the caller's
+    /// check. An unchanged clause has the same literals at the same search point, which that check
+    /// accepted, so a second submission would only repeat it.
+    pub(super) fn recheck_theory_clause(
+        &mut self,
+        site: TransientSite,
+        clause: &[Lit],
+        changed: bool,
+    ) -> Result<(), C::Error> {
+        #[cfg(test)]
+        let changed = changed || super::observe::keeps_repeated_checks();
+        if !changed {
+            #[cfg(test)]
+            super::observe::repeated_theory_check_skipped::<C>(clause, true);
+            return Ok(());
+        }
+        #[cfg(test)]
+        super::observe::repeated_theory_check_kept();
+        check_theory(
+            &mut self.certificate,
+            || {
+                self.retained
+                    .as_deref()
+                    .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
+            },
+            &self.theory,
+            site,
+            clause.iter().copied(),
+        )
     }
 
     /// Adds a theory-valid clause and acts on it when it is unit or false under the assignment.

@@ -253,7 +253,7 @@ fn assert_checked_search_sites(
     script: &str,
     expected: SolveResult,
     expected_sites: &[crate::certify::TransientSite],
-) {
+) -> Vec<crate::certify::TransientSite> {
     let _recording = super::enable_history_recording();
     let (_session, snapshot, control) = prepared_script(script);
     let dag = Dag::build(&snapshot, &control).unwrap();
@@ -275,6 +275,7 @@ fn assert_checked_search_sites(
             certificate.transient_sites()
         );
     }
+    certificate.transient_sites().to_vec()
 }
 
 #[test]
@@ -293,16 +294,17 @@ fn checked_euf_root_explanation_closes_transitive_congruence() {
 #[test]
 fn checked_euf_request_and_terminal_conflicts_close_boolean_congruence() {
     let _recording = super::enable_history_recording();
-    assert_checked_search_sites(
+    let sites = assert_checked_search_sites(
         "(set-logic QF_UF)(declare-sort U 0)(declare-fun f (Bool) U)\
          (declare-const p Bool)(assert (distinct (f true) (f false) (f p)))(check-sat)",
         SolveResult::Unsat,
         &[
             crate::certify::TransientSite::RequestConflict,
-            crate::certify::TransientSite::TheoryConflict,
             crate::certify::TransientSite::TerminalConflict,
         ],
     );
+    // Each conflict is checked once, at its producer: no selector guard or duplicate changes it.
+    assert!(!sites.contains(&crate::certify::TransientSite::TheoryConflict));
 }
 
 #[test]

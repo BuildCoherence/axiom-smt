@@ -435,7 +435,8 @@ fn retained_bound_ordered_witness_uses_current_aliases() {
             solver.unknown_reason()
         );
         let site = match delivery {
-            Delivery::Natural => TransientSite::TheoryConflict,
+            // The producer's submission is the conflict's only one: no guard or duplicate changes it.
+            Delivery::Natural => TransientSite::RequestConflict,
             Delivery::False => TransientSite::FalsePropagation,
             Delivery::Lemma => TransientSite::CallbackLemma,
             Delivery::Final => TransientSite::TerminalConflict,
@@ -444,6 +445,15 @@ fn retained_bound_ordered_witness_uses_current_aliases() {
         assert!(
             solver.certificate.transient_sites().contains(&site),
             "{delivery:?}: {:?}",
+            solver.certificate.transient_sites()
+        );
+        assert!(
+            !matches!(delivery, Delivery::Natural)
+                || !solver
+                    .certificate
+                    .transient_sites()
+                    .contains(&TransientSite::TheoryConflict),
+            "an unchanged conflict was checked again: {:?}",
             solver.certificate.transient_sites()
         );
         requests_match_events(&solver);
@@ -1021,8 +1031,10 @@ fn theory_event_equivalent_regenerated_steps_validate_again() {
         solver.solve(view.activation(), &mut || false),
         SolveResult::Unsat
     );
-    assert!(solver.theory().requests.borrow().len() >= 3);
-    assert_eq!(solver.certificate.checker.ordered_checks - checks, 4);
+    // The conflict's producer submission builds the first witness; the root terminal check in
+    // the same event regenerates it with a duplicate step and validates again.
+    assert!(solver.theory().requests.borrow().len() >= 2);
+    assert_eq!(solver.certificate.checker.ordered_checks - checks, 2);
     assert!(!solver.certificate.checker.theory_event_is_open());
 }
 

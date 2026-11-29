@@ -177,6 +177,69 @@ fn retained_producer_real_euf_events_use_current_dense_aliases() {
     }
 }
 
+#[test]
+fn retained_theory_conflict_keeps_its_second_check_when_selector_guards_are_added() {
+    let _recording = super::enable_history_recording();
+    use crate::certify::TransientSite;
+    let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-sort U 0)(declare-fun f (Bool) U)(declare-const p Bool)(assert (distinct (f true) (f false) (f p)))(check-sat)");
+    let dag = Dag::build(&snapshot, &control).unwrap();
+    let encoder = checked_retained_producer(&snapshot, &control, &dag);
+    let selectors: Vec<u32> = encoder
+        .solver
+        .certificate
+        .activation_prefix()
+        .iter()
+        .map(|lit| lit.var().0)
+        .collect();
+    assert!(!selectors.is_empty(), "the retained check has selectors");
+    sat::observe::take_repeated_checks_for_test();
+    let (answer, certificate) = solve_with_encoder(
+        &snapshot,
+        &control,
+        &mut EngineStats::default(),
+        encoder,
+        &mut Instant::now(),
+    );
+    let repeats = sat::observe::take_repeated_checks_for_test();
+    assert!(certificate.failure.is_none(), "{:?}", certificate.failure);
+    let raw = certificate.transient_raw();
+    let mut second_checks = 0;
+    for (index, (site, clause, _)) in raw.iter().enumerate() {
+        if *site != TransientSite::TheoryConflict {
+            continue;
+        }
+        let (_, produced, _) = raw[..index]
+            .iter()
+            .rev()
+            .find(|(site, ..)| {
+                matches!(
+                    site,
+                    TransientSite::RequestConflict | TransientSite::FalsePropagation
+                )
+            })
+            .expect("the conflict's producer submitted it first");
+        // The second check holds the producer's literals, each once, and the appended guards.
+        let mut added = clause.clone();
+        for lit in produced {
+            let at = added
+                .iter()
+                .position(|other| other == lit)
+                .unwrap_or_else(|| panic!("{lit:?} of {produced:?} is missing from {clause:?}"));
+            added.swap_remove(at);
+        }
+        assert!(!added.is_empty(), "an unchanged conflict was checked again");
+        assert!(
+            added.iter().all(|lit| selectors.contains(&lit.variable)),
+            "{added:?} are not selector guards"
+        );
+        second_checks += 1;
+    }
+    assert!(second_checks > 0, "no conflict kept its second check: {raw:?}");
+    assert!(repeats.kept >= second_checks, "{repeats:?}");
+    let (answer, _) = certificate.finish_answer(answer);
+    assert!(matches!(answer, EngineAnswer::Unsat(_)));
+}
+
 fn retained_producer_answer_status<F>(snapshot: &QuerySnapshot, answer: EngineAnswer<F>) -> bool {
     match answer {
         EngineAnswer::Sat(candidate) => {

@@ -2959,6 +2959,9 @@ pub(super) fn searched_theory_duplicate_origins_retire_and_replay_third_chain() 
     let (mut session, first, control) = prepared_script(&diag15_script(3));
     let dag = Dag::build(&first, &control).unwrap();
     let observation = Observation::start();
+    // The duplicate origins are an explanation's two submissions of one body, which the search
+    // makes only while second checks are kept.
+    observation.keep_repeated_checks();
     let owner = checked_sat_owner(&first, &control, &dag);
     let events = observation.take();
     drop(observation);
@@ -2982,7 +2985,8 @@ pub(super) fn searched_theory_duplicate_origins_retire_and_replay_third_chain() 
         .filter(|entry| matches!(entry.recipe, IntroductionRecipe::Theory(_)))
         .count();
     let never_stored_theories = graph.never_stored_theories();
-    assert_eq!(emitted_theories, 42);
+    // 42 before repeat removal, less one repeat of its caller's check per theory conflict.
+    assert_eq!(emitted_theories + stats.theory_conflicts as usize, 42);
     assert_eq!(
         theories + released_theories + never_stored_theories,
         emitted_theories

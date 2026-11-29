@@ -599,6 +599,20 @@ Guard: test:propagation_sits_alone_at_a_fixed_page_offset_in_every_binary. See: 
   [Z3 combines theory justification, root normalization, and RUP](https://github.com/Z3Prover/z3/blob/master/src/sat/smt/euf_solver.cpp#L291),
   using
   [separate EUF and redundant-clause proof records](https://github.com/Z3Prover/z3/blob/master/src/sat/smt/euf_proof.cpp#L81).
+- **A repeated theory clause takes one acceptance at the closed-payload gate.** A theory conflict is submitted once by
+  its `RequestConflict` or `FalsePropagation` producer; `theory_conflict` submits it again only after selector guards
+  are appended or deduplication removes a literal, each length compared on its own. An explanation's reordered second
+  submission runs only after guards are appended. A skipped submission has the same literals, sorted with duplicates
+  kept, at the same search point, and the same checker has just accepted them with a payload the producer built fresh.
+  Skipping it is not substituting prior evidence: substitution accepts a new submission on an older one's strength and
+  so hides a failing producer, while here no new submission exists, the consumed clause is the accepted one, the checker
+  validates every submission it receives and reads no emission record, and a first rejection still precedes
+  consumption (I-9). Retained capture links a stored body to its pending submissions by that literal multiset, so the
+  remaining submission, or a second check kept for added guards, carries the link. Test builds assert the literal
+  equality at every skip. Rejected: widening the event gate, which still builds every payload and skips only closure,
+  leaves analysis explanations outside events, and widens the one-event scope; checker-side index, memo, or
+  search-wide reuse; one `apply_checked` for every build, which gains no CPU and adds event wrappers to default builds
+  (I-11).
 - **Proof identity storage uses the certificate sink's associated policy.** `certify`, `proofs`, and test builds select
   proof storage from evidence strength independently of failure transport. Feature-off builds use `NoLrat` for both
   disabled and checked `Lemma` consumers. `NoLrat` supplies zero-sized storage for disabled, `Trusted`, and `Lemma`

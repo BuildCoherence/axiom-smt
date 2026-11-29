@@ -379,6 +379,8 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         };
         debug_assert!(self.reasons[v.index()].is_theory());
         self.stats.explanations += 1;
+        #[cfg(test)]
+        super::observe::explained_var();
         let mut clause = std::mem::take(&mut self.explain_buf);
         clause.clear();
         self.theory.explain(lit, &mut clause);
@@ -428,7 +430,10 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         let last = clause.len() - 1;
         clause.swap(0, last);
         let artifact = self.close_accumulation(artifact, seed)?;
+        let checked = clause.len();
         self.preserve_guards(&mut clause, artifact)?;
+        // The checked literals, reordered, plus any guards, which are only appended.
+        let guarded = clause.len() != checked;
         let reason = match partner {
             Some(i) if cache && clause.len() <= CACHE_THEORY_CLAUSE => {
                 #[cfg(test)]
@@ -436,17 +441,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 // The swap above moved the antecedent at index 0 to the end.
                 let at = if i == 0 { last } else { i };
                 clause.swap(1, at);
-                check_theory(
-                    &mut self.certificate,
-                    || {
-                        self.retained
-                            .as_deref()
-                            .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                    },
-                    &self.theory,
-                    site,
-                    clause.iter().copied(),
-                )?;
+                self.recheck_theory_clause(site, &clause, guarded)?;
                 let glue = self.clause_quality_glue(&clause);
                 if C::CAPTURE_ROOTS {
                     self.capture_stored_transient(&clause, self.storage_artifact(artifact))?;
@@ -456,17 +451,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             _ => {
                 #[cfg(test)]
                 super::observe::theory_branch(|branches| &mut branches.uncached_explanations);
-                check_theory(
-                    &mut self.certificate,
-                    || {
-                        self.retained
-                            .as_deref()
-                            .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                    },
-                    &self.theory,
-                    site,
-                    clause.iter().copied(),
-                )?;
+                self.recheck_theory_clause(site, &clause, guarded)?;
                 let stored_artifact = self.storage_artifact(artifact);
                 if C::CAPTURE_ROOTS {
                     self.certificate.record_storage_mutation();
