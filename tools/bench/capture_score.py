@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 import csv
+from dataclasses import dataclass
 from datetime import datetime
 import gzip
 import hashlib
@@ -18,6 +19,7 @@ import time
 
 import best_overall_score as scorer
 import headline_metrics as metrics
+import run as bench_run
 import verify_best_overall_2026 as official
 
 
@@ -25,6 +27,7 @@ CAPTURE_SCHEMA = "axiom-smt-tonight-capture/1"
 ARTIFACTS = frozenset({"qualification.json", "request.json", "result.json", "runner.identity",
                        "runner.stderr", "runner.stdout", "tool.cgroup", "tool.output"})
 INTERRUPTED = "interrupted before durable completion; cleanup verified"
+OFFICIAL_SKIPPED = re.compile(r"^\s*(success|;.*)?\s*$")
 END_BY_STATUS = {"completed": "done", "timeout": "timeout", "memout": "memout", "crash": "crash",
                  "malformed": "error"}
 SPEC_ID = "sq2026-24s"
@@ -36,6 +39,20 @@ LIST_FIELDS = ("division", "logic", "path", "input_sha256", "expected")
 LOGIC_FIELDS = ("division", "logic", "solver", "family", "files", "decided_24s")
 BRIDGE_FIELDS = ("division", "solver", "family", "competitive", "points_24s", "decided_24s", "errors_24s",
                  "wall_s_24s", "cpu_s_24s", "points_20min", "points_24s_on_sample")
+WINNER_SCHEMA = "axiom-smt-winner-capture/2"
+MERGE_SCHEMA = "winner-supplement-protocol/1"
+MERGED_KEYS = ("solvers", "inputs", "limits", "answer_policy", "held_cpus", "slots", "protocol_sha256",
+               "list_sha256", "spec_sha256", "machine_sha256", "harness_commit")
+FALLBACK_SHARE = 0.01
+WINNERS_FIELDS = ("division", "winner")
+
+
+@dataclass(frozen=True)
+class WinnerRun:
+    """One winner campaign run: its run directory, frozen configuration and frozen job file."""
+    run: Path
+    config: Path
+    jobs: Path
 
 
 class CaptureRefused(RuntimeError):
@@ -53,6 +70,18 @@ def digest(path: Path) -> str:
 def _tool_answers(path: Path) -> list[str]:
     with path.open(errors="replace") as stream:
         return sorted({line.strip() for line in stream if line.strip() in scorer.ANSWERED})
+
+
+def official_answer(path: Path) -> str | None:
+    """Read the answer the way SMT-COMP 2026 does (smtcomp/tool.py at the pinned source revision): over the merged
+    solver output, skip blank, `success` and `;` lines; the first remaining line decides and the rest is ignored."""
+    raw = path.read_bytes()
+    if bench_run.OUTPUT_SEPARATOR not in raw:
+        raise CaptureRefused(f"tool output lacks its header separator: {path.parent.name}")
+    for line in raw.split(bench_run.OUTPUT_SEPARATOR, 1)[1].decode("utf-8", "replace").splitlines():
+        if not OFFICIAL_SKIPPED.match(line):
+            return line.strip() if line.strip() in scorer.ANSWERED else None
+    return None
 
 
 def read_jobs(path: Path, config: dict) -> list[dict]:
@@ -74,10 +103,22 @@ def read_list(path: Path, config: dict) -> dict[str, dict]:
         return {row["path"]: row for row in reader}
 
 
-def verify_capture(run_dir: Path, config: dict, jobs: list[dict],
-                   listed: dict[str, dict]) -> tuple[list[dict], int]:
-    """Return one verified result per frozen job and the artifact hash count, or raise CaptureRefused."""
-    if config.get("schema") != CAPTURE_SCHEMA or config.get("run_kind") != "full":
+def _effective_input(config: dict, job: dict) -> str:
+    override = config["solvers"][job["solver"]].get("input_overrides", {}).get(job["path"])
+    return override["path"] if override else config["inputs"][job["path"]]["path"]
+
+
+def verify_capture(run_dir: Path, config: dict, jobs: list[dict], listed: dict[str, dict], *,
+                   schema: str = CAPTURE_SCHEMA, non_counting: dict[str, str] | None = None,
+                   completed_elsewhere: frozenset[str] = frozenset()) -> tuple[list[dict], int]:
+    """Return one verified result per job completed here and the artifact hash count, or raise CaptureRefused.
+
+    `non_counting` maps the attempt directories a merge record admits to "fault" (a harness fault) or "pending"
+    (reserved when the run stopped); `completed_elsewhere` holds the job keys a supplement run completes.
+    """
+    non_counting = non_counting or {}
+    admitted = set()
+    if config.get("schema") != schema or config.get("run_kind") != "full":
         raise CaptureRefused("not a full capture configuration")
     by_key = {job["job_key"]: job for job in jobs}
     for job in jobs:
@@ -123,15 +164,24 @@ def verify_capture(run_dir: Path, config: dict, jobs: list[dict],
                 raise CaptureRefused(f"artifact hash differs: {name}/{artifact}")
             hashes += 1
         if event["event"] == "fault":
-            if event.get("reason") != INTERRUPTED:
+            if event.get("reason") == INTERRUPTED:
+                continue
+            if non_counting.get(name) != "fault":
                 raise CaptureRefused(f"harness fault in {name}")
+            admitted.add(name)
             continue
-        if present != ARTIFACTS:
+        requested = json.loads((directory / "request.json").read_text())
+        if present != ARTIFACTS | ({"solver.stderr"} if requested.get("stderr_file") else set()):
             raise CaptureRefused(f"completed attempt lacks raw artifacts: {name}")
         result = json.loads((directory / "qualification.json").read_text())
         request = result.get("request", {})
-        argv = json.loads((directory / "request.json").read_text()).get("argv")
-        if argv != request.get("argv") or not argv or not argv[-1].endswith("/" + job["path"]):
+        argv = requested.get("argv")
+        if schema == CAPTURE_SCHEMA:
+            bound = bool(argv) and argv[-1].endswith("/" + job["path"])
+        else:
+            bound = (request.get("official_input_name") == job["path"]
+                     and request.get("input_path") == _effective_input(config, job) and request["input_path"] in argv)
+        if argv != request.get("argv") or not argv or not bound:
             raise CaptureRefused(f"request command differs from its job: {name}")
         bound = result.get("capture", {})
         if (bound.get("job_key"), bound.get("solver"), bound.get("rep"), bound.get("phase"),
@@ -148,25 +198,53 @@ def verify_capture(run_dir: Path, config: dict, jobs: list[dict],
         if raw != result.get("raw_logical_answers") or len(raw) > 1:
             raise CaptureRefused(f"raw answer binding differs or is ambiguous: {name}")
         logical = result.get("logical")
+        rejected_output = result["status"] == "malformed" and logical is None
         if logical not in {None, "unknown", *scorer.ANSWERED} or \
-                raw != ([logical] if logical in scorer.ANSWERED else []):
+                (raw != ([logical] if logical in scorer.ANSWERED else []) and not rejected_output):
             raise CaptureRefused(f"scored answer differs from the raw output: {name}")
         for field in ("cpu_seconds", "wall_seconds", "peak_memory_bytes"):
             value = result.get(field)
             if type(value) not in (int, float) or value < 0:
                 raise CaptureRefused(f"invalid accounting in {name}")
         done[key] = {**job, "status": result["status"], "logical": logical,
+                     "malformed_answer": raw[0] if rejected_output and raw else None,
+                     "official_answer": official_answer(directory / "tool.output"),
                      "cpu_s": float(result["cpu_seconds"]), "wall_s": float(result["wall_seconds"]),
                      "peak_mem_bytes": int(result["peak_memory_bytes"]),
                      "started_at": reservation["started_at"], "ended_at": event["ended_at"]}
-    if pending or len(done) != len(jobs):
-        raise CaptureRefused(f"partial capture: {len(done)} of {len(jobs)} jobs completed, "
-                             f"{len(pending)} reserved without completion")
-    return [done[job["job_key"]] for job in jobs], hashes
+    unadmitted = [event for event in pending.values() if non_counting.get(event["directory"]) != "pending"]
+    admitted.update(event["directory"] for event in pending.values())
+    expected = {job["job_key"] for job in jobs} - completed_elsewhere
+    if unadmitted or set(done) != expected:
+        raise CaptureRefused(f"partial capture: {len(done)} of {len(expected)} jobs completed, "
+                             f"{len(unadmitted)} reserved without completion")
+    if admitted != set(non_counting):
+        raise CaptureRefused("non-counting attempts differ from the merge record")
+    return [done[job["job_key"]] for job in jobs if job["job_key"] in done], hashes
 
 
 def _opposite(answer: str) -> str:
     return "unsat" if answer == "sat" else "sat"
+
+
+def apply_official_answers(results: list[dict]) -> tuple[list[dict], dict[str, list[dict]]]:
+    """Score a run the harness rejected as malformed by the official first-line answer; report every other run where
+    the official reading and the harness differ, leaving those runs as the harness recorded them."""
+    adjusted, differences = [], {"rescored_malformed": [], "completed_differs": [], "crash_with_answer": []}
+    for item in results:
+        harness = item["logical"] if item["status"] == "completed" and item["logical"] in scorer.ANSWERED else None
+        official_said = item["official_answer"]
+        note = {"solver": item["solver"], "division": item["division"], "path": item["path"], "rep": item["rep"],
+                "harness": item["status"] if harness is None else harness, "official": official_said or "none"}
+        if item["status"] == "malformed" and official_said:
+            item = {**item, "status": "completed", "logical": official_said}
+            differences["rescored_malformed"].append(note)
+        elif item["status"] == "completed" and harness != official_said:
+            differences["completed_differs"].append(note)
+        elif item["status"] == "crash" and official_said:
+            differences["crash_with_answer"].append(note)
+        adjusted.append(item)
+    return adjusted, differences
 
 
 def build_rows(results: list[dict], config: dict) -> list[dict]:
@@ -291,7 +369,12 @@ def official_bridge(root: Path, listed: dict[str, dict]) -> dict:
                            "family": metrics.family(solver), "files": counts["files"],
                            "decided_24s": counts["sat"] + counts["unsat"]})
     logics.sort(key=lambda r: (r["division"], r["logic"], r["solver"]))
-    return {"verified_rows": verified, "bridge": bridge, "logics": logics,
+    winners: dict[str, str] = {}
+    for row in standing[metrics.VIEW]["divisions"]:
+        if row["eligible"]:
+            winners.setdefault(names[row["division"]], row["solver"])
+    return {"verified_rows": verified, "bridge": bridge, "logics": logics, "winners": winners,
+            "sample_rows": sample_by_solver,
             "sizes": {d: dict(sorted(l.items())) for d, l in sorted(sizes.items())},
             "sources": {name: digest(root / name) for name in sorted(
                 ["benchmarks-2026.json.gz", "defs.py", "results-sq-2026.json.gz"])},
@@ -459,9 +542,232 @@ def export(args: argparse.Namespace) -> dict:
             "peak_rss_bytes": usage.ru_maxrss * 1024}
 
 
+def _winner_session(run: WinnerRun, config: dict, summary: dict) -> dict:
+    start = json.loads((run.run / "start.json").read_text())
+    observed = start.get("machine_observation", {})
+    return {"campaign": config["campaign_id"],
+            "runner_sha256": next(p["sha256"] for p in config["pins"] if p["path"].endswith("/helpers/run.py")),
+            "started": _second(start["started_at"]), "ended": _second(summary["ended_at"]),
+            "kernel": observed.get("kernel"),
+            "load_start": round(observed["load"][0], 2) if observed.get("load") else None,
+            "load_end": round(summary["machine_observation_end"]["load"][0], 2),
+            "resumes": len(list(run.run.glob("resume-*.json")))}
+
+
+def verify_winners(base: WinnerRun, supplement: WinnerRun, merge_path: Path, listed: dict[str, dict],
+                   truth: dict) -> tuple[list[dict], int, dict]:
+    """Verify a stopped winner run and its supplement as one capture under their merge record, or refuse.
+
+    `truth` is the first capture's configuration: both runs must score against its resolved expected statuses.
+    """
+    merge = json.loads(merge_path.read_text())
+    if merge.get("schema") != MERGE_SCHEMA:
+        raise CaptureRefused("unknown merge record schema")
+    sides = {"base_run": base, "supplement_run": supplement}
+    configs, summaries = {}, {}
+    for side, run in sides.items():
+        record = merge[side]
+        summary_path = run.run / record["summary"]["path"]
+        for path, expected in ((run.config, record["config_file_sha256"]), (summary_path, record["summary"]["sha256"]),
+                               (run.run / "attempts.jsonl", record["attempts_sha256"])):
+            if digest(path) != expected:
+                raise CaptureRefused(f"merge record hash differs: {side} {path.name}")
+        configs[side] = json.loads(run.config.read_text())
+        summaries[side] = json.loads(summary_path.read_text())
+        if configs[side].get("campaign_id") != record["campaign_id"]:
+            raise CaptureRefused(f"merge record names another campaign: {side}")
+    base_cfg, supp_cfg = configs["base_run"], configs["supplement_run"]
+    if digest(supplement.jobs) != merge["supplement_run"]["job_list_sha256"]:
+        raise CaptureRefused("merge record hash differs: supplement job list")
+    for key in MERGED_KEYS:
+        if base_cfg.get(key) != supp_cfg.get(key):
+            raise CaptureRefused(f"supplement configuration differs from its base: {key}")
+    for path, item in base_cfg["inputs"].items():
+        first = truth["inputs"].get(path)
+        if first is None or (first["sha256"], first.get("expected")) != (item["sha256"], item.get("expected")):
+            raise CaptureRefused(f"resolved expected status differs from the first capture: {path}")
+    base_jobs = read_jobs(base.jobs, base_cfg)
+    supp_jobs = read_jobs(supplement.jobs, supp_cfg)
+    base_lines = set(base.jobs.read_text().splitlines())
+    if any(line not in base_lines for line in supplement.jobs.read_text().splitlines() if line.strip()):
+        raise CaptureRefused("supplement job differs from its base job")
+    non_counting = {item["directory"]: "fault" if item["event"] == "fault" else "pending"
+                    for item in merge["base_run"]["non_counting_attempts"]}
+    base_results, base_hashes = verify_capture(
+        base.run, base_cfg, base_jobs, listed, schema=WINNER_SCHEMA, non_counting=non_counting,
+        completed_elsewhere=frozenset(job["job_key"] for job in supp_jobs))
+    supp_results, supp_hashes = verify_capture(supplement.run, supp_cfg, supp_jobs, listed, schema=WINNER_SCHEMA)
+    if (summaries["base_run"].get("finished_jobs") != len(base_results)
+            or summaries["supplement_run"].get("complete") is not True
+            or summaries["supplement_run"].get("finished_jobs") != len(supp_results)):
+        raise CaptureRefused("run summaries differ from the verified journals")
+    merged = len(base_results) + len(supp_results)
+    if merged != len(base_jobs) or merge["merged_totals"]["merged_finished"] != merged:
+        raise CaptureRefused("merged coverage differs from the frozen job list")
+    results, differences = apply_official_answers(
+        [{**r, "_session": "base_run"} for r in base_results] +
+        [{**r, "_session": "supplement_run"} for r in supp_results])
+    answers = defaultdict(set)
+    for r in results:
+        if r["status"] == "completed" and r["logical"] in scorer.ANSWERED and \
+                base_cfg["inputs"][r["path"]].get("expected") not in scorer.ANSWERED:
+            answers[r["path"]].add(r["logical"])
+    split = sorted(path for path, found in answers.items() if len(found) > 1)
+    if split or merge["checks"]["cross_run_record_answers"]["conflicts"] != 0:
+        raise CaptureRefused(f"cross-run answer contradiction on {len(split)} files: {split[:3]}")
+    sessions = {side: _winner_session(run, configs[side], summaries[side]) for side, run in sides.items()}
+    return results, base_hashes + supp_hashes, {"merge_sha256": digest(merge_path), "sessions": sessions,
+                                                "config": base_cfg, "official_reading": differences}
+
+
+def sanity_counts(rows: list[dict], official_rows: list[dict]) -> dict[str, dict]:
+    """Per division, count the files the entrant decided officially within 24 s and those of them that end here in
+    crash, error or the opposite answer; over 1% fails the master plan's per-division sanity check."""
+    official_by_path = {r["path"]: r for r in official_rows}
+    counts: dict[str, dict] = {}
+    for row in rows:
+        item = counts.setdefault(row["division"], {"officially_decided": 0, "failed_here": 0})
+        ref = official_by_path.get(row["path"])
+        if (row["rep"] != 1 or ref is None or ref["answer"] not in scorer.ANSWERED or ref["verdict"] == "wrong"
+                or ref["wall_s"] > metrics.SCORED_WALL_SECONDS):
+            continue
+        item["officially_decided"] += 1
+        item["failed_here"] += row["end"] in {"crash", "error"} or \
+            (row["answer"] in scorer.ANSWERED and row["answer"] != ref["answer"])
+    return counts
+
+
+def fallback_divisions(counts: dict[str, dict]) -> list[str]:
+    return sorted(d for d, c in counts.items() if c["failed_here"] > FALLBACK_SHARE * c["officially_decided"])
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+def _package_relative(arguments: list[str], package_root: str) -> list[str]:
+    prefix = package_root.rstrip("/") + "/"
+    return [arg.replace(prefix, "{package}/") for arg in arguments]
+
+
+def export_winners(args: argparse.Namespace) -> dict:
+    """Verify the merged winner capture, then write one reference data point per winning entry and the
+    official 24-second division winners."""
+    started = time.monotonic()
+    base = WinnerRun(args.base_run, args.base_config, args.base_jobs)
+    supplement = WinnerRun(args.supplement_run, args.supplement_config, args.supplement_jobs)
+    listed = read_list(args.list, json.loads(base.config.read_text()))
+    results, hashes, provenance = verify_winners(base, supplement, args.merge, listed,
+                                                 json.loads(args.truth_config.read_text()))
+    verified_at = time.monotonic()
+    bridge = official_bridge(args.official, listed)
+    bridged_at = time.monotonic()
+    config = provenance["config"]
+    entries = {solver: item.get("official_name", solver) for solver, item in config["solvers"].items()}
+    rows = build_rows([{**r, "solver": entries[r["solver"]]} for r in results], config)
+    bench = args.repo / "bench"
+    spec_path, machine_path = bench / "specs" / f"{SPEC_ID}.toml", bench / "machines" / f"{MACHINE_ID}.toml"
+    spec, machine = metrics.load_toml(spec_path), metrics.load_toml(machine_path)
+    limits = config["limits"]
+    if ((spec["scored_wall_seconds"], spec["kill_wall_seconds"], spec["cpu_seconds_per_core"], spec["memory_bytes"],
+         spec["list_sha256"]) != (limits["scored_wall_seconds"], limits["runexec_wall_seconds"],
+                                  limits["cpu_seconds_per_core"], limits["memory_bytes"], config["list_sha256"])):
+        raise CaptureRefused("winner limits or list differ from the committed spec")
+    sessions = provenance["sessions"]
+    points_dir = bench / "points" / "2026"
+    files: dict[Path, bytes] = {}
+    summary = {}
+    for solver, item in sorted(config["solvers"].items()):
+        entry = entries[solver]
+        selected = [r for r in rows if r["solver"] == entry]
+        mine = [r for r in results if r["solver"] == solver]
+        if not selected:
+            continue
+        official_archive = (bridge["submissions"].get(entry, {}).get("archive") or {}).get("h", {}).get("sha256")
+        if official_archive and official_archive != item["source_archive_sha256"]:
+            raise CaptureRefused(f"{entry}: package archive differs from the official submission")
+        divisions = sorted({r["division"] for r in selected})
+        for division in divisions:
+            if sorted(r["path"] for r in selected if r["division"] == division) != \
+                    sorted(p for p, i in listed.items() if i["division"] == division):
+                raise CaptureRefused(f"{entry}: {division} rows differ from the listed files")
+        sanity = sanity_counts(selected, bridge["sample_rows"].get(entry, []))
+        flags = [f"fallback:{d}" for d in fallback_divisions(sanity)]
+        rescored = [n for n in provenance["official_reading"]["rescored_malformed"] if n["solver"] == solver]
+        if item["cores"] != 1:
+            flags.append(f"cores-{item['cores']}")
+        used = [{**sessions[side], "jobs": sum(r["_session"] == side for r in mine)}
+                for side in sessions if any(r["_session"] == side for r in mine)]
+        start = min(r["started_at"] for r in mine)
+        point_id = f"{_compact(start)}-{SPEC_ID}-{_slug(entry)}-{item['binary_sha256'][:12]}"
+        point = {"schema": metrics.POINT_SCHEMA, "id": point_id, "kind": "reference", "role": metrics.WINNER_ROLE,
+                 "solver": {"name": entry, "entry": entry, "source": "SMT-COMP 2026 submission",
+                            "archive_sha256": item["source_archive_sha256"], "binary_sha256": item["binary_sha256"],
+                            "arguments": _package_relative(item["arguments"], item["package_root"]),
+                            "cores_per_run": item["cores"]},
+                 "divisions": divisions,
+                 "official_24s_winner": sorted(d for d in divisions if bridge["winners"].get(d) == entry),
+                 "compared_with": [], "flags": sorted(flags), "sanity_check": sanity,
+                 "answer_reading": {"rule": "official first line (smtcomp/tool.py)",
+                                    "rescored_malformed": len(rescored)},
+                 "spec": {"id": SPEC_ID, "sha256": digest(spec_path), "list_sha256": config["list_sha256"]},
+                 "machine": {"id": MACHINE_ID, "sha256": digest(machine_path), "kernel": used[0]["kernel"],
+                             "cpu_model": machine["cpu_model"], "load_start": used[0]["load_start"],
+                             "load_end": used[-1]["load_end"], "slots_held": config["slots"]},
+                 "harness": {"commit": config["harness_commit"], "benchexec": "3.27",
+                             "runner_sha256": used[0]["runner_sha256"]},
+                 "sessions": used, "merge_record_sha256": provenance["merge_sha256"],
+                 "resumes": sum(s["resumes"] for s in used),
+                 "capture": {"jobs": len(results), "artifact_hashes_verified": hashes},
+                 "started": _second(start), "ended": _second(max(r["ended_at"] for r in mine))}
+        data = rows_tsv(selected)
+        point["rows"] = {"path": f"{point_id}.rows.tsv", "sha256": metrics.sha256_bytes(data), "count": len(selected)}
+        reject_private(point)
+        reject_private([[r[f] for f in metrics.ROW_FIELDS if isinstance(r[f], str)] for r in selected], "rows")
+        files[points_dir / f"{point_id}.rows.tsv"] = data
+        files[points_dir / f"{point_id}.json"] = (json.dumps(point, indent=2, sort_keys=True) + "\n").encode()
+        summary[point_id] = {"rows": len(selected), "divisions": divisions, "flags": point["flags"],
+                             "official_24s_winner": point["official_24s_winner"]}
+    measured = {(r["division"], r["solver"]) for r in rows}
+    uncovered = sorted(d for d, w in bridge["winners"].items() if (d, w) not in measured)
+    files[bench / "official" / "2026" / "sq-24s-winners.tsv"] = _tsv(
+        [{"division": d, "winner": w} for d, w in sorted(bridge["winners"].items())], WINNERS_FIELDS)
+    for path, data in files.items():
+        if path.exists() and path.read_bytes() != data:
+            raise CaptureRefused(f"committed files are add-only: {path.name} exists with other bytes")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    return {"points": summary, "verified_jobs": len(results), "artifact_hashes_verified": hashes,
+            "official_rows_reproduced": bridge["verified_rows"],
+            "official_winners_not_in_this_capture": uncovered,
+            "seconds": {"verify_capture": round(verified_at - started, 1),
+                        "official_bridge": round(bridged_at - verified_at, 1),
+                        "total": round(time.monotonic() - started, 1)},
+            "peak_rss_bytes": usage.ru_maxrss * 1024}
+
+
+def _winner_arguments(command: argparse.ArgumentParser) -> None:
+    for side in ("base", "supplement"):
+        command.add_argument(f"--{side}-run", type=Path, required=True, help=f"{side} run directory (read only)")
+        command.add_argument(f"--{side}-config", type=Path, required=True)
+        command.add_argument(f"--{side}-jobs", type=Path, required=True)
+    command.add_argument("--merge", type=Path, required=True, help="the supplement's merge record")
+    command.add_argument("--truth-config", type=Path, required=True,
+                         help="first capture configuration holding the resolved expected statuses")
+    command.add_argument("--list", type=Path, required=True, help="Measurement Spec list TSV")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("verify-winners", "export-winners"):
+        command = sub.add_parser(name)
+        _winner_arguments(command)
+        if name == "export-winners":
+            command.add_argument("--official", type=Path, required=True,
+                                 help="official SMT-COMP 2026 results directory")
+            command.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     for name in ("verify", "export"):
         command = sub.add_parser(name)
         command.add_argument("--run", type=Path, required=True, help="capture run directory (read only)")
@@ -480,7 +786,17 @@ def main() -> None:
             config = json.loads(args.config.read_text())
             results, hashes = verify_capture(args.run, config, read_jobs(args.jobs, config),
                                              read_list(args.list, config))
-            report = {"verified_jobs": len(results), "artifact_hashes_verified": hashes}
+            report = {"verified_jobs": len(results), "artifact_hashes_verified": hashes,
+                      "official_reading": apply_official_answers(results)[1]}
+        elif args.command == "verify-winners":
+            base = WinnerRun(args.base_run, args.base_config, args.base_jobs)
+            results, hashes, provenance = verify_winners(
+                base, WinnerRun(args.supplement_run, args.supplement_config, args.supplement_jobs), args.merge,
+                read_list(args.list, json.loads(base.config.read_text())), json.loads(args.truth_config.read_text()))
+            report = {"verified_jobs": len(results), "artifact_hashes_verified": hashes,
+                      "sessions": provenance["sessions"], "official_reading": provenance["official_reading"]}
+        elif args.command == "export-winners":
+            report = export_winners(args)
         else:
             report = export(args)
     except CaptureRefused as error:

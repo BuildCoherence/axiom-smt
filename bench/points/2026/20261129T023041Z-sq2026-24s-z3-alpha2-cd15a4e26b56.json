@@ -1,0 +1,96 @@
+{
+  "answer_reading": {
+    "rescored_malformed": 0,
+    "rule": "official first line (smtcomp/tool.py)"
+  },
+  "capture": {
+    "artifact_hashes_verified": 110112,
+    "jobs": 13688
+  },
+  "compared_with": [],
+  "divisions": [
+    "Arith",
+    "QF_Equality+NonLinearArith",
+    "QF_NonLinearIntArith",
+    "QF_NonLinearRealArith"
+  ],
+  "ended": "2026-11-29T03:54:52Z",
+  "flags": [],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "8238d8f1ed4de54d5ae609289bc1f1a8466c9fed",
+    "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282"
+  },
+  "id": "20261129T023041Z-sq2026-24s-z3-alpha2-cd15a4e26b56",
+  "kind": "reference",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": 13.17,
+    "load_start": 0.29,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "merge_record_sha256": "1207e1e79069030d5fdb37f3094dafa44bcb2df86ceaafa6b67872c5ef8bd935",
+  "official_24s_winner": [
+    "QF_Equality+NonLinearArith"
+  ],
+  "resumes": 0,
+  "role": "division-winner",
+  "rows": {
+    "count": 2400,
+    "path": "20261129T023041Z-sq2026-24s-z3-alpha2-cd15a4e26b56.rows.tsv",
+    "sha256": "44ed49e33c1f35021346a39b7a01e2116eb4a763ff8e2103078c55a220ae589b"
+  },
+  "sanity_check": {
+    "Arith": {
+      "failed_here": 0,
+      "officially_decided": 506
+    },
+    "QF_Equality+NonLinearArith": {
+      "failed_here": 0,
+      "officially_decided": 395
+    },
+    "QF_NonLinearIntArith": {
+      "failed_here": 0,
+      "officially_decided": 439
+    },
+    "QF_NonLinearRealArith": {
+      "failed_here": 0,
+      "officially_decided": 505
+    }
+  },
+  "schema": "axiom-smt-point/1",
+  "sessions": [
+    {
+      "campaign": "winners-full-v5-20261129",
+      "ended": "2026-11-29T04:25:08Z",
+      "jobs": 2400,
+      "kernel": "6.12.115",
+      "load_end": 13.17,
+      "load_start": 0.29,
+      "resumes": 0,
+      "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282",
+      "started": "2026-11-29T02:30:41Z"
+    }
+  ],
+  "solver": {
+    "archive_sha256": "115e28b9887b0039d303c3df69fdf1e33eea94b18c352e68e6dd38a6d6bab934",
+    "arguments": [
+      "{package}/z3alpha2.py",
+      "{input}"
+    ],
+    "binary_sha256": "cd15a4e26b56b0e3fed97b4dfe5f95bdc67ae2050c5fdbc533c81403a90e7395",
+    "cores_per_run": 1,
+    "entry": "Z3-alpha2",
+    "name": "Z3-alpha2",
+    "source": "SMT-COMP 2026 submission"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-11-29T02:30:41Z"
+}

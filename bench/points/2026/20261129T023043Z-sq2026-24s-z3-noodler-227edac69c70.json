@@ -1,0 +1,80 @@
+{
+  "answer_reading": {
+    "rescored_malformed": 0,
+    "rule": "official first line (smtcomp/tool.py)"
+  },
+  "capture": {
+    "artifact_hashes_verified": 110112,
+    "jobs": 13688
+  },
+  "compared_with": [],
+  "divisions": [
+    "QF_Strings"
+  ],
+  "ended": "2026-11-29T03:54:23Z",
+  "flags": [],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "8238d8f1ed4de54d5ae609289bc1f1a8466c9fed",
+    "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282"
+  },
+  "id": "20261129T023043Z-sq2026-24s-z3-noodler-227edac69c70",
+  "kind": "reference",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": 13.17,
+    "load_start": 0.29,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "merge_record_sha256": "1207e1e79069030d5fdb37f3094dafa44bcb2df86ceaafa6b67872c5ef8bd935",
+  "official_24s_winner": [
+    "QF_Strings"
+  ],
+  "resumes": 0,
+  "role": "division-winner",
+  "rows": {
+    "count": 600,
+    "path": "20261129T023043Z-sq2026-24s-z3-noodler-227edac69c70.rows.tsv",
+    "sha256": "88e234eacb36e5a32f14a0561e403e9363e7d4ca5f2f00b3bdee2025b0ec081a"
+  },
+  "sanity_check": {
+    "QF_Strings": {
+      "failed_here": 0,
+      "officially_decided": 566
+    }
+  },
+  "schema": "axiom-smt-point/1",
+  "sessions": [
+    {
+      "campaign": "winners-full-v5-20261129",
+      "ended": "2026-11-29T04:25:08Z",
+      "jobs": 600,
+      "kernel": "6.12.115",
+      "load_end": 13.17,
+      "load_start": 0.29,
+      "resumes": 0,
+      "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282",
+      "started": "2026-11-29T02:30:41Z"
+    }
+  ],
+  "solver": {
+    "archive_sha256": "8808969a387704cda03bf1fbd374fec74717a7580be7efad0ca3abc845042c3c",
+    "arguments": [
+      "{input}"
+    ],
+    "binary_sha256": "227edac69c700700cb76df8eb72212679a715d81d40f8622228f3ac69d5dc3c0",
+    "cores_per_run": 1,
+    "entry": "Z3-Noodler",
+    "name": "Z3-Noodler",
+    "source": "SMT-COMP 2026 submission"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-11-29T02:30:43Z"
+}

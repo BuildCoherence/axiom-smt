@@ -213,6 +213,50 @@ class RendererTest(unittest.TestCase):
         self.assertIn("QF_Equality comes from the later data point of 2026-11-29", text)
         self.assertIn("axiom-smt 1.8 s wall and 1.8 s CPU", text)
 
+    def with_winners(self, winners: str = "QF_Equality\tYices2\nQF_Bitvec\tBitwuzla\n"):
+        (self.root / "bench" / "official" / "2026" / "sq-24s-winners.tsv").write_text("division\twinner\n" + winners)
+        # Bitwuzla also ran the QF_UF files, a logic it did not enter in 2026: those rows must not score.
+        write_point(self.points, "win-bitwuzla", "reference", [row(f, "Bitwuzla", cpu=0.1) for f in FILES],
+                    role=metrics.WINNER_ROLE, started="2026-11-29T02:30:41Z",
+                    solver={"name": "Bitwuzla", "entry": "Bitwuzla", "cores_per_run": 4},
+                    machine={"cpu_model": "Test CPU", "slots_held": 18})
+        ours = [row(f, metrics.AXIOM, rep, cpu=0.2, answer="none" if f[2].endswith("d.smt2") else None)
+                for rep in (1, 2, 3) for f in FILES if rep == 1 or f[0] == "QF_Equality"]
+        self.axiom(ours=ours)
+
+    def region(self, text: str, name: str) -> str:
+        return text.split(f"<!-- generated:{name} -->", 1)[1].split(f"<!-- end:{name} -->", 1)[0]
+
+    def test_same_machine_view_leads_and_no_official_row_feeds_the_headline(self):
+        self.with_winners()
+        outputs = report.render(self.root)
+        text = outputs[self.root / "README.md"]
+        headline = self.region(text, "headline")
+        self.assertIn("with each division's SMT-COMP 2026 winner run on our machine", headline)
+        self.assertIn("ties the QF_Equality winner, Yices2, on points and ranks ahead of it on wall time "
+                      "(measured here, same session)", headline)
+        self.assertIn("it trails it in 1 (measured here)", headline)
+        self.assertIn("it scores an estimated 0.45 points; the division winners score 0.90 together "
+                      "(measured here)", headline)
+        self.assertIn("Bitwuzla ran with 4 cores per run; every other solver, axiom-smt included, ran on one",
+                      headline)
+        self.assertNotIn(metrics.OFFICIAL, headline)
+        self.assertNotIn(metrics.OFFICIAL, self.region(text, "scope"))
+        self.assertIn("| QF_Bitvec | 2 of 4 | 0.15 (estimate) | Bitwuzla 0.60 (4 cores) | 0.25 | trails |", text)
+        self.assertIn("| 0.60 | Yices2 0.60 | measured here | 0.25 | third of 3 |", text)
+        self.assertIn("Of the other division, it trails it in 1", headline)
+        self.assertNotIn("above the winner", text)
+        self.assertIn("| QF_UF | 2 | 2 / 0 | 2 (Yices2, measured here) | 0 |", text)
+        self.assertIn("| QF_BV | 2 | 0 / 1 | 2 (Bitwuzla, measured here) | 1 |", text)
+        svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
+        self.assertIn("All divisions, against the 2026 division winners (measured here)", svg)
+        self.assertIn("All divisions 50%", svg)
+
+    def test_named_winner_without_measured_rows_refuses(self):
+        self.with_winners("QF_Equality\tYices2\nQF_Bitvec\tBitwuzla-MachBV\n")
+        with self.assertRaisesRegex(report.RenderRefused, "Bitwuzla-MachBV has no measured rows"):
+            self.readme()
+
     def test_no_data_point_renders_the_skeleton(self):
         for path in self.points.iterdir():
             path.unlink()

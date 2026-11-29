@@ -1,0 +1,105 @@
+{
+  "answer_reading": {
+    "rescored_malformed": 1,
+    "rule": "official first line (smtcomp/tool.py)"
+  },
+  "capture": {
+    "artifact_hashes_verified": 110112,
+    "jobs": 13688
+  },
+  "compared_with": [],
+  "divisions": [
+    "Arith",
+    "QF_NonLinearIntArith",
+    "QF_NonLinearRealArith"
+  ],
+  "ended": "2026-11-29T05:44:37Z",
+  "flags": [
+    "cores-4"
+  ],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "8238d8f1ed4de54d5ae609289bc1f1a8466c9fed",
+    "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282"
+  },
+  "id": "20261129T035452Z-sq2026-24s-z3-gex-55ab90f2102e",
+  "kind": "reference",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": 9.93,
+    "load_start": 0.29,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "merge_record_sha256": "1207e1e79069030d5fdb37f3094dafa44bcb2df86ceaafa6b67872c5ef8bd935",
+  "official_24s_winner": [
+    "Arith",
+    "QF_NonLinearIntArith",
+    "QF_NonLinearRealArith"
+  ],
+  "resumes": 0,
+  "role": "division-winner",
+  "rows": {
+    "count": 1800,
+    "path": "20261129T035452Z-sq2026-24s-z3-gex-55ab90f2102e.rows.tsv",
+    "sha256": "70481b32392195630f3dcf5885b6c5113a58614dc8467491cd5f1de7e459e28c"
+  },
+  "sanity_check": {
+    "Arith": {
+      "failed_here": 0,
+      "officially_decided": 504
+    },
+    "QF_NonLinearIntArith": {
+      "failed_here": 0,
+      "officially_decided": 460
+    },
+    "QF_NonLinearRealArith": {
+      "failed_here": 0,
+      "officially_decided": 524
+    }
+  },
+  "schema": "axiom-smt-point/1",
+  "sessions": [
+    {
+      "campaign": "winners-full-v5-20261129",
+      "ended": "2026-11-29T04:25:08Z",
+      "jobs": 1172,
+      "kernel": "6.12.115",
+      "load_end": 13.17,
+      "load_start": 0.29,
+      "resumes": 0,
+      "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282",
+      "started": "2026-11-29T02:30:41Z"
+    },
+    {
+      "campaign": "winners-full-v6-supplement-20261129",
+      "ended": "2026-11-29T05:44:49Z",
+      "jobs": 628,
+      "kernel": "6.12.115",
+      "load_end": 9.93,
+      "load_start": 4.13,
+      "resumes": 0,
+      "runner_sha256": "29830c1faf8c1c95f4aa35296beb9a5e13bc969bec02ef8a774c9009f97ed938",
+      "started": "2026-11-29T05:29:11Z"
+    }
+  ],
+  "solver": {
+    "archive_sha256": "415bb3fd24faa7364f87f50379a1c8d93226dcdcb64b78107e5fbd619e92d2f3",
+    "arguments": [
+      "{input}"
+    ],
+    "binary_sha256": "55ab90f2102ef7927ea1f78d6828409c130c1cf13f4e51ec65d95a4630579d0d",
+    "cores_per_run": 4,
+    "entry": "Z3-GEX",
+    "name": "Z3-GEX",
+    "source": "SMT-COMP 2026 submission"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-11-29T03:54:52Z"
+}
