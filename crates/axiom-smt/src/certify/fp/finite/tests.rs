@@ -95,3 +95,67 @@ fn finite_fp_multiple_domains_are_a_product_and_large_domains_are_refused() {
     ));
     assert!(!unsat(&source.replace("#x00000003", "#x00000100")));
 }
+
+#[test]
+fn finite_fp_interrupted_enumeration_cannot_refute_the_unchecked_suffix() {
+    let source = "(declare-const x (_ BitVec 32))(assert (bvule x #x000001ff))(assert (fp.isInfinite ((_ to_fp 8 24) RNE x)))";
+    let commands = parse(source).unwrap();
+    let commands = commands.iter().collect::<Vec<_>>();
+    let parent = CheckControl::new(&CheckLimits::default());
+    let preparation = parent.within_work(256);
+    let analysis = Analysis::read(&commands, &preparation).unwrap();
+    for assertion in &analysis.assertions {
+        analysis.expression(assertion, &HashMap::new(), 0).unwrap();
+    }
+    let interrupted = parent.within_work(256);
+    assert!(check(&commands, &interrupted).is_err());
+    assert!(matches!(
+        check(&commands, &parent),
+        Ok(Some(Outcome::Unsat))
+    ));
+}
+
+#[test]
+fn finite_fp_comparison_bounds_preserve_every_small_word_assignment() {
+    for signed in [false, true] {
+        for (suffix, compare) in [("lt", 0), ("le", 1), ("gt", 2), ("ge", 3)] {
+            for reverse in [false, true] {
+                for bound in 0..4 {
+                    for target in 0..4 {
+                        let interpret = |value: i32| {
+                            if signed && value >= 2 {
+                                value - 4
+                            } else {
+                                value
+                            }
+                        };
+                        let (a, b) = if reverse {
+                            (bound, target)
+                        } else {
+                            (target, bound)
+                        };
+                        let (a, b) = (interpret(a), interpret(b));
+                        let expected = match compare {
+                            0 => a < b,
+                            1 => a <= b,
+                            2 => a > b,
+                            _ => a >= b,
+                        };
+                        let literal = format!("(_ bv{bound} 2)");
+                        let (a, b) = if reverse {
+                            (literal.as_str(), "x")
+                        } else {
+                            ("x", literal.as_str())
+                        };
+                        let operator = if signed { "bvs" } else { "bvu" };
+                        let source = format!("(declare-const x (_ BitVec 2))(assert ({operator}{suffix} {a} {b}))(assert (fp.eq ((_ to_fp 8 24) RNE x) ((_ to_fp 8 24) RNE (_ bv{target} 2))))");
+                        match answer(&source).unwrap().unwrap() {
+                            Outcome::Sat(_, _) => assert!(expected, "{source}"),
+                            Outcome::Unsat => assert!(!expected, "{source}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

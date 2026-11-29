@@ -47,6 +47,16 @@ struct Bound {
     high: Integer,
 }
 
+impl Bound {
+    fn count(&self) -> Option<usize> {
+        if self.high < self.low {
+            Some(0)
+        } else {
+            (self.high.clone() - &self.low + 1u32).to_usize()
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 struct Expression {
     word: Option<Word>,
@@ -246,7 +256,10 @@ impl<'a> Analysis<'a> {
         }
         let mut result = Expression::default();
         for arg in &args {
-            result.support.extend(arg.support.iter().cloned());
+            for leaf in &arg.support {
+                self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                result.support.insert(leaf.clone());
+            }
         }
         if atom(head) == Some("concat") && args.len() >= 2 && args.iter().all(|a| a.word.is_some())
         {
@@ -260,9 +273,12 @@ impl<'a> Analysis<'a> {
             }
         }
         if atom(head) == Some("and") {
-            result
-                .bounds
-                .extend(args.iter().flat_map(|arg| arg.bounds.iter().cloned()));
+            for arg in &args {
+                for bound in &arg.bounds {
+                    self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                    result.bounds.push(bound.clone());
+                }
+            }
         }
         if let (Some(operator), [left, right]) = (atom(head), args.as_slice()) {
             if let Some(bound) = comparison(operator, left, right) {
@@ -348,40 +364,32 @@ fn comparison(operator: &str, left: &Expression, right: &Expression) -> Option<B
     })
 }
 
-fn domains(support: &HashSet<Leaf>, bounds: Vec<Bound>) -> Option<Vec<Bound>> {
-    let mut merged: Vec<Bound> = Vec::new();
+fn domains(
+    support: &HashSet<Leaf>,
+    bounds: Vec<Bound>,
+    control: &CheckControl,
+) -> Result<Option<Vec<Bound>>, String> {
+    let mut merged: HashMap<(Word, bool), Bound> = HashMap::new();
     for bound in bounds {
-        if let Some(old) = merged
-            .iter_mut()
-            .find(|old| old.word == bound.word && old.signed == bound.signed)
-        {
-            old.low = old.low.clone().max(bound.low);
-            old.high = old.high.clone().min(bound.high);
-        } else {
-            merged.push(bound);
-        }
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        merged
+            .entry((bound.word.clone(), bound.signed))
+            .and_modify(|old| {
+                old.low = old.low.clone().max(bound.low.clone());
+                old.high = old.high.clone().min(bound.high.clone());
+            })
+            .or_insert(bound);
     }
-    merged.sort_by_key(|bound| {
-        if bound.high < bound.low {
-            Some(0)
-        } else {
-            (bound.high.clone() - &bound.low + 1u32).to_usize()
-        }
-    });
+    let mut merged = merged.into_values().collect::<Vec<_>>();
+    merged.sort_by_key(Bound::count);
     let mut covered = HashSet::new();
     let mut selected = Vec::new();
     for bound in merged {
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         if bound.word.0.iter().all(|leaf| covered.contains(leaf)) {
             continue;
         }
-        let count = if bound.high < bound.low {
-            0
-        } else {
-            let Some(count) = (bound.high.clone() - &bound.low + 1u32).to_usize() else {
-                continue;
-            };
-            count
-        };
+        let Some(count) = bound.count() else { continue };
         if count > MAX_ASSIGNMENTS {
             continue;
         }
@@ -389,9 +397,12 @@ fn domains(support: &HashSet<Leaf>, bounds: Vec<Bound>) -> Option<Vec<Bound>> {
         selected.push(bound);
     }
     for leaf in support.difference(&covered) {
-        let width = leaf.width()?;
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let Some(width) = leaf.width() else {
+            return Ok(None);
+        };
         if width > MAX_ASSIGNMENTS.ilog2() {
-            return None;
+            return Ok(None);
         }
         selected.push(Bound {
             word: Word(vec![leaf.clone()]),
@@ -402,23 +413,22 @@ fn domains(support: &HashSet<Leaf>, bounds: Vec<Bound>) -> Option<Vec<Bound>> {
     }
     let mut count = 1usize;
     for domain in &selected {
-        let size = if domain.high < domain.low {
-            0
-        } else {
-            (domain.high.clone() - &domain.low + 1u32).to_usize()?
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let Some(next) = domain.count().and_then(|size| count.checked_mul(size)) else {
+            return Ok(None);
         };
-        count = count.checked_mul(size)?;
+        count = next;
         if count > MAX_ASSIGNMENTS {
-            return None;
+            return Ok(None);
         }
     }
-    Some(selected)
+    Ok(Some(selected))
 }
 
 fn assignment(domains: &[Bound], mut ordinal: usize) -> Option<HashMap<Leaf, Integer>> {
     let mut values = HashMap::new();
     for domain in domains {
-        let count = (domain.high.clone() - &domain.low + 1u32).to_usize()?;
+        let count = domain.count()?;
         let mut value = domain.low.clone() + ordinal % count;
         ordinal /= count;
         value &= (Integer::from(1) << domain.word.width()) - 1;
@@ -467,19 +477,12 @@ pub(crate) fn check(
         support.extend(expression.support);
         bounds.extend(expression.bounds);
     }
-    let Some(domains) = domains(&support, bounds) else {
+    let Some(domains) = domains(&support, bounds, control)? else {
         return Ok(None);
     };
     let count = domains
         .iter()
-        .try_fold(1usize, |n, d| {
-            let size = if d.high < d.low {
-                0
-            } else {
-                (d.high.clone() - &d.low + 1u32).to_usize()?
-            };
-            n.checked_mul(size)
-        })
+        .try_fold(1usize, |n, d| n.checked_mul(d.count()?))
         .ok_or("finite FP assignment count")?;
     for ordinal in 0..count {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
