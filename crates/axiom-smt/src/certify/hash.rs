@@ -5,15 +5,8 @@ use std::hash::Hasher;
 /// The identity hash in every build, for checker work that the default build also runs.
 pub(super) type IdentityHashMap<K, V> = collections::HashMap<K, V, BuildHasherDefault<IdHasher>>;
 
-#[cfg(any(test, feature = "certify"))]
 pub(super) type IdHashMap<K, V> = collections::HashMap<K, V, BuildHasherDefault<IdHasher>>;
-#[cfg(any(test, feature = "certify"))]
 pub(super) type IdHashSet<K> = collections::HashSet<K, BuildHasherDefault<IdHasher>>;
-// Retain disabled-build monomorphizations to preserve the shared executable sections.
-#[cfg(not(any(test, feature = "certify")))]
-pub(super) type IdHashMap<K, V> = collections::HashMap<K, V>;
-#[cfg(not(any(test, feature = "certify")))]
-pub(super) type IdHashSet<K> = collections::HashSet<K>;
 
 const MULTIPLIER: u64 = 0x9e37_79b1_85eb_ca87;
 const FINAL_MULTIPLIER_FIRST: u64 = 0xff51_afd7_ed55_8ccd;
