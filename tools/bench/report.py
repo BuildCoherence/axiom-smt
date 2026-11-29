@@ -84,6 +84,18 @@ def latest_axiom(inputs: Inputs) -> tuple[dict, list[dict]] | None:
     return max(live, key=lambda item: (item[0]["started"], item[0]["id"])) if live else None
 
 
+def checked_winner(inputs: Inputs, point: dict) -> tuple[dict | None, bool]:
+    """Read a full point's own check and flags only while its winner reference remains live."""
+    own = next((p for p, _ in inputs.points if p["id"] == point["id"]), None)
+    if own is None or own["kind"] != "axiom" or own.get("scope") or not own.get("winner_check"):
+        return None, False
+    check = own["winner_check"]
+    live = any(p["id"] == check["reference"] and p["kind"] == "reference"
+               and p.get("role") == metrics.WINNER_ROLE and p["id"] not in inputs.corrections
+               for p, _ in inputs.points)
+    return (check, "winner-drift" in own["flags"]) if live else (None, False)
+
+
 def compose(inputs: Inputs, base: dict, rows: list[dict]) -> tuple[dict, list[dict], list[dict]]:
     """Replace the full data point's rows of a division with a later live data point scoped to that division."""
     scoped: dict[str, tuple[dict, list[dict]]] = {}
@@ -173,7 +185,7 @@ def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> 
     """
     winner_points = [(p, r) for p, r in inputs.points if p["kind"] == "reference"
                      and p.get("role") == metrics.WINNER_ROLE and p["id"] not in inputs.corrections]
-    if not winner_points or not inputs.winners:
+    if not inputs.winners or not any(p.get("role") == metrics.WINNER_ROLE for p, _ in inputs.points):
         return None
     entered = {(r["solver"], r["division"], r["logic"]) for r in inputs.logic_bridge}
 
@@ -289,6 +301,11 @@ def render_headline_same_machine(inputs: Inputs, point: dict, rows: list[dict], 
     qf_uf = _qf_uf_sentence(inputs, point, rows)
     if qf_uf:
         parts.append(qf_uf)
+    _, winner_drift = checked_winner(inputs, point)
+    if winner_drift:
+        parts.append(f"Across all {len(sm['rows'])} divisions, sampled outside QF_Equality and QF_Datatypes, it "
+                     f"scores an estimated {fmt(sm['total'])} points ({metrics.LOCAL}).")
+        return " ".join(parts) + "\n"
     others = [r for r in sm["rows"] if r["division"] != "QF_Equality"]
     above = [f"{r['division']} ({r['winner'].entry})" for r in others if r["outcome"] == "beats"]
     level = [f"{r['division']} ({r['winner'].entry})" for r in others if r["outcome"].startswith("ties")]
@@ -441,6 +458,15 @@ def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict
                             f"{p['started'][:10]}" + (" with QF_Equality rerun in the same session"
                                                      if p["solver"]["entry"] in point.get("same_session", [])
                                                      else "") for p in references)
+    check, winner_drift = checked_winner(inputs, point)
+    check_clause = ""
+    if check is not None:
+        anchor = next(p for p, _ in inputs.points if p["id"] == check["reference"])
+        check_clause = (f"; {check['entry']} reran alongside axiom-smt on {point['started'][:10]} "
+                        f"on its {check['division']} files at {check['cpu_ratio']:.2f} of its "
+                        f"{anchor['started'][:10]} CPU"
+                        + (f", outside the {check['band'][0]:.2f}–{check['band'][1]:.2f} band"
+                           if winner_drift else ""))
     lines += ["", f"**Total:** axiom-smt {fmt(table['total'])} (estimate, measured here). "
                   + (f"Each division's 2026 winner, summed: {fmt(sm['winners_total'])} ({metrics.LOCAL}). First "
                      "score: best" if sm else "Best") + f" single compared "
@@ -461,7 +487,8 @@ def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict
                  "SMT-COMP 2026 submission, measured here on "
                  f"{_join(sorted({p['started'][:10] for p in sm['winner_points']}))} in a separate session, "
                  f"{_join(sorted({str(p['machine']['slots_held']) for p in sm['winner_points']}))} runs at once, "
-                 "with the same files, wall-time and memory limits; in the first score's columns, " if sm else "")
+                 "with the same files, wall-time and memory limits" + check_clause
+                 + "; in the first score's columns, " if sm else "")
               + "every other solver from the "
               "official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times "
               "are not comparable with ours)."
@@ -538,6 +565,7 @@ def chart_marks(inputs: Inputs) -> list[dict]:
         table = division_table(inputs, point, rows)
         sm = same_machine(inputs, point, rows, table)
         hollow = point["id"] in inputs.corrections or bool(HOLLOW_FLAGS & set(point["flags"]))
+        _, winner_drift = checked_winner(inputs, point)
         qfe = next(r for r in (sm or table)["rows"] if r["division"] == "QF_Equality")
         marks.append({"date": point["started"][:10], "series": "first", "share": qfe["share"] or 0.0,
                       "hollow": hollow, "same_machine": bool(sm)})
@@ -546,7 +574,8 @@ def chart_marks(inputs: Inputs) -> list[dict]:
         else:
             best = table["best_single"]
             share = table["total"] / best[1] if best and best[1] > 0 else 0.0
-        marks.append({"date": point["started"][:10], "series": "all", "share": share, "hollow": hollow,
+        marks.append({"date": point["started"][:10], "series": "all", "share": share,
+                      "hollow": hollow or winner_drift,
                       "same_machine": bool(sm)})
     return marks
 

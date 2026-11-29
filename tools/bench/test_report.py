@@ -252,6 +252,116 @@ class RendererTest(unittest.TestCase):
         self.assertIn("All divisions, against the 2026 division winners (measured here)", svg)
         self.assertIn("All divisions 50%", svg)
 
+
+    def add_winner_check(self, point_id="pt", drift=False):
+        path = self.points / f"{point_id}.json"
+        point = json.loads(path.read_text())
+        point["winner_check"] = {"entry": "Bitwuzla", "division": "QF_Bitvec", "reference": "win-bitwuzla",
+                                 "launch": "shim", "files": 2, "cpu_ratio": 1.2 if drift else 1.0,
+                                 "cpu_ratio_all_files": 1.1 if drift else 1.0, "band": [0.85, 1.15]}
+        if drift:
+            point["flags"].append("winner-drift")
+        path.write_text(json.dumps(point))
+
+    def test_winner_check_clause_keeps_separate_session_and_stays_outside_the_official_clause(self):
+        self.with_winners()
+        self.add_winner_check()
+        text = self.readme()
+        self.assertIn("in a separate session", text)
+        self.assertIn("with the same files, wall-time and memory limits; Bitwuzla reran alongside axiom-smt "
+                      "on 2026-11-28 on its QF_Bitvec files at 1.00 of its 2026-11-29 CPU; "
+                      "in the first score's columns", text)
+        self.assertIn("Of the other division", self.region(text, "headline"))
+        self.assertIn("the division winners score", self.region(text, "headline"))
+        self.assertNotIn("outside the 0.85–1.15 band", text)
+        self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
+
+    def test_winner_drift_only_drops_winner_headline_claims_and_hollows_the_all_divisions_mark(self):
+        self.with_winners()
+        before = self.readme()
+        self.add_winner_check(drift=True)
+        outputs = report.render(self.root)
+        text = outputs[self.root / "README.md"]
+        headline = self.region(text, "headline")
+        self.assertIn("CPU, outside the 0.85–1.15 band; in the first score's columns", text)
+        self.assertNotIn("Of the other division", headline)
+        self.assertNotIn("the division winners score", headline)
+        self.assertNotIn("ran with 4 cores", headline)
+        self.assertIn("scores an estimated 0.45 points (measured here)", headline)
+        self.assertIn("ties the QF_Equality winner, Yices2", headline)
+        self.assertIn("On QF_UF it decides all 2 files", headline)
+        self.assertEqual(self.region(text, "support"), self.region(before, "support"))
+        self.assertEqual(self.region(text, "divisions").split("**Measured on:**")[0],
+                         self.region(before, "divisions").split("**Measured on:**")[0])
+        marks = report.chart_marks(report.load_inputs(self.root))
+        self.assertEqual({m["series"]: m["hollow"] for m in marks}, {"first": False, "all": True})
+        svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
+        self.assertRegex(svg, 'fill="#ffffff" stroke="#bf3989" stroke-width="2"')
+        self.assertRegex(svg, 'fill="#1f6feb" stroke="#1f6feb" stroke-width="2"')
+
+    def test_scoped_check_and_drift_flag_do_not_anchor_the_full_point(self):
+        for checked_base in (False, True):
+            with self.subTest(checked_base=checked_base):
+                self.with_winners()
+                if checked_base:
+                    self.add_winner_check()
+                original = json.loads((self.points / "pt.json").read_text())
+                _, rows = metrics.load_point(self.points / "pt.json")
+                write_point(self.points, "scoped", "axiom", [r for r in rows if r["division"] == "QF_Equality"],
+                            scope="QF_Equality", started="2026-11-30T00:00:00Z", same_session=["Yices2"],
+                            solver={**original["solver"], "arguments": ["{input}"]})
+                self.add_winner_check("scoped", drift=True)
+                text = self.readme()
+                headline = self.region(text, "headline")
+                self.assertIn("Of the other division", headline)
+                self.assertIn("the division winners score", headline)
+                self.assertNotIn("outside the 0.85–1.15 band", text)
+                self.assertEqual(text.count("reran alongside axiom-smt"), int(checked_base))
+                self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
+                inputs = report.load_inputs(self.root)
+                base, rows = report.latest_axiom(inputs)
+                view, _, _ = report.compose(inputs, base, rows)
+                self.assertIn("winner-drift", view["flags"])
+
+    def test_later_full_point_without_check_restores_plain_label_and_keeps_each_points_own_marks(self):
+        self.with_winners()
+        self.add_winner_check(drift=True)
+        point, rows = metrics.load_point(self.points / "pt.json")
+        write_point(self.points, "later", "axiom", rows, started="2026-11-30T00:00:00Z",
+                    same_session=["Yices2"], compared_with=["ref"])
+        text = self.readme()
+        self.assertIn("in a separate session", text)
+        self.assertNotIn("reran alongside", text)
+        self.assertIn("Of the other division", self.region(text, "headline"))
+        self.assertIn("the division winners score", self.region(text, "headline"))
+        marks = report.chart_marks(report.load_inputs(self.root))
+        self.assertEqual([(m["date"], m["series"]) for m in marks if m["hollow"]], [("2026-11-28", "all")])
+
+    def test_corrected_anchor_with_replacement_ignores_the_old_check(self):
+        self.with_winners()
+        self.add_winner_check(drift=True)
+        (self.root / "bench" / "corrections.toml").write_text('[[correction]]\nid = "win-bitwuzla"\n')
+        old, rows = metrics.load_point(self.points / "win-bitwuzla.json")
+        write_point(self.points, "replacement", "reference", rows, role=metrics.WINNER_ROLE,
+                    solver=old["solver"], started="2026-11-30T00:00:00Z")
+        text = self.readme()
+        self.assertNotIn("reran alongside", text)
+        self.assertIn("Of the other division", self.region(text, "headline"))
+        self.assertIn("the division winners score", self.region(text, "headline"))
+        self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
+        (self.points / "replacement.json").unlink()
+        with self.assertRaisesRegex(report.RenderRefused, "has no measured rows"):
+            self.readme()
+
+    def test_winner_rerun_rows_never_replace_reference_scores(self):
+        self.with_winners()
+        before = self.readme()
+        point, rows = metrics.load_point(self.points / "pt.json")
+        rows += [row(f, "Bitwuzla", rep, answer="none", cpu=25) for rep in (1, 2, 3) for f in FILES
+                 if f[0] == "QF_Bitvec"]
+        write_point(self.points, "pt", "axiom", rows, compared_with=["ref"], same_session=["Yices2"])
+        self.assertEqual(self.readme(), before)
+
     def test_named_winner_without_measured_rows_refuses(self):
         self.with_winners("QF_Equality\tYices2\nQF_Bitvec\tBitwuzla-MachBV\n")
         with self.assertRaisesRegex(report.RenderRefused, "Bitwuzla-MachBV has no measured rows"):

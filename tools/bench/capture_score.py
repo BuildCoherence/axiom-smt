@@ -35,6 +35,7 @@ MACHINE_ID = "tr9970x-1"
 SESSION_PHASE = "axiom-and-yices-same-session"
 REFERENCE_PHASE = "yices-reference"
 DRIFT_BAND = (0.85, 1.15)
+WINNER_CPU_RANGE = (0.5, 20.0)
 LIST_FIELDS = ("division", "logic", "path", "input_sha256", "expected")
 LOGIC_FIELDS = ("division", "logic", "solver", "family", "files", "decided_24s")
 BRIDGE_FIELDS = ("division", "solver", "family", "competitive", "points_24s", "decided_24s", "errors_24s",
@@ -207,6 +208,9 @@ def verify_capture(run_dir: Path, config: dict, jobs: list[dict], listed: dict[s
             if type(value) not in (int, float) or value < 0:
                 raise CaptureRefused(f"invalid accounting in {name}")
         done[key] = {**job, "status": result["status"], "logical": logical,
+                     "launch": json.loads((directory / "result.json").read_text()).get("launch", "shim"),
+                     "_argv": argv, "_cores": requested.get("physical_cores"),
+                     "_qualified_cores": request.get("limits", {}).get("cores"),
                      "malformed_answer": raw[0] if rejected_output and raw else None,
                      "official_answer": official_answer(directory / "tool.output"),
                      "cpu_s": float(result["cpu_seconds"]), "wall_s": float(result["wall_seconds"]),
@@ -434,6 +438,75 @@ def _machine_toml(facts: dict, slots: int) -> str:
         'other users\' processes are not excluded; load is recorded per data point"', ""])
 
 
+def winner_check(repo: Path, selector: str, config: dict, results: list[dict], listed: dict[str, dict],
+                 spec_sha: str, machine_id: str) -> tuple[dict, list[dict]]:
+    """Bind one same-session winner rerun to its live reference, retaining all rows as evidence."""
+    entry, separator, division = selector.partition(":")
+    if not separator or not entry or not division:
+        raise CaptureRefused("winner check must name ENTRY:DIVISION")
+    bench = repo / "bench"
+    corrections = metrics.load_toml(bench / "corrections.toml") if (bench / "corrections.toml").exists() else {}
+    corrected = {c["id"] for c in corrections.get("correction", [])}
+    anchors = [(p, r) for p, r in metrics.load_points(bench / "points" / "2026")
+               if p["kind"] == "reference" and p.get("role") == metrics.WINNER_ROLE
+               and p["solver"]["entry"] == entry and p["id"] not in corrected]
+    if len(anchors) != 1 or division not in anchors[0][0].get("official_24s_winner", []):
+        raise CaptureRefused(f"{entry}: expected its only live division-winner anchor for {division}")
+    anchor, reference = anchors[0]
+    if anchor["spec"]["sha256"] != spec_sha or anchor["machine"]["id"] != machine_id:
+        raise CaptureRefused("winner check spec or machine differs from the anchor")
+    candidates = [(name, item) for name, item in config["solvers"].items()
+                  if name == entry or item.get("official_name") == entry]
+    if len(candidates) != 1:
+        raise CaptureRefused(f"{entry}: winner configuration entry missing or ambiguous")
+    name, item = candidates[0]
+    for field in ("official_name", "package_root", "source_archive_sha256", "cores", "arguments", "binary_sha256",
+                  "binary"):
+        if field not in item or item[field] is None:
+            raise CaptureRefused(f"{entry}: winner configuration lacks {field}")
+    solver = anchor["solver"]
+    if (item["official_name"], item["binary_sha256"], item["source_archive_sha256"],
+        _package_relative(item["arguments"], item["package_root"]), item["cores"]) != (
+            entry, solver["binary_sha256"], solver["archive_sha256"], solver["arguments"], solver["cores_per_run"]):
+        raise CaptureRefused(f"{entry}: winner binary, archive, arguments or cores differ from the anchor")
+    mine = [r for r in results if r["solver"] == name]
+    if not mine or any(r["phase"] != SESSION_PHASE for r in mine):
+        raise CaptureRefused(f"{entry}: winner jobs must use the same-session phase")
+    for result in mine:
+        argv = [item["binary"], *[arg.replace("{input}", _effective_input(config, result))
+                                  for arg in item["arguments"]]]
+        cores = result.get("_cores")
+        if (result.get("_argv") != argv or not isinstance(cores, list) or len(cores) != item["cores"]
+                or len(set(cores)) != len(cores) or result.get("_qualified_cores") != cores):
+            raise CaptureRefused(f"{entry}: executed winner arguments or cores differ from the configuration")
+    paths = {path for path, row in listed.items() if row["division"] == division}
+    reference = [r for r in reference if r["division"] == division and r["solver"] == entry]
+    if not paths or sorted(r["path"] for r in reference) != sorted(paths):
+        raise CaptureRefused(f"{entry}: anchor file set differs from the listed division")
+    reps = {r["rep"] for r in results if r["solver"] == metrics.AXIOM and r["phase"] == SESSION_PHASE}
+    expected = {(path, rep) for path in paths for rep in reps}
+    if (not reps or reps != set(range(1, max(reps) + 1)) or len(mine) != len(expected)
+            or {(r["path"], r["rep"]) for r in mine} != expected
+            or any(r["division"] != division for r in mine)):
+        raise CaptureRefused(f"{entry}: winner file set or repetitions differ from the session")
+    launches = {r["launch"] for r in mine}
+    if len(launches) != 1:
+        raise CaptureRefused(f"{entry}: winner launch differs between jobs")
+    normalized = [{**r, "solver": entry} if r["solver"] == name else r for r in results]
+    rows = build_rows(normalized, config)
+    selected = {r["path"] for r in reference if r["verdict"] == "correct"
+                and r["answer"] in scorer.ANSWERED and r["end"] == "done"
+                and r["wall_s"] <= metrics.SCORED_WALL_SECONDS
+                and WINNER_CPU_RANGE[0] <= r["cpu_s"] <= WINNER_CPU_RANGE[1]}
+    ratio = metrics.drift_ratio([r for r in rows if r["path"] in selected], reference, entry, division)
+    if ratio is None:
+        raise CaptureRefused(f"{entry}: no correctly decided anchor files in the winner CPU range")
+    return ({"entry": entry, "division": division, "reference": anchor["id"], "launch": launches.pop(),
+             "files": len(selected), "cpu_ratio": ratio,
+             "cpu_ratio_all_files": metrics.drift_ratio(rows, reference, entry, division),
+             "band": list(DRIFT_BAND)}, normalized)
+
+
 def export(args: argparse.Namespace) -> dict:
     """Verify the capture and write the data points, spec, machine and official bridge into the repo."""
     started = time.monotonic()
@@ -445,7 +518,6 @@ def export(args: argparse.Namespace) -> dict:
     facts = json.loads(args.machine_facts.read_text())
     bridge = official_bridge(args.official, listed)
     bridged_at = time.monotonic()
-    rows = build_rows(results, config)
     bench = args.repo / "bench"
     files: dict[Path, bytes] = {}
     files[bench / "specs" / f"{SPEC_ID}.tsv"] = args.list.read_bytes()
@@ -468,6 +540,10 @@ def export(args: argparse.Namespace) -> dict:
             reject_private([line for line in data.decode().splitlines()], path.name)
     spec_sha = metrics.sha256_bytes(files[bench / "specs" / f"{SPEC_ID}.toml"])
     machine_sha = metrics.sha256_bytes(files[bench / "machines" / f"{MACHINE_ID}.toml"])
+    check = None
+    if getattr(args, "winner_check", None):
+        check, results = winner_check(args.repo, args.winner_check, config, results, listed, spec_sha, MACHINE_ID)
+    rows = build_rows(results, config)
     runner = next(p["sha256"] for p in config["pins"] if p["path"].endswith("/tools/bench/run.py"))
     load_start, load_end = _loads(args.observations)
     phases = {phase: [r for r in results if r["phase"] == phase] for phase in (SESSION_PHASE, REFERENCE_PHASE)}
@@ -512,6 +588,10 @@ def export(args: argparse.Namespace) -> dict:
             "compared_with": [], "flags": []},
     }
     points_dir = bench / "points" / "2026"
+    if check is not None:
+        points[SESSION_PHASE]["winner_check"] = check
+        if not DRIFT_BAND[0] <= check["cpu_ratio"] <= DRIFT_BAND[1]:
+            points[SESSION_PHASE]["flags"] = sorted([*flags, "winner-drift"])
     summary = {}
     for phase, body in points.items():
         selected = session_rows if phase == SESSION_PHASE else reference_rows
@@ -779,6 +859,8 @@ def main() -> None:
                                  help="official SMT-COMP 2026 results directory")
             command.add_argument("--machine-facts", type=Path, required=True)
             command.add_argument("--observations", type=Path)
+            command.add_argument("--winner-check", metavar="ENTRY:DIVISION",
+                                 help="check one same-session winner rerun against its live division-winner point")
             command.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args()
     try:
