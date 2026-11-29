@@ -505,15 +505,14 @@ pub(crate) fn rotate_right(word: &Word, count: u32) -> Word {
     Word::of((0..width).map(|i| word.bit((i + shift) % width)).collect())
 }
 
-pub(crate) fn full_multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+fn multiply_columns(aig: &mut Aig, a: &Word, b: &Word, columns: usize) -> Result<Word, WordError> {
     check_widths(a, b)?;
     let width = a.width() as usize;
-    let doubled = 2 * width;
-    let mut acc = Word::of(vec![AigLit::FALSE; doubled]);
+    let mut acc = Word::of(vec![AigLit::FALSE; columns]);
     for i in 0..width {
         let bit = b.bit(i);
-        let mut partial = vec![AigLit::FALSE; doubled];
-        for k in 0..width {
+        let mut partial = vec![AigLit::FALSE; columns];
+        for k in 0..width.min(columns - i) {
             partial[i + k] = aig.and(bit, a.bit(k));
         }
         let shifted = Word::of(partial);
@@ -522,11 +521,12 @@ pub(crate) fn full_multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, W
     Ok(acc)
 }
 
+pub(crate) fn full_multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    multiply_columns(aig, a, b, 2 * a.width() as usize)
+}
+
 pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
-    let width = a.width() as usize;
-    let product = full_multiply(aig, a, b)?;
-    let bits = (0..width).map(|i| product.bit(i)).collect();
-    Ok(Word::of(bits))
+    multiply_columns(aig, a, b, a.width() as usize)
 }
 
 pub(crate) fn mul_unsigned_overflow(
@@ -607,3 +607,6 @@ mod division_compose_refusal_tests;
 
 #[cfg(test)]
 mod negate_tests;
+
+#[cfg(test)]
+mod truncated_multiply_tests;
