@@ -28,6 +28,11 @@ use crate::exact::ExactInteger;
 use crate::reader::SExpr;
 use crate::regular_language::CodePoint;
 
+#[path = "morphism.rs"]
+mod morphism;
+#[path = "periodic.rs"]
+mod periodic;
+
 /// The stabilization kernel's automaton bound in the driver: unbounded, as
 /// the library measurements ran it; the caller's control bounds time and
 /// memory.
@@ -368,6 +373,10 @@ fn decide_once(
     control: &Rc<CheckControl>,
     search: &LengthSearch<'_>,
 ) -> Result<ScriptAnswer, NfaError> {
+    if periodic::refute(lowered, control).is_some() || morphism::refute(lowered, control).is_some()
+    {
+        return Ok(ScriptAnswer::Unsat);
+    }
     let problem = match problem_of(lowered) {
         Ok(problem) => problem,
         Err(reason) => {

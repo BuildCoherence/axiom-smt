@@ -119,13 +119,17 @@ fn an_assignment_the_kernels_do_not_refute_is_never_an_unsat() {
         "{BX}(assert (not (= (str.++ x y) (str.++ y x))))(assert (str.in_re x (re.* (str.to_re \"a\"))))\
          (assert (str.in_re y (re.* (str.to_re \"a\"))))(check-sat)"
     );
-    let ScriptAnswer::Unknown(UnknownWhy::Boolean(reason)) = answer(&script) else {
-        panic!("{:?}", answer(&script));
+    let lowered = lowered_text(&script).unwrap();
+    let skeleton = skeleton(&lowered).unwrap();
+    let result = search(&lowered, &skeleton, &live()).unwrap();
+    let ScriptAnswer::Unknown(UnknownWhy::Boolean(reason)) = result else {
+        panic!("{result:?}");
     };
     assert!(
         reason.starts_with("an assignment the kernels did not refute"),
         "{reason}"
     );
+    assert_eq!(answer(&script), ScriptAnswer::Unsat);
 }
 
 #[test]
