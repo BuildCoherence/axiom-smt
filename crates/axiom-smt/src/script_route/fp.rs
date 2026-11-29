@@ -294,6 +294,35 @@ impl ScriptDriver for Driver {
                 return Ok(Decision::Unknown);
             }
         }
+        if !self.quantified {
+            let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            let finite_control = match control.remaining() {
+                Some(left) => control.within(left / 4),
+                None => control.within_work(1_048_576),
+            };
+            match fp::finite::check(&commands, &finite_control) {
+                Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
+                Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
+                    #[cfg(test)]
+                    if let Some(replacement) = PRINTED_MODEL.with(|fault| fault.borrow_mut().take())
+                    {
+                        match fp::judge(&commands, &replacement, &control) {
+                            Ok(env) => {
+                                self.model = Some((replacement, env));
+                                return Ok(Decision::Sat);
+                            }
+                            Err(reason) => {
+                                self.reason = Some(reason);
+                                return Ok(Decision::Unknown);
+                            }
+                        }
+                    }
+                    self.model = Some((text, env));
+                    return Ok(Decision::Sat);
+                }
+                _ => {}
+            }
+        }
         match self.decide(&control) {
             Ok(model) => {
                 self.model = Some(model);

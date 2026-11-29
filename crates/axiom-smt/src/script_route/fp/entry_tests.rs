@@ -16,14 +16,43 @@ pub(super) fn driver(source: &str) -> Driver {
 }
 
 #[test]
-fn fp_backend_refutation_is_withheld_before_model_access() {
+fn fp_finite_refutation_is_independent_of_backend_model_access() {
     let mut driver = driver("(assert (fp.eq (_ NaN 3 3) (_ NaN 3 3)))");
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));
     assert_eq!(
         driver.decide(&control).err().unwrap(),
         "FP search has no SAT candidate; FP UNSAT is unavailable"
     );
-    assert_eq!(driver.check(control).unwrap(), Decision::Unknown);
+    assert_eq!(driver.check(control).unwrap(), Decision::Unsat);
+}
+
+#[test]
+fn fp_finite_answers_follow_live_scopes_and_cancelled_checks() {
+    let mut driver = driver("(declare-const x (_ BitVec 32))(assert (bvule x #x00000003))(assert (fp.isNormal ((_ to_fp 8 24) RNE x)))");
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Sat);
+    driver.push(Some(1)).unwrap().unwrap();
+    let mut reader = SExprReader::new("finite FP scopes");
+    reader
+        .feed(b"(assert (fp.gt ((_ to_fp 8 24) RNE x) ((_ to_fp 8 24) RNE #x00000003)))")
+        .unwrap();
+    reader.finish();
+    while let ReadOutcome::Item(command) = reader.next_form().unwrap() {
+        let syntax = Syntax::from_tree(&command);
+        driver.command(syntax.root(), &control).unwrap();
+    }
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Unsat);
+    assert!(!driver.has_model());
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let cancelled = Rc::new(CheckControl::new(&CheckLimits {
+        timeout: None,
+        cancellation: Some(cancellation),
+    }));
+    assert_eq!(driver.check(cancelled).unwrap(), Decision::Unknown);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control).unwrap(), Decision::Sat);
+    assert!(driver.has_model());
 }
 
 #[test]

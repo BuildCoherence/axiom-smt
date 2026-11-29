@@ -9,6 +9,7 @@ use crate::term::floating_point::{
 };
 
 mod array;
+pub(crate) mod finite;
 mod number;
 mod quantified;
 use array::Array;
