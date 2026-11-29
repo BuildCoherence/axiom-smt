@@ -159,3 +159,46 @@ fn finite_fp_comparison_bounds_preserve_every_small_word_assignment() {
         }
     }
 }
+
+#[test]
+fn finite_fp_shared_let_metadata_is_reused_before_metered_expansion() {
+    let source = "(declare-const x (_ BitVec 32))(assert (let ((p (and (bvule x #x00000003) (fp.isNormal ((_ to_fp 8 24) RNE x))))) p))";
+    let commands = parse(source).unwrap();
+    let commands = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let bounded = control.within_work(2048);
+    let analysis = Analysis::read(&commands, &bounded).unwrap();
+    let expression = analysis
+        .expression(analysis.assertions[0], &HashMap::new(), 0)
+        .unwrap();
+    let reference = parse("p").unwrap().remove(0);
+    let locals = HashMap::from([("p".into(), Rc::clone(&expression))]);
+    for _ in 0..1000 {
+        let alias = analysis.expression(&reference, &locals, 0).unwrap();
+        assert!(Rc::ptr_eq(&alias, &expression));
+    }
+    assert!(!bounded.work_exhausted());
+    let terms = "(bvule x #x00000003) ".repeat(100);
+    let repeated = "p ".repeat(1000);
+    let source = format!("(declare-const x (_ BitVec 32))(assert (let ((p (and {terms}))) (and {repeated} (fp.isNormal ((_ to_fp 8 24) RNE x)))))");
+    assert!(answer(&source).is_err());
+}
+
+#[test]
+fn finite_fp_cancellation_after_complete_coverage_vetoes_publication() {
+    let commands = parse("(assert (fp.eq (_ NaN 8 24) (_ NaN 8 24)))").unwrap();
+    let commands = commands.iter().collect::<Vec<_>>();
+    let token = CancellationToken::new();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: None,
+        cancellation: Some(token.clone()),
+    });
+    CANCEL_AFTER_COVERAGE.with(|fault| *fault.borrow_mut() = Some(token));
+    assert!(check(&commands, &control).is_err());
+    assert!(CANCEL_AFTER_COVERAGE.with(|fault| fault.borrow().is_none()));
+    let control = CheckControl::new(&CheckLimits::default());
+    assert!(matches!(
+        check(&commands, &control),
+        Ok(Some(Outcome::Unsat))
+    ));
+}

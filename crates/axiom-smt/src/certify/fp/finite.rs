@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::{atom, items, parse, reserved, symbol, Array, Environment, Function, Value};
 use crate::check_control::CheckControl;
@@ -9,6 +10,11 @@ use rug::Integer;
 const MAX_ASSIGNMENTS: usize = 4096;
 const MAX_ANALYSIS_WORK: usize = 32768;
 const MAX_DEPTH: usize = 128;
+
+#[cfg(test)]
+thread_local! {
+    static CANCEL_AFTER_COVERAGE: std::cell::RefCell<Option<crate::query::CancellationToken>> = const { std::cell::RefCell::new(None) };
+}
 
 pub(crate) enum Outcome {
     Sat(String, Environment),
@@ -57,7 +63,7 @@ impl Bound {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Expression {
     word: Option<Word>,
     array: Option<(String, u32, u32)>,
@@ -83,7 +89,7 @@ impl Expression {
 
 struct Analysis<'a> {
     env: Environment,
-    symbols: HashMap<String, Expression>,
+    symbols: HashMap<String, Rc<Expression>>,
     declarations: Vec<(String, Sort)>,
     assertions: Vec<&'a SExpr>,
     control: &'a CheckControl,
@@ -131,7 +137,7 @@ impl<'a> Analysis<'a> {
                     }
                     analysis
                         .symbols
-                        .insert(name.into(), Expression::scalar(name, sort));
+                        .insert(name.into(), Rc::new(Expression::scalar(name, sort)));
                     analysis.declarations.push((name.into(), sort));
                     analysis.env.values.insert(name.into(), default_value(sort));
                 }
@@ -174,16 +180,16 @@ impl<'a> Analysis<'a> {
     fn expression(
         &self,
         expr: &SExpr,
-        locals: &HashMap<String, Expression>,
+        locals: &HashMap<String, Rc<Expression>>,
         depth: usize,
-    ) -> Result<Expression, String> {
+    ) -> Result<Rc<Expression>, String> {
         self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         if depth >= MAX_DEPTH {
             return Err("finite FP expression depth".into());
         }
         if let Some(name) = atom(expr) {
             if let Some(value) = locals.get(name).or_else(|| self.symbols.get(name)) {
-                return Ok(value.clone());
+                return Ok(Rc::clone(value));
             }
             if let Some(function) = self.env.functions.get(name) {
                 if !function.parameters.is_empty() {
@@ -193,14 +199,18 @@ impl<'a> Analysis<'a> {
             }
         }
         let SExprKind::List(xs) = &expr.kind else {
-            return Ok(Expression {
+            return Ok(Rc::new(Expression {
                 value: Some(self.env.eval(expr, &HashMap::new(), self.control)?),
                 ..Expression::default()
-            });
+            }));
         };
         let head = xs.first().ok_or("empty finite FP expression")?;
         if reserved(head, "let") && xs.len() == 3 {
-            let mut next = locals.clone();
+            let mut next = HashMap::new();
+            for (name, value) in locals {
+                self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                next.insert(name.clone(), Rc::clone(value));
+            }
             for binding in items(&xs[1])? {
                 let pair = items(binding)?;
                 if pair.len() != 2 {
@@ -217,10 +227,10 @@ impl<'a> Analysis<'a> {
             return self.expression(&xs[1], locals, depth + 1);
         }
         if reserved(head, "_") {
-            return Ok(Expression {
+            return Ok(Rc::new(Expression {
                 value: Some(self.env.eval(expr, &HashMap::new(), self.control)?),
                 ..Expression::default()
-            });
+            }));
         }
         let args = xs[1..]
             .iter()
@@ -245,11 +255,11 @@ impl<'a> Analysis<'a> {
                 {
                     if iw == width {
                         let leaf = Leaf::Read(name.clone(), *iw, index.clone(), *ew);
-                        return Ok(Expression {
+                        return Ok(Rc::new(Expression {
                             word: Some(Word(vec![leaf.clone()])),
                             support: HashSet::from([leaf]),
                             ..Expression::default()
-                        });
+                        }));
                     }
                 }
             }
@@ -309,7 +319,7 @@ impl<'a> Analysis<'a> {
                 .collect::<Result<HashMap<_, _>, String>>()?;
             result.value = Some(self.env.eval(&call, &values, self.control)?);
         }
-        Ok(result)
+        Ok(Rc::new(result))
     }
 }
 
@@ -474,8 +484,18 @@ pub(crate) fn check(
     let mut bounds = Vec::new();
     for assertion in &analysis.assertions {
         let expression = analysis.expression(assertion, &HashMap::new(), 0)?;
-        support.extend(expression.support);
-        bounds.extend(expression.bounds);
+        for leaf in &expression.support {
+            analysis_control
+                .poll()
+                .map_err(|e| format!("stopped: {e:?}"))?;
+            support.insert(leaf.clone());
+        }
+        for bound in &expression.bounds {
+            analysis_control
+                .poll()
+                .map_err(|e| format!("stopped: {e:?}"))?;
+            bounds.push(bound.clone());
+        }
     }
     let Some(domains) = domains(&support, bounds, control)? else {
         return Ok(None);
@@ -532,6 +552,10 @@ pub(crate) fn check(
             let env = super::judge(commands, &printed, control)?;
             return Ok(Some(Outcome::Sat(printed, env)));
         }
+    }
+    #[cfg(test)]
+    if let Some(token) = CANCEL_AFTER_COVERAGE.with(|fault| fault.borrow_mut().take()) {
+        token.cancel();
     }
     control.poll().map_err(|e| format!("stopped: {e:?}"))?;
     Ok(Some(Outcome::Unsat))
