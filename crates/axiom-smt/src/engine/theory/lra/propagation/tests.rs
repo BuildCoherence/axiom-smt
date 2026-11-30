@@ -117,6 +117,38 @@ fn optional_propagation_work_never_returns_after_backtracking() {
 }
 
 #[test]
+fn same_form_propagation_skips_true_targets_and_rechecks_after_pop() {
+    let (table, source, target) = table(Relation::Less, 3, Relation::LessEqual, 3);
+    let mut solver = AtomSolver::new(table);
+    let mut state = BoundPropagation::new();
+    let control = CheckControl::new(&CheckLimits::default());
+    solver.push();
+    state.push();
+    solver.assert(source).unwrap();
+    solver.assert(target).unwrap();
+    assert!(state.proposals(&solver, &control).unwrap().is_empty());
+    solver.pop(1).unwrap();
+    state.pop(1, solver.assertion_order().len());
+    solver.push();
+    state.push();
+    solver.assert(source).unwrap();
+    solver.assert(target.complement()).unwrap();
+    let proposals = state.proposals(&solver, &control).unwrap();
+    assert!(proposals.iter().any(|proposal| proposal.target == target));
+    for proposal in &proposals {
+        recheck_proposal(solver.table(), proposal);
+    }
+    solver.pop(1).unwrap();
+    state.pop(1, solver.assertion_order().len());
+    solver.assert(source).unwrap();
+    let proposals = state.proposals(&solver, &control).unwrap();
+    assert!(proposals.iter().any(|proposal| proposal.target == target));
+    for proposal in &proposals {
+        recheck_proposal(solver.table(), proposal);
+    }
+}
+
+#[test]
 #[should_panic(expected = "propagation premises and negated target must be inconsistent")]
 fn propagation_recheck_rejects_a_bad_premise() {
     let (table, source, target) = table(Relation::LessEqual, 3, Relation::Less, 3);

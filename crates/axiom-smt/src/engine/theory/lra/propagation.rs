@@ -169,7 +169,10 @@ impl BoundPropagation {
                     }
                     let negated = table.bound(other).expect("target bound");
                     let target = negated.literal.complement();
-                    if target != literal && contradicts(premise, negated) && targets.insert(target)
+                    if target != literal
+                        && !solver.asserted().contains(&target)
+                        && contradicts(premise, negated)
+                        && targets.insert(target)
                     {
                         proposals.push(Proposal {
                             target,
