@@ -13,6 +13,7 @@ const ROUND_LIMIT: usize = 12;
 mod candidate_tests;
 mod conflict;
 mod selection;
+mod vacuous;
 const ENUMERATION_LIMIT: usize = 256;
 
 #[cfg(test)]
@@ -320,6 +321,7 @@ fn search(
     let mut rounds = 0;
     let mut fallback_rounds = 0;
     let mut seeded = std::collections::HashSet::new();
+    let mut next_vacuous = 0;
     loop {
         control.poll().map_err(|e| format!("{e:?}"))?;
         if *budget == 0 {
@@ -337,6 +339,7 @@ fn search(
             lowering
                 .skolemize_all(control)
                 .map_err(|e| format!("{e:?}"))?;
+            vacuous::instantiate(transport, lowering, &mut next_vacuous, control)?;
             if !charge(budget, lowering.lemmas().len() - before) {
                 return finish(transport, lowering, integer, control);
             }
@@ -447,7 +450,7 @@ fn search(
             validated &= !nested;
             control.poll().map_err(|e| format!("{e:?}"))?;
             // Give the ground solver the new instances before querying nested counterexamples.
-            if nested && lowering.lemmas().len() != before {
+            if nested && (!eager_progress || lowering.lemmas().len() != before) {
                 break;
             }
             let entry = &lowering.atoms()[index];

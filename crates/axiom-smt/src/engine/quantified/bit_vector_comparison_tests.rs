@@ -150,9 +150,17 @@ fn symbolic_instances_reuse_not_addition_when_subtraction_is_absent() {
 }
 
 #[test]
-fn symbolic_instances_skip_missing_handles_and_repeated_bound_variables() {
+fn symbolic_instances_extend_missing_negation_without_changing_originals() {
+    assert!(refuted(
+        "(declare-const s (_ BitVec 32))(declare-const t (_ BitVec 32))
+        (assert (forall ((x (_ BitVec 32))) (not (= (bvadd x s) t))))",
+        1
+    ));
+}
+
+#[test]
+fn symbolic_instances_skip_repeated_bound_variables_and_closed_expressions() {
     for body in [
-        "(not (= (bvadd x s) t))",
         "(not (= (bvadd x x) #x00000001))",
         "(not (= (bvadd s #x00000001) t))",
     ] {
@@ -191,6 +199,37 @@ fn symbolic_instances_follow_newly_closed_nested_atoms() {
         (check-sat)",
     );
     assert_eq!(answers, [crate::session::CheckStatus::Unsat]);
+}
+
+#[test]
+fn guarded_remainder_preimages_are_checked_at_narrow_and_wide_widths() {
+    for width in [4, 65] {
+        let limit = if width == 4 { 4 } else { 16 };
+        let source = format!(
+            "(declare-const p Bool)(declare-const t (_ BitVec {width}))
+             (assert (bvult t (_ bv{limit} {width})))
+             (assert (forall ((x (_ BitVec {width})))
+                 (not (= (ite p (bvurem x (_ bv{limit} {width})) x) t))))"
+        );
+        assert!(refuted(&source, 1), "width {width}");
+    }
+}
+
+#[test]
+fn guarded_and_remainder_proposals_do_not_authorize_infeasible_images() {
+    for source in [
+        "(declare-const p Bool)(assert (not p))
+         (assert (forall ((x (_ BitVec 4)))
+             (not (= (ite p x #x0) #x1))))",
+        "(assert (forall ((x (_ BitVec 4)))
+             (not (= (bvurem x #x4) #x4))))",
+    ] {
+        assert!(!refuted(source, 8));
+        assert_eq!(
+            super::tests::run(&format!("{source}(check-sat)")).1,
+            [crate::session::CheckStatus::Sat]
+        );
+    }
 }
 
 #[test]
@@ -236,4 +275,183 @@ fn deep_symbolic_candidates_preserve_ordinary_counterexample_progress() {
     ));
     let (_, answers) = super::tests::run(&source);
     assert_eq!(answers, [crate::session::CheckStatus::Unsat]);
+}
+
+#[test]
+fn guarded_remainder_instances_reject_corrupted_vectors_and_clauses() {
+    use crate::certify::quantified::{ClaimNode, QuantifiedStep};
+    let (_, mut snapshot) = captured(
+        "(declare-const p Bool)(declare-const t (_ BitVec 4))
+         (assert (bvult t #x4))
+         (assert (forall ((x (_ BitVec 4)))
+             (not (= (ite p (bvurem x #x4) x) t))))",
+    );
+    let control = CheckControl::new(&CheckLimits::default());
+    let mut lowering = Lowering::of_query(&snapshot).unwrap();
+    comparison::Instances::default()
+        .extend(
+            &mut snapshot,
+            &mut lowering,
+            (&HashMap::new(), &HashMap::new()),
+            LEMMAS,
+            &control,
+        )
+        .unwrap();
+    for vector in [false, true] {
+        let mut checker = QuantifiedChecker::new(&snapshot);
+        let mut rejected = false;
+        for mut step in lowering.certificate(&snapshot).unwrap() {
+            if let QuantifiedStep::InstanceLemma(claim) = &mut step {
+                let corrupt = ClaimNode::Ground {
+                    operator: Operator::BoolConst(false),
+                    sort: snapshot.bool_sort(),
+                    arguments: Box::new([]),
+                };
+                if vector {
+                    claim.vector[0] = corrupt;
+                } else {
+                    claim.clause = corrupt;
+                }
+                assert!(checker
+                    .step(step, &InstanceBudget::default(), &control)
+                    .is_err());
+                rejected = true;
+                break;
+            }
+            checker
+                .step(step, &InstanceBudget::default(), &control)
+                .unwrap();
+        }
+        assert!(rejected);
+    }
+}
+
+#[test]
+fn indexed_and_concatenation_preimages_preserve_binder_widths() {
+    for width in [4, 65] {
+        let wide = width + 3;
+        for (expression, target) in [
+            (format!("((_ extract 2 0) x)"), "(_ bv1 3)".to_owned()),
+            (format!("((_ extract 3 1) x)"), "(_ bv1 3)".to_owned()),
+            (format!("((_ zero_extend 3) x)"), format!("(_ bv1 {wide})")),
+            (
+                format!("((_ sign_extend 3) x)"),
+                format!("(bvnot (_ bv0 {wide}))"),
+            ),
+            (format!("(concat x (_ bv0 3))"), format!("(_ bv8 {wide})")),
+            (format!("(concat (_ bv0 3) x)"), format!("(_ bv1 {wide})")),
+        ] {
+            let source = format!(
+                "(assert (forall ((x (_ BitVec {width}))) (not (= {expression} {target}))))"
+            );
+            assert!(refuted(&source, 1), "width {width}, {expression}");
+        }
+    }
+}
+
+#[test]
+fn projected_candidates_do_not_prove_restricted_images_surjective() {
+    for (expression, target) in [
+        ("((_ zero_extend 4) x)", "#xff"),
+        ("((_ sign_extend 4) x)", "#x10"),
+        ("(concat #x1 x)", "#x23"),
+        ("(concat x #x1)", "#x32"),
+    ] {
+        let source =
+            format!("(assert (forall ((x (_ BitVec 4))) (not (= {expression} {target}))))");
+        assert!(!refuted(&source, 8));
+        assert_eq!(
+            super::tests::run(&format!("{source}(check-sat)")).1,
+            [crate::session::CheckStatus::Sat],
+            "{expression}"
+        );
+    }
+}
+
+#[test]
+fn correlated_projected_addition_refutes_all_target_words() {
+    let (mut session, snapshot) = captured(
+        "(declare-const t (_ BitVec 32))
+         (assert (forall ((x (_ BitVec 32)) (y (_ BitVec 32)))
+             (not (= ((_ extract 31 0)
+                 (bvadd ((_ sign_extend 32) x) ((_ sign_extend 32) y))) t))))",
+    );
+    let limits = CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(3)),
+        ..Default::default()
+    };
+    assert_eq!(
+        session.check(&[], limits).unwrap(),
+        crate::session::CheckStatus::Unsat
+    );
+    assert!(snapshot.original_view().is_ok());
+}
+
+#[test]
+fn projection_overlays_reject_wrong_result_widths_and_foreign_sorts() {
+    use crate::query::quantified::OriginalCaptureError;
+    use crate::term::BitVectorOperator as O;
+    let mut session = private_session();
+    session.set_logic(Logic::Bv).unwrap();
+    let narrow = session.bit_vector_sort(4).unwrap();
+    let wide = session.bit_vector_sort(8).unwrap();
+    let variable = session.bound_variable(0, narrow).unwrap();
+    let extended = session
+        .bit_vector_apply(O::ZeroExtend(4), &[variable])
+        .unwrap();
+    let zero = session.bit_vector_literal("0", 8).unwrap();
+    let body = session
+        .construct(Operator::Equal, &[extended, zero])
+        .unwrap();
+    let root = session.forall(narrow, body).unwrap();
+    session.assert(root, None).unwrap();
+    let mut snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    assert!(snapshot
+        .extend_bit_vector_projection(wide, narrow, O::Extract(3, 0))
+        .is_ok());
+    assert!(snapshot
+        .extend_bit_vector_projection(narrow, wide, O::ZeroExtend(4))
+        .is_ok());
+    assert_eq!(
+        snapshot.extend_bit_vector_projection(wide, wide, O::Extract(3, 0)),
+        Err(OriginalCaptureError::ForeignSource)
+    );
+    assert_eq!(
+        snapshot.extend_bit_vector_projection(narrow, narrow, O::ZeroExtend(4)),
+        Err(OriginalCaptureError::ForeignSource)
+    );
+    assert_eq!(
+        snapshot.extend_bit_vector_projection(narrow, wide, O::Add),
+        Err(OriginalCaptureError::ForeignSource)
+    );
+    let mut foreign = private_session();
+    let foreign = foreign.bit_vector_sort(4).unwrap();
+    assert_eq!(
+        snapshot.extend_bit_vector_projection(foreign, wide, O::ZeroExtend(4)),
+        Err(OriginalCaptureError::ForeignSource)
+    );
+}
+
+#[test]
+fn projected_comparison_boundaries_use_the_expression_width() {
+    for width in [4, 65] {
+        for (relation, target) in [("bvult", 1), ("bvslt", 0)] {
+            let source = format!(
+                "(assert (forall ((x (_ BitVec {width})))
+                    (not ({relation} ((_ extract 3 1) x) (_ bv{target} 3)))))"
+            );
+            assert!(refuted(&source, 8), "{relation}, width {width}");
+        }
+    }
+    for (relation, target) in [("bvult", 0), ("bvslt", 4)] {
+        let source = format!(
+            "(assert (forall ((x (_ BitVec 4)))
+                (not ({relation} ((_ extract 3 1) x) (_ bv{target} 3)))))"
+        );
+        assert!(!refuted(&source, 8));
+        assert_eq!(
+            super::tests::run(&format!("{source}(check-sat)")).1,
+            [crate::session::CheckStatus::Sat]
+        );
+    }
 }

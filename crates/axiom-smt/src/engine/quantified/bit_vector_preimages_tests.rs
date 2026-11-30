@@ -108,6 +108,39 @@ fn checked_three_binder_tuples_keep_the_middle_shift_slot() {
 }
 
 #[test]
+fn projected_word_binders_feed_later_arithmetic_preimages() {
+    let (mut snapshot, mut lowering, mut instances) = prepared(
+        "(assert (forall ((a (_ BitVec 8)) (b (_ BitVec 8)))
+            (not (and (= a (bvor #xff a)) (= (bvand #xff a) a)
+                      (= (bvadd a b) #x01)))))",
+    );
+    let target = lowering
+        .atoms
+        .iter()
+        .position(|atom| atom.binders.len() == 2)
+        .unwrap();
+    instances
+        .extend_word_paths(
+            &mut snapshot,
+            &mut lowering,
+            LEMMAS,
+            &CheckControl::new(&CheckLimits::default()),
+        )
+        .unwrap();
+    let tuples: Vec<_> = lowering
+        .sources
+        .iter()
+        .filter(|source| !source.skolem && source.atom == AtomId(target as u32))
+        .map(|source| tuple_values(&snapshot, &lowering, &source.tuple))
+        .collect();
+    assert!(
+        tuples.contains(&vec![Integer::from(255), Integer::from(2)]),
+        "{tuples:?}"
+    );
+    checked(&snapshot, &lowering);
+}
+
+#[test]
 fn word_path_work_exhaustion_preserves_ordinary_instantiation() {
     let (mut snapshot, mut lowering, mut instances) = prepared(THREE_BINDERS);
     let before = (lowering.sources.len(), lowering.lemmas.len());

@@ -21,6 +21,7 @@ pub(crate) enum Failure {
     Invalid,
     Unsupported,
     Budget,
+    Undetermined,
 }
 
 #[derive(Debug)]
@@ -50,6 +51,22 @@ fn value_sort(value: &Value) -> BvSort {
             width: word.width(),
         },
     }
+}
+
+fn checked_value(value: &Value, expected: BvSort) -> Result<(), Failure> {
+    if value_sort(value) != expected {
+        return Err(Failure::Invalid);
+    }
+    if let Value::Word(word) = value {
+        let canonical = match word {
+            Word::Narrow { width, bits } => Word::try_from_u64(*width, *bits),
+            Word::Wide { width, value } => Word::try_from_int(*width, value.clone()),
+        };
+        if canonical.ok().as_ref() != Some(word) {
+            return Err(Failure::Invalid);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn operation(
@@ -201,12 +218,11 @@ fn checked_interpretation(
                 .arrays
                 .get(&declaration)
                 .ok_or(Failure::Invalid)?;
-            if value_sort(&value.default) != array_sort.element
-                || value.rows.iter().any(|(index, element)| {
-                    value_sort(index) != array_sort.index
-                        || value_sort(element) != array_sort.element
-                })
-            {
+            checked_value(&value.default, array_sort.element)?;
+            if value.rows.iter().any(|(index, element)| {
+                checked_value(index, array_sort.index).is_err()
+                    || checked_value(element, array_sort.element).is_err()
+            }) {
                 return Err(Failure::Invalid);
             }
         } else {
@@ -221,17 +237,13 @@ fn checked_interpretation(
                     .constants
                     .get(&declaration)
                     .ok_or(Failure::Invalid)?;
-                if value_sort(value) != result {
-                    return Err(Failure::Invalid);
-                }
+                checked_value(value, result)?;
             } else {
                 let value = interpretation
                     .functions
                     .get(&declaration)
                     .ok_or(Failure::Invalid)?;
-                if value_sort(&value.default) != result {
-                    return Err(Failure::Invalid);
-                }
+                checked_value(&value.default, result)?;
                 let mut rows = HashMap::new();
                 for row in &value.rows {
                     if row.arguments.len() != arguments.len()
@@ -239,8 +251,8 @@ fn checked_interpretation(
                             .arguments
                             .iter()
                             .zip(&arguments)
-                            .any(|(value, sort)| value_sort(value) != *sort)
-                        || value_sort(&row.result) != result
+                            .any(|(value, &sort)| checked_value(value, sort).is_err())
+                        || checked_value(&row.result, result).is_err()
                     {
                         return Err(Failure::Invalid);
                     }
@@ -261,7 +273,7 @@ struct Evaluator<'a> {
     snapshot: &'a QuerySnapshot,
     interpretation: &'a Interpretation,
     control: &'a CheckControl,
-    environment: Vec<Value>,
+    environment: Vec<Option<Value>>,
     assignments: usize,
     nodes: usize,
     budget: usize,
@@ -315,7 +327,9 @@ impl Evaluator<'_> {
                     .len()
                     .checked_sub(index as usize + 1)
                     .ok_or(Failure::Invalid)?;
-                let value = self.environment[position].clone();
+                let value = self.environment[position]
+                    .clone()
+                    .ok_or(Failure::Undetermined)?;
                 if sort(self.snapshot, result)? != value_sort(&value) {
                     return Err(Failure::Invalid);
                 }
@@ -329,12 +343,117 @@ impl Evaluator<'_> {
                     .map(EvaluatedValue::Scalar)
             }
             OriginalKind::Ground(operator) => {
+                if let Some(value) = self.selective(operator, result, &children, depth + 1)? {
+                    return Ok(value);
+                }
                 let arguments = children
                     .into_iter()
                     .map(|child| self.formula(child, depth + 1))
                     .collect::<Result<Vec<_>, _>>()?;
                 self.operation(operator, result, arguments)
             }
+        }
+    }
+
+    fn selective(
+        &mut self,
+        operator: Operator,
+        result: Sort,
+        children: &[OriginalFormulaRef],
+        depth: usize,
+    ) -> Result<Option<EvaluatedValue>, Failure> {
+        match operator {
+            Operator::And | Operator::Or | Operator::Implies => {
+                if result != self.snapshot.bool_sort()
+                    || (operator == Operator::Implies && children.len() != 2)
+                {
+                    return Err(Failure::Invalid);
+                }
+                let decisive = operator != Operator::And;
+                let mut undetermined = false;
+                for (index, &child) in children.iter().enumerate() {
+                    match self.formula(child, depth).and_then(EvaluatedValue::scalar) {
+                        Ok(Value::Bool(mut value)) => {
+                            if operator == Operator::Implies && index == 0 {
+                                value = !value;
+                            }
+                            if value == decisive {
+                                return Ok(Some(EvaluatedValue::Scalar(Value::Bool(value))));
+                            }
+                        }
+                        Ok(_) => return Err(Failure::Invalid),
+                        Err(Failure::Undetermined) => undetermined = true,
+                        Err(error) => return Err(error),
+                    }
+                }
+                if undetermined {
+                    return Err(Failure::Undetermined);
+                }
+                Ok(Some(EvaluatedValue::Scalar(Value::Bool(!decisive))))
+            }
+            Operator::Ite => {
+                let &[condition, yes, no] = children else {
+                    return Err(Failure::Invalid);
+                };
+                let Value::Bool(condition) = self.formula(condition, depth)?.scalar()? else {
+                    return Err(Failure::Invalid);
+                };
+                self.formula(if condition { yes } else { no }, depth)
+                    .map(Some)
+            }
+            Operator::BitVector(operation) => {
+                use crate::term::BitVectorOperator as O;
+                let descriptor = self
+                    .snapshot
+                    .bit_vector_descriptor(operation)
+                    .ok_or(Failure::Invalid)?;
+                let Some(kind @ (O::Multiply | O::AndBits | O::OrBits)) = descriptor.operator
+                else {
+                    return Ok(None);
+                };
+                if descriptor.result != result
+                    || descriptor.arguments.len() != children.len()
+                    || descriptor.arguments.iter().any(|&sort| sort != result)
+                {
+                    return Err(Failure::Invalid);
+                }
+                self.snapshot
+                    .bit_vector_width(result)
+                    .ok_or(Failure::Invalid)?;
+                let mut arguments = Vec::new();
+                let mut undetermined = false;
+                for &child in children {
+                    match self.formula(child, depth).and_then(EvaluatedValue::scalar) {
+                        Ok(value @ Value::Word(_)) => {
+                            let Value::Word(word) = &value else {
+                                unreachable!()
+                            };
+                            let absorbing = match word {
+                                Word::Narrow { bits, width } if kind == O::OrBits => {
+                                    bits.count_ones() == *width
+                                }
+                                Word::Wide { value, width } if kind == O::OrBits => {
+                                    value.count_ones() == Some(*width)
+                                }
+                                Word::Narrow { bits, .. } => *bits == 0,
+                                Word::Wide { value, .. } => *value == 0,
+                            };
+                            if absorbing {
+                                return Ok(Some(EvaluatedValue::Scalar(value)));
+                            }
+                            arguments.push(EvaluatedValue::Scalar(value));
+                        }
+                        Ok(_) => return Err(Failure::Invalid),
+                        Err(Failure::Undetermined) => undetermined = true,
+                        Err(error) => return Err(error),
+                    }
+                }
+                if undetermined {
+                    return Err(Failure::Undetermined);
+                }
+                self.operation(operator, result, arguments).map(Some)
+            }
+            _ => Ok(None),
         }
     }
 
@@ -504,10 +623,17 @@ impl Evaluator<'_> {
                 BvSort::BitVec { width } => Ok(width),
             })
             .collect::<Result<Vec<u32>, Failure>>()?;
+        let cardinality = widths
+            .iter()
+            .try_fold(0u32, |sum, &width| sum.checked_add(width))
+            .and_then(|bits| 1usize.checked_shl(bits))
+            .filter(|&count| count <= MAX_ASSIGNMENTS);
         for tuple in self.witnesses {
             if tuple.len() != binders.len()
                 || tuple.iter().zip(binders).any(|(value, &binder)| {
-                    sort(self.snapshot, binder).ok() != Some(value_sort(value))
+                    sort(self.snapshot, binder)
+                        .and_then(|expected| checked_value(value, expected))
+                        .is_err()
                 })
             {
                 continue;
@@ -517,27 +643,34 @@ impl Evaluator<'_> {
             }
             self.assignments += 1;
             let start = self.environment.len();
-            self.environment.extend_from_slice(tuple);
+            self.environment.extend(tuple.iter().cloned().map(Some));
             let answer = self.formula(body, depth);
             self.environment.truncate(start);
-            let Value::Bool(answer) = answer?.scalar()? else {
+            let answer = match answer {
+                Ok(answer) => answer,
+                Err(Failure::Undetermined) => continue,
+                Err(error) => return Err(error),
+            };
+            let Value::Bool(answer) = answer.scalar()? else {
                 return Err(Failure::Invalid);
             };
             if answer != universal {
                 return Ok(Value::Bool(answer));
             }
         }
-        if widths.iter().any(|&width| width > 12) {
-            return Err(Failure::Budget);
+        if cardinality.is_none() {
+            let start = self.environment.len();
+            self.environment.resize(start + binders.len(), None);
+            let answer = self.formula(body, depth);
+            self.environment.truncate(start);
+            match answer.and_then(EvaluatedValue::scalar) {
+                Ok(value @ Value::Bool(_)) => return Ok(value),
+                Ok(_) => return Err(Failure::Invalid),
+                Err(Failure::Undetermined) => {}
+                Err(error) => return Err(error),
+            }
         }
-        let bits = widths
-            .iter()
-            .try_fold(0u32, |sum, &width| sum.checked_add(width))
-            .ok_or(Failure::Budget)?;
-        let cardinality = 1usize.checked_shl(bits).ok_or(Failure::Budget)?;
-        if cardinality > MAX_ASSIGNMENTS {
-            return Err(Failure::Budget);
-        }
+        let cardinality = cardinality.ok_or(Failure::Undetermined)?;
         for ordinal in 0..cardinality {
             if self.assignments >= MAX_ASSIGNMENTS {
                 return Err(Failure::Budget);
@@ -550,14 +683,14 @@ impl Evaluator<'_> {
                 let value = digits & mask;
                 digits >>= width;
                 self.environment
-                    .push(if binder == self.snapshot.bool_sort() {
+                    .push(Some(if binder == self.snapshot.bool_sort() {
                         Value::Bool(value != 0)
                     } else {
                         Value::Word(
                             Word::try_from_u64(width, value as u64)
                                 .map_err(|_| Failure::Invalid)?,
                         )
-                    });
+                    }));
             }
             let answer = self.formula(body, depth);
             self.environment.truncate(start);
@@ -617,7 +750,13 @@ pub(crate) fn evaluate_interpretation(
     };
     let mut values = Vec::new();
     for root in roots {
-        let Value::Bool(value) = evaluator.formula(root, 0)?.scalar()? else {
+        let value = evaluator
+            .formula(root, 0)
+            .map_err(|failure| match failure {
+                Failure::Undetermined => Failure::Budget,
+                failure => failure,
+            })?;
+        let Value::Bool(value) = value.scalar()? else {
             return Err(Failure::Invalid);
         };
         values.push(value);
