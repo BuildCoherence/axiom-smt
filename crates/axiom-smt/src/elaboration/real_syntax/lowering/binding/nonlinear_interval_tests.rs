@@ -19,6 +19,29 @@ fn capture(script: &str, logic: RealSyntaxLogic) -> Originals {
         .unwrap_or_else(|| panic!("{script}"))
 }
 
+fn assert_original_sat(text: &str, logic: RealSyntaxLogic) {
+    use crate::certify::real_eval::{evaluate_originals, RealEvaluation, RealLimits, RealRoots};
+    let (answer, model) = nonlinear_abstraction::check(text, logic, Rc::new(control()));
+    assert_eq!(answer, ScriptAnswer::Sat, "{text}");
+    let model = model.expect("a published model");
+    let source = NonlinearSource::read(text, logic, &model.symbols, &control()).unwrap();
+    let roots = RealRoots {
+        assertions: source.originals.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    let result = evaluate_originals(
+        &source.originals.nodes,
+        &roots,
+        &model,
+        &RealLimits::unbounded(),
+        &control(),
+    );
+    assert!(
+        matches!(result, RealEvaluation::Decided(verdict) if verdict.first_false.is_none() && verdict.assertions.iter().all(|truth| *truth)),
+        "{text}"
+    );
+}
+
 fn script(integer: bool, body: &str) -> (String, RealSyntaxLogic) {
     let (logic, name, sort) = if integer {
         (RealSyntaxLogic::QfNia, "QF_NIA", "Int")
@@ -114,11 +137,7 @@ fn nonlinear_interval_preserves_strict_endpoints_integer_rounding_and_boolean_eq
                 interval_proposal::propose(&original, &control()).is_none(),
                 "{text}"
             );
-            assert_eq!(
-                nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
-                ScriptAnswer::Sat,
-                "{text}"
-            );
+            assert_original_sat(&text, logic);
         }
     }
     let (text, logic) = script(true, "(assert (> x 0))(assert (< x 1))");
@@ -230,11 +249,7 @@ fn nonlinear_interval_univariate_sign_checks_even_multiplicities_and_cancellatio
                 interval_proposal::propose(&capture(&text, logic), &control()).is_none(),
                 "{text}"
             );
-            assert_eq!(
-                nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
-                ScriptAnswer::Sat,
-                "{text}"
-            );
+            assert_original_sat(&text, logic);
         }
     }
 }
@@ -419,4 +434,92 @@ fn nonlinear_interval_alias_domains_preserve_cross_assertion_truth_and_stop_inne
     assert!(state.propose(sum as u32, Rule::Backward(0)).is_none());
     assert!(limited.work_exhausted());
     assert!(active.poll().is_ok());
+}
+
+#[test]
+fn nonlinear_interval_every_proof_rule_rejects_a_corrupted_claim_after_source_binding() {
+    let cases = [
+        (false, "(assert (> x 1))(assert (< x 1))"),
+        (
+            false,
+            "(assert (distinct (+ (* x y z) (* y x) (- (* z y x))) (* x y)))",
+        ),
+        (
+            false,
+            "(assert (<= (+ (* x y) z) (+ (* y x) 1)))(assert (> z 2))",
+        ),
+        (false, "(assert (< (+ (* x x x x) (* (- 2) x x) 1) 0))"),
+        (true, "(assert (= (+ (* x x x) (* y y y) (* z z z)) 58))"),
+        (
+            false,
+            "(assert (= z (+ (* x y) x)))(assert (< (- z (* x y)) x))",
+        ),
+    ];
+    let mut covered = std::collections::BTreeSet::new();
+    for (integer, body) in cases {
+        let (text, logic) = script(integer, body);
+        let original = capture(&text, logic);
+        let proof = interval_proposal::propose(&original, &control()).unwrap();
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(source.check_interval_proof(&original, &proof, &control()));
+        for (position, step) in proof.iter().enumerate() {
+            let label = match step.rule {
+                Rule::Assertion(_) => "assertion",
+                Rule::Forward => "forward",
+                Rule::Backward(_) => "backward",
+                Rule::Polynomial => "polynomial",
+                Rule::PolynomialBound(_) => "polynomial-bound",
+                Rule::Univariate => "univariate",
+                Rule::Modular(_) => "modular",
+                Rule::Substitute { .. } => "substitute",
+            };
+            if !covered.insert(label) {
+                continue;
+            }
+            let mut corrupt = proof.clone();
+            corrupt[position].value = match &step.value {
+                Domain::Truth(Some(value)) => Domain::Truth(Some(!value)),
+                Domain::Number(interval) => {
+                    let mut interval = interval.clone();
+                    if let Some(low) = &mut interval.low {
+                        low.value += 1;
+                    } else {
+                        interval.low = Some(Bound {
+                            value: Rational::new(),
+                            open: false,
+                        });
+                    }
+                    Domain::Number(interval)
+                }
+                Domain::Polynomial(p) => {
+                    let one = Polynomial::from_terms(
+                        &[(ExactRational::from_integer(ExactInteger::from(1)), vec![])],
+                        &POLYNOMIAL_BUDGET,
+                        &control(),
+                    )
+                    .unwrap();
+                    Domain::Polynomial(p.add(&one, &POLYNOMIAL_BUDGET, &control()).unwrap())
+                }
+                _ => Domain::Truth(None),
+            };
+            assert!(
+                !source.check_interval_proof(&original, &corrupt, &control()),
+                "{label}"
+            );
+        }
+    }
+    assert_eq!(
+        covered,
+        std::collections::BTreeSet::from([
+            "assertion",
+            "forward",
+            "backward",
+            "polynomial",
+            "polynomial-bound",
+            "univariate",
+            "modular",
+            "substitute"
+        ])
+    );
 }
