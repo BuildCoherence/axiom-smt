@@ -365,6 +365,161 @@ fn the_eight_comparisons_match_the_reference_at_every_width() {
 }
 
 #[test]
+fn wide_borrow_predicates_match_integer_boundaries() {
+    use rug::Integer;
+
+    let width: u32 = 256;
+    let modulus: Integer = Integer::from(1) << width;
+    let minimum: Integer = -(Integer::from(1) << (width - 1));
+    let maximum: Integer = (Integer::from(1) << (width - 1)) - 1u32;
+    let inputs: [Integer; 8] = [
+        Integer::from(0),
+        Integer::from(1),
+        (Integer::from(1) << 64u32) - 1u32,
+        Integer::from(1) << 64u32,
+        Integer::from(1) << 128u32,
+        maximum.clone(),
+        Integer::from(1) << 255u32,
+        modulus.clone() - 1u32,
+    ];
+    let mut aig = Aig::new();
+    let a = input_word(&mut aig, width).unwrap();
+    let b = input_word(&mut aig, width).unwrap();
+    let results = [
+        bvult(&mut aig, &a, &b).unwrap(),
+        bvule(&mut aig, &a, &b).unwrap(),
+        bvugt(&mut aig, &a, &b).unwrap(),
+        bvuge(&mut aig, &a, &b).unwrap(),
+        bvslt(&mut aig, &a, &b).unwrap(),
+        bvsle(&mut aig, &a, &b).unwrap(),
+        bvsgt(&mut aig, &a, &b).unwrap(),
+        bvsge(&mut aig, &a, &b).unwrap(),
+        sub_unsigned_overflow(&mut aig, &a, &b).unwrap(),
+        sub_signed_overflow(&mut aig, &a, &b).unwrap(),
+    ];
+    let signed = |value: &Integer| {
+        if value.get_bit(width - 1) {
+            value.clone() - &modulus
+        } else {
+            value.clone()
+        }
+    };
+    for x in &inputs {
+        for y in &inputs {
+            let mut assignment = HashMap::new();
+            for bit in 0..width {
+                assignment.insert(a.bit(bit as usize).node(), x.get_bit(bit));
+                assignment.insert(b.bit(bit as usize).node(), y.get_bit(bit));
+            }
+            let sx = signed(x);
+            let sy = signed(y);
+            let difference = sx.clone() - &sy;
+            let expected = [
+                x < y,
+                x <= y,
+                x > y,
+                x >= y,
+                sx < sy,
+                sx <= sy,
+                sx > sy,
+                sx >= sy,
+                x < y,
+                difference < minimum || difference > maximum,
+            ];
+            let (mut values, mut done) = memo(&aig);
+            for (index, (&result, expected)) in results.iter().zip(expected).enumerate() {
+                assert_eq!(
+                    lit_value(&aig, result, &assignment, &mut values, &mut done),
+                    expected,
+                    "predicate {index}: {x}, {y}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn borrow_only_predicates_keep_independent_checks_and_reject_mutations() {
+    use crate::certify::bitblast::{check_bit_blast, BitRoot, WireLit};
+    use crate::certify::bitblast_compare::CircuitChecker;
+    use crate::certify::bitblast_ops::{BvOp, BvOpRecord, BvResult};
+    use crate::engine::bv_compose::bridge;
+
+    let control = CheckControl::new(&CheckLimits::default());
+    for width in [1, 4, 65, 256] {
+        for (operation, build) in [
+            (BvOp::Ult, bvult as EdgeOp),
+            (BvOp::Slt, bvslt as EdgeOp),
+            (BvOp::SubUOv, sub_unsigned_overflow as EdgeOp),
+        ] {
+            let mut aig = Aig::new();
+            let a = input_word(&mut aig, width).unwrap();
+            let b = input_word(&mut aig, width).unwrap();
+            let result = build(&mut aig, &a, &b).unwrap();
+            let lowered = lower_all(&aig, &[result]);
+            let payload = bridge(&aig, &lowered);
+            let accepted = check_bit_blast(&payload).unwrap();
+            let bit = |edge: AigLit| {
+                BitRoot::Wire(WireLit {
+                    wire: payload
+                        .identities
+                        .iter()
+                        .position(|&node| node == edge.node())
+                        .unwrap() as u32,
+                    negated: edge.negated(),
+                })
+            };
+            let record = BvOpRecord {
+                op: operation,
+                width,
+                operands: vec![
+                    (0..width).map(|index| bit(a.bit(index as usize))).collect(),
+                    (0..width).map(|index| bit(b.bit(index as usize))).collect(),
+                ],
+                result: BvResult::Predicate(bit(result)),
+                ident: 0u32,
+            };
+            let mut checker = CircuitChecker::new(&accepted);
+            let receipt = checker.check(&record, 16_000_000, &control).unwrap();
+            assert!(receipt.matches(&accepted, &record));
+            let mut changed = record.clone();
+            changed.result = BvResult::Predicate(bit(result.negate()));
+            assert!(checker.check(&changed, 16_000_000, &control).is_err());
+            changed = record.clone();
+            changed.operands.swap(0, 1);
+            assert!(checker.check(&changed, 16_000_000, &control).is_err());
+            assert!(checker.check(&record, 16_000_000, &control).is_ok());
+        }
+    }
+}
+
+#[test]
+fn borrow_predicates_avoid_constructing_unobserved_difference_gates() {
+    for width in [8, 65, 256] {
+        let mut full = Aig::new();
+        let a = input_word(&mut full, width).unwrap();
+        let b = input_word(&mut full, width).unwrap();
+        let old = super::sub_borrow(&mut full, &a, &b, AigLit::FALSE).1;
+        let mut pruned = Aig::new();
+        let a = input_word(&mut pruned, width).unwrap();
+        let b = input_word(&mut pruned, width).unwrap();
+        let result = bvult(&mut pruned, &a, &b).unwrap();
+        let before = lower_all(&full, &[old]);
+        let after = lower_all(&pruned, &[result]);
+        println!(
+            "width={width} full_nodes={} borrow_nodes={} vars={} clauses={}",
+            full.node_count(),
+            pruned.node_count(),
+            after.num_vars(),
+            after.clauses().len()
+        );
+        assert!(pruned.node_count() < full.node_count());
+        assert_eq!(after.num_vars(), before.num_vars());
+        assert_eq!(after.clauses(), before.clauses());
+    }
+}
+
+#[test]
 fn the_addition_overflows_match_the_reference_at_every_width() {
     let mut cases = 0usize;
     for width in 1..=4u32 {
@@ -1424,8 +1579,8 @@ fn the_gate_counts_at_width_four() {
     assert_eq!(equal_gates, 16);
     assert_eq!(negate_gates, 16);
     assert_eq!(distinct_gates, 48);
-    assert_eq!(ult_gates, 37);
-    assert_eq!(slt_gates, 43);
+    assert_eq!(ult_gates, 17);
+    assert_eq!(slt_gates, 23);
     assert_eq!(auo_gates, 39);
     assert_eq!(aso_gates, 44);
     assert_eq!(neo_gates, 4);

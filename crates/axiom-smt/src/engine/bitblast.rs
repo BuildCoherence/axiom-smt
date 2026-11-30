@@ -159,13 +159,24 @@ fn sub_borrow(aig: &mut Aig, a: &Word, b: &Word, cin: AigLit) -> (Vec<AigLit>, A
         let (ai, bi) = (a.bit(i), b.bit(i));
         let bi_plus_borrow = xor(aig, bi, borrow);
         let bit = xor(aig, ai, bi_plus_borrow);
-        // A high bit borrows only when both inputs do; a low bit ors them.
-        let b_and_borrow = aig.and(bi, borrow);
-        let b_or_borrow = or(aig, bi, borrow);
-        borrow = ite(aig, ai, b_and_borrow, b_or_borrow);
+        borrow = borrow_step(aig, ai, bi, borrow);
         bits.push(bit);
     }
     (bits, borrow)
+}
+
+fn borrow_step(aig: &mut Aig, a: AigLit, b: AigLit, borrow: AigLit) -> AigLit {
+    let b_and_borrow = aig.and(b, borrow);
+    let b_or_borrow = or(aig, b, borrow);
+    ite(aig, a, b_and_borrow, b_or_borrow)
+}
+
+fn borrow_out(aig: &mut Aig, a: &Word, b: &Word) -> AigLit {
+    let mut borrow = AigLit::FALSE;
+    for bit in 0..a.width() as usize {
+        borrow = borrow_step(aig, a.bit(bit), b.bit(bit), borrow);
+    }
+    borrow
 }
 
 /// The word's sign bit.
@@ -254,7 +265,7 @@ pub(crate) fn distinct(aig: &mut Aig, words: &[Word]) -> Result<AigLit, WordErro
 /// Unsigned less-than: the borrow out of the difference.
 pub(crate) fn bvult(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
     check_widths(a, b)?;
-    Ok(sub_borrow(aig, a, b, AigLit::FALSE).1)
+    Ok(borrow_out(aig, a, b))
 }
 
 /// Unsigned less-or-equal.
@@ -335,7 +346,7 @@ pub(crate) fn sub_unsigned_overflow(
     b: &Word,
 ) -> Result<AigLit, WordError> {
     check_widths(a, b)?;
-    Ok(sub_borrow(aig, a, b, AigLit::FALSE).1)
+    Ok(borrow_out(aig, a, b))
 }
 
 /// Signed subtraction overflow: opposite-sign operands producing a result that
