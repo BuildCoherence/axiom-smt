@@ -90,20 +90,21 @@ fn fp_literal_false_uses_only_live_assertions() {
 }
 
 #[test]
-fn fp_nonliteral_boolean_refutations_remain_unknown() {
-    for assertion in [
-        "(! false :named contradiction)",
-        "(let ((p false)) p)",
-        "(not true)",
-        "(and true false)",
-        "(fp.eq (_ NaN 3 3) (_ NaN 3 3))",
+fn fp_nonliteral_refutations_keep_unsupported_wrappers_unknown() {
+    for (assertion, expected) in [
+        ("(! false :named contradiction)", "unknown\n"),
+        ("(let ((p false)) p)", "unknown\n"),
+        ("(not true)", "unknown\n"),
+        ("(and true false)", "unknown\n"),
+        ("(fp.eq (_ NaN 3 3) (_ NaN 3 3))", "unsat\n"),
     ] {
         let out = run(
             &format!("(set-logic QF_FP)(assert {assertion})(check-sat)"),
             &[],
         );
         assert!(out.status.success(), "{assertion}: {out:?}");
-        assert_eq!(out.stdout, b"unknown\n", "{assertion}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{assertion}: {out:?}");
+        assert!(out.stderr.is_empty(), "{assertion}: {out:?}");
     }
 }
 
