@@ -3,6 +3,13 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::certify::strings::{self as words, Word, WordBudget};
 
+#[path = "driver_proposal.rs"]
+mod proposal;
+
+pub(super) fn propose(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
+    proposal::recover(lowered, control)
+}
+
 const VARIABLES: usize = 128;
 const NODES: usize = 16_384;
 const DEPTH: usize = 512;

@@ -54,6 +54,60 @@ pub(super) fn ground_truth(form: &Form, control: &CheckControl) -> Option<bool> 
     }
 }
 
+pub(super) struct CandidateJudge {
+    nodes: Vec<StrNode>,
+    model: Vec<Option<StrValue>>,
+    constants: Vec<u32>,
+    roots: Vec<u32>,
+}
+
+impl CandidateJudge {
+    pub(super) fn new(lowered: &Lowered, control: &CheckControl) -> Option<Self> {
+        let mut table = Table::new(&[], control);
+        let mut constants = Vec::new();
+        let mut names = FxHashMap::default();
+        for declaration in &lowered.declarations {
+            let node = table.dummy(parsed_sort(&declaration.sort).ok()?).ok()?;
+            constants.push(node);
+            names.insert(declaration.name.as_str(), node);
+        }
+        let roots = lowered
+            .assertions
+            .iter()
+            .map(|form| table.term(form, &names))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        Some(Self {
+            nodes: table.nodes,
+            model: table.model,
+            constants,
+            roots,
+        })
+    }
+
+    pub(super) fn accepts(&mut self, values: &[ConstantValue], control: &CheckControl) -> bool {
+        if values.len() != self.constants.len() {
+            return false;
+        }
+        for (&node, value) in self.constants.iter().zip(values) {
+            self.model[node as usize] = Some(match value {
+                ConstantValue::Word(word) => StrValue::Word(word_of(word)),
+                ConstantValue::Bool(value) => StrValue::Bool(*value),
+                ConstantValue::Int(value) => StrValue::Int(value.clone()),
+                ConstantValue::RegLan(_) => return false,
+            });
+        }
+        evaluate(
+            &self.nodes,
+            &self.model,
+            &self.roots,
+            &[],
+            control,
+            ORIGINAL_WORK,
+        ) == StrEvalResult::Valid
+    }
+}
+
 /// Evaluates every assertion of `lowered` under `words`, one word per
 /// declaration in declaration order.
 pub(crate) fn check_originals(

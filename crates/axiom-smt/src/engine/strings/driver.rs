@@ -194,6 +194,12 @@ pub(crate) fn decide_lowered(
             return Ok(ScriptAnswer::Stopped(reason));
         }
     }
+    if let Some(recovery) = functional::propose(lowered, control) {
+        return Ok(match recovery {
+            Recovery::Sat => ScriptAnswer::Sat,
+            Recovery::Stopped(reason) => ScriptAnswer::Stopped(reason),
+        });
+    }
     let search = LengthSearch::new(lowered, control);
     let mut answer = decide_once(lowered, control, &search)?;
     if matches!(answer, ScriptAnswer::Unknown(_)) {
