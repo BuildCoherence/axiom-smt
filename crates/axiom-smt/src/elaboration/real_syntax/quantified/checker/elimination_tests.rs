@@ -392,3 +392,45 @@ fn definition_materialization_obeys_the_aggregate_work_budget() {
     assert!(elimination.attach_definitions(&mut clauses).is_err());
     assert!(parent.poll().is_ok());
 }
+
+#[test]
+fn dense_boolean_products_and_rendering_obey_storage_limits() {
+    let parent = CheckControl::new(&CheckLimits::default());
+    let mut elimination = Elimination {
+        control: Rc::new(parent.within_work(4096)),
+        integer: true,
+        divisions: true,
+        fresh: 0,
+        remaining: 4096,
+        terms: BTreeMap::new(),
+        quotients: HashMap::new(),
+        auxiliary: Vec::new(),
+        definitions: Vec::new(),
+        division_recipes: HashMap::new(),
+    };
+    let dense = Clause {
+        bounds: vec![Bound {
+            value: Linear {
+                constant: Rational::new(),
+                terms: (0..128)
+                    .map(|id| (format!("a{id}"), Rational::from(1)))
+                    .collect(),
+            },
+            strict: false,
+        }],
+        ..Clause::default()
+    };
+    assert!(elimination
+        .join(vec![dense.clone()], vec![Clause::default(); 256])
+        .is_err());
+    elimination.remaining = 512;
+    elimination.control = Rc::new(parent.within_work(512));
+    for id in 0..128 {
+        elimination.terms.insert(
+            format!("a{id}"),
+            Expression::Variable(format!("a{id}"), Ty::Integer),
+        );
+    }
+    assert!(elimination.render(&vec![dense; 16]).is_err());
+    assert!(parent.poll().is_ok());
+}

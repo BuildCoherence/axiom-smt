@@ -140,6 +140,50 @@ impl Elimination {
         Ok(())
     }
 
+    fn charge_linear(&mut self, value: &Linear) -> Result<(), String> {
+        self.charge(0)?;
+        let mut cost = (value.constant.numer().significant_bits() as usize
+            + value.constant.denom().significant_bits() as usize)
+            .div_ceil(usize::BITS as usize);
+        for (name, coefficient) in &value.terms {
+            self.charge(0)?;
+            cost = cost
+                .checked_add(
+                    name.len().div_ceil(std::mem::size_of::<usize>())
+                        + (coefficient.numer().significant_bits() as usize
+                            + coefficient.denom().significant_bits() as usize)
+                            .div_ceil(usize::BITS as usize),
+                )
+                .ok_or("linear storage size")?;
+        }
+        self.remaining = self
+            .remaining
+            .checked_sub(cost)
+            .ok_or("linear storage budget")?;
+        self.control.account_work(cost);
+        self.control.poll().map_err(|error| format!("{error:?}"))
+    }
+
+    fn copy_clause(&mut self, source: &Clause) -> Result<Clause, String> {
+        let mut result = Clause::default();
+        for bound in &source.bounds {
+            self.charge_linear(&bound.value)?;
+            result.bounds.push(bound.clone());
+        }
+        for (name, positive) in &source.literals {
+            self.charge(0)?;
+            let words = name.len().div_ceil(std::mem::size_of::<usize>());
+            self.remaining = self
+                .remaining
+                .checked_sub(words)
+                .ok_or("literal storage budget")?;
+            self.control.account_work(words);
+            self.control.poll().map_err(|error| format!("{error:?}"))?;
+            result.literals.insert(name.clone(), *positive);
+        }
+        Ok(result)
+    }
+
     fn variable(&mut self, sort: Ty) -> Expression {
         let name = format!("t{}", self.fresh);
         self.fresh += 1;
@@ -155,14 +199,21 @@ impl Elimination {
         })
     }
 
-    fn expression(&self, value: &Linear) -> Result<Expression, String> {
+    fn expression(&mut self, value: &Linear) -> Result<Expression, String> {
+        self.charge_linear(value)?;
         let sort = if self.integer { Ty::Integer } else { Ty::Real };
         let mut args = Vec::new();
         if value.constant != 0 || value.terms.is_empty() {
             args.push(number(value.constant.clone(), sort)?);
         }
         for (name, coefficient) in &value.terms {
-            let term = self.terms.get(name).ok_or("elimination term")?.clone();
+            let term = self.terms.get(name).ok_or("elimination term")?.shifted(
+                0,
+                0,
+                &self.control,
+                &mut self.remaining,
+                0,
+            )?;
             args.push(if coefficient == &1 {
                 term
             } else {
@@ -248,11 +299,12 @@ impl Elimination {
                         let remainder = Rational::from(remainder);
                         let mut value = numerator.scaled(&(Rational::from(1) / &divisor));
                         value.constant = Rational::from(quotient);
+                        let checked_quotient = self.expression(&value)?;
                         self.division_recipes.insert(
                             expression.clone(),
                             DivisionRecipe {
                                 divisor,
-                                quotient: self.expression(&value)?,
+                                quotient: checked_quotient,
                                 remainder: number(remainder.clone(), Ty::Integer)?,
                                 fresh: None,
                             },
@@ -297,12 +349,14 @@ impl Elimination {
                     };
                     let mut remainder = numerator;
                     remainder.add(&quotient, &(-divisor.clone()));
+                    let checked_quotient = self.expression(&quotient)?;
+                    let checked_remainder = self.expression(&remainder)?;
                     self.division_recipes.insert(
                         expression.clone(),
                         DivisionRecipe {
                             divisor,
-                            quotient: self.expression(&quotient)?,
-                            remainder: self.expression(&remainder)?,
+                            quotient: checked_quotient,
+                            remainder: checked_remainder,
                             fresh: quotient.terms.keys().next().cloned(),
                         },
                     );
@@ -371,7 +425,7 @@ impl Elimination {
         for a in &left {
             for b in &right {
                 self.charge(0)?;
-                let mut clause = a.clone();
+                let mut clause = self.copy_clause(a)?;
                 if b.literals.iter().any(|(name, value)| {
                     clause
                         .literals
@@ -380,8 +434,9 @@ impl Elimination {
                 }) {
                     continue;
                 }
-                clause.literals.extend(b.literals.clone());
-                clause.bounds.extend(b.bounds.clone());
+                let copied = self.copy_clause(b)?;
+                clause.literals.extend(copied.literals);
+                clause.bounds.extend(copied.bounds);
                 if self.simplify(&mut clause)? {
                     if result.len() >= super::super::INSTANCE_LIMIT {
                         return Err("elimination clause budget".into());
@@ -548,10 +603,11 @@ impl Elimination {
         if value.terms.is_empty() {
             return Ok(Linear::constant((value.constant / divisor).floor()));
         }
+        let numerator = self.expression(&value)?;
         self.atom(application(
             Op::IntegerDiv,
             Ty::Integer,
-            vec![self.expression(&value)?, number(divisor, Ty::Integer)?],
+            vec![numerator, number(divisor, Ty::Integer)?],
         )?)
     }
 
@@ -631,12 +687,15 @@ impl Elimination {
         }
     }
 
-    fn render(&self, dnf: Dnf) -> Result<Expression, String> {
+    fn render(&mut self, dnf: &[Clause]) -> Result<Expression, String> {
         let sort = if self.integer { Ty::Integer } else { Ty::Real };
         let mut disjunction = Vec::new();
         for clause in dnf {
+            self.charge(0)?;
             let mut conjunction = Vec::new();
-            for mut bound in clause.bounds {
+            for bound in &clause.bounds {
+                self.charge_linear(&bound.value)?;
+                let mut bound = bound.clone();
                 if self.integer {
                     let scale = bound
                         .value
@@ -657,9 +716,16 @@ impl Elimination {
                     ],
                 )?);
             }
-            for (name, positive) in clause.literals {
-                let expression = self.terms.get(&name).ok_or("elimination literal")?.clone();
-                conjunction.push(if positive {
+            for (name, positive) in &clause.literals {
+                self.charge(0)?;
+                let expression = self.terms.get(name).ok_or("elimination literal")?.shifted(
+                    0,
+                    0,
+                    &self.control,
+                    &mut self.remaining,
+                    0,
+                )?;
+                conjunction.push(if *positive {
                     expression
                 } else {
                     application(Op::Not, Ty::Boolean, vec![expression])?
@@ -715,7 +781,7 @@ impl Elimination {
                 for variable in variables {
                     let mut projected = Vec::new();
                     for clause in clauses {
-                        let before = clause.clone();
+                        let before = self.copy_clause(&clause)?;
                         let after = self.project(clause, &variable)?;
                         self.verify_projection(&before, after.as_ref(), &variable)
                             .map_err(|error| format!("projection {variable}: {error}"))?;
@@ -725,7 +791,7 @@ impl Elimination {
                     }
                     clauses = projected;
                 }
-                let result = self.render(clauses)?;
+                let result = self.render(&clauses)?;
                 if *universal {
                     application(Op::Not, Ty::Boolean, vec![result])
                 } else {

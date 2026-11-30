@@ -146,13 +146,15 @@ impl Elimination {
             return Err("unbound quotient definition".into());
         }
         let definitions = connect(Op::And, state.definitions)?;
-        let actual = self.render(vec![Clause {
-            bounds: self.definitions.clone(),
+        let checked_definitions = Clause {
+            bounds: std::mem::take(&mut self.definitions),
             ..Clause::default()
-        }])?;
+        };
+        let actual = self.render(std::slice::from_ref(&checked_definitions))?;
+        self.definitions = checked_definitions.bounds;
         self.equivalent(definitions.clone(), actual)?;
         let original = connect(Op::And, vec![definitions, rewritten])?;
-        let expanded = self.render(clauses.clone())?;
+        let expanded = self.render(clauses)?;
         self.equivalent(original, expanded)
     }
 
@@ -466,8 +468,8 @@ impl Elimination {
         after: Option<&Clause>,
         variable: &str,
     ) -> Result<(), String> {
-        let input = self.render(vec![before.clone()])?;
-        let output = self.render(after.cloned().into_iter().collect())?;
+        let input = self.render(std::slice::from_ref(before))?;
+        let output = self.render(after.map_or(&[], std::slice::from_ref))?;
         let mut todo = vec![&output];
         while let Some(term) = todo.pop() {
             self.charge(0)?;
