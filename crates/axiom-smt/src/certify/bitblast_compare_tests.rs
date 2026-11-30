@@ -11,6 +11,87 @@ use super::{check_bv_op_circuit, CompareError};
 
 type Record = BvOpRecord<u32, BitRoot, BvOperation>;
 
+fn minus_one_product(width: usize, constant_first: bool) -> (Gates, Record) {
+    let mut gates = Gates::default();
+    let input: Vec<_> = (0..width).map(|_| gates.input()).collect();
+    let reference = Reference::build(BvOp::Neg.into(), width, &[width]).unwrap();
+    let results = gates.lower(&reference, std::slice::from_ref(&input));
+    let constant = vec![BitRoot::True; width];
+    let operands = if constant_first {
+        vec![constant, input]
+    } else {
+        vec![input, constant]
+    };
+    (
+        gates,
+        record(BvOpKind::Bv(BvOp::Mul), width, operands, results),
+    )
+}
+
+#[test]
+fn minus_one_product_accepts_independent_negation_and_binds_original_record() {
+    for width in [1, 4, 5, 8, 33, 65] {
+        for constant_first in [false, true] {
+            let (gates, record) = minus_one_product(width, constant_first);
+            let payload = gates.accepted();
+            let accepted = check_bv_op_circuit(&payload, &record).unwrap();
+            assert!(accepted.matches(&payload, &record));
+            let mut changed = record.clone();
+            changed.op = BvOp::Neg.into();
+            assert!(!accepted.matches(&payload, &changed));
+            changed = record.clone();
+            changed.ident += 1;
+            assert!(!accepted.matches(&payload, &changed));
+        }
+    }
+}
+
+#[test]
+fn minus_one_product_rejects_a_planted_result_bit_fault() {
+    for width in [5, 33, 65] {
+        for constant_first in [false, true] {
+            let (gates, mut record) = minus_one_product(width, constant_first);
+            let BvResult::Word(bits) = &mut record.result else {
+                unreachable!();
+            };
+            bits[width / 2] = invert(bits[width / 2]);
+            wrong(&gates, &record);
+        }
+    }
+}
+
+#[test]
+fn minus_one_product_rejects_a_planted_constant_operand_fault() {
+    for width in [5, 33, 65] {
+        for constant_first in [false, true] {
+            let (gates, mut record) = minus_one_product(width, constant_first);
+            let constant = usize::from(!constant_first);
+            record.operands[constant][width / 2] = BitRoot::False;
+            wrong(&gates, &record);
+        }
+    }
+}
+
+#[test]
+fn minus_one_product_still_accepts_the_generic_multiplication_recipe() {
+    for width in [5, 8] {
+        for constant_first in [false, true] {
+            let mut gates = Gates::default();
+            let input: Vec<_> = (0..width).map(|_| gates.input()).collect();
+            let constant = vec![BitRoot::True; width];
+            let operands = if constant_first {
+                vec![constant, input]
+            } else {
+                vec![input, constant]
+            };
+            let reference = Reference::build(BvOp::Mul.into(), width, &[width, width]).unwrap();
+            let results = gates.lower(&reference, &operands);
+            let record = record(BvOpKind::Bv(BvOp::Mul), width, operands, results);
+            assert!(check_bv_op_circuit(&gates.accepted(), &record).is_ok());
+        }
+    }
+}
+
 fn idx(value: u32) -> usize {
     usize::try_from(value).expect("fixture index fits usize")
 }
@@ -453,7 +534,8 @@ fn constant_operands_with_absent_dead_gates_are_accepted() {
     let reference = Reference::build(record.op, 3, &[3, 3]).expect("built equality");
     let control = crate::check_control::CheckControl::new(&crate::query::CheckLimits::default());
     let mut work = crate::certify::bitblast_work::Work::new(&control, 16_000_000).unwrap();
-    let intermediates = super::realise_controlled(&table, &reference, &record, &mut work).unwrap();
+    let intermediates =
+        super::realise_controlled(&table, &reference, &record.operands, &mut work).unwrap();
     assert!(intermediates.iter().any(|value| matches!(value, crate::certify::bitblast_canonical::CanonicalBit::Wire { wire, .. } if *wire >= table.wires.len())));
     assert!(check_bv_op_circuit(&payload, &record).is_ok());
 }

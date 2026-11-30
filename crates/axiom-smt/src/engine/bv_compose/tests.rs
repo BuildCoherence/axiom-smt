@@ -1322,7 +1322,10 @@ fn bv_wrong_circuit_rejected_before_insertion() {
     let mut solver = Solver::new(NoTheory);
     assert!(matches!(
         insert_accepted(&compiled, &accepted, &mut solver, &control()),
-        Err(ComposeError::FirstLayer(_, BvOpError::WordMismatch { .. }))
+        Err(ComposeError::Compare(
+            _,
+            CompareError::ResultMismatch { bit: 0 }
+        ))
     ));
     assert_eq!(solver.num_vars(), 0);
     assert_eq!(solver.solve(&[], &mut || false), SolveResult::Sat);
@@ -1632,12 +1635,23 @@ mod operand_checks {
             compiled.operations.len()
         );
         let mut counts = Counts::new();
+        let mut checker = CircuitChecker::new(&accepted);
         for record in &compiled.operations {
-            let checked = check_bv_op(&accepted, &bv_record(record).unwrap())
-                .unwrap_or_else(|e| panic!("{record:?}: {e:?}"));
+            let adapted = bv_record(record).unwrap();
+            let dependent = match check_bv_op(&accepted, &adapted) {
+                Ok(checked) => usize::from(!checked.dependent_wires.is_empty()),
+                Err(BvOpError::WordMismatch { .. } | BvOpError::PredicateMismatch { .. }) => {
+                    let receipt = checker
+                        .check(&adapted, compiled.limits.compare_work, &control())
+                        .unwrap_or_else(|error| panic!("{record:?}: {error:?}"));
+                    assert!(receipt.matches(&accepted, &adapted));
+                    0
+                }
+                Err(error) => panic!("{record:?}: {error:?}"),
+            };
             let count = counts.entry(record.operator).or_default();
             count.0 += 1;
-            count.1 += usize::from(!checked.dependent_wires.is_empty());
+            count.1 += dependent;
         }
         counts
     }

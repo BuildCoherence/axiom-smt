@@ -243,7 +243,8 @@ fn absorption_saves_the_outer_gate_and_keeps_built_children() {
     let a = original.new_input();
     let b = original.new_input();
     let ab = original.and(a, b);
-    original.and(a, ab);
+    let outer = original.push_node(NodeKind::And(a, ab)).unwrap();
+    original.gates.insert((a, ab), outer);
     let replay = Replay::run(
         &original,
         Rules {

@@ -963,10 +963,17 @@ fn check_operations(
         let record = bv_record(operation)?;
         #[allow(clippy::disallowed_methods, reason = "R B102")]
         let started = Instant::now();
-        let result = if operation.check_width() <= BV_WIDTH_BOUND {
-            check_bv_op_with(accepted, &record, &mut scratch)
-                .map(|_| ())
-                .map_err(|error| ComposeError::FirstLayer(operation.source, error))
+        let exhaustive = if operation.check_width() <= BV_WIDTH_BOUND {
+            match check_bv_op_with(accepted, &record, &mut scratch) {
+                Ok(_) => Some(Ok(())),
+                Err(BvOpError::WordMismatch { .. } | BvOpError::PredicateMismatch { .. }) => None,
+                Err(error) => Some(Err(ComposeError::FirstLayer(operation.source, error))),
+            }
+        } else {
+            None
+        };
+        let result = if let Some(result) = exhaustive {
+            result
         } else {
             let compared = compare(accepted, &record, compiled.limits.compare_work, control);
             control.poll().map_err(ComposeError::Stopped)?;

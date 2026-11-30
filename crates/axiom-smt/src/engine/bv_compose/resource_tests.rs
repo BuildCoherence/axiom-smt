@@ -294,6 +294,52 @@ fn decision_entries_normalize_compile_check_and_decode_stops() {
 }
 
 #[test]
+fn correlated_operand_cuts_require_a_matching_structural_receipt() {
+    let mut f = Fixture::new(1, 2);
+    let gate = f.arena.intern_bv_and(f.words[0], f.words[1]).unwrap();
+    let absorbed = f.arena.intern_bv_and(gate, f.words[0]).unwrap();
+    let root = f.arena.intern_bv_equal(absorbed, gate).unwrap();
+    let problem = f.arena.freeze_bv_problem(&[root]).unwrap();
+    let mut compiled = compile_bv(&problem, &budget(), &control()).unwrap();
+    let accepted = check_bit_blast(&compiled.payload).unwrap();
+    let index = compiled
+        .operations
+        .iter()
+        .position(|op| op.source == absorbed)
+        .unwrap();
+    let record = bv_record(&compiled.operations[index]).unwrap();
+    assert!(matches!(
+        check_bv_op(&accepted, &record),
+        Err(BvOpError::WordMismatch { .. })
+    ));
+    check_operation_records_inner(&compiled, &accepted, &control()).unwrap();
+    assert!(compiled.metrics.borrow().compare_accepted > 0);
+    assert!(matches!(
+        check_compiled(&compiled, &control()),
+        Ok(BvOutcome::Satisfiable(_))
+    ));
+
+    let wrong_receipt = check_operations(
+        &compiled,
+        &accepted,
+        &control(),
+        |payload, record, work, control| {
+            let mut changed = record.clone();
+            changed.ident += 1;
+            check_bv_op_circuit_controlled(payload, &changed, work, control)
+        },
+    );
+    assert_eq!(wrong_receipt, Err(ComposeError::OperationBindingChanged));
+
+    compiled.operations[index].result[0] = BitRoot::False;
+    compiled.sealed_operations = compiled.operations.clone();
+    assert!(matches!(
+        check_operation_records_inner(&compiled, &accepted, &control()),
+        Err(ComposeError::Compare(source, _)) if source == absorbed
+    ));
+}
+
+#[test]
 fn receipt_for_another_record_is_operation_binding_changed() {
     let mut f = Fixture::new(5, 2);
     let compiled = compile_bv(&f.equality(), &budget(), &control()).unwrap();

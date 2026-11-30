@@ -526,6 +526,13 @@ pub(crate) fn full_multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, W
 }
 
 pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
+    check_widths(a, b)?;
+    if a.bits.iter().all(|&bit| bit == AigLit::TRUE) {
+        return Ok(negate(aig, b));
+    }
+    if b.bits.iter().all(|&bit| bit == AigLit::TRUE) {
+        return Ok(negate(aig, a));
+    }
     multiply_columns(aig, a, b, a.width() as usize)
 }
 
@@ -610,3 +617,6 @@ mod negate_tests;
 
 #[cfg(test)]
 mod truncated_multiply_tests;
+
+#[cfg(test)]
+mod minus_one_multiply_tests;

@@ -43,14 +43,44 @@ pub(super) fn reduce_and(a: CanonicalBit, b: CanonicalBit) -> Result<CanonicalBi
     Err(if a < b { (a, b) } else { (b, a) })
 }
 
-pub(super) struct CanonicalTable {
-    pub(super) wires: Vec<CanonicalBit>,
-    pub(super) pairs: HashMap<AndKey, CanonicalBit>,
+pub(super) fn reduce_two_level(
+    a: CanonicalBit,
+    b: CanonicalBit,
+    mut children: impl FnMut(CanonicalBit) -> Option<AndKey>,
+) -> Result<CanonicalBit, AndKey> {
+    let pair = match reduce_and(a, b) {
+        Ok(value) => return Ok(value),
+        Err(pair) => pair,
+    };
+    for (gate, other) in [pair, (pair.1, pair.0)] {
+        let CanonicalBit::Wire { negated, .. } = gate else {
+            continue;
+        };
+        if let Some((left, right)) = children(gate) {
+            if other == left.negate() || other == right.negate() {
+                return Ok(if negated {
+                    other
+                } else {
+                    CanonicalBit::Constant(false)
+                });
+            }
+            if !negated && (other == left || other == right) {
+                return Ok(gate);
+            }
+        }
+    }
+    Err(pair)
 }
 
-impl CanonicalTable {
+pub(super) struct CanonicalTable<'a> {
+    pub(super) wires: Vec<CanonicalBit>,
+    pub(super) pairs: HashMap<AndKey, CanonicalBit>,
+    source: &'a [BitWire],
+}
+
+impl<'a> CanonicalTable<'a> {
     #[cfg(test)]
-    pub(super) fn new<I: Clone + Eq>(accepted: &AcceptedBitBlast<I>) -> Self {
+    pub(super) fn new<I: Clone + Eq>(accepted: &'a AcceptedBitBlast<I>) -> Self {
         let control =
             crate::check_control::CheckControl::new(&crate::query::CheckLimits::default());
         let mut work = Work::new(&control, 16_000_000).unwrap();
@@ -58,7 +88,7 @@ impl CanonicalTable {
     }
 
     pub(super) fn new_controlled<I: Clone + Eq>(
-        accepted: &AcceptedBitBlast<I>,
+        accepted: &'a AcceptedBitBlast<I>,
         work: &mut Work<'_>,
     ) -> Result<Self, WorkError> {
         let payload = accepted.payload();
@@ -95,7 +125,19 @@ impl CanonicalTable {
                             memo[ri].expect("accepted acyclic right child"),
                             right.negated,
                         );
-                        match reduce_and(a, b) {
+                        let children = |gate| {
+                            let CanonicalBit::Wire { wire, .. } = gate else {
+                                return None;
+                            };
+                            let BitWire::And(left, right) = payload.wires[wire] else {
+                                return None;
+                            };
+                            Some((
+                                signed(memo[index(left.wire)]?, left.negated),
+                                signed(memo[index(right.wire)]?, right.negated),
+                            ))
+                        };
+                        match reduce_two_level(a, b, children) {
                             Ok(value) => value,
                             Err(key) => {
                                 // Reserve first so one hash both finds and inserts the key.
@@ -116,7 +158,24 @@ impl CanonicalTable {
             work.step()?;
             wires.push(value.expect("every accepted wire visited"));
         }
-        Ok(Self { wires, pairs })
+        Ok(Self {
+            wires,
+            pairs,
+            source: &payload.wires,
+        })
+    }
+
+    pub(super) fn children(&self, gate: CanonicalBit) -> Option<AndKey> {
+        let CanonicalBit::Wire { wire, .. } = gate else {
+            return None;
+        };
+        let BitWire::And(left, right) = *self.source.get(wire)? else {
+            return None;
+        };
+        Some((
+            signed(self.wires[index(left.wire)], left.negated),
+            signed(self.wires[index(right.wire)], right.negated),
+        ))
     }
 
     pub(super) fn root(&self, root: BitRoot) -> CanonicalBit {

@@ -469,6 +469,38 @@ fn multiply_family_matches_every_bounded_assignment() {
 }
 
 #[test]
+fn modular_reference_omits_high_columns_and_preserves_low_product_bits() {
+    use crate::certify::bitblast_work::Work;
+    use crate::check_control::CheckControl;
+    use crate::query::CheckLimits;
+
+    for width in [1, 4, 8, 33, 65] {
+        let control = CheckControl::new(&CheckLimits::default());
+        let mut work = Work::new(&control, 16_000_000).unwrap();
+        let mut arena = Arena::new(&mut work).unwrap();
+        let words: Vec<Vec<_>> = (0..2)
+            .map(|operand| {
+                (0..width)
+                    .map(|bit| arena.push(Node::Operand { operand, bit }).unwrap())
+                    .collect()
+            })
+            .collect();
+        let low = arena.multiply_columns(&words[0], &words[1], width).unwrap();
+        let low_nodes = arena.nodes.len();
+        let full = arena.full_multiply(&words[0], &words[1]).unwrap();
+        assert_eq!(low, full[..width]);
+        assert!(low_nodes <= arena.nodes.len());
+        if width > 1 {
+            assert!(low_nodes < arena.nodes.len());
+        }
+        println!(
+            "width={width} modular_nodes={low_nodes} full_nodes={}",
+            arena.nodes.len()
+        );
+    }
+}
+
+#[test]
 fn multiply_family_matches_exact_integers_at_real_widths() {
     let start = std::time::Instant::now();
     let mut cases = 0;

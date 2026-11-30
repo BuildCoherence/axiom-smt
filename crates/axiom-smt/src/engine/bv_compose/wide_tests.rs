@@ -227,10 +227,12 @@ fn shifts_and_models_are_checked_by_the_evaluator() {
             .unwrap();
             assert_eq!(answer, BvOutcome::Unsatisfiable);
             let expected = if width > 4 { 2 } else { 0 };
-            assert_eq!(
-                (metrics.operations_above_four, metrics.compare_accepted),
-                (expected, expected)
-            );
+            assert_eq!(metrics.operations_above_four, expected);
+            if width > 4 {
+                assert_eq!(metrics.compare_accepted, expected);
+            } else {
+                assert!(metrics.compare_accepted <= 2);
+            }
             let problem = f.arena.freeze_bv_problem(&[equal]).unwrap();
             let answer = decide_bv(&problem, &budget(), &control()).unwrap();
             let BvOutcome::Satisfiable(candidate) = answer else {

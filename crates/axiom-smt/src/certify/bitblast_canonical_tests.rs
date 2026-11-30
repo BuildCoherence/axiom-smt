@@ -121,17 +121,94 @@ fn canonicalization_has_no_recursion_depth_limit() {
     }
     let payload = accepted(wires);
     let table = CanonicalTable::new(&payload);
-    assert_eq!(
-        table.pairs.len(),
-        usize::try_from(depth).expect("depth fits usize")
-    );
-    assert_eq!(
-        table.wires.last(),
-        Some(&CanonicalBit::Wire {
-            wire: usize::try_from(previous).expect("fixture index fits usize"),
-            negated: false,
-        })
-    );
+    assert_eq!(table.pairs.len(), 1);
+    assert_eq!(table.wires.last(), table.wires.get(2));
+}
+
+#[test]
+fn two_level_signed_aliases_reduce_to_the_existing_canonical_edge() {
+    for left_negative in [false, true] {
+        for right_negative in [false, true] {
+            let payload = accepted(vec![
+                BitWire::Input,
+                BitWire::Input,
+                BitWire::And(wl(0, left_negative), wl(1, right_negative)),
+                BitWire::And(wl(2, false), wl(0, left_negative)),
+                BitWire::And(wl(0, !left_negative), wl(2, false)),
+                BitWire::And(wl(2, true), wl(1, !right_negative)),
+                BitWire::And(wl(1, !right_negative), wl(2, true)),
+            ]);
+            let table = CanonicalTable::new(&payload);
+            assert_eq!(table.wires[3], table.wires[2]);
+            assert_eq!(table.wires[4], CanonicalBit::Constant(false));
+            assert_eq!(table.wires[5], table.root(root(1, !right_negative)));
+            assert_eq!(table.wires[6], table.wires[5]);
+            assert_eq!(table.pairs.len(), 1);
+        }
+    }
+}
+
+#[test]
+fn wide_two_level_word_records_reject_planted_result_and_operand_faults() {
+    use crate::certify::bitblast_compare::check_bv_op_circuit;
+    use crate::certify::bitblast_ops::{BvOp, BvOpRecord, BvOperation, BvResult};
+
+    for width in [5usize, 33, 65] {
+        let mut wires = Vec::new();
+        let mut x = Vec::new();
+        let mut gates = Vec::new();
+        for _ in 0..width {
+            let first = u32::try_from(wires.len()).unwrap();
+            wires.extend([
+                BitWire::Input,
+                BitWire::Input,
+                BitWire::And(wl(first, false), wl(first + 1, false)),
+            ]);
+            x.push(root(first, false));
+            gates.push(root(first + 2, false));
+        }
+        let payload = accepted(wires);
+        let invert = |bit| match bit {
+            BitRoot::True => BitRoot::False,
+            BitRoot::False => BitRoot::True,
+            BitRoot::Wire(lit) => root(lit.wire, !lit.negated),
+        };
+        for (negated_gate, negated_x) in [(false, false), (false, true), (true, true)] {
+            let operands = vec![
+                gates
+                    .iter()
+                    .map(|&bit| if negated_gate { invert(bit) } else { bit })
+                    .collect(),
+                x.iter()
+                    .map(|&bit| if negated_x { invert(bit) } else { bit })
+                    .collect(),
+            ];
+            let results = if negated_gate {
+                x.iter().map(|&bit| invert(bit)).collect()
+            } else if negated_x {
+                vec![BitRoot::False; width]
+            } else {
+                gates.clone()
+            };
+            let record: BvOpRecord<u32, BitRoot, BvOperation> = BvOpRecord {
+                ident: 17,
+                op: BvOp::And.into(),
+                width: u32::try_from(width).unwrap(),
+                operands,
+                result: BvResult::Word(results),
+            };
+            assert!(check_bv_op_circuit(&payload, &record).is_ok());
+            let mut changed = record.clone();
+            let BvResult::Word(bits) = &mut changed.result else {
+                unreachable!();
+            };
+            bits[width / 2] = invert(bits[width / 2]);
+            assert!(check_bv_op_circuit(&payload, &changed).is_err());
+            let mut changed = record.clone();
+            changed.operands[1][width / 2] = invert(changed.operands[1][width / 2]);
+            assert!(check_bv_op_circuit(&payload, &changed).is_err());
+        }
+    }
 }
 
 #[test]
