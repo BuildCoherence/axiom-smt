@@ -326,3 +326,35 @@ fn thousands_of_product_free_definitions_preserve_the_public_answer() {
         "#b00000000000000000010011100010011"
     );
 }
+
+#[test]
+fn nested_additive_cancellation_preserves_unconstrained_original_values() {
+    for width in [4, 65] {
+        for negative in [
+            format!("(bvneg x)"),
+            format!("(bvmul x (_ bv{} {width}))", (1u128 << width) - 1),
+            format!("(bvmul (_ bv{} {width}) x)", (1u128 << width) - 1),
+        ] {
+            for expression in [
+                format!("(bvadd (bvadd c x) {negative})"),
+                format!("(bvadd x (bvadd {negative} c))"),
+            ] {
+                let mut session = session();
+                let script = format!(
+                    "(declare-const x (_ BitVec {width})) (declare-const c (_ BitVec {width}))
+                     (declare-const z (_ BitVec {width}))
+                     (assert (= c (_ bv3 {width}))) (assert (= z {expression})) (check-sat)"
+                );
+                assert_eq!(run(&mut session, &script), [CheckStatus::Sat]);
+                assert_eq!(
+                    value(&mut session, "z"),
+                    format!("#b{:0width$b}", 3, width = width as usize)
+                );
+                assert_eq!(
+                    run(&mut session, "(assert (not (= z c))) (check-sat)"),
+                    [CheckStatus::Unsat]
+                );
+            }
+        }
+    }
+}

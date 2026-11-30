@@ -136,6 +136,27 @@ fn one_bit_aliases_retain_the_native_elimination_path() {
 }
 
 #[test]
+fn unconditional_additive_redirects_reach_the_checked_terminal_without_definitions() {
+    for (expression, rhs) in [
+        ("(bvadd #x0 x)", "x"),
+        ("(bvadd x (bvneg x))", "#x0"),
+        ("(bvadd (bvadd a x) (bvmul #xf x))", "a"),
+        ("(bvadd x (bvadd (bvmul x #xf) a))", "a"),
+    ] {
+        let source = problem(&format!("(assert (not (= {expression} {rhs})))"));
+        let control = control();
+        let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+        assert_eq!(checked.definitions, 0);
+        assert!(!checked.proof_words.is_empty());
+        crate::engine::bv_preprocess::with_checked_roots(&source, &control, MAX_WORK, |input| {
+            assert!(input.nodes().len() < source.nodes().len());
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
 fn definitions_without_product_folds_still_reach_the_terminal() {
     let source = problem("(assert (= (bvmul a b) (bvmul b a)))");
     assert!(prepare(&source, &control(), MAX_WORK).unwrap().is_none());
@@ -412,6 +433,7 @@ fn changed_same_width_image_is_refused_before_an_answer() {
         epoch: source.epoch(),
         roots: &checked.proof_roots,
         definitions: &checked.proof_steps,
+        word_redirects: &checked.proof_words,
         image: &image,
     };
     assert!(bv_rewrite::check_substitution(
@@ -471,6 +493,7 @@ fn substitution_target_diagnostics() {
                 epoch: source.epoch(),
                 roots: &checked.proof_roots,
                 definitions: &checked.proof_steps,
+                word_redirects: &checked.proof_words,
                 image: &checked.image,
             };
             let started = std::time::Instant::now();

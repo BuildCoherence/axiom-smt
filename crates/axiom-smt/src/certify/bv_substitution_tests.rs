@@ -13,6 +13,7 @@ enum Kind {
     Add,
     Subtract,
     Multiply,
+    Negate,
     Or,
     Ite,
     Distinct,
@@ -157,6 +158,15 @@ impl ProblemView for &Problem {
 }
 
 impl RewriteView for &Problem {
+    fn word_opcode(&self, position: usize) -> WordOpcode {
+        match self.nodes[position].kind {
+            Kind::Add => WordOpcode::Add,
+            Kind::Negate => WordOpcode::Negate,
+            Kind::Multiply => WordOpcode::Multiply,
+            Kind::Constant => WordOpcode::Constant,
+            _ => WordOpcode::Other,
+        }
+    }
     fn shape(&self, position: usize) -> Shape {
         match self.nodes[position].kind {
             Kind::Variable(_) => Shape::Variable,
@@ -187,6 +197,7 @@ impl Fixture {
             epoch: self.source.epoch,
             roots: &self.source.roots,
             definitions: &self.definitions,
+            word_redirects: &[],
             image: &self.image,
         }
     }
@@ -307,6 +318,97 @@ fn product_free_word_definitions_reject_forged_rewrite_payloads() {
                     fixture.check().is_err(),
                     "width {width}, reverse {reverse}, fault {fault}"
                 );
+            }
+        }
+    }
+}
+
+#[test]
+fn additive_cancellation_checks_original_operators_constants_and_exact_images() {
+    for width in [4, 65] {
+        for negative in 0..3 {
+            for order in 0..4 {
+                for nested in [false, true] {
+                    let mut source = Problem::new(width);
+                    source.node(Kind::Variable(0), &[], Some(width));
+                    source.node(Kind::Variable(1), &[], Some(width));
+                    source.node(Kind::Constant, &[], Some(width));
+                    source.nodes[2].constant = Some(vec![true; width as usize]);
+                    source.node(Kind::Constant, &[], Some(width));
+                    match negative {
+                        0 => source.node(Kind::Negate, &[0], Some(width)),
+                        1 => source.node(Kind::Multiply, &[0, 2], Some(width)),
+                        _ => source.node(Kind::Multiply, &[2, 0], Some(width)),
+                    };
+                    source.node(
+                        Kind::Add,
+                        if order & 1 == 0 { &[1, 0] } else { &[0, 1] },
+                        Some(width),
+                    );
+                    let (a, b) = if nested { (5, 4) } else { (0, 4) };
+                    let arguments = if order & 2 == 0 { [a, b] } else { [b, a] };
+                    source.node(Kind::Add, &arguments, Some(width));
+                    let rhs = if nested { 1 } else { 3 };
+                    source.node(Kind::Equal, &[6, rhs], None);
+                    source.node(Kind::Not, &[7], None);
+                    source.root(8);
+                    source.source_atoms();
+                    let mut target = source.clone();
+                    target.nodes.remove(6);
+                    target.nodes[6].arguments = vec![rhs, rhs];
+                    target.nodes[7].arguments = vec![6];
+                    for (id, node) in target.nodes.iter_mut().enumerate() {
+                        node.id = id as u32;
+                    }
+                    target.roots[0].node = 7;
+                    target.atoms();
+                    let image = vec![0, 1, 2, 3, 4, 5, rhs as usize, 6, 7];
+                    let redirects = vec![(6, rhs)];
+                    for fault in 0..7 {
+                        let mut from = source.clone();
+                        let mut to = target.clone();
+                        let mut map = image.clone();
+                        let mut words = redirects.clone();
+                        match fault {
+                            0 => {}
+                            1 => map[6] = 0,
+                            2 => words[0].1 = 0,
+                            3 if negative > 0 => {
+                                from.nodes[2].constant.as_mut().unwrap()[0] = false;
+                                to.nodes[2].constant.as_mut().unwrap()[0] = false;
+                            }
+                            3 => {
+                                from.nodes[4].kind = Kind::Subtract;
+                                to.nodes[4].kind = Kind::Subtract;
+                            }
+                            4 => {
+                                let index = if nested { 5 } else { 6 };
+                                from.nodes[index].kind = Kind::Subtract;
+                                if nested {
+                                    to.nodes[index].kind = Kind::Subtract;
+                                }
+                            }
+                            5 => to.roots.clear(),
+                            6 => words.push(words[0]),
+                            _ => unreachable!(),
+                        }
+                        let group = SubstitutionGroup {
+                            epoch: from.epoch,
+                            roots: &from.roots,
+                            definitions: &[],
+                            word_redirects: &words,
+                            image: &map,
+                        };
+                        let result = check_substitution(
+                            &from,
+                            &to,
+                            &group,
+                            &CheckControl::new(&CheckLimits::default()),
+                            WORK,
+                        );
+                        assert_eq!(result.is_ok(), fault == 0, "width {width}, negative {negative}, order {order}, nested {nested}, fault {fault}: {result:?}");
+                    }
+                }
             }
         }
     }
