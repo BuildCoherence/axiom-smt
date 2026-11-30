@@ -20,6 +20,71 @@ fn q(numerator: i64, denominator: i64) -> Rational {
 }
 
 #[test]
+fn proportional_restrictions_contribute_one_cell_boundary_polynomial() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let quadratic = vec![q(-2, 1), q(0, 1), q(1, 1)];
+    let mut restrictions = vec![Vec::new(), vec![q(7, 1)], vec![q(0, 1); 4]];
+    for scale in -32..=32 {
+        let mut scaled: Vec<_> = quadratic.iter().map(|c| c.clone() * scale).collect();
+        scaled.push(q(0, 1));
+        restrictions.push(scaled);
+    }
+    assert_eq!(
+        cell_polynomial(restrictions, usize::MAX, &control).unwrap(),
+        quadratic
+    );
+}
+
+#[test]
+fn duplicate_restrictions_leave_degree_for_distinct_cell_boundaries() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let first = vec![q(-1, 2), q(1, 1)];
+    let second = vec![q(-3, 1), q(1, 1)];
+    let restrictions = vec![
+        first.clone(),
+        vec![q(1, 1), q(-2, 1)],
+        first.clone(),
+        second.clone(),
+    ];
+    let together = cell_polynomial(restrictions, 2, &control).unwrap();
+    assert_eq!(together, product(&first, &second));
+    let samples = cell_samples(&together, 4096).unwrap();
+    assert!(samples.iter().any(|s| *s < q(1, 2)));
+    assert!(samples.iter().any(|s| *s > q(1, 2) && *s < q(3, 1)));
+    assert!(samples.iter().any(|s| *s > q(3, 1)));
+    assert_eq!(
+        cell_polynomial([first], 0, &control).unwrap(),
+        vec![q(1, 1)]
+    );
+}
+
+#[test]
+fn distinct_atoms_can_share_a_boundary_after_specialization() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let x = Polynomial::symbol(0);
+    let y = Polynomial::symbol(1);
+    let atoms = [x.add(&y, -1), x.scale(&q(-2, 1)).add(&y, 1)];
+    assert_ne!(atoms[0], atoms[1]);
+    let assigned = [q(0, 1), q(0, 1)];
+    let restricted = atoms.iter().map(|p| p.univariate(0, &assigned).unwrap());
+    let together = cell_polynomial(restricted, usize::MAX, &control).unwrap();
+    assert_eq!(together, vec![q(0, 1), q(1, 1)]);
+    assert_eq!(
+        cell_samples(&together, 4096).unwrap(),
+        vec![q(-1, 1), q(0, 1), q(1, 1)]
+    );
+}
+
+#[test]
+fn repeated_cell_boundaries_observe_the_child_work_limit() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let child = control.within_work(8);
+    let restrictions = std::iter::repeat_with(|| vec![q(-1, 1), q(1, 1)]).take(100);
+    assert!(cell_polynomial(restrictions, 2, &child).is_none());
+    assert!(control.poll().is_ok());
+}
+
+#[test]
 fn cell_samples_fall_between_and_beyond_the_roots() {
     // x^2 - 2: roots at -sqrt 2 and sqrt 2.
     let samples = cell_samples(&[q(-2, 1), q(0, 1), q(1, 1)], 1 << 20).unwrap();

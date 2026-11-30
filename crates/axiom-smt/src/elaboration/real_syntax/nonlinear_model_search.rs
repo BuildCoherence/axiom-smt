@@ -9,7 +9,7 @@
 //! model is published after the exact evaluation of every assertion, and a failed search publishes
 //! nothing.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rug::ops::Pow;
 use rug::Rational;
@@ -329,6 +329,36 @@ fn product(left: &[Rational], right: &[Rational]) -> Vec<Rational> {
         }
     }
     out
+}
+
+fn cell_polynomial(
+    restrictions: impl IntoIterator<Item = Vec<Rational>>,
+    max_degree: usize,
+    control: &CheckControl,
+) -> Option<Vec<Rational>> {
+    let mut together = vec![Rational::from(1)];
+    let mut seen = BTreeSet::new();
+    for restricted in restrictions {
+        control.poll().ok()?;
+        let mut restricted = trimmed(restricted);
+        if restricted.len() <= 1 {
+            continue;
+        }
+        let lead = restricted.last().expect("nonconstant restriction").clone();
+        for coefficient in &mut restricted {
+            control.poll().ok()?;
+            *coefficient /= &lead;
+        }
+        if seen.contains(&restricted) {
+            continue;
+        }
+        if together.len().saturating_add(restricted.len()) - 2 > max_degree {
+            break;
+        }
+        together = product(&together, &restricted);
+        seen.insert(restricted);
+    }
+    Some(together)
 }
 
 /// The remainder of `dividend` by a nonzero `divisor`.
@@ -793,21 +823,10 @@ fn jump(
             moves.iter().map(|(symbol, _)| *symbol).collect();
         for symbol in symbols {
             control.poll().ok()?;
-            let mut together = vec![Rational::from(1)];
-            for atom in &space.atoms {
-                let Some(restricted) =
-                    parameter::restriction(space, atom, symbol as u32, &numbers, control)
-                else {
-                    continue;
-                };
-                if restricted.len() <= 1 {
-                    continue;
-                }
-                if together.len() + restricted.len() - 2 > parameter::cell_degree(space) {
-                    break;
-                }
-                together = product(&together, &restricted);
-            }
+            let restrictions = space.atoms.iter().filter_map(|atom| {
+                parameter::restriction(space, atom, symbol as u32, &numbers, control)
+            });
+            let together = cell_polynomial(restrictions, parameter::cell_degree(space), control)?;
             for sample in parameter::samples(space, &together) {
                 let (numerator, denominator) = sample.into_numer_denom();
                 moves.push((
@@ -865,7 +884,7 @@ fn descend(
                 space
                     .completion
                     .map_or_else(
-                        || candidates(space, level, &assigned, widened),
+                        || candidates(space, level, &assigned, widened, control),
                         |completion| {
                             parameter::candidates(space, completion, level, &assigned, control)
                         },
@@ -916,6 +935,7 @@ fn candidates(
     level: usize,
     assigned: &[RealEvalValue],
     widened: bool,
+    control: &CheckControl,
 ) -> Vec<RealEvalValue> {
     let (sorts, preferred, atoms, bits) = (space.sorts, space.preferred, &space.atoms, space.bits);
     let first = preferred.get(level).cloned();
@@ -946,7 +966,7 @@ fn candidates(
     }
     if let Some(numbers) = numbers {
         let symbol = u32::try_from(level).unwrap_or(u32::MAX);
-        let restricted: Vec<Vec<Rational>> = atoms
+        let restricted = atoms
             .iter()
             .filter(|atom| {
                 if widened {
@@ -955,12 +975,10 @@ fn candidates(
                     atom.last_symbol() == Some(symbol)
                 }
             })
-            .filter_map(|atom| atom.univariate(symbol, &numbers))
-            .filter(|p| p.len() > 1)
-            .collect();
-        let together = restricted
-            .iter()
-            .fold(vec![Rational::from(1)], |all, p| product(&all, p));
+            .filter_map(|atom| atom.univariate(symbol, &numbers));
+        let Some(together) = cell_polynomial(restricted, usize::MAX, control) else {
+            return Vec::new();
+        };
         if let Some(samples) = cell_samples(&together, bits) {
             let anchor = points.first().cloned().unwrap_or_default();
             let mut samples = samples;
