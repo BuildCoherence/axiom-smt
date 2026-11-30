@@ -574,7 +574,7 @@ struct Relaxation {
     probe: Probe,
 }
 
-/// Integer probes use work derived from the growing abstraction at the first refuted fix and after an answered probe.
+/// Integer probes use work derived from the growing abstraction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Probe {
     /// Not yet tried.
@@ -607,7 +607,9 @@ impl Relaxation {
         if !self.live {
             return None;
         }
-        if self.probe == Probe::Answered {
+        if self.probe == Probe::Answered
+            || (self.probe == Probe::Untried && abstraction.relaxable(script))
+        {
             let round = match preparation.as_deref_mut() {
                 Some(preparation) => abstraction.integer_within_prepared(
                     script,
@@ -621,8 +623,12 @@ impl Relaxation {
                 }
             };
             match round {
-                IntegerRound::Candidate(valued) => return Some(valued),
+                IntegerRound::Candidate(valued) => {
+                    self.probe = Probe::Answered;
+                    return Some(valued);
+                }
                 IntegerRound::Refuted => {
+                    self.probe = Probe::Answered;
                     self.live = false;
                     return None;
                 }
@@ -659,6 +665,15 @@ struct Valued {
 }
 
 impl Abstraction {
+    fn relaxable(&self, script: &Script) -> bool {
+        self.reachable.iter().enumerate().all(|(index, &live)| {
+            let id = index as Id;
+            !live
+                || (!script.arena.sort(id).is_array()
+                    && !matches!(script.arena.node(id), Node::App(head, _) if matches!(head.as_str(), "div" | "mod" | "abs")))
+        })
+    }
+
     fn new(script: &Script, roots: &[Id]) -> Self {
         let arena = &script.arena;
         let mut reachable = vec![false; arena.len()];
@@ -860,14 +875,8 @@ impl Abstraction {
         probe: &mut Probe,
         mut preparation: Option<&mut IncrementalPreparation>,
     ) -> Option<Valued> {
-        for (index, &live) in self.reachable.iter().enumerate() {
-            let id = index as Id;
-            if live
-                && (script.arena.sort(id).is_array()
-                    || matches!(script.arena.node(id), Node::App(head, _) if matches!(head.as_str(), "div" | "mod" | "abs")))
-            {
-                return None;
-            }
+        if !self.relaxable(script) {
+            return None;
         }
         let mut text = self.print(script, roots, true).ok()?;
         let mut fixed = HashSet::new();

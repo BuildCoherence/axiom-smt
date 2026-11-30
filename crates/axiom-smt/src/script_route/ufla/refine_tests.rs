@@ -101,6 +101,63 @@ fn integer_only_operators_keep_the_integer_lane() {
 }
 
 #[test]
+fn the_first_probe_supplies_integral_scalar_candidates() {
+    let mut script = script(
+        "(declare-const x Int)(declare-fun f (Int) Int)\
+         (assert (= x 4))(assert (= (f x) (+ x 1)))",
+        false,
+    );
+    let roots = script.roots.clone();
+    let abstraction = Abstraction::new(&script, &roots);
+    let mut relaxation = Relaxation {
+        live: true,
+        probe: Probe::Untried,
+    };
+    let candidate = relaxation
+        .candidate(
+            &abstraction,
+            &mut script,
+            &roots,
+            &Rc::new(CheckControl::new(&CheckLimits::default())),
+        )
+        .expect("the first integer probe answers before a Real relaxation");
+    assert_eq!(relaxation.probe, Probe::Answered);
+    assert!(roots
+        .iter()
+        .all(|&root| candidate.nodes[root as usize] == Some(Value::Bool(true))));
+}
+
+#[test]
+fn a_refuted_first_probe_still_needs_publishing_admission() {
+    fn corrupt_root(_: &mut Script, text: &mut String, _: &mut [Id]) {
+        *text = text.replace("(assert", "(assert (not true))\n(assert");
+    }
+    let source = "(declare-const x Int)(assert (= (* 2 x) 1))";
+    let mut original = script(source, false);
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    assert!(matches!(
+        solve(
+            &mut original,
+            false,
+            false,
+            UnsatEvidenceLevel::Lemma,
+            &control
+        ),
+        Outcome::Unsat(UnsatEvidenceLevel::Lemma)
+    ));
+    tamper::set(Some(corrupt_root));
+    let outcome = solve(
+        &mut script(source, false),
+        false,
+        false,
+        UnsatEvidenceLevel::Lemma,
+        &control,
+    );
+    tamper::set(None);
+    assert!(matches!(outcome, Outcome::Unknown(_)));
+}
+
+#[test]
 fn array_terms_keep_the_integer_lane() {
     let source = "(declare-fun a () (Array Int Int))(declare-fun x () Int)\
                   (assert (= (select a x) (+ x 1)))(assert (> x 2))";
