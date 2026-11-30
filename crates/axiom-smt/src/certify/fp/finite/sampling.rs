@@ -4,6 +4,10 @@ use std::time::Duration;
 
 const MAX_ROOTS: usize = 2;
 const MAX_CANDIDATES: usize = 64;
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed FP sampling ceiling; the parent control clamps the child deadline"
+)]
 const SAMPLING_TIME: Duration = Duration::from_millis(100);
 
 fn scalar_fp_view(
@@ -74,7 +78,7 @@ fn sample_scalar_view(
             if let Ok(env) = super::super::judge(commands, &printed, &control) {
                 control.poll().map_err(|e| format!("stopped: {e:?}"))?;
                 parent.poll().map_err(|e| format!("stopped: {e:?}"))?;
-                return Ok(Some(Outcome::Sat(printed, env)));
+                return Ok(Some(Outcome::Sat(printed, Box::new(env))));
             }
         }
     }
@@ -213,6 +217,10 @@ fn domains(
 }
 
 pub(super) fn check(commands: &[&SExpr], parent: &CheckControl) -> Result<Option<Outcome>, String> {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "L: fixed scalar-carrier search ceiling; the parent control clamps the child deadline"
+    )]
     let carrier_budget = parent.within(Duration::from_secs(1));
     let deadline = parent.within(SAMPLING_TIME);
     let control = deadline.within_work(MAX_ANALYSIS_WORK);
@@ -375,7 +383,7 @@ pub(super) fn check(commands: &[&SExpr], parent: &CheckControl) -> Result<Option
         match super::super::judge(commands, &printed, &control) {
             Ok(env) => {
                 parent.poll().map_err(|e| format!("stopped: {e:?}"))?;
-                return Ok(Some(Outcome::Sat(printed, env)));
+                return Ok(Some(Outcome::Sat(printed, Box::new(env))));
             }
             Err(_) => {
                 control.poll().map_err(|e| format!("stopped: {e:?}"))?;

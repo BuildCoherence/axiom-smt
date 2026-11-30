@@ -169,10 +169,7 @@ fn quantified_model_native_truth_requires_checked_evidence_and_live_control() {
         ..Environment::default()
     };
     let control = CheckControl::new(&CheckLimits::default());
-    assert_eq!(
-        evaluate(&env, &expr, &HashMap::new(), &control).unwrap(),
-        true
-    );
+    assert!(evaluate(&env, &expr, &HashMap::new(), &control).unwrap());
     finite::abstraction::force_evidence_for_test(UnsatEvidenceLevel::Trusted);
     assert!(evaluate(&env, &expr, &HashMap::new(), &control).is_err());
     let cancellation = CancellationToken::new();

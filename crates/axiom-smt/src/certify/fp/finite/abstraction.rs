@@ -1178,14 +1178,14 @@ fn solve_modes_inner(
                 }
                 if let Ok(env) = super::super::judge(commands, &printed, control) {
                     control.poll().map_err(|e| format!("stopped: {e:?}"))?;
-                    result.checked = Some(Outcome::Sat(printed, env));
+                    result.checked = Some(Outcome::Sat(printed, Box::new(env)));
                     return Ok(result);
                 }
                 if let Ok(Some((printed, env))) =
                     super::super::quantified::repair_candidate(commands, &printed, control)
                 {
                     control.poll().map_err(|e| format!("stopped: {e:?}"))?;
-                    result.checked = Some(Outcome::Sat(printed, env));
+                    result.checked = Some(Outcome::Sat(printed, Box::new(env)));
                     return Ok(result);
                 }
             }

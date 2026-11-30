@@ -354,7 +354,7 @@ impl ScriptDriver for Driver {
             match fp::finite::check(&commands, &finite_control) {
                 Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
                 Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
-                    return Ok(self.accept_model(text, env, &control));
+                    return Ok(self.accept_model(text, *env, &control));
                 }
                 _ => {}
             }
@@ -369,13 +369,17 @@ impl ScriptDriver for Driver {
             match fp::finite::abstraction::check(&commands, &abstraction_control) {
                 Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
                 Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
-                    return Ok(self.accept_model(text, env, &control))
+                    return Ok(self.accept_model(text, *env, &control))
                 }
                 _ => {}
             }
             exact_first =
                 fp::finite::abstraction::exact_before_native(&commands, &control).unwrap_or(false);
             if exact_first {
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "L: bounded untimed FP search fallback; explicit caller deadlines use remaining time"
+                )]
                 let exact_control = match control.remaining() {
                     Some(left) => control.within(left),
                     None => control.within(std::time::Duration::from_secs(18)),
@@ -383,13 +387,17 @@ impl ScriptDriver for Driver {
                 match fp::finite::abstraction::check_exact(&commands, &exact_control) {
                     Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
                     Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
-                        return Ok(self.accept_model(text, env, &control));
+                        return Ok(self.accept_model(text, *env, &control));
                     }
                     _ => {}
                 }
             }
         } else {
             let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "L: bounded untimed FP search fallback; explicit caller deadlines use remaining time"
+            )]
             let abstraction_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
                 None => control.within(std::time::Duration::from_secs(1)),
@@ -397,6 +405,10 @@ impl ScriptDriver for Driver {
             if fp::quantified::refute(&commands, &abstraction_control, false).unwrap_or(false) {
                 return Ok(Decision::Unsat);
             }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "L: bounded untimed FP search fallback; explicit caller deadlines use remaining time"
+            )]
             let candidate_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
                 None => control.within(std::time::Duration::from_secs(1)),
@@ -404,6 +416,10 @@ impl ScriptDriver for Driver {
             if let Ok(Some((text, env))) = self.projected_witnesses(&candidate_control) {
                 return Ok(self.accept_model(text, env, &control));
             }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "L: bounded untimed FP search fallback; explicit caller deadlines use remaining time"
+            )]
             let model_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
                 None => control.within(std::time::Duration::from_secs(1)),
@@ -420,6 +436,10 @@ impl ScriptDriver for Driver {
             Err(reason) => {
                 if self.quantified {
                     let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+                    #[allow(
+                        clippy::disallowed_methods,
+                        reason = "L: bounded untimed FP search fallback; explicit caller deadlines use remaining time"
+                    )]
                     let exact_control = match control.remaining() {
                         Some(left) => control.within(left),
                         None => control.within(std::time::Duration::from_secs(18)),

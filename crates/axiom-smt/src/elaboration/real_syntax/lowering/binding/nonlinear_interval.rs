@@ -906,12 +906,11 @@ impl<'a> State<'a> {
             K::Not => Some(!parent),
             K::And | K::Or => {
                 let decisive = node.kind == K::Or;
-                if parent != decisive {
-                    Some(parent)
-                } else if args
-                    .iter()
-                    .enumerate()
-                    .all(|(i, &a)| i == slot || self.truth(a) == Some(!decisive))
+                if parent != decisive
+                    || args
+                        .iter()
+                        .enumerate()
+                        .all(|(i, &a)| i == slot || self.truth(a) == Some(!decisive))
                 {
                     Some(parent)
                 } else {

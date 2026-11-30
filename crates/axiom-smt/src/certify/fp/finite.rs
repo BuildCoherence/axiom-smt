@@ -45,7 +45,7 @@ thread_local! {
 }
 
 pub(crate) enum Outcome {
-    Sat(String, Environment),
+    Sat(String, Box<Environment>),
     Unsat,
 }
 
@@ -581,7 +581,7 @@ pub(crate) fn check(
             }
             printed.push_str("\n)");
             let env = super::judge(commands, &printed, control)?;
-            return Ok(Some(Outcome::Sat(printed, env)));
+            return Ok(Some(Outcome::Sat(printed, Box::new(env))));
         }
     }
     #[cfg(test)]
