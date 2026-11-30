@@ -53,6 +53,20 @@ fn unequal_indices_cannot_reuse_a_checked_definition() {
     );
 }
 
+#[test]
+fn literal_memberships_after_definition_expansion_match_ground_predicates() {
+    encoded(r#"(assert (ite (str.prefixof "-" (str.at "0" (+ (- 1) (str.len "0")))) false true))"#);
+    encoded(r#"(assert (not (str.contains (str.at "a" (- (str.len "a") 1)) "b")))"#);
+}
+
+#[test]
+fn evaluated_memberships_do_not_admit_a_changed_ground_predicate() {
+    let (mut lowered, skeleton) = encoded(
+        r#"(assert (ite (str.prefixof "-" (str.at "0" (+ (- 1) (str.len "0")))) false true))"#,
+    );
+    lowered.assertions[0] = neg(lowered.assertions[0].clone());
+    refused(&lowered, &skeleton);
+}
 fn refused(lowered: &Lowered, skeleton: &Skeleton) {
     assert!(check(lowered, skeleton, &live()).is_err());
 }

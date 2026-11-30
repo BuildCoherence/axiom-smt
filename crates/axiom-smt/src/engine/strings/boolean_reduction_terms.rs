@@ -291,7 +291,16 @@ impl Checker<'_> {
             if sort != Type::String {
                 return Err("membership subject sort");
             }
-            return Ok((Type::Bool, app(head, [subject, regex.clone()])));
+            let literal = matches!(subject, Form::Str(_));
+            let membership = app(head, [subject, regex.clone()]);
+            if literal {
+                if let Some(truth) =
+                    crate::engine::strings::original::ground_truth(&membership, self.control)
+                {
+                    return Ok((Type::Bool, s(if truth { "true" } else { "false" })));
+                }
+            }
+            return Ok((Type::Bool, membership));
         }
         let terms = raw
             .iter()

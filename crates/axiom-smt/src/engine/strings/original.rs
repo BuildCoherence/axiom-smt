@@ -37,6 +37,23 @@ pub(crate) enum ConstantValue {
     RegLan(Form),
 }
 
+pub(super) fn ground_truth(form: &Form, control: &CheckControl) -> Option<bool> {
+    let mut table = Table::new(&[], control);
+    let root = table.term(form, &FxHashMap::default()).ok()?;
+    match evaluate(
+        &table.nodes,
+        &table.model,
+        &[root],
+        &[],
+        control,
+        ORIGINAL_WORK,
+    ) {
+        StrEvalResult::Valid => Some(true),
+        StrEvalResult::FalseAssertion { position: 0 } => Some(false),
+        _ => None,
+    }
+}
+
 /// Evaluates every assertion of `lowered` under `words`, one word per
 /// declaration in declaration order.
 pub(crate) fn check_originals(
