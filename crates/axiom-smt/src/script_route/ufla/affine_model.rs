@@ -502,7 +502,7 @@ pub(super) fn candidate(
     required: UnsatEvidenceLevel,
     control: &Rc<CheckControl>,
 ) -> Option<Model> {
-    if !nonlinear && (real || !script.constants.iter().any(|(_, sort)| sort.is_array())) {
+    if !nonlinear {
         return None;
     }
     let (size, pins) = source_size(script, control)?;

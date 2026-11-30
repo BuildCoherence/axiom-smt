@@ -24,10 +24,6 @@ fn script(commands: &[SExpr], real: bool) -> Script {
 }
 
 fn accepted(source: &str, real: bool) -> Model {
-    accepted_in_mode(source, real, true)
-}
-
-fn accepted_in_mode(source: &str, real: bool, nonlinear: bool) -> Model {
     let commands = forms(source);
     let original = script(&commands, real);
     let roots = original.roots.clone();
@@ -36,7 +32,7 @@ fn accepted_in_mode(source: &str, real: bool, nonlinear: bool) -> Model {
         &commands.iter().collect::<Vec<_>>(),
         &original,
         real,
-        nonlinear,
+        true,
         UnsatEvidenceLevel::Full,
         &control(),
     )
@@ -46,46 +42,6 @@ fn accepted_in_mode(source: &str, real: bool, nonlinear: bool) -> Model {
     assert_eq!(original.roots, roots);
     assert_eq!(original.arena.len(), size);
     model
-}
-
-#[test]
-fn linear_array_models_restore_propagated_integer_constants() {
-    let source = "(declare-const a (Array Int Int))(declare-const x Int)\
-        (assert (= x 2))(assert (= (select a x) 9))\
-        (assert (= (select (store a x 7) x) 7))";
-    let model = accepted_in_mode(source, false, false);
-    assert_eq!(
-        values(
-            source,
-            false,
-            &model,
-            "x (select a 2) (select (store a x 7) 2)"
-        ),
-        [2, 9, 7].map(|n| Value::Number(Rational::from(n)))
-    );
-}
-
-#[test]
-fn linear_array_candidates_never_publish_refutations() {
-    for source in [
-        "(declare-const a (Array Int Int))(declare-const x Int)\
-         (assert (= x 2))(assert (= (select (store a x 7) x) 8))",
-        "(declare-const a (Array Int Int))(declare-const x Int)\
-         (declare-fun f (Int) Int)(assert (= x 2))\
-         (assert (= (f x) 3))(assert (= (f 2) 4))",
-    ] {
-        let commands = forms(source);
-        let original = script(&commands, false);
-        assert!(candidate(
-            &commands.iter().collect::<Vec<_>>(),
-            &original,
-            false,
-            false,
-            UnsatEvidenceLevel::Full,
-            &control(),
-        )
-        .is_none());
-    }
 }
 
 fn values(source: &str, real: bool, model: &Model, terms: &str) -> Vec<Value> {
