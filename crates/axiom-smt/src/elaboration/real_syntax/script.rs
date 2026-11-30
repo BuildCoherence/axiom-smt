@@ -686,6 +686,18 @@ impl ArithmeticScript {
         arithmetic: bool,
         control: Rc<CheckControl>,
     ) -> (ScriptAnswer, Option<ScriptModel>) {
+        if let Lane::Integer(logic) = self.lane {
+            if !self.uf {
+                let script = self.live_reaching(&[]);
+                let row =
+                    int_lowering::run_quantified_candidate(&mut script.as_bytes(), logic, control);
+                return with_model(
+                    integer_answer(row.outcome),
+                    row.model.as_ref(),
+                    &self.declared_constants(),
+                );
+            }
+        }
         if !arithmetic || self.uf || self.lane != Lane::Real {
             let (answer, model, _) = self.check_refinement(&[], UnsatEvidenceLevel::Lemma, control);
             return (answer, model);

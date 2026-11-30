@@ -34,8 +34,8 @@ mod rewrite_search;
 mod tests;
 
 pub(crate) use pipe::{
-    run, run_for_core, run_incremental, run_refinement, run_refinement_full,
-    run_refinement_incremental, run_script, Limits, Outcome,
+    run, run_for_core, run_incremental, run_quantified_candidate, run_refinement,
+    run_refinement_full, run_refinement_incremental, run_script, Limits, Outcome,
 };
 pub(super) use pipe::{
     run_nonlinear_refinement, run_relaxation, run_relaxation_with_preparation, RelaxationBinding,

@@ -352,6 +352,7 @@ pub(super) fn check_terms_with_support(
         pivot_budget,
         observe_support,
         Lemma,
+        runtime::Search::LeastFill(None),
     )
 }
 
@@ -370,9 +371,28 @@ pub(super) fn check_terms_full(
         pivot_budget,
         false,
         move |context| Full::new(context, binding, full_control),
+        runtime::Search::LeastFill(None),
     )
 }
 
+pub(super) fn check_terms_saved_phases(
+    problem: &Problem,
+    input: Rc<Input>,
+    control: Rc<CheckControl>,
+    pivot_budget: usize,
+) -> Result<Run, Failure> {
+    check_terms_mode(
+        problem,
+        input,
+        control,
+        pivot_budget,
+        false,
+        Lemma,
+        runtime::Search::SavedPhases,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn check_terms_mode<M: Mode>(
     problem: &Problem,
     input: Rc<Input>,
@@ -380,6 +400,7 @@ fn check_terms_mode<M: Mode>(
     pivot_budget: usize,
     observe_support: bool,
     make_mode: impl FnOnce(RealArithmeticContext) -> M,
+    search: runtime::Search,
 ) -> Result<Run, Failure> {
     let mut source_nodes = input.boolean_nodes.clone();
     source_nodes.extend(checked::source_nodes(&input, &control)?);
@@ -412,7 +433,7 @@ fn check_terms_mode<M: Mode>(
         pivot_budget,
         observe_support,
         make_mode,
-        runtime::Search::LeastFill(None),
+        search,
         false,
     )
 }
@@ -588,7 +609,12 @@ fn prepare_with_mode<M: Mode>(
     let mut hub = super::runtime::controlled_hub(input.clone(), control.clone(), pivot_budget)
         .map_err(RealArithmeticRefusal::Stopped)?;
     #[cfg(feature = "certify")]
-    if !M::ENABLED && matches!(search, runtime::Search::LeastFill(_)) {
+    if !M::ENABLED
+        && matches!(
+            search,
+            runtime::Search::LeastFill(_) | runtime::Search::SavedPhases
+        )
+    {
         hub.arithmetic_mut(super::ARITHMETIC)
             .select_checked_difference(&control)
             .map_err(RealArithmeticRefusal::Stopped)?;

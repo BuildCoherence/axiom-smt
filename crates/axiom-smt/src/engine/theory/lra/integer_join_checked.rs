@@ -66,6 +66,7 @@ pub(crate) fn check(problem: &Problem, control: Rc<CheckControl>, pivot_budget: 
         false,
         None,
         Branching::Combinations,
+        false,
     )
     .0
 }
@@ -85,6 +86,27 @@ pub(crate) fn check_integer(
         false,
         None,
         Branching::Combinations,
+        false,
+    )
+    .0
+}
+
+pub(crate) fn check_integer_saved_phases(
+    problem: &Problem,
+    control: Rc<CheckControl>,
+    branch_budget: usize,
+    pivot_budget: usize,
+) -> JoinRun {
+    run(
+        problem,
+        control,
+        true,
+        branch_budget,
+        pivot_budget,
+        false,
+        None,
+        Branching::Combinations,
+        true,
     )
     .0
 }
@@ -104,6 +126,7 @@ pub(crate) fn check_integer_for_core(
         true,
         None,
         Branching::Combinations,
+        false,
     )
 }
 
@@ -141,6 +164,7 @@ pub(crate) fn check_integer_full_with_branching(
         false,
         Some(binding),
         branching,
+        false,
     )
     .0
 }
@@ -197,6 +221,7 @@ fn run(
     observe_support: bool,
     binding: Option<Rc<()>>,
     branching: Branching,
+    saved_phases: bool,
 ) -> (JoinRun, Option<Vec<usize>>) {
     let mut input = match input(problem, &control, integer, branch_budget) {
         Ok(input) => input,
@@ -223,6 +248,7 @@ fn run(
         observe_support,
         binding,
         input,
+        saved_phases,
     )
 }
 
@@ -232,9 +258,10 @@ pub(super) fn check_prepared(
     input: Rc<super::Input>,
     pivots: usize,
 ) -> JoinRun {
-    run_prepared(problem, control, true, pivots, false, None, input).0
+    run_prepared(problem, control, true, pivots, false, None, input, false).0
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_prepared(
     problem: &Problem,
     control: Rc<CheckControl>,
@@ -243,6 +270,7 @@ fn run_prepared(
     observe_support: bool,
     binding: Option<Rc<()>>,
     input: Rc<super::Input>,
+    saved_phases: bool,
 ) -> (JoinRun, Option<Vec<usize>>) {
     let run = if let Some(binding) = binding.as_ref() {
         pipeline::check_terms_full(
@@ -252,6 +280,8 @@ fn run_prepared(
             pivot_budget,
             binding.clone(),
         )
+    } else if saved_phases {
+        pipeline::check_terms_saved_phases(problem, input, control.clone(), pivot_budget)
     } else if observe_support {
         pipeline::check_terms_with_support(problem, input, control.clone(), pivot_budget, true)
     } else {

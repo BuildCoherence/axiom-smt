@@ -129,13 +129,19 @@ fn broken_full_run(failure: BrokenStream) -> Run {
     let input = super::super::integer_join::input(&problem, &control, true, 100)
         .unwrap_or_else(|_| panic!("integer input"));
     let full_control = control.clone();
-    check_terms_mode(&problem, input, control, 100_000, false, |context| {
-        BrokenFull {
+    check_terms_mode(
+        &problem,
+        input,
+        control,
+        100_000,
+        false,
+        |context| BrokenFull {
             full: Full::new(context, Rc::new(()), full_control),
             failure,
             altered_identities: Rc::new(std::cell::Cell::new(0)),
-        }
-    })
+        },
+        runtime::Search::LeastFill(None),
+    )
     .unwrap()
 }
 
@@ -168,13 +174,19 @@ fn full_arithmetic_and_transient_identity_disagreement_is_refused() {
     let full_control = control.clone();
     let altered_identities = Rc::new(std::cell::Cell::new(0));
     let observed = altered_identities.clone();
-    let run = check_terms_mode(&problem, input, control, 100_000, false, |context| {
-        BrokenFull {
+    let run = check_terms_mode(
+        &problem,
+        input,
+        control,
+        100_000,
+        false,
+        |context| BrokenFull {
             full: Full::new(context, Rc::new(()), full_control),
             failure: BrokenStream::ConflictingIdentity,
             altered_identities,
-        }
-    })
+        },
+        runtime::Search::LeastFill(None),
+    )
     .unwrap();
     assert!(observed.get() > 0);
     assert_stream_refused(run);
@@ -302,9 +314,15 @@ fn bounded_full_context_returns_arithmetic_incomplete_without_a_receipt() {
         .enable_integer_mode(input.integer_vars.clone())
         .unwrap();
     let full_control = control.clone();
-    let run = check_terms_mode(&problem, input, control, 100_000, false, |_| {
-        Full::new(bounded, Rc::new(()), full_control)
-    })
+    let run = check_terms_mode(
+        &problem,
+        input,
+        control,
+        100_000,
+        false,
+        |_| Full::new(bounded, Rc::new(()), full_control),
+        runtime::Search::LeastFill(None),
+    )
     .unwrap();
     assert!(
         matches!(
@@ -444,6 +462,7 @@ fn full_mode_refuses_trusted_clauses_and_lemma_roots() {
                 }
                 mode
             },
+            runtime::Search::LeastFill(None),
         )
         .unwrap();
     }
@@ -502,13 +521,19 @@ fn full_reemitted_arithmetic_survives_deletion_of_previous_identity() {
     let copies = Rc::new(std::cell::Cell::new(0));
     let observed = copies.clone();
     let full_control = control.clone();
-    let run = check_terms_mode(&problem, input, control, 100_000, false, |context| {
-        BrokenFull {
+    let run = check_terms_mode(
+        &problem,
+        input,
+        control,
+        100_000,
+        false,
+        |context| BrokenFull {
             full: Full::new(context, Rc::new(()), full_control),
             failure: BrokenStream::RepeatedArithmetic,
             altered_identities: copies,
-        }
-    })
+        },
+        runtime::Search::LeastFill(None),
+    )
     .unwrap();
     assert!(observed.get() > 0);
     assert_eq!(run.raw, SolveResult::Unsat, "{run:?}");

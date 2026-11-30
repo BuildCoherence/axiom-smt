@@ -240,6 +240,7 @@ pub(super) fn controlled_default_integer_hub(
 #[derive(Clone, Copy)]
 pub(super) enum Search {
     LeastFill(Option<usize>),
+    SavedPhases,
     ModelPhases(Option<usize>),
     FirstEligible,
 }
@@ -248,6 +249,7 @@ impl Search {
     pub(super) fn configure(self, plugin: &mut LraPlugin) {
         match self {
             Self::LeastFill(limit) => plugin.attempt_pivot_budget = limit,
+            Self::SavedPhases => plugin.model_phases = false,
             Self::ModelPhases(limit) => {
                 plugin.attempt_pivot_budget = limit;
                 plugin.model_phases = true;

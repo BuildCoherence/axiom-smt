@@ -1050,3 +1050,39 @@ fn declared_constant_sort_names_accept_both_symbol_spellings() {
         }
     }
 }
+
+#[test]
+fn quantified_division_models_survive_unconfirmed_projection() {
+    for source in [
+        r#"(set-option :print-success false)
+(set-logic NIA)
+(declare-fun x8 () Int)
+(declare-fun x9 () Int)
+(declare-fun x2 () Int)
+(assert (not (and (exists ((x6 Int)) (and (>= x6 0) (<= x8 x6) (<= (+ (div x6 5) 449582) x9) (< 218 x6))) (<= x2 2))))
+(assert (not (and (exists ((x1 Int)) (and (>= x9 (+ (div x1 5) 449582)) (>= x1 x8) (<= (+ x1 13) 0) (= 0 (mod x1 5)))) (>= 3 x2))))
+(assert (not (and (>= 2 x2) (exists ((x7 Int)) (and (>= x9 (+ 449582 (div x7 5))) (<= x8 x7) (= 0 (mod x7 5)) (< 218 x7))))))
+(assert (not (and (exists ((x3 Int)) (and (> x3 38) (<= x8 x3) (>= x3 0) (>= 218 x3) (>= x9 (+ (div x3 5) 449582)))) (<= x2 2))))
+(assert (not (and (>= 3 x2) (exists ((x4 Int)) (and (<= (+ 13 x4) 0) (<= (+ 449582 (div x4 5)) x9) (<= x8 x4) (<= 0 x4))))))
+(assert (not (and (exists ((x5 Int)) (and (< 218 x5) (> 0 x5) (not (= (mod x5 5) 0)) (>= x9 (+ 449583 (div x5 5))) (>= x5 x8))) (>= 2 x2))))
+(assert (not (and (exists ((x11 Int)) (and (< x11 0) (> x11 38) (<= x11 218) (<= (+ 449583 (div x11 5)) x9) (not (= (mod x11 5) 0)) (>= x11 x8))) (<= x2 2))))
+(assert (<= x2 3))
+(assert (exists ((x10 Int)) (and (> 0 x10) (not (= (mod x10 5) 0)) (>= 0 (+ 13 x10)) (>= x10 x8) (>= x9 (+ 449583 (div x10 5))))))
+(check-sat)
+(exit)"#,
+        r#"(set-option :print-success false)
+(set-logic NIA)
+(declare-fun x5 () Int)
+(declare-fun x2 () Int)
+(declare-fun x4 () Int)
+(assert (not (and (>= 3 x5) (exists ((x1 Int)) (and (<= (+ 449582 (div x1 5)) x4) (<= (+ 13 x1) 0) (<= x2 x1) (= (mod x1 5) 0))))))
+(assert (not (and (exists ((x6 Int)) (and (>= x6 0) (<= x2 x6) (<= (+ (div x6 5) 449582) x4) (< 218 x6))) (<= x5 2))))
+(assert (>= 3 x5))
+(assert (exists ((x3 Int)) (and (<= (+ 13 x3) 0) (< x3 0) (not (= (mod x3 5) 0)) (<= x2 x3) (<= (+ 449583 (div x3 5)) x4))))
+(assert (not (and (<= x5 2) (exists ((x7 Int)) (and (>= x7 x2) (>= 218 x7) (>= x4 (+ (div x7 5) 449582)) (>= x7 0) (< 38 x7))))))
+(check-sat)
+(exit)"#,
+    ] {
+        assert_eq!(one(source), ScriptAnswer::Sat);
+    }
+}

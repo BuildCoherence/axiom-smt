@@ -395,6 +395,7 @@ pub(crate) fn run_script(
         None,
         Some(rewrite),
         None,
+        false,
     )
 }
 
@@ -425,6 +426,7 @@ pub(crate) fn run_incremental(
             previous,
             preparation,
         }),
+        false,
     )
 }
 
@@ -472,6 +474,7 @@ pub(in super::super) fn run_relaxation_with_preparation(
             previous: None,
             preparation,
         }),
+        false,
     )
 }
 
@@ -535,6 +538,29 @@ pub(crate) fn run_refinement(
     run_refinement_mode(input, logic, lemmas, control, required, None)
 }
 
+pub(crate) fn run_quantified_candidate(
+    input: &mut impl Read,
+    logic: RealSyntaxLogic,
+    control: Rc<CheckControl>,
+) -> ResultRow {
+    let mut observation = CoreObservation::default();
+    run_mode_with_full(
+        input,
+        "quantified candidate",
+        logic,
+        control,
+        Limits::corpus(),
+        false,
+        Some(&mut observation),
+        None,
+        Some(&[]),
+        None,
+        None,
+        None,
+        true,
+    )
+}
+
 pub(crate) fn run_refinement_incremental(
     input: &mut impl Read,
     logic: RealSyntaxLogic,
@@ -572,6 +598,7 @@ fn run_refinement_mode(
             previous: None,
             preparation,
         }),
+        false,
     );
     let level = matches!(row.outcome, Outcome::Unsat).then_some(if observation.checked_unsat {
         UnsatEvidenceLevel::Lemma
@@ -617,6 +644,7 @@ pub(crate) fn run_refinement_full(
         Some(&mut full),
         None,
         None,
+        false,
     );
     finish_full(row, full, &control)
 }
@@ -690,6 +718,7 @@ fn run_mode(
         None,
         None,
         None,
+        false,
     )
 }
 
@@ -712,6 +741,7 @@ fn run_mode_with_full(
     mut full: Option<&mut FullObservation<'_>>,
     rewrite: Option<&super::RewriteSession>,
     mut incremental: Option<IncrementalCheck<'_>>,
+    saved_phases: bool,
 ) -> ResultRow {
     let mut meter = Meter {
         control: &control,
@@ -973,6 +1003,16 @@ fn run_mode_with_full(
             ),
             None,
         )
+    } else if saved_phases {
+        (
+            integer_join::check_integer_saved_phases(
+                &problem,
+                control.clone(),
+                limits.branches,
+                limits.pivots,
+            ),
+            None,
+        )
     } else if observation.as_ref().is_some_and(|entry| entry.collect_seed) {
         integer_join::check_integer_for_core(
             &problem,
@@ -1133,6 +1173,7 @@ mod full_tests {
                 Some(&mut full),
                 None,
                 None,
+                false,
             );
             assert_eq!(row.outcome, Outcome::Unsat);
             assert!(full.receipt.is_some());

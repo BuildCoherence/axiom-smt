@@ -203,7 +203,7 @@ mod integer_join_checked;
 pub(crate) use integer_join_checked::check;
 pub(crate) use integer_join_checked::{
     check_integer, check_integer_for_core, check_integer_full, check_integer_full_with_branching,
-    CheckedIntegerSearch,
+    check_integer_saved_phases, CheckedIntegerSearch,
 };
 
 #[path = "integer_join_preparation.rs"]

@@ -215,7 +215,7 @@ fn run(
     }
     let limit = match search {
         runtime::Search::LeastFill(limit) | runtime::Search::ModelPhases(limit) => limit,
-        runtime::Search::FirstEligible => None,
+        runtime::Search::FirstEligible | runtime::Search::SavedPhases => None,
     };
     *attempt_exhausted = runtime::exhausted_attempt(
         solver.unknown_reason().as_ref(),
