@@ -149,6 +149,65 @@ fn partial_model_evaluation_preserves_shadowing_roots_and_assumptions() {
 }
 
 #[test]
+fn wide_witnesses_keep_the_assignment_allowance_for_nested_quantifiers() {
+    for (formula, witness, expected) in [
+        (
+            "(exists ((x (_ BitVec 32)))
+                (and (forall ((y (_ BitVec 11))) (= y y)) (= x (_ bv1 32))))",
+            1,
+            true,
+        ),
+        (
+            "(exists ((x (_ BitVec 32)))
+                (forall ((y (_ BitVec 11)))
+                    (or (distinct y (_ bv2047 11)) (= x (_ bv0 32)))))",
+            0,
+            true,
+        ),
+        (
+            "(forall ((x (_ BitVec 32)))
+                (exists ((y (_ BitVec 11)))
+                    (and (= y (_ bv2047 11)) (distinct x (_ bv0 32)))))",
+            0,
+            false,
+        ),
+    ] {
+        let (_session, snapshot) = capture(&format!("(assert {formula})"));
+        let result = evaluate_interpretation(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+            &[vec![Value::Word(Word::from_u64(32, witness))]],
+        )
+        .unwrap();
+        assert_eq!(result.roots, [expected], "{formula}");
+        assert_eq!(result.assignments, 2049, "{formula}");
+    }
+}
+
+#[test]
+fn malformed_width_witnesses_leave_valid_witnesses_available() {
+    let (_session, snapshot) = capture("(assert (exists ((x (_ BitVec 32))) (= x (_ bv1 32))))");
+    let result = evaluate_interpretation(
+        &snapshot,
+        &Interpretation::default(),
+        &CheckControl::new(&CheckLimits::default()),
+        100_000,
+        &[
+            vec![Value::Word(Word::Wide {
+                width: u32::MAX,
+                value: rug::Integer::from(0),
+            })],
+            vec![Value::Word(Word::from_u64(32, 1))],
+        ],
+    )
+    .unwrap();
+    assert_eq!(result.roots, [true]);
+    assert_eq!(result.assignments, 1);
+}
+
+#[test]
 fn skipped_branches_do_not_hide_malformed_model_words() {
     for (width, word) in [
         (4, Word::Narrow { width: 4, bits: 16 }),
@@ -172,6 +231,13 @@ fn skipped_branches_do_not_hide_malformed_model_words() {
             Word::Wide {
                 width: 65,
                 value: rug::Integer::from(1) << 65,
+            },
+        ),
+        (
+            32,
+            Word::Wide {
+                width: u32::MAX,
+                value: rug::Integer::from(0),
             },
         ),
     ] {

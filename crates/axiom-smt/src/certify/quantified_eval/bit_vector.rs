@@ -53,7 +53,10 @@ fn value_sort(value: &Value) -> BvSort {
     }
 }
 
-fn checked_value_sort(value: &Value) -> Result<BvSort, Failure> {
+fn checked_value(value: &Value, expected: BvSort) -> Result<(), Failure> {
+    if value_sort(value) != expected {
+        return Err(Failure::Invalid);
+    }
     if let Value::Word(word) = value {
         let canonical = match word {
             Word::Narrow { width, bits } => Word::try_from_u64(*width, *bits),
@@ -63,7 +66,7 @@ fn checked_value_sort(value: &Value) -> Result<BvSort, Failure> {
             return Err(Failure::Invalid);
         }
     }
-    Ok(value_sort(value))
+    Ok(())
 }
 
 pub(crate) fn operation(
@@ -215,12 +218,11 @@ fn checked_interpretation(
                 .arrays
                 .get(&declaration)
                 .ok_or(Failure::Invalid)?;
-            if checked_value_sort(&value.default)? != array_sort.element
-                || value.rows.iter().any(|(index, element)| {
-                    checked_value_sort(index).ok() != Some(array_sort.index)
-                        || checked_value_sort(element).ok() != Some(array_sort.element)
-                })
-            {
+            checked_value(&value.default, array_sort.element)?;
+            if value.rows.iter().any(|(index, element)| {
+                checked_value(index, array_sort.index).is_err()
+                    || checked_value(element, array_sort.element).is_err()
+            }) {
                 return Err(Failure::Invalid);
             }
         } else {
@@ -235,17 +237,13 @@ fn checked_interpretation(
                     .constants
                     .get(&declaration)
                     .ok_or(Failure::Invalid)?;
-                if checked_value_sort(value)? != result {
-                    return Err(Failure::Invalid);
-                }
+                checked_value(value, result)?;
             } else {
                 let value = interpretation
                     .functions
                     .get(&declaration)
                     .ok_or(Failure::Invalid)?;
-                if checked_value_sort(&value.default)? != result {
-                    return Err(Failure::Invalid);
-                }
+                checked_value(&value.default, result)?;
                 let mut rows = HashMap::new();
                 for row in &value.rows {
                     if row.arguments.len() != arguments.len()
@@ -253,8 +251,8 @@ fn checked_interpretation(
                             .arguments
                             .iter()
                             .zip(&arguments)
-                            .any(|(value, sort)| checked_value_sort(value).ok() != Some(*sort))
-                        || checked_value_sort(&row.result)? != result
+                            .any(|(value, &sort)| checked_value(value, sort).is_err())
+                        || checked_value(&row.result, result).is_err()
                     {
                         return Err(Failure::Invalid);
                     }
@@ -630,22 +628,12 @@ impl Evaluator<'_> {
             .try_fold(0u32, |sum, &width| sum.checked_add(width))
             .and_then(|bits| 1usize.checked_shl(bits))
             .filter(|&count| count <= MAX_ASSIGNMENTS);
-        if cardinality.is_none() {
-            let start = self.environment.len();
-            self.environment.resize(start + binders.len(), None);
-            let answer = self.formula(body, depth);
-            self.environment.truncate(start);
-            match answer.and_then(EvaluatedValue::scalar) {
-                Ok(value @ Value::Bool(_)) => return Ok(value),
-                Ok(_) => return Err(Failure::Invalid),
-                Err(Failure::Undetermined) => {}
-                Err(error) => return Err(error),
-            }
-        }
         for tuple in self.witnesses {
             if tuple.len() != binders.len()
                 || tuple.iter().zip(binders).any(|(value, &binder)| {
-                    sort(self.snapshot, binder).ok() != checked_value_sort(value).ok()
+                    sort(self.snapshot, binder)
+                        .and_then(|expected| checked_value(value, expected))
+                        .is_err()
                 })
             {
                 continue;
@@ -663,6 +651,18 @@ impl Evaluator<'_> {
             };
             if answer != universal {
                 return Ok(Value::Bool(answer));
+            }
+        }
+        if cardinality.is_none() {
+            let start = self.environment.len();
+            self.environment.resize(start + binders.len(), None);
+            let answer = self.formula(body, depth);
+            self.environment.truncate(start);
+            match answer.and_then(EvaluatedValue::scalar) {
+                Ok(value @ Value::Bool(_)) => return Ok(value),
+                Ok(_) => return Err(Failure::Invalid),
+                Err(Failure::Undetermined) => {}
+                Err(error) => return Err(error),
             }
         }
         let cardinality = cardinality.ok_or(Failure::Undetermined)?;
