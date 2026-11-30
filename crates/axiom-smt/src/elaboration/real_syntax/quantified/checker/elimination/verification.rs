@@ -1,6 +1,60 @@
 use super::*;
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::query::CheckLimits;
+
+    fn bounds(work: usize) -> (Elimination, Clause) {
+        let control = Rc::new(CheckControl::new(&CheckLimits::default()).within_work(work));
+        let elimination = Elimination {
+            control,
+            integer: false,
+            divisions: false,
+            fresh: 0,
+            remaining: NODE_BUDGET,
+            terms: BTreeMap::new(),
+            quotients: HashMap::new(),
+            auxiliary: Vec::new(),
+            definitions: Vec::new(),
+            division_recipes: HashMap::new(),
+        };
+        let clause = Clause {
+            bounds: (0..30)
+                .map(|value| Bound {
+                    value: Linear {
+                        constant: Rational::from(value),
+                        terms: BTreeMap::from([("x".into(), Rational::from(-1))]),
+                    },
+                    strict: false,
+                })
+                .collect(),
+            ..Clause::default()
+        };
+        (elimination, clause)
+    }
+
+    #[test]
+    fn a_many_endpoint_witness_is_checked_against_its_largest_bound() {
+        let (mut elimination, clause) = bounds(NODE_BUDGET);
+        let witness = elimination.witness(&clause, "x").unwrap();
+        let violation = application(
+            Op::Leq,
+            Ty::Boolean,
+            vec![witness, number(Rational::from(29), Ty::Real).unwrap()],
+        )
+        .unwrap();
+        elimination.refute(violation).unwrap();
+    }
+
+    #[test]
+    fn a_many_endpoint_witness_stops_before_exceeding_its_copy_budget() {
+        let (mut elimination, clause) = bounds(2048);
+        assert!(elimination.witness(&clause, "x").is_err());
+    }
+}
+
 struct DivisionState {
     original: BTreeSet<String>,
     auxiliary: BTreeSet<String>,
@@ -263,7 +317,7 @@ impl Elimination {
     ) -> Result<Expression, String> {
         self.charge(depth)?;
         match expression {
-            Expression::Variable(name, _) if name == variable => Ok(value.clone()),
+            Expression::Variable(name, _) if name == variable => self.copy(value, depth + 1),
             Expression::Application(op, sort, args) => {
                 let args = args
                     .iter()
@@ -276,27 +330,63 @@ impl Elimination {
         }
     }
 
+    fn copy(&mut self, expression: &Expression, depth: usize) -> Result<Expression, String> {
+        expression.shifted(0, 0, &self.control, &mut self.remaining, depth)
+    }
+
+    fn nodes(&mut self, expression: &Expression) -> Result<usize, String> {
+        let mut nodes = 0usize;
+        let mut todo = vec![(expression, 0)];
+        while let Some((term, depth)) = todo.pop() {
+            self.charge(depth)?;
+            nodes = nodes.checked_add(1).ok_or("projection size overflow")?;
+            if nodes > NODE_BUDGET {
+                return Err("projection size budget".into());
+            }
+            if let Expression::Application(_, _, args) = term {
+                todo.extend(args.iter().map(|arg| (arg, depth + 1)));
+            }
+        }
+        Ok(nodes)
+    }
+
     fn extremum(
         &mut self,
         values: Vec<Expression>,
         maximum: bool,
     ) -> Result<Option<Expression>, String> {
-        let mut result: Option<Expression> = None;
-        for value in values {
-            self.charge(0)?;
-            result = Some(match result {
-                None => value,
-                Some(previous) => {
-                    let comparison = application(
-                        if maximum { Op::Geq } else { Op::Leq },
-                        Ty::Boolean,
-                        vec![value.clone(), previous.clone()],
-                    )?;
-                    application(Op::Ite, value.sort(), vec![comparison, value, previous])?
+        let mut level = values
+            .into_iter()
+            .map(|value| self.nodes(&value).map(|nodes| (value, nodes)))
+            .collect::<Result<Vec<_>, _>>()?;
+        while level.len() > 1 {
+            let mut next = Vec::new();
+            let mut pairs = level.into_iter();
+            while let Some((left, left_nodes)) = pairs.next() {
+                self.charge(0)?;
+                let Some((right, right_nodes)) = pairs.next() else {
+                    next.push((left, left_nodes));
+                    break;
+                };
+                let nodes = left_nodes
+                    .checked_add(right_nodes)
+                    .and_then(|sum| sum.checked_mul(2))
+                    .and_then(|sum| sum.checked_add(2))
+                    .ok_or("projection size overflow")?;
+                if nodes > NODE_BUDGET {
+                    return Err("projection size budget".into());
                 }
-            });
+                let comparison = application(
+                    if maximum { Op::Geq } else { Op::Leq },
+                    Ty::Boolean,
+                    vec![self.copy(&left, 0)?, self.copy(&right, 0)?],
+                )?;
+                let value = application(Op::Ite, left.sort(), vec![comparison, left, right])?;
+                next.push((value, nodes));
+            }
+            level = next;
         }
-        Ok(result)
+        Ok(level.pop().map(|(value, _)| value))
     }
 
     fn witness(&mut self, clause: &Clause, variable: &str) -> Result<Expression, String> {

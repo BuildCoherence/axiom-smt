@@ -97,6 +97,49 @@ impl Elimination {
         Ok(())
     }
 
+    fn attach_definitions(&mut self, clauses: &mut Dnf) -> Result<(), String> {
+        self.charge(0)?;
+        let copies = clauses
+            .len()
+            .checked_mul(self.definitions.len())
+            .ok_or("definition expansion size")?;
+        if copies > self.remaining {
+            return Err("definition expansion budget".into());
+        }
+        for clause in clauses {
+            self.charge(0)?;
+            clause
+                .bounds
+                .try_reserve(self.definitions.len())
+                .map_err(|_| "definition expansion allocation")?;
+            for index in 0..self.definitions.len() {
+                self.charge(0)?;
+                let definition = &self.definitions[index];
+                let mut cost = 1usize
+                    + (definition.value.constant.numer().significant_bits() as usize
+                        + definition.value.constant.denom().significant_bits() as usize)
+                        .div_ceil(usize::BITS as usize);
+                for (name, coefficient) in &definition.value.terms {
+                    let words = name.len().div_ceil(std::mem::size_of::<usize>())
+                        + (coefficient.numer().significant_bits() as usize
+                            + coefficient.denom().significant_bits() as usize)
+                            .div_ceil(usize::BITS as usize);
+                    cost = cost
+                        .checked_add(words.max(1))
+                        .ok_or("definition copy size")?;
+                }
+                self.remaining = self
+                    .remaining
+                    .checked_sub(cost)
+                    .ok_or("definition expansion budget")?;
+                self.control.account_work(cost);
+                self.control.poll().map_err(|error| format!("{error:?}"))?;
+                clause.bounds.push(definition.clone());
+            }
+        }
+        Ok(())
+    }
+
     fn variable(&mut self, sort: Ty) -> Expression {
         let name = format!("t{}", self.fresh);
         self.fresh += 1;
@@ -658,9 +701,7 @@ impl Elimination {
                 self.definitions.clear();
                 self.division_recipes.clear();
                 let mut clauses = self.dnf(&body, !*universal, depth + 1)?;
-                for clause in &mut clauses {
-                    clause.bounds.extend(self.definitions.clone());
-                }
+                self.attach_definitions(&mut clauses)?;
                 let original = if *universal {
                     application(Op::Not, Ty::Boolean, vec![body])?
                 } else {

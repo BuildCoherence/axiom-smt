@@ -363,3 +363,32 @@ fn euclidean_definition_checker_rejects_changed_divisors_and_remainders() {
         );
     }
 }
+
+#[test]
+fn definition_materialization_obeys_the_aggregate_work_budget() {
+    let parent = CheckControl::new(&CheckLimits::default());
+    let control = Rc::new(parent.within_work(NODE_BUDGET));
+    let mut elimination = Elimination {
+        control,
+        integer: true,
+        divisions: true,
+        fresh: 0,
+        remaining: NODE_BUDGET,
+        terms: BTreeMap::new(),
+        quotients: HashMap::new(),
+        auxiliary: Vec::new(),
+        definitions: Vec::new(),
+        division_recipes: HashMap::new(),
+    };
+    let count = NODE_BUDGET / super::super::super::INSTANCE_LIMIT + 1;
+    elimination.definitions = vec![
+        Bound {
+            value: Linear::constant(Rational::from(0)),
+            strict: false
+        };
+        count
+    ];
+    let mut clauses = vec![Clause::default(); super::super::super::INSTANCE_LIMIT];
+    assert!(elimination.attach_definitions(&mut clauses).is_err());
+    assert!(parent.poll().is_ok());
+}
