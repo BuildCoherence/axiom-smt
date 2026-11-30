@@ -63,7 +63,7 @@ pub(super) fn collect(
                     Function {
                         parameters,
                         result: collector.env.read_sort(&xs[3])?,
-                        body: xs[4].clone(),
+                        body: copy(&xs[4], control)?,
                     },
                 );
             }
@@ -77,6 +77,25 @@ pub(super) fn collect(
 }
 
 impl Collector<'_> {
+    fn function(&self, name: &str) -> Result<Option<Function>, String> {
+        let Some(function) = self.env.functions.get(name) else {
+            return Ok(None);
+        };
+        let parameters = function
+            .parameters
+            .iter()
+            .map(|(name, sort)| {
+                self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                Ok((name.clone(), *sort))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(Some(Function {
+            parameters,
+            result: function.result,
+            body: copy(&function.body, self.control)?,
+        }))
+    }
+
     fn record(&mut self, expr: &SExpr) -> Result<(), String> {
         let Ok(value) = self.env.eval(expr, &HashMap::new(), self.control) else {
             self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
@@ -106,7 +125,10 @@ impl Collector<'_> {
             }
         }
         if self.seen.insert(key) {
-            self.terms.entry(sort).or_default().push(expr.clone());
+            self.terms
+                .entry(sort)
+                .or_default()
+                .push(copy(expr, self.control)?);
         }
         Ok(())
     }
@@ -123,16 +145,21 @@ impl Collector<'_> {
         }
         if let Some(name) = atom(expr) {
             if let Some(value) = locals.get(name) {
-                return Ok(value.as_ref().map(|value| value.as_ref().clone()));
+                return value
+                    .as_ref()
+                    .map(|value| copy(value, self.control))
+                    .transpose();
             }
-            if let Some(function) = self.env.functions.get(name).cloned() {
+            if let Some(function) = self.function(name)? {
                 if function.parameters.is_empty() {
                     return self.term(&function.body, &HashMap::new(), depth + 1);
                 }
             }
-            return Ok(Some(expr.clone()));
+            return copy(expr, self.control).map(Some);
         }
-        let xs = items(expr)?;
+        let SExprKind::List(xs) = &expr.kind else {
+            return copy(expr, self.control).map(Some);
+        };
         let Some(head) = xs.first() else {
             return Err("empty FP instance term".into());
         };
@@ -170,15 +197,16 @@ impl Collector<'_> {
         }
         if reserved(head, "_") {
             self.record(expr)?;
-            return Ok(Some(expr.clone()));
+            return copy(expr, self.control).map(Some);
         }
         let args = xs[1..]
             .iter()
             .map(|arg| self.term(arg, locals, depth + 1))
             .collect::<Result<Vec<_>, String>>()?;
         if let Some(function) = atom(head)
-            .and_then(|name| self.env.functions.get(name))
-            .cloned()
+            .map(|name| self.function(name))
+            .transpose()?
+            .flatten()
         {
             if args.len() != function.parameters.len() {
                 return Err("FP instance function arity".into());
@@ -194,7 +222,7 @@ impl Collector<'_> {
         let Some(args) = args.into_iter().collect::<Option<Vec<_>>>() else {
             return Ok(None);
         };
-        let mut children = vec![head.clone()];
+        let mut children = vec![copy(head, self.control)?];
         children.extend(args);
         let result = list(expr, children);
         self.record(&result)?;

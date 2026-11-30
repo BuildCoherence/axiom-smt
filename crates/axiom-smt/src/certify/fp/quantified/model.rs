@@ -504,6 +504,8 @@ fn repair_equalities(
     protected: &HashSet<String>,
     control: &CheckControl,
 ) -> Result<Option<HashMap<String, Value>>, String> {
+    let preparation = control.within_work(MAX_PREPARATION);
+    let control = &preparation;
     let declarations = commands
         .iter()
         .copied()
@@ -524,6 +526,12 @@ fn repair_equalities(
     let mut bindings = Vec::new();
     while let Some(expr) = pending.pop() {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        if let Some(function) = atom(expr).and_then(|name| env.functions.get(name)) {
+            if function.parameters.is_empty() && function.result == Sort::Bool {
+                pending.push(&function.body);
+                continue;
+            }
+        }
         let Ok(xs) = items(expr) else { continue };
         match xs.first().and_then(atom) {
             Some("and") if !env.functions.contains_key("and") => {
@@ -543,9 +551,6 @@ fn repair_equalities(
             }
             _ => {}
         }
-    }
-    if bindings.len() > MAX_BINDERS {
-        return Ok(None);
     }
     let mut repaired = false;
     for _ in 0..bindings.len() {

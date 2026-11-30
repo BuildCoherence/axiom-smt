@@ -20,9 +20,37 @@ fn abstract_fp_candidate_repairs_follow_let_scopes_and_original_constraints() {
         values["square"],
         Value::Float(Format::new(8, 24).unwrap(), 0x3f100000)
     );
-    let false_source = parse(&format!("{source}(assert (not p))")).unwrap();
+    let false_source = parse(&format!("{source}(assert (fp.isZero square))")).unwrap();
     assert!(!matches!(
         super::check(&false_source.iter().collect::<Vec<_>>(), &control).unwrap(),
+        Some(Outcome::Sat(..))
+    ));
+}
+
+#[test]
+fn abstract_fp_candidate_repairs_follow_boolean_definitions_and_large_dependencies() {
+    let mut source = "(declare-const a Float32)(declare-const coefficient Float32)".to_owned();
+    for index in 0..36 {
+        source.push_str(&format!("(declare-const v{index} Float32)"));
+    }
+    source.push_str(
+        "(define-fun p0 () Bool (and (= a ((_ to_fp 8 24) #x3f400000)) (= v0 (fp.mul RNE a a))))",
+    );
+    for index in 1..36 {
+        let previous = index - 1;
+        source.push_str(&format!("(define-fun p{index} () Bool (and p{previous} (= v{index} (fp.add RNE v{previous} coefficient))))"));
+    }
+    source.push_str("(assert p35)");
+    let commands = parse(&source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+        panic!("missing Boolean-definition repair");
+    };
+    assert!(super::super::super::judge(&refs, &printed, &control).is_ok());
+    let wrong = parse(&format!("{source}(assert (fp.isZero v0))")).unwrap();
+    assert!(!matches!(
+        super::check(&wrong.iter().collect::<Vec<_>>(), &control).unwrap(),
         Some(Outcome::Sat(..))
     ));
 }

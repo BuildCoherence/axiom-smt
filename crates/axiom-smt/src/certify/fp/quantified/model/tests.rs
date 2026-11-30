@@ -108,6 +108,25 @@ fn quantified_residual_sat_checks_witnesses_outside_sampled_values() {
 }
 
 #[test]
+fn quantified_residual_sat_refuses_a_spurious_abstract_arithmetic_witness() {
+    let ground = parse(
+        "(declare-const x Float32)(assert (= (fp.mul RNE x x) ((_ to_fp 8 24) #xbf800000)))",
+    )
+    .unwrap();
+    let refs = ground.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let proposals = finite::abstraction::propose(&refs, &control).unwrap();
+    assert!(!proposals.is_empty());
+    for printed in proposals {
+        assert!(judge(&refs, &printed, &control).is_err());
+    }
+    assert!(!accepts(
+        "(assert (exists ((x Float32)) (= (fp.mul RNE x x) ((_ to_fp 8 24) #xbf800000))))",
+        "()"
+    ));
+}
+
+#[test]
 fn quantified_model_residual_proofs_keep_global_and_local_scopes() {
     let zero = "((define-fun g () Float32 (_ +zero 8 24)))";
     let negative_zero = "((define-fun g () Float32 (_ -zero 8 24)))";
@@ -301,6 +320,25 @@ fn quantified_model_repairs_dependent_outputs_and_rechecks_every_equality() {
         &control
     )
     .is_err());
+}
+
+#[test]
+fn quantified_candidate_repair_rechecks_separate_original_constraints() {
+    let source = "(declare-const a Float32)(declare-const square Float32)(assert (= a ((_ to_fp 8 24) #x3f400000)))(assert (= square (fp.mul RNE a a)))";
+    let printed = "((define-fun a () Float32 ((_ to_fp 8 24) #x3f400000))(define-fun square () Float32 (_ +zero 8 24)))";
+    let control = CheckControl::new(&CheckLimits::default());
+    let commands = parse(source).unwrap();
+    assert!(
+        repair_candidate(&commands.iter().collect::<Vec<_>>(), printed, &control)
+            .unwrap()
+            .is_some()
+    );
+    let commands = parse(&format!("{source}(assert (fp.isZero square))")).unwrap();
+    assert!(
+        repair_candidate(&commands.iter().collect::<Vec<_>>(), printed, &control)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]

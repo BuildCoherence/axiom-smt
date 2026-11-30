@@ -62,6 +62,39 @@ fn quantified_refutation_harvests_compound_witnesses_with_lexical_scope() {
 }
 
 #[test]
+fn quantified_refutation_harvests_literal_arguments_and_ieee_carriers() {
+    for source in [
+        "(declare-const a Float32)(assert (not (exists ((x Float32)) (= x (fp.add RNE a ((_ to_fp 8 24) #x3f800000))))))",
+        "(declare-const a Float32)(assert (not (exists ((x Float32)) (= x (fp.add RNE a ((_ to_fp 8 24) RNE (+ 1.0 1.0)))))))",
+        "(declare-const a Float32)(assert (not (exists ((x Float32)) (= x (fp.add RNE a (fp #b0 #b01111111 #b00000000000000000000000))))))",
+        "(declare-const y Float32)(assert (= y ((_ to_fp 8 24) #x3fa12345)))(assert (not (exists ((b (_ BitVec 32))) (= ((_ to_fp 8 24) b) y))))",
+    ] {
+        assert!(check(source, false), "{source}");
+    }
+}
+
+#[test]
+fn harvested_argument_expansion_observes_work_and_cancellation() {
+    let mut argument = "a".to_owned();
+    for _ in 0..14 {
+        argument = format!("(dup {argument})");
+    }
+    let source = format!("(declare-const a Float32)(define-fun dup ((x Float32)) Float32 (fp.add RNE x x))(assert (fp.eq {argument} a))");
+    let commands = parse(&source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default()).within_work(8192);
+    assert!(terms::collect(&refs, &control).is_err());
+    assert!(control.work_stopped());
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: None,
+        cancellation: Some(cancellation),
+    });
+    assert!(terms::collect(&refs, &control).is_err());
+}
+
+#[test]
 fn harvested_witness_refutation_rejects_trusted_evidence() {
     let source =
         "(declare-const a Float32)(assert (not (exists ((x Float32)) (= x (fp.mul RNE a a)))))";

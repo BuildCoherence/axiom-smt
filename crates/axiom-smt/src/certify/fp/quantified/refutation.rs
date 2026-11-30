@@ -13,6 +13,17 @@ const MAX_PREPARATION: usize = 131072;
 
 mod terms;
 
+pub(super) fn copy(expr: &SExpr, control: &CheckControl) -> Result<SExpr, String> {
+    let mut pending = vec![expr];
+    while let Some(expr) = pending.pop() {
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        if let SExprKind::List(xs) = &expr.kind {
+            pending.extend(xs);
+        }
+    }
+    Ok(expr.clone())
+}
+
 pub(super) fn generated_name(name: &str) -> bool {
     matches!(
         name,
@@ -197,14 +208,7 @@ fn prepare_inner(
 
 impl Builder<'_> {
     fn copy(&self, expr: &SExpr) -> Result<SExpr, String> {
-        let mut pending = vec![expr];
-        while let Some(expr) = pending.pop() {
-            self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
-            if let SExprKind::List(xs) = &expr.kind {
-                pending.extend(xs);
-            }
-        }
-        Ok(expr.clone())
+        copy(expr, self.control)
     }
 
     fn fresh(&mut self, template: &SExpr, sort: Sort) -> Result<SExpr, String> {
