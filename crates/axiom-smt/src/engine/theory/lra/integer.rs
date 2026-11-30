@@ -292,6 +292,36 @@ impl LraPlugin {
         cx.bind_fresh_atom(view);
     }
 
+    pub(super) fn repair_difference_model(
+        &mut self,
+        control: &CheckControl,
+    ) -> Result<bool, StopReason> {
+        if !self.integer_mode
+            || !self.integer_patching
+            || !self.solver.uses_difference()
+            || self.cost.splits != 0
+            || !self.integer_flags.iter().all(|flag| *flag)
+        {
+            return Ok(false);
+        }
+        let found = match &self.integer_point {
+            Some(point) => super::super::lia::rechecked_point(
+                point.values.clone(),
+                &self.solver,
+                &self.integer_flags,
+                control,
+            )?,
+            None => super::super::lia::patched_point(&self.solver, &self.integer_flags, control)?,
+        };
+        control.poll()?;
+        if let Some(values) = found {
+            self.integer_point = Some(Model { values });
+            self.confirmed = true;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     pub(super) fn lia_feasible(&mut self, cx: &mut PluginCtx<'_, '_>) -> PluginCheck {
         match super::super::lia::step_with_bounds(
             &self.solver,

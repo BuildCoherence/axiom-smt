@@ -6,9 +6,9 @@
 //! An all-integer atom reaches the solver with coprime integer
 //! coefficients, an integer constant, and a non-strict relation, so the
 //! positive bounds are non-strict; their complements may remain strict.
-//! Integrality is checked on the feasible final model only,
-//! and a fractional model is repaired by the bound-pair clause the plugin
-//! admits through its guarded-clause path.
+//! Proposed integer points satisfy every asserted literal before use.
+//! Model proposals carry no refutation authority.
+//! Fractional final models are refined through guarded bound-pair clauses.
 
 use std::collections::BTreeSet;
 
@@ -24,6 +24,8 @@ use crate::exact::{ExactInteger, ExactRational};
 
 mod bounds;
 pub(super) use bounds::DirectBounds;
+
+mod difference_repair;
 
 mod work_poll;
 pub(super) use work_poll::WorkPoll;
@@ -479,9 +481,32 @@ pub(super) fn patched_point(
         return Ok(None);
     }
     let mut work = WorkPoll::new(control)?;
-    let Some(values) = solver.integer_patch(integer, control)? else {
+    let proposal = if solver.uses_difference() {
+        difference_repair::propose(solver, integer, control)?
+    } else {
+        solver.integer_patch(integer, control)?
+    };
+    let Some(values) = proposal else {
         return Ok(None);
     };
+    checked_point(values, solver, &mut work)
+}
+
+pub(super) fn rechecked_point(
+    values: Vec<ExactRational>,
+    solver: &AtomSolver,
+    integer: &[bool],
+    control: &CheckControl,
+) -> Result<Option<Vec<ExactRational>>, StopReason> {
+    let mut work = WorkPoll::new(control)?;
+    if values.len() != integer.len()
+        || values
+            .iter()
+            .zip(integer)
+            .any(|(value, integer)| *integer && value.denominator() != ExactInteger::from(1))
+    {
+        return Ok(None);
+    }
     checked_point(values, solver, &mut work)
 }
 
@@ -580,6 +605,9 @@ fn checked_point(
     solver: &AtomSolver,
     work: &mut WorkPoll<'_>,
 ) -> Result<Option<Vec<ExactRational>>, StopReason> {
+    if values.len() != usize::try_from(solver.table().problem_variables()).unwrap() {
+        return Ok(None);
+    }
     for literal in solver.assertion_order() {
         work.tick()?;
         let (terms, relation, value) = solver

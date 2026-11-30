@@ -105,3 +105,58 @@ fn checked_difference_random_cycles_match_integer_bellman_ford() {
         }
     }
 }
+
+fn offset_domain_problem(size: usize, expected: &str) -> String {
+    let variables = size + 1;
+    let zero = vec!["0"; variables].join(",");
+    let mut atoms = Vec::new();
+    let mut atom = |a: usize, b: usize, relation: &str, value: i64| {
+        let mut coefficients = vec![0; variables];
+        coefficients[a] = 1;
+        coefficients[b] = -1;
+        let terms = coefficients
+            .iter()
+            .map(|value| value.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        atoms.push(format!("{relation}:{terms}:0:{zero}:{value}"));
+    };
+    for variable in 0..size {
+        atom(variable, size, "G", 0);
+        atom(variable, size, "L", i64::try_from(size - 1).unwrap());
+    }
+    for a in 0..size {
+        for b in a + 1..size {
+            let offset = i64::try_from(b - a).unwrap();
+            for value in [0, offset, -offset] {
+                atom(a, b, "D", value);
+            }
+        }
+    }
+    let mut nodes = (0..atoms.len())
+        .map(|index| format!("a,{index}"))
+        .collect::<Vec<_>>();
+    let mut root = 0;
+    for index in 1..atoms.len() {
+        nodes.push(format!("&,{root},{index}"));
+        root = nodes.len() - 1;
+    }
+    format!(
+        "offset-domain\tgraph\t{variables}\t{}\t{}\t{root},{root}\t{expected}",
+        atoms.join(";"),
+        nodes.join(";")
+    )
+}
+
+#[test]
+fn checked_difference_repair_validates_originals_without_boolean_splits() {
+    let run = solve(&offset_domain_problem(8, "sat"), true);
+    assert_eq!(run.costs[3], 0);
+    assert_eq!(run.stats.splits, 0);
+}
+
+#[test]
+fn checked_difference_failed_repair_retains_full_unsat_split_evidence() {
+    let run = solve(&offset_domain_problem(3, "unsat"), true);
+    assert!(run.costs[3] > 0);
+}
