@@ -31,6 +31,172 @@ fn check(source: &str) -> Result<Evaluation, Failure> {
     )
 }
 
+fn partial(source: &str, value: bool) -> Result<Evaluation, Failure> {
+    let (_session, snapshot) = capture(&format!("(declare-const p Bool){source}"));
+    let declaration = snapshot.live_declarations().next().unwrap().0;
+    let interpretation = Interpretation {
+        constants: [(declaration, Value::Bool(value))].into_iter().collect(),
+        ..Default::default()
+    };
+    evaluate_interpretation(
+        &snapshot,
+        &interpretation,
+        &CheckControl::new(&CheckLimits::default()),
+        100_000,
+        &[],
+    )
+}
+
+#[test]
+fn partial_model_evaluation_proves_boolean_guards_without_assigning_wide_binders() {
+    for body in [
+        "(or p (= x (_ bv0 32)))",
+        "(or (= x (_ bv0 32)) p)",
+        "(=> (= x (_ bv0 32)) p)",
+        "(=> (not p) (= x (_ bv0 32)))",
+        "(= (ite p (_ bv1 32) x) (_ bv1 32))",
+        "(exists ((y (_ BitVec 64))) (or (= y (_ bv0 64)) p))",
+    ] {
+        let source = format!("(assert (forall ((x (_ BitVec 32))) {body}))");
+        let result = partial(&source, true).unwrap();
+        assert_eq!(result.roots, [true], "{body}");
+        assert_eq!(result.assignments, 0, "{body}");
+    }
+    for body in ["(and p (= x (_ bv0 32)))", "(and (= x (_ bv0 32)) p)"] {
+        let source = format!("(assert (exists ((x (_ BitVec 32))) {body}))");
+        assert_eq!(partial(&source, false).unwrap().roots, [false], "{body}");
+    }
+}
+
+#[test]
+fn partial_model_evaluation_never_completes_a_remaining_dependency() {
+    for (body, value) in [
+        ("(or p (= x (_ bv0 32)))", false),
+        ("(=> p (= x (_ bv0 32)))", true),
+        ("(= (ite p x (_ bv1 32)) (_ bv1 32))", true),
+        (
+            "(exists ((y (_ BitVec 1))) (= x ((_ zero_extend 31) y)))",
+            false,
+        ),
+        ("(forall ((y (_ BitVec 32))) (= x y))", false),
+    ] {
+        let source = format!("(assert (forall ((x (_ BitVec 32))) {body}))");
+        assert!(
+            !partial(&source, value).is_ok_and(|v| v.roots == [true]),
+            "{body}, p={value}"
+        );
+    }
+}
+
+#[test]
+fn partial_model_evaluation_checks_absorbing_word_values_at_full_width() {
+    for width in [13, 32, 65] {
+        for (operator, constant) in [
+            ("bvmul", format!("(_ bv0 {width})")),
+            ("bvand", format!("(_ bv0 {width})")),
+            ("bvor", format!("(bvnot (_ bv0 {width}))")),
+        ] {
+            for expression in [
+                format!("({operator} x {constant})"),
+                format!("({operator} {constant} x)"),
+            ] {
+                let source = format!(
+                    "(assert (forall ((x (_ BitVec {width}))) (= {expression} {constant})))"
+                );
+                let result = partial(&source, true).unwrap();
+                assert_eq!(result.roots, [true], "{source}");
+                assert_eq!(result.assignments, 0);
+                let source = format!(
+                    "(assert (forall ((x (_ BitVec {width}))) (distinct {expression} {constant})))"
+                );
+                assert_eq!(partial(&source, true).unwrap().roots, [false], "{source}");
+            }
+        }
+        for expression in [
+            format!("(bvand x (_ bv1 {width}))"),
+            format!("(bvor x (_ bv1 {width}))"),
+            format!("(bvmul x (_ bv1 {width}))"),
+        ] {
+            let source = format!(
+                "(assert (forall ((x (_ BitVec {width}))) (= {expression} (_ bv0 {width}))))"
+            );
+            assert!(
+                matches!(partial(&source, true), Err(Failure::Budget)),
+                "{source}"
+            );
+        }
+    }
+}
+
+#[test]
+fn partial_model_evaluation_preserves_shadowing_roots_and_assumptions() {
+    let source = "(assert (forall ((x (_ BitVec 32)))
+        (and p (forall ((p Bool)) (or p (not p))))))";
+    assert_eq!(partial(source, true).unwrap().roots, [true]);
+    assert_eq!(partial(source, false).unwrap().roots, [false]);
+    assert_eq!(
+        partial(&format!("{source}(assert false)"), true)
+            .unwrap()
+            .roots,
+        [true, false]
+    );
+    assert_eq!(
+        partial(&format!("{source}(check-sat-assuming ((not p)))"), true)
+            .unwrap()
+            .roots,
+        [true, false]
+    );
+}
+
+#[test]
+fn skipped_branches_do_not_hide_malformed_model_words() {
+    for (width, word) in [
+        (4, Word::Narrow { width: 4, bits: 16 }),
+        (65, Word::Narrow { width: 65, bits: 0 }),
+        (
+            4,
+            Word::Wide {
+                width: 4,
+                value: rug::Integer::from(0),
+            },
+        ),
+        (
+            65,
+            Word::Wide {
+                width: 65,
+                value: rug::Integer::from(-1),
+            },
+        ),
+        (
+            65,
+            Word::Wide {
+                width: 65,
+                value: rug::Integer::from(1) << 65,
+            },
+        ),
+    ] {
+        let (_session, snapshot) = capture(&format!(
+            "(declare-const c (_ BitVec {width}))
+            (assert (forall ((x (_ BitVec 32))) (or true (= c (_ bv0 {width})))))"
+        ));
+        let declaration = snapshot.live_declarations().next().unwrap().0;
+        let interpretation = Interpretation {
+            constants: [(declaration, Value::Word(word))].into_iter().collect(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            evaluate_interpretation(
+                &snapshot,
+                &interpretation,
+                &CheckControl::new(&CheckLimits::default()),
+                100_000,
+                &[]
+            ),
+            Err(Failure::Invalid)
+        ));
+    }
+}
+
 #[test]
 fn original_binder_order_and_nested_quantifiers_are_preserved() {
     for body in [
