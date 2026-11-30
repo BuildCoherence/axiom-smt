@@ -1065,8 +1065,7 @@ impl TransientCertificateSink for DeferredJoinSink {
 
     const CHECK_TRANSIENT: bool = false;
     const DEFERS_ARTIFACT_JOINS: bool = true;
-    /// The certify build searches with it only beside its placed search; other builds search with it alone.
-    const PLACED_PROPAGATION: bool = !cfg!(feature = "certify");
+    const PLACED_PROPAGATION: bool = false;
 
     fn check_transient(&mut self, _evidence: TransientEvidence) -> Result<(), Self::Failure> {
         Ok(())
