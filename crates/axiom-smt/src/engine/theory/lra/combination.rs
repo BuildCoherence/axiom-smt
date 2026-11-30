@@ -187,6 +187,7 @@ fn run_prepared(
     let plugin = hub.arithmetic_mut(super::ARITHMETIC);
     plugin.dynamic_atoms = true;
     plugin.propagation = None;
+    plugin.model_phases = false;
     let mut nodes = Vec::new();
     for interface in interfaces {
         control.poll().map_err(|e| format!("{e:?}"))?;

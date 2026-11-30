@@ -59,6 +59,7 @@ impl LraPlugin {
 
     pub(in crate::engine::theory) fn use_blands_rule(&mut self) {
         self.solver.use_blands_rule();
+        self.model_phases = false;
     }
 
     pub(in crate::engine::theory) fn new_controlled(
@@ -74,6 +75,7 @@ impl LraPlugin {
             && plugin.input.integer_vars.len() == plugin.input.variables.len()
         {
             plugin.enable_bound_propagation();
+            plugin.model_phases = true;
         }
         Ok(plugin)
     }

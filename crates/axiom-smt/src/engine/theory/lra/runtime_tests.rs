@@ -270,6 +270,29 @@ fn configured_arithmetic_phases_keep_a_satisfying_relaxation_point_in_the_model(
 }
 
 #[test]
+fn integer_model_phases_follow_a_feasible_root_bound() {
+    use super::integer_join::JoinAnswer;
+    for (line, expected) in [
+        (
+            "zero\tphase\t1\tG:1:0:0:0;E:1:0:0:0;E:1:0:0:1\ta,0;a,1;a,2;|,1,2\t0,3\tsat",
+            0,
+        ),
+        (
+            "positive\tphase\t1\tg:1:0:0:0;E:1:0:0:1;E:1:0:0:2\ta,0;a,1;a,2;|,1,2\t0,3\tsat",
+            1,
+        ),
+    ] {
+        let problem = crate::engine::lra::atoms::loop_tests::parse_problem(line);
+        let run =
+            super::integer_join::check_integer_default(&problem, super::tests::control(), 1, 100);
+        let JoinAnswer::DefaultSat { values } = run.answer else {
+            panic!("integer model must be found: {:?}", run.answer);
+        };
+        assert_eq!(values[0], super::rational(expected));
+    }
+}
+
+#[test]
 fn controlled_construction_returns_a_typed_stop_before_atom_binding() {
     let control = crate::check_control::CheckControl::new(&crate::query::CheckLimits {
         timeout: Some(std::time::Duration::ZERO),
