@@ -37,6 +37,30 @@ fn existential_judge_checks_original_bodies_and_every_assertion() {
 }
 
 #[test]
+fn projected_witness_models_require_original_values_sorts_and_complete_witnesses() {
+    let commands = parse("(declare-const a Float32)(assert (fp.isNaN a))(assert (exists ((x Float32)) (fp.isZero x)))").unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let names = vec!["w".to_owned()];
+    for model in [
+        "((define-fun a () Float32 (_ NaN 8 24))(define-fun w () Float32 (_ +zero 8 24)))",
+        "((define-fun w () Float32 (_ -zero 8 24))(define-fun a () Float32 (_ NaN 8 24)))",
+    ] {
+        let (text, _) = judge_projected_witnesses(&refs, model, &names, &control).unwrap();
+        assert!(!model_values(&text, &control).unwrap().contains_key("w"));
+    }
+    for model in [
+        "((define-fun a () Float32 (_ NaN 8 24)))",
+        "((define-fun a () Float32 (_ NaN 8 24))(define-fun w () Bool true))",
+        "((define-fun a () Float32 (_ NaN 8 24))(define-fun w () Float32 (_ +oo 8 24)))",
+        "((define-fun a () Float32 (_ +zero 8 24))(define-fun w () Float32 (_ +zero 8 24)))",
+        "((define-fun a () Float32 (_ NaN 8 24))(define-fun w () Float32 (_ +zero 8 24))(define-fun extra () Bool true))",
+    ] {
+        assert!(judge_projected_witnesses(&refs, model, &names, &control).is_err(), "{model}");
+    }
+}
+
+#[test]
 fn existential_judge_checks_polarity_before_evaluation() {
     for assertion in [
         "(forall ((x Bool)) x)",

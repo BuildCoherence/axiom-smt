@@ -2,6 +2,27 @@ use super::{atom, items, reserved, symbol, Environment, Value};
 use crate::check_control::CheckControl;
 use crate::reader::SExpr;
 
+pub(crate) fn ground_body(
+    env: &Environment,
+    expr: &SExpr,
+    control: &CheckControl,
+) -> Result<SExpr, String> {
+    if refutation::has_quantifier(expr, control)? {
+        return Err("finite FP proposals require a ground body".into());
+    }
+    let (declarations, body) =
+        refutation::substitute(env, expr, &std::collections::HashMap::new(), &[], control)?;
+    if !declarations.is_empty() {
+        return Err("finite FP proposal introduced declarations".into());
+    }
+    Ok(body)
+}
+
+mod refutation;
+pub(crate) use refutation::refute;
+mod model;
+pub(crate) use model::{check_model, evaluate, repair_candidate};
+
 pub(super) fn assign<'a>(
     env: &mut Environment,
     expr: &SExpr,

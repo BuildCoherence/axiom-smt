@@ -12,6 +12,11 @@ thread_local! {
     static EVIDENCE_FAULT: std::cell::Cell<Option<UnsatEvidenceLevel>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+pub(crate) fn force_evidence_for_test(level: UnsatEvidenceLevel) {
+    EVIDENCE_FAULT.with(|fault| fault.set(Some(level)));
+}
+
 #[derive(Clone)]
 struct Typed {
     sort: Sort,
@@ -656,6 +661,31 @@ impl<'a> Projection<'a> {
                 if mode.sort != Sort::Rounding {
                     return Err("abstract rounding argument".into());
                 }
+                if name == "to_fp" {
+                    if let Some(value @ Value::Real(_)) = &a.value {
+                        let mut rounded = Vec::new();
+                        for rounding in 0..5 {
+                            let value = constant_call(
+                                &self.source.env,
+                                head,
+                                vec![Value::Rounding(rounding), value.clone()],
+                                self.control,
+                            )?;
+                            rounded.push(self.literal(value)?.term()?);
+                        }
+                        let mut term = rounded[4];
+                        for rounding in (0..4).rev() {
+                            let tag = self.bits(rounding as u128, 3)?;
+                            let selected = self.op(Op::Equal, &[mode.term()?, tag])?;
+                            term = self.op(Op::Ite, &[selected, rounded[rounding], term])?;
+                        }
+                        return Ok(Typed {
+                            sort: Sort::Float(f),
+                            term: Some(term),
+                            value: None,
+                        });
+                    }
+                }
                 if matches!(a.sort, Sort::Bits(_)) {
                     if self.refined
                         && a.sort.width().unwrap() <= 64
@@ -909,6 +939,9 @@ impl<'a> Projection<'a> {
                 if name == "fp.sqrt" {
                     return self.bounded_arithmetic(name, mode, std::slice::from_ref(a));
                 }
+                if self.exact && matches!(a.sort, Sort::Float(f) if f.precision <= 53) {
+                    return self.exact_arithmetic(name, mode, std::slice::from_ref(a));
+                }
                 return self.fresh(a.sort);
             }
         }
@@ -919,6 +952,15 @@ impl<'a> Projection<'a> {
                 && a.sort == c.sort
                 && name == "fp.fma"
             {
+                if self.exact && matches!(a.sort, Sort::Float(f) if f.precision <= 53) {
+                    return self.exact_arithmetic(name, mode, &[a.clone(), b.clone(), c.clone()]);
+                }
+                if self.refined {
+                    let Sort::Float(f) = a.sort else {
+                        unreachable!()
+                    };
+                    return self.fused(f, &[a.clone(), b.clone(), c.clone()]);
+                }
                 return self.fresh(a.sort);
             }
         }
@@ -929,6 +971,9 @@ impl<'a> Projection<'a> {
                 }
                 if self.refined && matches!(name, "fp.min" | "fp.max") {
                     return self.minimum(f, name, a, b);
+                }
+                if self.refined && name == "fp.rem" {
+                    return self.remainder(f, a, b);
                 }
                 if matches!(name, "fp.min" | "fp.max" | "fp.rem") {
                     return self.fresh(a.sort);
@@ -966,6 +1011,64 @@ pub(crate) fn refute(commands: &[&SExpr], control: &CheckControl) -> Result<bool
     refute_modes(commands, control, &[(false, false), (true, false)])
 }
 
+pub(crate) fn check(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    Ok(solve_modes(
+        commands,
+        control,
+        &[(false, false), (true, false)],
+        Models::Check,
+    )?
+    .checked)
+}
+
+pub(crate) fn propose(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<String>, String> {
+    Ok(solve_modes(
+        commands,
+        control,
+        &[(false, false), (true, false)],
+        Models::Propose,
+    )?
+    .candidates)
+}
+
+pub(crate) fn check_exact(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    Ok(solve_modes(commands, control, &[(true, true)], Models::Check)?.checked)
+}
+
+pub(crate) fn check_complete(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    Ok(solve_modes_inner(
+        commands,
+        control,
+        &[(false, false), (true, false), (true, true)],
+        Models::Check,
+        false,
+    )?
+    .checked)
+}
+
+/// A search-order hint, independent of model and refutation authority.
+/// Narrow scalar inputs keep the native candidate first; arrays and wider
+/// bit-vector storage try the checked exact projection first.
+pub(crate) fn exact_before_native(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<bool, String> {
+    let preparation = control.within_work(MAX_PREPARATION);
+    let source = Analysis::read(commands, &preparation)?;
+    Ok(source.declarations.iter().any(|(_, sort)| {
+        sort.array_parts().is_some() || matches!(sort, Sort::Bits(width) if *width > 32)
+    }))
+}
+
 pub(crate) fn refute_exact(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
     refute_modes(commands, control, &[(true, true)])
 }
@@ -975,15 +1078,52 @@ fn refute_modes(
     control: &CheckControl,
     modes: &[(bool, bool)],
 ) -> Result<bool, String> {
+    Ok(matches!(
+        solve_modes(commands, control, modes, Models::Ignore)?.checked,
+        Some(Outcome::Unsat)
+    ))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Models {
+    Ignore,
+    Check,
+    Propose,
+}
+
+#[derive(Default)]
+struct Search {
+    checked: Option<Outcome>,
+    candidates: Vec<String>,
+}
+
+fn solve_modes(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    modes: &[(bool, bool)],
+    models: Models,
+) -> Result<Search, String> {
+    solve_modes_inner(commands, control, modes, models, true)
+}
+
+fn solve_modes_inner(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    modes: &[(bool, bool)],
+    models: Models,
+    require_fp: bool,
+) -> Result<Search, String> {
+    let mut result = Search::default();
     let preparation = control.within_work(MAX_PREPARATION);
     let source = Analysis::read(commands, &preparation)?;
-    if !super::has_fp(commands, &preparation)?
+    if require_fp
+        && !super::has_fp(commands, &preparation)?
         && !source
             .declarations
             .iter()
             .any(|(_, sort)| matches!(sort, Sort::Float(_) | Sort::FloatArray(_, _)))
     {
-        return Ok(false);
+        return Ok(result);
     }
     #[cfg(test)]
     let evidence_fault = EVIDENCE_FAULT.with(|fault| fault.take());
@@ -1027,10 +1167,89 @@ fn refute_modes(
         if status == CheckStatus::Unsat
             && level.is_some_and(|level| level.satisfies(UnsatEvidenceLevel::Lemma))
         {
-            return Ok(true);
+            result.checked = Some(Outcome::Unsat);
+            return Ok(result);
+        }
+        if models != Models::Ignore && status == CheckStatus::Sat {
+            if let Ok(printed) = projection.model() {
+                if models == Models::Propose {
+                    result.candidates.push(printed);
+                    return Ok(result);
+                }
+                if let Ok(env) = super::super::judge(commands, &printed, control) {
+                    control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                    result.checked = Some(Outcome::Sat(printed, env));
+                    return Ok(result);
+                }
+                if let Ok(Some((printed, env))) =
+                    super::super::quantified::repair_candidate(commands, &printed, control)
+                {
+                    control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                    result.checked = Some(Outcome::Sat(printed, env));
+                    return Ok(result);
+                }
+            }
         }
     }
-    Ok(false)
+    Ok(result)
+}
+
+impl Projection<'_> {
+    fn model(&self) -> Result<String, String> {
+        let handle = self
+            .session
+            .current_model_handle()
+            .ok_or("missing abstract model")?;
+        let mut arrays = if self
+            .source
+            .declarations
+            .iter()
+            .any(|(_, sort)| sort.array_parts().is_some())
+        {
+            let text = self
+                .session
+                .serialize_model(handle)
+                .map_err(|e| format!("abstract array model: {e:?}"))?;
+            super::super::model_values(&text, self.control)?
+        } else {
+            HashMap::new()
+        };
+        let mut printed = String::from("(");
+        for (ordinal, (name, sort)) in self.source.declarations.iter().enumerate() {
+            self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            let value = if sort.array_parts().is_some() {
+                let Value::Array(array) = arrays
+                    .remove(&format!("@fp-cert{ordinal}"))
+                    .ok_or("missing abstract array value")?
+                else {
+                    return Err("invalid abstract array value".into());
+                };
+                Value::Array(array.decode(*sort)?)
+            } else {
+                let term = self
+                    .symbols
+                    .get(name)
+                    .ok_or("missing abstract constant")?
+                    .term()?;
+                let value = self
+                    .session
+                    .get_value(handle, term)
+                    .map_err(|e| format!("abstract model value: {e:?}"))?;
+                let text = self
+                    .session
+                    .serialize_value(handle, value)
+                    .map_err(|e| format!("abstract model serialization: {e:?}"))?;
+                Value::decoded(*sort, &text, self.control)?
+            };
+            printed.push_str(&format!(
+                "\n (define-fun |{name}| () {} {})",
+                sort.text(),
+                value.text()
+            ));
+        }
+        printed.push_str("\n)");
+        Ok(printed)
+    }
 }
 
 mod bounded;

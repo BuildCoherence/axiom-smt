@@ -1,4 +1,158 @@
 use super::*;
+use crate::certify::fp::Float;
+
+#[test]
+fn abstract_fp_candidate_repairs_follow_let_scopes_and_original_constraints() {
+    let source = "(declare-const a Float32)(declare-const square Float32)(declare-const coefficient Float32)(declare-const output Float32)(declare-const p Bool)(assert (= a ((_ to_fp 8 24) #x3f400000)))(assert (let ((a a) (b coefficient)) (and (= square (fp.mul RNE a a)) (= output (fp.add RNE square b)))))(assert p)";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+        panic!("missing repaired QF model");
+    };
+    assert!(super::super::super::judge(&refs, &printed, &control).is_ok());
+    let values = super::super::super::model_values(&printed, &control).unwrap();
+    assert_eq!(
+        values["a"],
+        Value::Float(Format::new(8, 24).unwrap(), 0x3f400000)
+    );
+    assert_eq!(
+        values["square"],
+        Value::Float(Format::new(8, 24).unwrap(), 0x3f100000)
+    );
+    let false_source = parse(&format!("{source}(assert (fp.isZero square))")).unwrap();
+    assert!(!matches!(
+        super::check(&false_source.iter().collect::<Vec<_>>(), &control).unwrap(),
+        Some(Outcome::Sat(..))
+    ));
+}
+
+#[test]
+fn abstract_fp_candidate_repairs_follow_boolean_definitions_and_large_dependencies() {
+    let mut source = "(declare-const a Float32)(declare-const coefficient Float32)".to_owned();
+    for index in 0..36 {
+        source.push_str(&format!("(declare-const v{index} Float32)"));
+    }
+    source.push_str(
+        "(define-fun p0 () Bool (and (= a ((_ to_fp 8 24) #x3f400000)) (= v0 (fp.mul RNE a a))))",
+    );
+    for index in 1..36 {
+        let previous = index - 1;
+        source.push_str(&format!("(define-fun p{index} () Bool (and p{previous} (= v{index} (fp.add RNE v{previous} coefficient))))"));
+    }
+    source.push_str("(assert p35)");
+    let commands = parse(&source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(10)),
+        cancellation: None,
+    });
+    let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+        panic!("missing Boolean-definition repair");
+    };
+    assert!(super::super::super::judge(&refs, &printed, &control).is_ok());
+    let wrong = parse(&format!("{source}(assert (fp.isZero v0))")).unwrap();
+    assert!(!matches!(
+        super::check(&wrong.iter().collect::<Vec<_>>(), &control).unwrap(),
+        Some(Outcome::Sat(..))
+    ));
+}
+
+#[test]
+fn fused_nan_abstraction_admits_every_tiny_fma_result() {
+    let f = Format::new(2, 2).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let source = Analysis::read(&[], &control).unwrap();
+    let mut projection = Projection::new(&source, &control).unwrap();
+    for x in 0..1u128 << f.width() {
+        for y in 0..1u128 << f.width() {
+            for z in 0..1u128 << f.width() {
+                let values = [x, y, z].map(|bits| Value::Float(f, bits));
+                let expected = Float { format: f, bits: x }
+                    .fma(
+                        0,
+                        Float { format: f, bits: y },
+                        Float { format: f, bits: z },
+                    )
+                    .unwrap();
+                let args = values.map(|value| projection.literal(value).unwrap());
+                let actual = projection.fused(f, &args).unwrap();
+                agrees(&mut projection, &actual, Value::Float(f, expected.bits));
+            }
+        }
+    }
+    satisfiable(&mut projection);
+}
+
+#[test]
+fn fused_nan_abstraction_uses_unrounded_product_and_checked_evidence() {
+    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.fma RNE x y z))))";
+    assert!(check(source));
+    force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+    assert!(!check(source));
+    assert!(!check("(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x7f7fffff)))(assert (not (fp.isNaN (fp.fma RNE x x (_ -oo 8 24)))))"));
+}
+
+#[test]
+fn remainder_abstraction_admits_every_tiny_ieee_result() {
+    let f = Format::new(2, 3).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let source = Analysis::read(&[], &control).unwrap();
+    for x in 0..1u128 << f.width() {
+        for y in 0..1u128 << f.width() {
+            let a = Float { format: f, bits: x };
+            let b = Float { format: f, bits: y };
+            let expected = if a.nan() || b.nan() || a.inf() || b.zero() {
+                Float::special(f, "NaN")
+            } else if b.inf() {
+                a
+            } else {
+                let quotient = a.rational() / b.rational();
+                let (mut nearest, remainder) = quotient
+                    .numer()
+                    .clone()
+                    .div_rem_floor(quotient.denom().clone());
+                let twice = remainder << 1u32;
+                if twice > *quotient.denom() || (twice == *quotient.denom() && nearest.is_odd()) {
+                    nearest += 1;
+                }
+                Float::round(f, 0, a.rational() - b.rational() * nearest, a.sign()).unwrap()
+            };
+            let mut projection = Projection::new(&source, &control).unwrap();
+            let a = projection.literal(Value::Float(f, x)).unwrap();
+            let b = projection.literal(Value::Float(f, y)).unwrap();
+            let actual = projection.remainder(f, &a, &b).unwrap();
+            let expected = projection.literal(Value::Float(f, expected.bits)).unwrap();
+            let equal = projection.equal(&actual, &expected, false).unwrap();
+            projection.constrain(equal).unwrap();
+            assert_eq!(
+                projection
+                    .session
+                    .check(&[], CheckLimits::default())
+                    .unwrap(),
+                CheckStatus::Sat,
+                "x={x} y={y}"
+            );
+        }
+    }
+}
+
+#[test]
+fn remainder_refutations_require_checked_evidence_and_keep_signed_zeros() {
+    let source =
+        "(declare-const x Float32)(declare-const y Float32)(assert (fp.isInfinite (fp.rem x y)))";
+    assert!(check(source));
+    force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+    assert!(!check(source));
+    assert!(check("(declare-const x Float32)(assert (fp.isZero x))(assert (not (= (fp.rem x (_ +oo 8 24)) x)))"));
+    for source in [
+        "(declare-const x Float32)(assert (= x (_ -zero 8 24)))(assert (= (fp.rem x (_ +oo 8 24)) (_ -zero 8 24)))",
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) RNE 3)))(assert (fp.isNegative (fp.rem x ((_ to_fp 8 24) RNE 2))))",
+        "(declare-const x Float32)(assert (fp.isNaN (fp.rem x (_ +zero 8 24))))",
+    ] {
+        assert!(!check(source), "{source}");
+    }
+}
 
 fn check(source: &str) -> bool {
     let commands = parse(source).unwrap();
@@ -238,6 +392,118 @@ fn abstract_fp_exact_conversions_exhaustively_match_independent_evaluator() {
         EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
         assert!(!check(source), "trusted: {source}");
     }
+}
+
+#[test]
+fn abstract_fp_checked_exact_models_and_refutations_keep_original_authority() {
+    for source in [
+        "(declare-const x Float32)(declare-const r RoundingMode)(assert (= r RNE))(assert (= x (fp.roundToIntegral r ((_ to_fp 8 24) #x40200000))))",
+        "(declare-const a (Array (_ BitVec 2) (_ FloatingPoint 3 3)))(assert (= (select a #b01) (_ -zero 3 3)))(assert (fp.isNaN (select a #b10)))(assert (fp.isZero (fp.roundToIntegral RNE (select a #b00))))",
+    ] {
+        let commands = parse(source).unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        let control = CheckControl::new(&CheckLimits::default());
+        let Some(Outcome::Sat(text, _)) = check_exact(&refs, &control).unwrap() else {
+            panic!("missing original-judged exact model: {source}");
+        };
+        super::super::super::judge(&refs, &text, &control).unwrap();
+    }
+    let commands = parse("(declare-const x Float32)(assert (fp.isNegative (fp.abs x)))").unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+    assert!(!matches!(
+        check_exact(&refs, &control).unwrap(),
+        Some(Outcome::Unsat)
+    ));
+    assert!(matches!(
+        check_exact(&refs, &control).unwrap(),
+        Some(Outcome::Unsat)
+    ));
+    let commands = parse("(declare-const x Float32)(assert (fp.isZero x))(assert (not (fp.isZero (fp.rem x ((_ to_fp 8 24) #x3f800000)))))").unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    assert!(!matches!(
+        check_exact(&refs, &control).unwrap(),
+        Some(Outcome::Sat(..))
+    ));
+}
+
+#[test]
+fn abstract_fp_constant_reals_cover_every_symbolic_rounding_mode() {
+    for (e, p) in [(2, 2), (3, 3), (5, 11), (8, 24), (11, 53)] {
+        let f = Format::new(e, p).unwrap();
+        let underflow = rug::Rational::from((
+            Integer::from(1),
+            Integer::from(1) << (f.bias() + p as i32 - 1) as u32,
+        ));
+        let half_ulp_exponent = f.bias() - p as i32;
+        let half_ulp = if half_ulp_exponent >= 0 {
+            rug::Rational::from(Integer::from(1) << half_ulp_exponent as u32)
+        } else {
+            rug::Rational::from((
+                Integer::from(1),
+                Integer::from(1) << (-half_ulp_exponent) as u32,
+            ))
+        };
+        let overflow = rug::Rational::from(Integer::from(1) << (f.bias() + 1) as u32) - half_ulp;
+        let values = [
+            rug::Rational::from(0),
+            rug::Rational::from((1, 2)),
+            rug::Rational::from((9, 8)),
+            rug::Rational::from((-9, 8)),
+            rug::Rational::from((1, 3)),
+            underflow.clone(),
+            -underflow,
+            overflow,
+        ];
+        let head = parse(&format!("(_ to_fp {e} {p})")).unwrap().remove(0);
+        for (rounding, name) in ["RNE", "RNA", "RTP", "RTN", "RTZ"].iter().enumerate() {
+            let control = CheckControl::new(&CheckLimits::default());
+            let mut equalities = Vec::new();
+            for value in &values {
+                let value = Value::Real(value.clone());
+                let expected = constant_call(
+                    &Environment::default(),
+                    &head,
+                    vec![Value::Rounding(rounding as u8), value.clone()],
+                    &control,
+                )
+                .unwrap();
+                equalities.push(format!(
+                    "(= ((_ to_fp {e} {p}) rm {}) {})",
+                    value.text(),
+                    expected.text()
+                ));
+            }
+            let source = format!(
+                "(declare-const rm RoundingMode)(assert (= rm {name}))(assert (not (and {})))",
+                equalities.join(" ")
+            );
+            assert!(check(&source), "{source}");
+            EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+            assert!(!check(&source), "trusted: {source}");
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_constant_reals_keep_distinct_modes_and_refuse_unsigned_real() {
+    for source in [
+        "(declare-const rm RoundingMode)(assert (= rm RTP))(assert (not (= ((_ to_fp 3 3) rm (/ 9 8)) ((_ to_fp 3 3) RNE (/ 9 8)))))",
+        "(declare-const rm RoundingMode)(assert (= rm RTN))(assert (not (= ((_ to_fp 3 3) rm (- (/ 9 8))) ((_ to_fp 3 3) RNE (- (/ 9 8))))))",
+        "(declare-const rm RoundingMode)(assert (= rm RNA))(assert (not (= ((_ to_fp 3 3) rm (/ 9 8)) ((_ to_fp 3 3) RTZ (/ 9 8)))))",
+    ] {
+        assert!(!check(source), "satisfiable: {source}");
+    }
+    let control = CheckControl::new(&CheckLimits::default());
+    let commands = parse("(declare-const rm RoundingMode)").unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let source = Analysis::read(&refs, &control).unwrap();
+    let mut projection = Projection::new(&source, &control).unwrap();
+    let invalid = parse("((_ to_fp_unsigned 3 3) rm (/ 1 2))")
+        .unwrap()
+        .remove(0);
+    assert!(projection.term(&invalid, &HashMap::new(), 0).is_err());
 }
 
 #[test]
@@ -557,6 +823,79 @@ fn abstract_fp_exact_arithmetic_matches_tiny_exhaustion_and_standard_samples() {
         assert!(check(source), "{source}");
         EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
         assert!(!check(source), "trusted: {source}");
+    }
+}
+
+#[test]
+fn abstract_fp_exact_integral_rounding_exhaustively_matches_tiny_values() {
+    for (e, p) in [(2, 2), (3, 3)] {
+        let f = Format::new(e, p).unwrap();
+        for rm in 0..5 {
+            let control = CheckControl::new(&CheckLimits::default());
+            let source = Analysis::read(&[], &control).unwrap();
+            let mut projection = Projection::new(&source, &control).unwrap();
+            projection.exact = true;
+            let mode = projection.literal(Value::Rounding(rm)).unwrap();
+            for x in 0..1 << f.width() {
+                let input = projection.literal(Value::Float(f, x)).unwrap();
+                let actual = projection
+                    .apply("fp.roundToIntegral", &[mode.clone(), input])
+                    .unwrap();
+                let expected = crate::certify::fp::unary_value(f, "fp.roundToIntegral", rm, x);
+                agrees(&mut projection, &actual, Value::Float(f, expected));
+            }
+            satisfiable(&mut projection);
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_exact_fma_exhaustively_matches_tiny_triples() {
+    let f = Format::new(2, 2).unwrap();
+    for rm in 0..5 {
+        let control = CheckControl::new(&CheckLimits::default());
+        let source = Analysis::read(&[], &control).unwrap();
+        for x in 0..16 {
+            let mut projection = Projection::new(&source, &control).unwrap();
+            projection.exact = true;
+            let mode = projection.literal(Value::Rounding(rm)).unwrap();
+            let a = projection.literal(Value::Float(f, x)).unwrap();
+            for y in 0..16 {
+                let b = projection.literal(Value::Float(f, y)).unwrap();
+                for z in 0..16 {
+                    let c = projection.literal(Value::Float(f, z)).unwrap();
+                    let actual = projection
+                        .apply("fp.fma", &[mode.clone(), a.clone(), b.clone(), c])
+                        .unwrap();
+                    let expected = crate::certify::fp::fma_value(f, rm, x, y, z);
+                    agrees(&mut projection, &actual, Value::Float(f, expected));
+                }
+            }
+            satisfiable(&mut projection);
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_integral_rounding_and_fma_require_checked_refutations() {
+    for source in [
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x3fc00000)))(assert (not (= (fp.roundToIntegral RNE x) ((_ to_fp 8 24) #x40000000))))",
+        "(declare-const x Float32)(assert (= x (_ -zero 8 24)))(assert (not (= (fp.roundToIntegral RTP x) (_ -zero 8 24))))",
+        "(declare-const x Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.roundToIntegral RTZ x))))",
+        "(declare-const x Float32)(assert (= x (_ +oo 8 24)))(assert (not (= (fp.roundToIntegral RNA x) x)))",
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x3f800001)))(assert (not (= (fp.fma RNE x ((_ to_fp 8 24) #x3f7ffffe) ((_ to_fp 8 24) #xbf800000)) ((_ to_fp 8 24) #xa8800000))))",
+        "(declare-const x (_ FloatingPoint 2 2))(assert (= x (_ +oo 2 2)))(assert (not (fp.isNaN (fp.fma RTN x (_ +zero 2 2) (_ +zero 2 2)))))",
+    ] {
+        assert!(check(source), "{source}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(source), "trusted: {source}");
+    }
+    for source in [
+        "(declare-const x Float32)(assert (not (= (fp.roundToIntegral RNE x) (fp.roundToIntegral RTP x))))",
+        "(declare-const x (_ FloatingPoint 2 2))(assert (not (= (fp.fma RNE x x x) (fp.fma RTZ x x x))))",
+        "(declare-const x Float32)(assert (= x (_ -zero 8 24)))(assert (not (= (fp.roundToIntegral RNE x) (_ +zero 8 24))))",
+    ] {
+        assert!(!check(source), "satisfiable: {source}");
     }
 }
 

@@ -47,6 +47,52 @@ impl Default for Driver {
 }
 
 impl Driver {
+    fn accept_model(&mut self, text: String, env: Environment, control: &CheckControl) -> Decision {
+        #[cfg(test)]
+        if let Some(replacement) = PRINTED_MODEL.with(|fault| fault.borrow_mut().take()) {
+            let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            match fp::judge(&commands, &replacement, control) {
+                Ok(env) => {
+                    self.model = Some((replacement, env));
+                    return Decision::Sat;
+                }
+                Err(reason) => {
+                    self.reason = Some(reason);
+                    return Decision::Unknown;
+                }
+            }
+        }
+        let _ = control;
+        self.model = Some((text, env));
+        Decision::Sat
+    }
+
+    fn projected_witnesses(
+        &self,
+        control: &CheckControl,
+    ) -> Result<Option<(String, Environment)>, String> {
+        let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+        let prepared = existential::prepare(&commands, control)?;
+        let lowered = prepared
+            .as_ref()
+            .map(|p| p.commands.iter().collect::<Vec<_>>());
+        let search_commands = lowered.as_deref().unwrap_or(&commands);
+        let outcome = match fp::finite::check(search_commands, control) {
+            Ok(Some(outcome)) => Some(outcome),
+            _ => fp::finite::abstraction::check(search_commands, control)?,
+        };
+        if let Some(fp::finite::Outcome::Sat(text, _)) = outcome {
+            return fp::judge_projected_witnesses(
+                &commands,
+                &text,
+                prepared.as_ref().map(|p| p.names.as_slice()).unwrap_or(&[]),
+                control,
+            )
+            .map(Some);
+        }
+        Ok(None)
+    }
+
     fn assertion(command: &SExpr) -> bool {
         matches!(&command.kind, SExprKind::List(items) if items.first().is_some_and(|head|
             matches!(&head.kind, SExprKind::Atom(token) if token.kind == TokenKind::Reserved && token.text == "assert")))
@@ -298,6 +344,7 @@ impl ScriptDriver for Driver {
                 return Ok(Decision::Unknown);
             }
         }
+        let mut exact_first = false;
         if !self.quantified {
             let commands = self.levels.iter().flatten().collect::<Vec<_>>();
             let finite_control = match control.remaining() {
@@ -307,22 +354,7 @@ impl ScriptDriver for Driver {
             match fp::finite::check(&commands, &finite_control) {
                 Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
                 Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
-                    #[cfg(test)]
-                    if let Some(replacement) = PRINTED_MODEL.with(|fault| fault.borrow_mut().take())
-                    {
-                        match fp::judge(&commands, &replacement, &control) {
-                            Ok(env) => {
-                                self.model = Some((replacement, env));
-                                return Ok(Decision::Sat);
-                            }
-                            Err(reason) => {
-                                self.reason = Some(reason);
-                                return Ok(Decision::Unknown);
-                            }
-                        }
-                    }
-                    self.model = Some((text, env));
-                    return Ok(Decision::Sat);
+                    return Ok(self.accept_model(text, env, &control));
                 }
                 _ => {}
             }
@@ -334,8 +366,50 @@ impl ScriptDriver for Driver {
                 Some(left) => control.within(left / 4),
                 None => control.within(std::time::Duration::from_secs(1)),
             };
-            if fp::finite::abstraction::refute(&commands, &abstraction_control).unwrap_or(false) {
+            match fp::finite::abstraction::check(&commands, &abstraction_control) {
+                Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
+                Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
+                    return Ok(self.accept_model(text, env, &control))
+                }
+                _ => {}
+            }
+            exact_first =
+                fp::finite::abstraction::exact_before_native(&commands, &control).unwrap_or(false);
+            if exact_first {
+                let exact_control = match control.remaining() {
+                    Some(left) => control.within(left),
+                    None => control.within(std::time::Duration::from_secs(18)),
+                };
+                match fp::finite::abstraction::check_exact(&commands, &exact_control) {
+                    Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
+                    Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
+                        return Ok(self.accept_model(text, env, &control));
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            let abstraction_control = match control.remaining() {
+                Some(left) => control.within(left / 4),
+                None => control.within(std::time::Duration::from_secs(1)),
+            };
+            if fp::quantified::refute(&commands, &abstraction_control, false).unwrap_or(false) {
                 return Ok(Decision::Unsat);
+            }
+            let candidate_control = match control.remaining() {
+                Some(left) => control.within(left / 4),
+                None => control.within(std::time::Duration::from_secs(1)),
+            };
+            if let Ok(Some((text, env))) = self.projected_witnesses(&candidate_control) {
+                return Ok(self.accept_model(text, env, &control));
+            }
+            let model_control = match control.remaining() {
+                Some(left) => control.within(left / 4),
+                None => control.within(std::time::Duration::from_secs(1)),
+            };
+            if let Ok(Some((text, env))) = fp::quantified::check_model(&commands, &model_control) {
+                return Ok(self.accept_model(text, env, &control));
             }
         }
         match self.decide(&control) {
@@ -344,7 +418,16 @@ impl ScriptDriver for Driver {
                 Ok(Decision::Sat)
             }
             Err(reason) => {
-                if !self.quantified {
+                if self.quantified {
+                    let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+                    let exact_control = match control.remaining() {
+                        Some(left) => control.within(left),
+                        None => control.within(std::time::Duration::from_secs(18)),
+                    };
+                    if fp::quantified::refute(&commands, &exact_control, true).unwrap_or(false) {
+                        return Ok(Decision::Unsat);
+                    }
+                } else if !exact_first {
                     let commands = self.levels.iter().flatten().collect::<Vec<_>>();
                     #[allow(
                         clippy::disallowed_methods,
