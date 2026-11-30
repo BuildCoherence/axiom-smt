@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/BuildCoherence/axiom-smt/blob/main/SECURITY.md
+    about: Follow the security reporting instructions before sharing sensitive details.

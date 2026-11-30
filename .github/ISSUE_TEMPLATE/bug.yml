@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a crash, rejected input, unexpected output or performance problem.
+title: "Bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a wrong sat or unsat answer, use the Wrong answer form. For a security problem, follow [SECURITY.md](https://github.com/BuildCoherence/axiom-smt/blob/main/SECURITY.md). Remove confidential data before posting.
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      description: Paste axiom-smt --version and the commit you built, if known.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Build and environment
+      description: Build command and features, operating system and architecture. For performance reports, include CPU model and resource limits.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Exact command and smallest SMT-LIB input that reproduces the problem, or a link to the input.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: Include stdout, stderr and process exit status. For a slow run, include elapsed time and any timeout.
+    validations:
+      required: true

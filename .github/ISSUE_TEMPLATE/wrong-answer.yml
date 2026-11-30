@@ -3,11 +3,15 @@ description: axiom-smt printed sat or unsat and the correct answer is the other 
 title: "Wrong answer: "
 labels: ["soundness"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove confidential data before posting. If the input or security impact is sensitive, follow [SECURITY.md](https://github.com/BuildCoherence/axiom-smt/blob/main/SECURITY.md).
   - type: input
     id: version
     attributes:
       label: Commit or version
-      description: The output of `axiom-smt --version`, or the commit you built.
+      description: Paste axiom-smt --version and the commit you built, if known.
     validations:
       required: true
   - type: input
@@ -18,15 +22,11 @@ body:
       placeholder: axiom-smt problem.smt2
     validations:
       required: true
-  - type: dropdown
+  - type: textarea
     id: build
     attributes:
-      label: Build
-      options:
-        - certify
-        - default
-        - proofs
-        - not sure
+      label: Build and environment
+      description: Build command and features (for example certify or proofs), operating system and architecture. Say if the build is unknown.
     validations:
       required: true
   - type: textarea
@@ -34,13 +34,13 @@ body:
     attributes:
       label: Problem
       description: The smallest SMT-LIB file that shows the wrong answer, or a link to it.
-      render: smt2
+      render: text
     validations:
       required: true
   - type: textarea
     id: answers
     attributes:
       label: Answers
-      description: What axiom-smt printed, the answer you expected, and why you expect it (for example the file's `:status`, another solver's answer, or a model).
+      description: Include stdout, stderr and exit status; the expected answer and its evidence (for example the file's :status, a model, or another solver's exact version, command and output). Solver disagreement alone can also be reported.
     validations:
       required: true

@@ -68,14 +68,16 @@ QF_Equality: tied on points with Yices2 (measured here, same session); Yices2 ra
   answer that contradicts a compared solver on a file with no known status counts against axiom-smt until it is
   settled; one that nothing contradicts counts as decided, as in SMT-COMP. Checking `sat` models with
   [Dolmen](https://github.com/Gbury/dolmen) in every run is planned; the "Measured on" line says whether a run did.
-- **Before a change lands.** Every solver change must pass a wrong-answer check on a fixed sample of benchmarks from 22
-  logics, run on the `certify` build.
+- **Before a change lands.** Every solver change must pass a wrong-answer check on a fixed sample across logics, run on
+  the `certify` build.
 - **Proofs.** A build with the `proofs` feature can write an Alethe proof of a QF_UF `unsat` answer, for a bounded
   fragment: `axiom-smt --proofs --proof-output=PATH file.smt2`, where PATH is an existing empty file and the input has
   one `check-sat`. `get-proof` is not supported.
 
 If you find a wrong answer, please report it with the
 [wrong-answer form](https://github.com/BuildCoherence/axiom-smt/issues/new?template=wrong-answer.yml).
+Reports are tracked under [soundness](https://github.com/BuildCoherence/axiom-smt/labels/soundness).
+For security problems, see [SECURITY.md](SECURITY.md).
 
 ## Support by logic
 
@@ -313,14 +315,14 @@ With Nix on Linux x86_64 (this runs the `certify` build):
 nix run github:BuildCoherence/axiom-smt -- file.smt2
 ```
 
-With Cargo (Rust 1.94, a C compiler, make and m4 to build GMP; on Linux, GNU ld or LLD, since gold and mold cannot link
-it):
+With Cargo (the pinned toolchain is Rust 1.94; building GMP needs a C compiler, make, m4 and, on GNU/Linux, diffutils;
+the Linux linker script requires GNU ld or LLD):
 
 ```sh
 cargo install --locked --git https://github.com/BuildCoherence/axiom-smt --features certify --bin axiom-smt axiom-smt
 ```
 
-Tested platform: Linux x86_64. There are no binary releases yet.
+Tested platform: Linux x86_64.
 
 A small problem:
 
@@ -384,32 +386,38 @@ It prints:
 unsat
 ```
 
-Through the library, `set-logic` accepts QF_UF, QF_AX, UF and the bit-vector logics; the other logics run through the
-command line. All options: [cli-reference.md](crates/axiom-smt/docs/cli-reference.md).
+Through the library, `set-logic` accepts QF_UF, QF_AX, UF and the bit-vector logic names listed in the
+[CLI reference's library section](crates/axiom-smt/docs/cli-reference.md#library-logic-admission). Other admitted logics use the command line's script routes;
+accepting a logic name does not mean every formula in it can be decided.
+
+Issues are welcome. The [contributor agreement](CLA.md) is a draft, is not final, and is not open for signature;
+outside code contributions are closed until it is final. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Reproduce the numbers
 
-A one-command `reproduce` is not built yet. Everything needed to check the numbers is in this repository: each data
+A one-command `reproduce` is not built yet. The scored rows and metadata needed to recompute the numbers are in this repository: each data
 point in `bench/points/` names the measured commit and build, the measured compared solver's binary hash, the machine
 and the spec, which holds the limits (`bench/specs/sq2026-24s.toml`) and the file list with input hashes
 (`bench/specs/sq2026-24s.tsv`); its rows hold every run's answer and times. `bench/official/2026/` holds the official
 results used, pinned by hash. `python3 tools/bench/report.py --check` (Python 3.11 or later) recomputes every generated
-number in this README and the chart from those files and fails if any differs.
+number in this README and the chart from those files and fails if any differs. Re-running the solvers also needs the
+benchmark inputs and pinned solver packages; see [benchmark methods and reproduction](docs/benchmarks.md).
 
 ## What we are improving next
 
 - Match Yices2's time on QF_UF and QF_AX.
 - Decide more files in floating-point and quantified logics.
-- Run the other compared solvers on our machine, so no comparison relies on official results from other hardware.
+- Run the remaining entrants locally to replace the indicative official results in the first-score columns.
 - Check every `sat` model with Dolmen in each benchmark run.
 - Add a `reproduce` command that rebuilds a data point's commit and reruns it.
 
 ## How these numbers relate to SMT-COMP
 
-We use the SMT-COMP 2026 scoring formula (in our own scorer, checked against the published 2026 results), benchmark
-selection and scrambled inputs, but the 24-second view rather than the 20-minute one, a fixed sample outside QF_Equality and QF_Datatypes, and one shared machine with one core
-per run. Yices2 runs on that machine; the other compared solvers are placed by their official SMT-COMP 2026 results,
-which come from other hardware and limits, so we treat them as indicative. These are not official results.
+These are local measurements using the SMT-COMP 2026 scoring formula, selection and scrambled inputs in its 24-second
+view, with a fixed sample outside QF_Equality and QF_Datatypes; division winners run on the same shared machine,
+SMTInterpol and Z3-GEX with four cores per run and the others with one.
+The first-score columns also use labeled official results from other hardware where local runs are absent, so those
+comparisons are indicative; our measurements are not official SMT-COMP results (see [benchmark methods](docs/benchmarks.md)).
 
 ## License
 
