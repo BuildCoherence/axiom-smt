@@ -150,9 +150,17 @@ fn symbolic_instances_reuse_not_addition_when_subtraction_is_absent() {
 }
 
 #[test]
-fn symbolic_instances_skip_missing_handles_and_repeated_bound_variables() {
+fn symbolic_instances_extend_missing_negation_without_changing_originals() {
+    assert!(refuted(
+        "(declare-const s (_ BitVec 32))(declare-const t (_ BitVec 32))
+        (assert (forall ((x (_ BitVec 32))) (not (= (bvadd x s) t))))",
+        1
+    ));
+}
+
+#[test]
+fn symbolic_instances_skip_repeated_bound_variables_and_closed_expressions() {
     for body in [
-        "(not (= (bvadd x s) t))",
         "(not (= (bvadd x x) #x00000001))",
         "(not (= (bvadd s #x00000001) t))",
     ] {

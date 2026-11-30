@@ -134,55 +134,67 @@ impl Instances {
                     )?;
                     proposals += 1;
                 }
-                for pivot in 0..count {
-                    if proposals >= PROPOSALS_PER_ATOM
-                        || !self.invertibility_charge(width, nodes + count, control)?
-                    {
-                        break;
-                    }
-                    let mut partial_tuple = Vec::new();
-                    reserve(&mut partial_tuple, count, control)?;
-                    for (position, term) in tuple.iter().enumerate() {
-                        partial_tuple.push(if position == pivot {
-                            Formula::Bound { index: 0, sort }
-                        } else {
-                            term.copy_with(control)?
-                        });
-                    }
-                    let partial = crate::engine::quantified::substitute_with(
-                        &body,
-                        &partial_tuple,
-                        0,
-                        0,
-                        control,
-                    )?;
-                    let candidates = self.path_candidates(
-                        snapshot,
-                        &partial,
-                        sort,
-                        (&HashMap::new(), &HashMap::new()),
-                        control,
-                    )?;
-                    for term in candidates {
+                for correlated in [false, true] {
+                    for pivot in 0..count {
                         if proposals >= PROPOSALS_PER_ATOM
                             || !self.invertibility_charge(width, nodes + count, control)?
                         {
                             break;
                         }
-                        tuple[pivot] = term;
-                        lowering.instantiate_with(
-                            AtomId(target as u32),
-                            &tuple,
-                            lemma_budget,
+                        let mut partial_tuple = Vec::new();
+                        reserve(&mut partial_tuple, count, control)?;
+                        for (position, term) in tuple.iter().enumerate() {
+                            partial_tuple.push(if position == pivot {
+                                Formula::Bound { index: 0, sort }
+                            } else {
+                                term.copy_with(control)?
+                            });
+                        }
+                        let partial = crate::engine::quantified::substitute_with(
+                            &body,
+                            &partial_tuple,
+                            0,
+                            0,
                             control,
                         )?;
-                        proposals += 1;
+                        let candidates = self.path_candidates(
+                            snapshot,
+                            &partial,
+                            sort,
+                            (&HashMap::new(), &HashMap::new()),
+                            control,
+                        )?;
+                        let selected = if correlated {
+                            candidates
+                                .first()
+                                .map(|term| term.copy_with(control))
+                                .transpose()?
+                        } else {
+                            None
+                        };
+                        for term in candidates {
+                            if proposals >= PROPOSALS_PER_ATOM
+                                || !self.invertibility_charge(width, nodes + count, control)?
+                            {
+                                break;
+                            }
+                            tuple[pivot] = term;
+                            lowering.instantiate_with(
+                                AtomId(target as u32),
+                                &tuple,
+                                lemma_budget,
+                                control,
+                            )?;
+                            proposals += 1;
+                        }
+                        tuple[pivot] = if let Some(selected) = selected {
+                            selected
+                        } else if shifts[count - 1 - pivot] {
+                            Self::number(snapshot, sort, Integer::from(0))?
+                        } else {
+                            seed.copy_with(control)?
+                        };
                     }
-                    tuple[pivot] = if shifts[count - 1 - pivot] {
-                        Self::number(snapshot, sort, Integer::from(0))?
-                    } else {
-                        seed.copy_with(control)?
-                    };
                 }
             }
         }

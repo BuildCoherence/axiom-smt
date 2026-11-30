@@ -171,11 +171,20 @@ impl Instances {
         if self.operations.contains_key(&(O::Negate, sort)) {
             return self.apply(O::Negate, sort, &[value], control);
         }
-        let Some(inverted) = self.apply(O::NotBits, sort, &[value], control)? else {
-            return Ok(None);
-        };
-        let one = Self::number(snapshot, sort, Integer::from(1))?;
-        self.apply(O::Add, sort, &[&inverted, &one], control)
+        if let Some(inverted) = self.apply(O::NotBits, sort, &[value], control)? {
+            let one = Self::number(snapshot, sort, Integer::from(1))?;
+            if let Some(negative) = self.apply(O::Add, sort, &[&inverted, &one], control)? {
+                return Ok(Some(negative));
+            }
+        }
+        let operator = snapshot
+            .extend_bit_vector_negate(sort)
+            .map_err(|_| Incomplete::Originals)?;
+        self.operations
+            .try_reserve(1)
+            .map_err(|_| memory_stop(control))?;
+        self.operations.insert((O::Negate, sort), operator);
+        self.apply(O::Negate, sort, &[value], control)
     }
 
     fn subtract(
