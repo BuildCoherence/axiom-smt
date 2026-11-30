@@ -86,6 +86,28 @@ fn quantified_model_enumerates_complete_bool_bv_and_rounding_products() {
 }
 
 #[test]
+fn quantified_residual_sat_checks_witnesses_outside_sampled_values() {
+    let hidden = "((_ to_fp 8 24) #x3fa12345)";
+    for claim in [
+        format!("(exists ((x Float32)) (= x {hidden}))"),
+        format!("(not (forall ((x Float32)) (not (= x {hidden}))))"),
+        "(exists ((x (_ BitVec 64))) (= (bvadd x (_ bv7 64)) (_ bv123456789 64)))".into(),
+        "(exists ((x Float32) (b (_ BitVec 32))) (and (= ((_ to_fp 8 24) b) x) (= b #x3fa12345)))"
+            .into(),
+    ] {
+        assert!(accepts(&format!("(assert {claim})"), "()"), "{claim}");
+    }
+    assert!(!accepts(
+        "(assert (exists ((x Float32)) (and (= x ((_ to_fp 8 24) #x3fa12345)) (fp.isZero x))))",
+        "()"
+    ));
+    assert!(!accepts(
+        "(declare-const g Float32)(assert (exists ((x Float32)) (and (= x g) (= x ((_ to_fp 8 24) #x3fa12345)))))",
+        "((define-fun g () Float32 (_ +zero 8 24)))"
+    ));
+}
+
+#[test]
 fn quantified_model_residual_proofs_keep_global_and_local_scopes() {
     let zero = "((define-fun g () Float32 (_ +zero 8 24)))";
     let negative_zero = "((define-fun g () Float32 (_ -zero 8 24)))";
@@ -173,7 +195,7 @@ fn quantified_model_sampling_proposals_supply_checked_nonextremal_bv_witnesses()
         cancellation: None,
     });
     let printed = "((define-fun y () Float32 (_ NaN 8 24)))";
-    assert!(judge(&refs, printed, &control).is_err());
+    assert!(judge(&refs, printed, &control).is_ok());
     assert!(judge_with_samples(
         &refs,
         printed,
@@ -185,6 +207,14 @@ fn quantified_model_sampling_proposals_supply_checked_nonextremal_bv_witnesses()
         &refs,
         printed,
         &[Value::Bits(32, 0x7fa12347u32.into())],
+        &control
+    )
+    .is_ok());
+    let impossible = parse(&source.replace("#x7fa12345", "#xffa12345")).unwrap();
+    assert!(judge_with_samples(
+        &impossible.iter().collect::<Vec<_>>(),
+        printed,
+        &[Value::Bits(32, 0xffa12345u32.into())],
         &control
     )
     .is_err());
@@ -242,6 +272,35 @@ fn quantified_model_nan_repair_cannot_override_original_constraints() {
     let (printed, _) = check_model(&refs, &control).unwrap().unwrap();
     assert!(judge(&refs, &printed, &control).is_ok());
     assert!(!accepts(source, "((define-fun y () Float32 (_ NaN 8 24)))"));
+}
+
+#[test]
+fn quantified_model_repairs_dependent_outputs_and_rechecks_every_equality() {
+    let source = "(declare-const input Float32)(declare-const square Float32)(declare-const coefficient Float32)(declare-const output Float32)(assert (exists ((b (_ BitVec 32))) (and (= b #x3f400000) (= input ((_ to_fp 8 24) b)))))(assert (and (= square (fp.mul RNE input input)) (= output (fp.add RNE square coefficient))))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(10)),
+        cancellation: None,
+    });
+    let (printed, _) = check_model(&refs, &control).unwrap().unwrap();
+    assert!(judge(&refs, &printed, &control).is_ok());
+    let values = model_values(&printed, &control).unwrap();
+    assert_eq!(
+        values["input"],
+        Value::Float(Format::new(8, 24).unwrap(), 0x3f400000)
+    );
+    assert_eq!(
+        values["square"],
+        Value::Float(Format::new(8, 24).unwrap(), 0x3f100000)
+    );
+    let contradictory = parse(&format!("{source}(assert (= square (_ +zero 8 24)))")).unwrap();
+    assert!(judge(
+        &contradictory.iter().collect::<Vec<_>>(),
+        &printed,
+        &control
+    )
+    .is_err());
 }
 
 #[test]

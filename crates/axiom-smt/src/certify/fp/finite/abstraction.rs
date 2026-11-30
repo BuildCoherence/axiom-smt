@@ -952,6 +952,12 @@ impl<'a> Projection<'a> {
                 if self.exact && matches!(a.sort, Sort::Float(f) if f.precision <= 53) {
                     return self.exact_arithmetic(name, mode, &[a.clone(), b.clone(), c.clone()]);
                 }
+                if self.refined {
+                    let Sort::Float(f) = a.sort else {
+                        unreachable!()
+                    };
+                    return self.fused(f, &[a.clone(), b.clone(), c.clone()]);
+                }
                 return self.fresh(a.sort);
             }
         }
@@ -962,6 +968,9 @@ impl<'a> Projection<'a> {
                 }
                 if self.refined && matches!(name, "fp.min" | "fp.max") {
                     return self.minimum(f, name, a, b);
+                }
+                if self.refined && name == "fp.rem" {
+                    return self.remainder(f, a, b);
                 }
                 if matches!(name, "fp.min" | "fp.max" | "fp.rem") {
                     return self.fresh(a.sort);
@@ -1029,6 +1038,19 @@ pub(crate) fn check_exact(
     Ok(solve_modes(commands, control, &[(true, true)], Models::Check)?.checked)
 }
 
+pub(crate) fn check_complete(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    Ok(solve_modes(
+        commands,
+        control,
+        &[(false, false), (true, false), (true, true)],
+        Models::Check,
+    )?
+    .checked)
+}
+
 /// A search-order hint, independent of model and refutation authority.
 /// Narrow scalar inputs keep the native candidate first; arrays and wider
 /// bit-vector storage try the checked exact projection first.
@@ -1045,14 +1067,6 @@ pub(crate) fn exact_before_native(
 
 pub(crate) fn refute_exact(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
     refute_modes(commands, control, &[(true, true)])
-}
-
-pub(crate) fn refute_complete(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
-    refute_modes(
-        commands,
-        control,
-        &[(false, false), (true, false), (true, true)],
-    )
 }
 
 fn refute_modes(
@@ -1088,14 +1102,6 @@ fn solve_modes(
     let mut result = Search::default();
     let preparation = control.within_work(MAX_PREPARATION);
     let source = Analysis::read(commands, &preparation)?;
-    if !super::has_fp(commands, &preparation)?
-        && !source
-            .declarations
-            .iter()
-            .any(|(_, sort)| matches!(sort, Sort::Float(_) | Sort::FloatArray(_, _)))
-    {
-        return Ok(result);
-    }
     #[cfg(test)]
     let evidence_fault = EVIDENCE_FAULT.with(|fault| fault.take());
     for &(refined, exact) in modes {

@@ -1,4 +1,101 @@
 use super::*;
+use crate::certify::fp::Float;
+
+#[test]
+fn fused_nan_abstraction_admits_every_tiny_fma_result() {
+    let f = Format::new(2, 2).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let source = Analysis::read(&[], &control).unwrap();
+    let mut projection = Projection::new(&source, &control).unwrap();
+    for x in 0..1u128 << f.width() {
+        for y in 0..1u128 << f.width() {
+            for z in 0..1u128 << f.width() {
+                let values = [x, y, z].map(|bits| Value::Float(f, bits));
+                let expected = Float { format: f, bits: x }
+                    .fma(
+                        0,
+                        Float { format: f, bits: y },
+                        Float { format: f, bits: z },
+                    )
+                    .unwrap();
+                let args = values.map(|value| projection.literal(value).unwrap());
+                let actual = projection.fused(f, &args).unwrap();
+                agrees(&mut projection, &actual, Value::Float(f, expected.bits));
+            }
+        }
+    }
+    satisfiable(&mut projection);
+}
+
+#[test]
+fn fused_nan_abstraction_uses_unrounded_product_and_checked_evidence() {
+    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.fma RNE x y z))))";
+    assert!(check(source));
+    force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+    assert!(!check(source));
+    assert!(!check("(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x7f7fffff)))(assert (not (fp.isNaN (fp.fma RNE x x (_ -oo 8 24)))))"));
+}
+
+#[test]
+fn remainder_abstraction_admits_every_tiny_ieee_result() {
+    let f = Format::new(2, 3).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let source = Analysis::read(&[], &control).unwrap();
+    for x in 0..1u128 << f.width() {
+        for y in 0..1u128 << f.width() {
+            let a = Float { format: f, bits: x };
+            let b = Float { format: f, bits: y };
+            let expected = if a.nan() || b.nan() || a.inf() || b.zero() {
+                Float::special(f, "NaN")
+            } else if b.inf() {
+                a
+            } else {
+                let quotient = a.rational() / b.rational();
+                let (mut nearest, remainder) = quotient
+                    .numer()
+                    .clone()
+                    .div_rem_floor(quotient.denom().clone());
+                let twice = remainder << 1u32;
+                if twice > *quotient.denom() || (twice == *quotient.denom() && nearest.is_odd()) {
+                    nearest += 1;
+                }
+                Float::round(f, 0, a.rational() - b.rational() * nearest, a.sign()).unwrap()
+            };
+            let mut projection = Projection::new(&source, &control).unwrap();
+            let a = projection.literal(Value::Float(f, x)).unwrap();
+            let b = projection.literal(Value::Float(f, y)).unwrap();
+            let actual = projection.remainder(f, &a, &b).unwrap();
+            let expected = projection.literal(Value::Float(f, expected.bits)).unwrap();
+            let equal = projection.equal(&actual, &expected, false).unwrap();
+            projection.constrain(equal).unwrap();
+            assert_eq!(
+                projection
+                    .session
+                    .check(&[], CheckLimits::default())
+                    .unwrap(),
+                CheckStatus::Sat,
+                "x={x} y={y}"
+            );
+        }
+    }
+}
+
+#[test]
+fn remainder_refutations_require_checked_evidence_and_keep_signed_zeros() {
+    let source =
+        "(declare-const x Float32)(declare-const y Float32)(assert (fp.isInfinite (fp.rem x y)))";
+    assert!(check(source));
+    force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+    assert!(!check(source));
+    assert!(check("(declare-const x Float32)(assert (fp.isZero x))(assert (not (= (fp.rem x (_ +oo 8 24)) x)))"));
+    for source in [
+        "(declare-const x Float32)(assert (= x (_ -zero 8 24)))(assert (= (fp.rem x (_ +oo 8 24)) (_ -zero 8 24)))",
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) RNE 3)))(assert (fp.isNegative (fp.rem x ((_ to_fp 8 24) RNE 2))))",
+        "(declare-const x Float32)(assert (fp.isNaN (fp.rem x (_ +zero 8 24))))",
+    ] {
+        assert!(!check(source), "{source}");
+    }
+}
 
 fn check(source: &str) -> bool {
     let commands = parse(source).unwrap();

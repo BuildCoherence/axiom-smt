@@ -11,10 +11,24 @@ const MAX_BLOCKS: usize = 32;
 const MAX_INSTANCES: usize = 32;
 const MAX_PREPARATION: usize = 131072;
 
+mod terms;
+
 pub(super) fn generated_name(name: &str) -> bool {
     matches!(
         name,
-        "not" | "=>" | "fp" | "true" | "false" | "RNE" | "RNA" | "RTP" | "RTN" | "RTZ" | "/" | "-"
+        "not"
+            | "=>"
+            | "="
+            | "fp"
+            | "true"
+            | "false"
+            | "RNE"
+            | "RNA"
+            | "RTP"
+            | "RTN"
+            | "RTZ"
+            | "/"
+            | "-"
     )
 }
 
@@ -23,6 +37,8 @@ struct Builder<'a> {
     env: Environment,
     used: HashSet<String>,
     candidates: HashMap<Sort, Vec<SExpr>>,
+    terms: HashMap<Sort, Vec<SExpr>>,
+    carriers: bool,
     generated: Vec<SExpr>,
     ordinal: usize,
     blocks: usize,
@@ -70,11 +86,29 @@ pub(super) fn has_quantifier(expr: &SExpr, control: &CheckControl) -> Result<boo
 }
 
 pub(super) fn prepare(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<SExpr>, String> {
+    prepare_inner(commands, control, None)
+}
+
+fn prepare_with_terms(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    terms: HashMap<Sort, Vec<SExpr>>,
+) -> Result<Vec<SExpr>, String> {
+    prepare_inner(commands, control, Some(terms))
+}
+
+fn prepare_inner(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    terms: Option<HashMap<Sort, Vec<SExpr>>>,
+) -> Result<Vec<SExpr>, String> {
     let mut builder = Builder {
         control,
         env: Environment::default(),
         used: HashSet::new(),
         candidates: HashMap::new(),
+        carriers: terms.is_some(),
+        terms: terms.unwrap_or_default(),
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
@@ -114,6 +148,22 @@ pub(super) fn prepare(commands: &[&SExpr], control: &CheckControl) -> Result<Vec
                         .entry(sort)
                         .or_default()
                         .push(xs[1].clone());
+                    if builder.carriers {
+                        if let Sort::Float(format) = sort {
+                            let bits = builder.fresh(command, Sort::Bits(format.width()))?;
+                            let indexed = parse(&format!(
+                                "(_ to_fp {} {})",
+                                format.exponent, format.precision
+                            ))?
+                            .remove(0);
+                            let view = list(command, vec![indexed, bits.clone()]);
+                            builder.assert(command, call(command, "=", vec![view, xs[1].clone()]));
+                            let pool = builder.terms.entry(Sort::Bits(format.width())).or_default();
+                            if pool.len() < MAX_INSTANCES {
+                                pool.insert(0, bits);
+                            }
+                        }
+                    }
                 }
             }
             (Some("define-fun"), 5) => {
@@ -178,10 +228,14 @@ impl Builder<'_> {
 
     fn choices(&self, sort: Sort) -> Result<Vec<SExpr>, String> {
         let values = literal_choices(sort)?;
-        let mut result = values
-            .into_iter()
-            .map(|v| parse(&v.text()).map(|mut xs| xs.remove(0)))
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut result = self.terms.get(&sort).cloned().unwrap_or_default();
+        result.extend(
+            values
+                .into_iter()
+                .map(|v| parse(&v.text()).map(|mut xs| xs.remove(0)))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+        result.truncate(MAX_INSTANCES);
         if let Some(source) = self.candidates.get(&sort) {
             result.extend(source.iter().take(MAX_INSTANCES - result.len()).cloned());
         }
@@ -376,6 +430,8 @@ pub(super) fn substitute(
         },
         used,
         candidates: HashMap::new(),
+        terms: HashMap::new(),
+        carriers: false,
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
@@ -399,8 +455,22 @@ pub(crate) fn refute(
     exact: bool,
 ) -> Result<bool, String> {
     let preparation = control.within_work(MAX_PREPARATION);
-    let commands = prepare(commands, &preparation)?;
-    let refs = commands.iter().collect::<Vec<_>>();
+    let prepared = prepare(commands, &preparation)?;
+    let refs = prepared.iter().collect::<Vec<_>>();
+    let checked = if exact {
+        finite::abstraction::refute_exact(&refs, control)
+    } else {
+        finite::abstraction::refute(&refs, control)
+    }?;
+    if checked {
+        return Ok(true);
+    }
+    let terms = terms::collect(commands, &preparation)?;
+    if terms.is_empty() {
+        return Ok(false);
+    }
+    let prepared = prepare_with_terms(commands, &preparation, terms)?;
+    let refs = prepared.iter().collect::<Vec<_>>();
     if exact {
         finite::abstraction::refute_exact(&refs, control)
     } else {

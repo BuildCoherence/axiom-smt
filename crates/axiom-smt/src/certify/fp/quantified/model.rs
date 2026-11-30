@@ -279,9 +279,16 @@ pub(crate) fn evaluate(
     };
     commands.push(call(expr, "assert", vec![counterexample]));
     let refs = commands.iter().collect::<Vec<_>>();
-    if finite::abstraction::refute_complete(&refs, control).unwrap_or(false) {
-        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
-        return Ok(!existential);
+    match finite::abstraction::check_complete(&refs, control)? {
+        Some(finite::Outcome::Unsat) => {
+            control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            return Ok(!existential);
+        }
+        Some(finite::Outcome::Sat(_, _)) => {
+            control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            return Ok(existential);
+        }
+        None => {}
     }
     Err("quantified FP model truth is unproved".into())
 }
@@ -466,12 +473,88 @@ fn judge_candidate(
     candidates.push(originals);
     for candidate in candidates {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
-        let printed = printed_model(candidate);
+        let printed = printed_model(candidate.clone());
+        if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {
+            return Ok(Some((printed, env)));
+        }
+        let Some(repaired) = repair_equalities(commands, prepared, candidate, &protected, control)?
+        else {
+            continue;
+        };
+        let printed = printed_model(repaired);
         if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {
             return Ok(Some((printed, env)));
         }
     }
     Ok(None)
+}
+
+fn repair_equalities(
+    commands: &[&SExpr],
+    prepared: &[&SExpr],
+    values: HashMap<String, Value>,
+    protected: &HashSet<String>,
+    control: &CheckControl,
+) -> Result<Option<HashMap<String, Value>>, String> {
+    let declarations = commands
+        .iter()
+        .copied()
+        .filter(|command| {
+            items(command).ok().and_then(|xs| xs.first()).and_then(atom) != Some("assert")
+        })
+        .collect::<Vec<_>>();
+    let mut env = super::super::judge(&declarations, &printed_model(values), control)?;
+    let mut pending = prepared
+        .iter()
+        .filter_map(|command| {
+            let xs = items(command).ok()?;
+            (xs.len() == 2 && atom(&xs[0]) == Some("assert")).then_some(&xs[1])
+        })
+        .collect::<Vec<_>>();
+    let mut bindings = Vec::new();
+    while let Some(expr) = pending.pop() {
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let Ok(xs) = items(expr) else { continue };
+        match xs.first().and_then(atom) {
+            Some("and") if !env.functions.contains_key("and") => {
+                pending.extend(xs.iter().skip(1).rev())
+            }
+            Some("=") if xs.len() == 3 && !env.functions.contains_key("=") => {
+                for (variable, expression) in [(&xs[1], &xs[2]), (&xs[2], &xs[1])] {
+                    let Some(name) = atom(variable) else { continue };
+                    if !matches!(env.values.get(name), Some(Value::Float(_, _)))
+                        || protected.contains(name)
+                    {
+                        continue;
+                    }
+                    bindings.push((name.to_owned(), expression));
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if bindings.len() > MAX_BINDERS {
+        return Ok(None);
+    }
+    let mut repaired = false;
+    for _ in 0..bindings.len() {
+        let mut changed = false;
+        for (name, expression) in &bindings {
+            control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            if let Ok(value) = env.eval(expression, &HashMap::new(), control) {
+                if value.sort() == env.values[name].sort() && value != env.values[name] {
+                    env.values.insert(name.clone(), value);
+                    changed = true;
+                    repaired = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    Ok(repaired.then_some(env.values))
 }
 
 #[cfg(test)]

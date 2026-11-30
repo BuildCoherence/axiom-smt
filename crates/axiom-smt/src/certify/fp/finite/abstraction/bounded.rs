@@ -1,6 +1,74 @@
 use super::*;
 
 impl Projection<'_> {
+    pub(super) fn fused(&mut self, f: Format, args: &[Typed]) -> Result<Typed, String> {
+        let (x, y, z) = (args[0].term()?, args[1].term()?, args[2].term()?);
+        let mut nan = self.classification(f, z, "fp.isNaN")?;
+        for term in [x, y] {
+            let operand_nan = self.classification(f, term, "fp.isNaN")?;
+            nan = self.op(Op::Or, &[nan, operand_nan])?;
+        }
+        let xi = self.classification(f, x, "fp.isInfinite")?;
+        let yi = self.classification(f, y, "fp.isInfinite")?;
+        let zi = self.classification(f, z, "fp.isInfinite")?;
+        let xz = self.classification(f, x, "fp.isZero")?;
+        let yz = self.classification(f, y, "fp.isZero")?;
+        let invalid_x = self.op(Op::And, &[xi, yz])?;
+        let invalid_y = self.op(Op::And, &[yi, xz])?;
+        let invalid = self.op(Op::Or, &[invalid_x, invalid_y])?;
+        nan = self.op(Op::Or, &[nan, invalid])?;
+        let xs = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[x])?;
+        let ys = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[y])?;
+        let zs = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[z])?;
+        let product_sign = self.op(Op::XorBits, &[xs, ys])?;
+        let same = self.op(Op::Equal, &[product_sign, zs])?;
+        let opposite = self.op(Op::Not, &[same])?;
+        let product_inf = self.op(Op::Or, &[xi, yi])?;
+        let cancellation = self.and(&[product_inf, zi, opposite])?;
+        nan = self.op(Op::Or, &[nan, cancellation])?;
+        let output = self.fresh(Sort::Float(f))?;
+        let output_nan = self.classification(f, output.term()?, "fp.isNaN")?;
+        let same = self.op(Op::Equal, &[output_nan, nan])?;
+        self.constrain(same)?;
+        Ok(output)
+    }
+
+    pub(super) fn remainder(&mut self, f: Format, a: &Typed, b: &Typed) -> Result<Typed, String> {
+        let output = self.fresh(a.sort)?;
+        let (x, y, z) = (a.term()?, b.term()?, output.term()?);
+        let xn = self.classification(f, x, "fp.isNaN")?;
+        let yn = self.classification(f, y, "fp.isNaN")?;
+        let xi = self.classification(f, x, "fp.isInfinite")?;
+        let yi = self.classification(f, y, "fp.isInfinite")?;
+        let xz = self.classification(f, x, "fp.isZero")?;
+        let yz = self.classification(f, y, "fp.isZero")?;
+        let nan = self.op(Op::Or, &[xn, yn])?;
+        let invalid = self.op(Op::Or, &[xi, yz])?;
+        let nan = self.op(Op::Or, &[nan, invalid])?;
+        let zn = self.classification(f, z, "fp.isNaN")?;
+        let same_nan = self.op(Op::Equal, &[nan, zn])?;
+        self.constrain(same_nan)?;
+        let zi = self.classification(f, z, "fp.isInfinite")?;
+        let finite = self.op(Op::Not, &[zi])?;
+        self.constrain(finite)?;
+        let valid = self.op(Op::Not, &[nan])?;
+        let identity = self.op(Op::Or, &[xz, yi])?;
+        let identity = self.op(Op::And, &[valid, identity])?;
+        let same = self.op(Op::Equal, &[x, z])?;
+        self.implies(identity, same)?;
+        let zz = self.classification(f, z, "fp.isZero")?;
+        let xs = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[x])?;
+        let zs = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[z])?;
+        let same_sign = self.op(Op::Equal, &[xs, zs])?;
+        self.implies(zz, same_sign)?;
+        let mask = self.bits((1u128 << (f.width() - 1)) - 1, f.width())?;
+        let xm = self.op(Op::AndBits, &[x, mask])?;
+        let zm = self.op(Op::AndBits, &[z, mask])?;
+        let bounded = self.op(Op::Ule, &[zm, xm])?;
+        self.implies(valid, bounded)?;
+        Ok(output)
+    }
+
     pub(super) fn implies(&mut self, condition: Term, conclusion: Term) -> Result<(), String> {
         let invariant = self.op(Op::Implies, &[condition, conclusion])?;
         self.constrain(invariant)
