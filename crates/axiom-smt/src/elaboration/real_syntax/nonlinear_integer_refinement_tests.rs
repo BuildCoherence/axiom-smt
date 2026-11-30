@@ -401,6 +401,86 @@ fn integer_factor_domains_preserve_unit_affine_wrappers() {
 }
 
 #[test]
+fn integer_factor_intervals_lift_one_variable_with_exact_endpoint_orientation() {
+    for (term, expected) in [
+        ("(+ x 0)", Some((2, 4))),
+        ("(+ 0 x)", Some((2, 4))),
+        ("(+ x 7)", Some((9, 11))),
+        ("(+ 7 x)", Some((9, 11))),
+        ("(- x 7)", Some((-5, -3))),
+        ("(- 7 x)", Some((3, 5))),
+        ("(- x 2 3)", Some((-3, -1))),
+        ("(- 2 x 3)", Some((-5, -3))),
+        ("(- x)", Some((-4, -2))),
+        ("(* x 1)", Some((2, 4))),
+        ("(* 1 x)", Some((2, 4))),
+        ("(* x (- 1))", Some((-4, -2))),
+        ("(* (- 1) x)", Some((-4, -2))),
+        ("(* x (- 1) (- 1))", Some((2, 4))),
+        ("(+ x x)", None),
+        ("(+ x y)", None),
+        ("(+ x z)", None),
+        ("(* x 2)", None),
+        ("(* x x)", None),
+        ("7", None),
+    ] {
+        let body = format!("(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (>= x 2))(assert (<= x 4))(assert (>= y 5))(assert (<= y 6))(assert (= (* {term} z) 1))");
+        let (original, _, _) = capture(&body);
+        let held = control();
+        let mut meter = Meter {
+            control: &held,
+            used: 0,
+            bound: usize::MAX,
+            bits: 4096,
+        };
+        let intervals = bounds::node_intervals(&original, &mut meter).unwrap();
+        let comparison = &original.nodes[original.roots.last().unwrap().node as usize];
+        let product = &original.nodes[comparison.args[0] as usize];
+        assert_eq!(
+            intervals[product.args[0] as usize],
+            expected.map(|(low, high)| (Rational::from(low), Rational::from(high))),
+            "{term}"
+        );
+        for (id, node) in original.nodes.iter().enumerate() {
+            if node.constant.is_some() {
+                assert!(intervals[id].is_none(), "{term}");
+            }
+        }
+    }
+}
+
+#[test]
+fn integer_factor_intervals_handle_singleton_sub_and_endpoint_budgets() {
+    let (mut original, _, _) = capture("(declare-const x Int)(declare-const y Int)(assert (>= x 2))(assert (<= x 4))(assert (= (* (- x) y) 1))");
+    let negation = original
+        .nodes
+        .iter()
+        .position(|node| node.kind == K::UnaryMinus)
+        .unwrap();
+    original.nodes[negation].kind = K::Sub;
+    let held = control();
+    let mut meter = Meter {
+        control: &held,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    assert_eq!(
+        bounds::node_intervals(&original, &mut meter).unwrap()[negation],
+        Some((Rational::from(-4), Rational::from(-2)))
+    );
+    let (original, _, _) = capture("(declare-const x Int)(declare-const y Int)(assert (>= x 2))(assert (<= x 4))(assert (= (* (+ x 7) y) 1))");
+    meter.bits = 4;
+    let intervals = bounds::node_intervals(&original, &mut meter).unwrap();
+    let comparison = &original.nodes[original.roots.last().unwrap().node as usize];
+    let product = &original.nodes[comparison.args[0] as usize];
+    assert!(intervals[product.args[0] as usize].is_none());
+    meter.bound = 0;
+    assert!(bounds::node_intervals(&original, &mut meter).is_err());
+    assert!(held.poll().is_ok());
+}
+
+#[test]
 fn integer_factor_domains_are_bounded_and_do_not_consume_the_parent() {
     let (original, _, _) = capture(
         "(declare-const x Int)(assert (and (>= x 1024) (<= x 1025)))(assert (= (* x x) 7))",
@@ -1108,7 +1188,7 @@ fn integer_finite_domains_obey_pair_coefficient_and_work_limits() {
         parent.clone(),
         0,
         PAIRS,
-        Strategy::FiniteDomains,
+        Strategy::General,
     );
     assert!(matches!(answer, ScriptAnswer::Unknown(_)));
     assert!(model.is_none());
@@ -1118,51 +1198,63 @@ fn integer_finite_domains_obey_pair_coefficient_and_work_limits() {
 #[test]
 fn integer_finite_domain_batches_pass_independent_schema_admission() {
     use crate::certify::real_relaxation::{refinement as schemas, RealGraph};
-    for product in ["(* x y)", "(* y x)"] {
-        let body = format!("(declare-const x Int)(declare-const y Int)(assert (>= x 5))(assert (<= x 7))(assert (= {product} 1))");
-        let (original, abstraction, reachable) = capture(&body);
-        let held = control();
-        let mut meter = Meter {
-            control: &held,
-            used: 0,
-            bound: usize::MAX,
-            bits: 4096,
-        };
-        let mut generated = basics(&original, &abstraction, &reachable, &mut meter).unwrap();
-        let mut remaining = PAIRS;
-        generated.extend(
-            domain_planes(
-                &original,
-                &abstraction,
-                &reachable,
-                &mut remaining,
-                &mut meter,
+    for term in [
+        "x",
+        "(+ x 0)",
+        "(+ 0 x)",
+        "(+ x 7)",
+        "(- x 7)",
+        "(- 7 x)",
+        "(- x)",
+        "(* x 1)",
+        "(* (- 1) x)",
+    ] {
+        for product in [format!("(* {term} y)"), format!("(* y {term})")] {
+            let body = format!("(declare-const x Int)(declare-const y Int)(assert (>= x 5))(assert (<= x 7))(assert (= {product} 1))");
+            let (original, abstraction, reachable) = capture(&body);
+            let held = control();
+            let mut meter = Meter {
+                control: &held,
+                used: 0,
+                bound: usize::MAX,
+                bits: 4096,
+            };
+            let mut generated = basics(&original, &abstraction, &reachable, &mut meter).unwrap();
+            let mut remaining = PAIRS;
+            generated.extend(
+                domain_planes(
+                    &original,
+                    &abstraction,
+                    &reachable,
+                    &mut remaining,
+                    &mut meter,
+                )
+                .unwrap(),
+            );
+            let (texts, claims): (Vec<_>, Vec<_>) = generated.into_iter().unzip();
+            let refined = super::super::tests::originals_of(
+                &abstraction.with_lemmas(&texts).replace("QF_LIA", "QF_NIA"),
+                RealSyntaxLogic::QfNia,
+                &held,
+            );
+            assert!(schemas::check(
+                &RealGraph {
+                    nodes: &original.nodes,
+                    roots: &original.roots,
+                    symbols: &original.symbols,
+                },
+                &RealGraph {
+                    nodes: &refined.nodes,
+                    roots: &refined.roots,
+                    symbols: &refined.symbols,
+                },
+                &claims,
+                100_000,
+                4096,
+                &held,
             )
-            .unwrap(),
-        );
-        let (texts, claims): (Vec<_>, Vec<_>) = generated.into_iter().unzip();
-        let refined = super::super::tests::originals_of(
-            &abstraction.with_lemmas(&texts).replace("QF_LIA", "QF_NIA"),
-            RealSyntaxLogic::QfNia,
-            &held,
-        );
-        assert!(schemas::check(
-            &RealGraph {
-                nodes: &original.nodes,
-                roots: &original.roots,
-                symbols: &original.symbols,
-            },
-            &RealGraph {
-                nodes: &refined.nodes,
-                roots: &refined.roots,
-                symbols: &refined.symbols,
-            },
-            &claims,
-            100_000,
-            4096,
-            &held,
-        )
-        .is_ok());
+            .is_ok());
+        }
     }
 }
 
@@ -1190,7 +1282,7 @@ fn integer_finite_domains_publish_checked_refutations_and_preserve_exact_models(
                 control(),
                 ATTEMPT_WORK,
                 PAIRS,
-                Strategy::FiniteDomains,
+                Strategy::General,
             );
             assert_eq!(answer, expected, "{text}");
             if let Some(model) = model {
@@ -1212,4 +1304,112 @@ fn integer_finite_domains_publish_checked_refutations_and_preserve_exact_models(
             }
         }
     }
+}
+
+#[test]
+fn integer_finite_domains_check_models_and_refutations_through_unit_affine_factors() {
+    for (term, value) in [
+        ("(+ x 0)", 3),
+        ("(+ 0 x)", 3),
+        ("(+ x 7)", 10),
+        ("(+ 7 x)", 10),
+        ("(- x 7)", -4),
+        ("(- 7 x)", 4),
+        ("(- x)", -3),
+        ("(* x 1)", 3),
+        ("(* 1 x)", 3),
+        ("(* x (- 1))", -3),
+        ("(* (- 1) x)", -3),
+    ] {
+        for product in [format!("(* {term} y)"), format!("(* y {term})")] {
+            for (target, expected) in [(0, ScriptAnswer::Unsat), (value * 2, ScriptAnswer::Sat)] {
+                let target = if target < 0 {
+                    format!("(- {})", -target)
+                } else {
+                    target.to_string()
+                };
+                let text = script(&format!("(declare-const x Int)(declare-const y Int)(assert (>= x 2))(assert (<= x 4))(assert (>= y 1))(assert (<= y 10))(assert (= {product} {target}))"));
+                let held = control();
+                let (answer, model) = check_with_strategy(
+                    &text,
+                    RealSyntaxLogic::QfNia,
+                    held.clone(),
+                    ATTEMPT_WORK,
+                    PAIRS,
+                    Strategy::General,
+                );
+                assert_eq!(answer, expected, "{text}");
+                if let Some(model) = model {
+                    let original =
+                        super::super::tests::originals_of(&text, RealSyntaxLogic::QfNia, &held);
+                    let roots = RealRoots {
+                        assertions: original.roots.clone().into(),
+                        assumptions: Box::new([]),
+                    };
+                    assert!(satisfies(
+                        &original,
+                        &roots,
+                        &model,
+                        &Limits::corpus(),
+                        &held
+                    ));
+                } else {
+                    assert_eq!(expected, ScriptAnswer::Unsat);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn integer_finite_domains_link_wrapped_coefficients_to_linear_witnesses() {
+    for product in ["(* x (+ a 0))", "(* (+ 0 a) x)"] {
+        let text = script(&format!("(declare-const a Int)(declare-const x Int)(declare-const b Int)(declare-const w Int)(declare-const p Int)(assert (>= a (- 1)))(assert (<= a 1))(assert (>= x 6))(assert (= w 1))(assert (>= p 0))(assert (= p (* a w)))(assert (<= (+ {product} b) 0))(assert (> (+ (* w b) (* 6 p)) 1))"));
+        let (answer, model) = check_with_strategy(
+            &text,
+            RealSyntaxLogic::QfNia,
+            control(),
+            ATTEMPT_WORK,
+            PAIRS,
+            Strategy::General,
+        );
+        assert_eq!(answer, ScriptAnswer::Unsat, "{text}");
+        assert!(model.is_none());
+    }
+}
+
+#[test]
+fn integer_finite_domains_refute_wrapped_coefficient_witnesses() {
+    let text = r#"
+(set-option :print-success false)
+(set-logic QF_NIA)
+(declare-fun x6 () Int)
+(declare-fun x18 () Int)
+(declare-fun x2 () Int)
+(declare-fun x19 () Int)
+(declare-fun x1 () Int)
+(declare-fun x3 () Int)
+(declare-fun x7 () Int)
+(declare-fun x12 () Int)
+(declare-fun x4 () Int)
+(declare-fun x9 () Int)
+(declare-fun x17 () Int)
+(declare-fun x16 () Int)
+(declare-fun x5 () Int)
+(declare-fun x8 () Int)
+(declare-fun x13 () Int)
+(declare-fun x11 () Int)
+(declare-fun x10 () Int)
+(declare-fun x14 () Int)
+(declare-fun x15 () Int)
+(assert (or (and (and (= (+ (* x6 x2) (* x12 (- 1)) (- (- (+ 0 (* x19 1)) x19))) 0) (> (+ (* 50001 x12) (- 1 (- (+ (* 1 x19) x5) x5)) (* x2 x8)) 0) (<= 0 x12) (>= x2 0)) (and (and (< 0 (+ (- 1 (+ 1 (- (+ (* x19 1) x5) x5))) (* 50001 x13) (* x8 x11))) (>= x11 0) (= (+ (* x13 (- 1)) (- (- (+ 0 (* 1 x19)) x19)) (* x6 x11)) 0) (<= 0 x13)) (and (< 0 (+ (* x3 50001) (* x8 x4) (- 1 (- x5)))) (= 0 (+ (- (- x19)) (* (- 1) x3) (* x6 x4))) (<= 0 x3) (<= 0 x4)))) (and (< 0 (+ (* 50001 x15) (* x8 x14) (- 1))) (<= 0 x14) (= (+ (* x15 (- 1)) (* x6 x14)) 0) (>= x15 0))))
+(assert (or (and (<= 0 x9) (>= x7 0) (= 0 (+ (* x9 x6) (* x7 (- 1)))) (> (+ (- 1) (* x9 x8) (* x7 6)) 0)) (and (<= 0 x17) (= 0 (+ (- (+ 0 (* 1 x6))) (* (- 1) x16) (* x6 x17))) (> (+ (* 6 x16) (- 1 (+ x8 (* x6 1))) (* x8 x17)) 0) (>= x16 0))))
+(assert (and (<= (+ 6 (* x1 (- 1))) 0) (<= (+ (* x1 (+ x6 0)) x8) 0) (= 0 (+ (* x10 (- 1)) x1))))
+(assert (and (<= x6 1) (>= x6 (- 1))))
+(check-sat)
+(exit)
+"#;
+    let (answer, model) = check_with_limits(text, RealSyntaxLogic::QfNia, control(), WORK, PAIRS);
+    assert_eq!(answer, ScriptAnswer::Unsat, "{answer:?}");
+    assert!(model.is_none());
 }

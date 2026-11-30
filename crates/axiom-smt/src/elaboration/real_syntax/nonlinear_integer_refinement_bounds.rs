@@ -110,41 +110,100 @@ pub(in super::super) fn intervals(
     variable_intervals(original, &constants, meter)
 }
 
-pub(super) fn narrow(original: &Originals, meter: &mut Meter<'_>) -> Result<Vec<bool>, String> {
+pub(super) fn node_intervals(
+    original: &Originals,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<Option<(Rational, Rational)>>, String> {
     let constants = constants(original, meter)?;
     let intervals = variable_intervals(original, &constants, meter)?;
-    let symbols: Vec<_> = intervals
-        .into_iter()
-        .map(|(low, high)| {
-            low.zip(high)
-                .is_some_and(|(low, high)| low <= high && high - low <= NARROW_WIDTH)
-        })
-        .collect();
-    let mut narrow = Vec::with_capacity(original.nodes.len());
+    let mut lifted: Vec<Option<(Rational, Rational)>> = Vec::with_capacity(original.nodes.len());
     for node in &original.nodes {
         meter.take(1).map_err(|reason| format!("{reason:?}"))?;
-        let bounded = match node.kind {
-            K::Variable(symbol) => symbols[symbol as usize],
-            K::UnaryMinus if node.args.len() == 1 => narrow[node.args[0] as usize],
+        let interval = match node.kind {
+            K::Variable(symbol) => {
+                let (low, high) = &intervals[symbol as usize];
+                low.clone().zip(high.clone())
+            }
+            K::UnaryMinus if node.args.len() == 1 => lifted[node.args[0] as usize]
+                .as_ref()
+                .map(|(low, high)| (-high.clone(), -low.clone())),
             K::Add | K::Sub | K::Mul => {
                 meter
                     .take(node.args.len())
                     .map_err(|reason| format!("{reason:?}"))?;
-                let mut variables = 0;
+                let mut variable = None;
+                let mut offset = Rational::new();
+                let mut negative = false;
                 let mut compatible = true;
-                for &arg in &node.args {
-                    if narrow[arg as usize] {
-                        variables += 1;
-                    } else {
-                        compatible &= matches!(constants[arg as usize].as_ref(),
-                            Some(refinement::Value::Number(value)) if node.kind != K::Mul || value == &1 || value == &-1);
+                for (position, &arg) in node.args.iter().enumerate() {
+                    let subtract = node.kind == K::Sub && (node.args.len() == 1 || position != 0);
+                    match constants[arg as usize].as_ref() {
+                        Some(refinement::Value::Number(value)) if *value.denom() == 1 => {
+                            if node.kind == K::Mul {
+                                if value == &-1 {
+                                    negative = !negative;
+                                } else if value != &1 {
+                                    compatible = false;
+                                    break;
+                                }
+                            } else {
+                                if subtract {
+                                    offset -= value;
+                                } else {
+                                    offset += value;
+                                }
+                                if !refinement::within(&offset, meter.bits) {
+                                    compatible = false;
+                                    break;
+                                }
+                            }
+                        }
+                        None if variable.is_none() => {
+                            let Some((low, high)) = lifted[arg as usize].as_ref() else {
+                                compatible = false;
+                                break;
+                            };
+                            variable = Some(if subtract {
+                                (-high.clone(), -low.clone())
+                            } else {
+                                (low.clone(), high.clone())
+                            });
+                        }
+                        _ => {
+                            compatible = false;
+                            break;
+                        }
                     }
                 }
-                compatible && variables == 1
+                variable.filter(|_| compatible).map(|(low, high)| {
+                    if node.kind == K::Mul {
+                        if negative {
+                            (-high, -low)
+                        } else {
+                            (low, high)
+                        }
+                    } else {
+                        (low + &offset, high + &offset)
+                    }
+                })
             }
-            _ => false,
+            _ => None,
         };
-        narrow.push(bounded);
+        lifted.push(interval.filter(|(low, high)| {
+            low <= high
+                && refinement::within(low, meter.bits)
+                && refinement::within(high, meter.bits)
+        }));
     }
-    Ok(narrow)
+    Ok(lifted)
+}
+
+pub(super) fn narrow(original: &Originals, meter: &mut Meter<'_>) -> Result<Vec<bool>, String> {
+    node_intervals(original, meter)?
+        .into_iter()
+        .map(|interval| {
+            meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+            Ok(interval.is_some_and(|(low, high)| high - low <= NARROW_WIDTH))
+        })
+        .collect()
 }

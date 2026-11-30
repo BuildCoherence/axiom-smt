@@ -11,7 +11,6 @@ const ATTEMPT_WORK: usize = WORK / 8;
 const PAIRS: usize = 4096;
 
 enum Strategy {
-    FiniteDomains,
     General,
     NarrowPlanes,
     NarrowPlanesAndOrder,
@@ -32,17 +31,6 @@ pub(super) fn check(
     logic: RealSyntaxLogic,
     parent: Rc<CheckControl>,
 ) -> (ScriptAnswer, Option<RealModel>) {
-    let finite = check_with_strategy(
-        script,
-        logic,
-        Rc::clone(&parent),
-        ATTEMPT_WORK,
-        PAIRS,
-        Strategy::FiniteDomains,
-    );
-    if !matches!(finite.0, ScriptAnswer::Unknown(_)) {
-        return finite;
-    }
     let result = check_with_limits(script, logic, Rc::clone(&parent), WORK, PAIRS);
     if !matches!(result.0, ScriptAnswer::Unknown(_)) {
         return result;
@@ -90,7 +78,6 @@ fn check_with_strategy(
         return unknown("integer refinement requires an integer logic");
     }
     let models = matches!(strategy, Strategy::Models);
-    let finite = matches!(strategy, Strategy::FiniteDomains);
     let control = Rc::new(parent.within_work(work));
     let limits = Limits {
         work,
@@ -120,7 +107,7 @@ fn check_with_strategy(
         Err(reason) => return unknown(reason),
     };
     let mut remaining_pairs = pairs;
-    let finite_planes = if finite {
+    let domain_facts = if matches!(strategy, Strategy::General) {
         match domain_planes(
             &originals,
             &abstraction,
@@ -128,8 +115,7 @@ fn check_with_strategy(
             &mut remaining_pairs,
             &mut meter,
         ) {
-            Ok(planes) if !planes.is_empty() => planes,
-            Ok(_) => return unknown("no finite integer factors"),
+            Ok(planes) => planes,
             Err(reason) => return unknown(reason),
         }
     } else {
@@ -151,7 +137,7 @@ fn check_with_strategy(
         Ok(initial) => initial,
         Err(reason) => return unknown(reason),
     };
-    initial.extend(finite_planes);
+    initial.extend(domain_facts);
     if initial.is_empty() && !models {
         return unknown("no binary integer products");
     }
@@ -179,9 +165,7 @@ fn check_with_strategy(
         );
     }
     let mut preparation = int_lowering::IncrementalPreparation::new();
-    let rounds = if finite {
-        1
-    } else if models {
+    let rounds = if models {
         usize::MAX
     } else {
         CHECKED_REFINEMENT_ROUNDS
@@ -226,7 +210,7 @@ fn check_with_strategy(
         // Integral abstraction points can need cuts even when the Real relaxation
         // already has a model. Use the checked integer point before a rational proposal.
         let proposed = checked.model.or_else(|| {
-            if models || finite {
+            if models {
                 return None;
             }
             let proposal = script
@@ -252,9 +236,6 @@ fn check_with_strategy(
                     }
                     return (ScriptAnswer::Sat, Some(candidate));
                 }
-            }
-            if finite {
-                return unknown("finite integer factors leave an inexact model");
             }
             if models {
                 if let Some(candidate) = patching::search(&originals, &abstraction, model, &control)
@@ -406,7 +387,7 @@ fn domain_planes(
     remaining: &mut usize,
     meter: &mut Meter<'_>,
 ) -> Result<Vec<(String, Claim)>, String> {
-    let intervals = bounds::intervals(originals, meter)?;
+    let intervals = bounds::node_intervals(originals, meter)?;
     let mut lemmas = Vec::new();
     for (id, node) in originals.nodes.iter().enumerate() {
         meter.take(1).map_err(|reason| format!("{reason:?}"))?;
@@ -420,10 +401,7 @@ fn domain_planes(
             .into_iter()
             .enumerate()
             .filter_map(|(side, factor)| {
-                let K::Variable(symbol) = originals.nodes[factor as usize].kind else {
-                    return None;
-                };
-                let (Some(low), Some(high)) = &intervals[symbol as usize] else {
+                let Some((low, high)) = &intervals[factor as usize] else {
                     return None;
                 };
                 let width = high.clone() - low;
