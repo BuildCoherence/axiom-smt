@@ -1455,8 +1455,8 @@ for an `unsat` only the integer step reached; `unknown` with reason `incomplete`
 for `str.at` of a variable equal to a word; a refused command naming QF_SLIA; and a false original planted into a
 QF_SLIA `sat` script and into a length `sat` script. They also run scripts with Boolean structure: free Booleans,
 Boolean equalities with equations, disjunctions refuted by two closures, `ite`, `=>` and `xor`, disequations of a
-variable and a word and of two variables, a QF_SLIA Boolean defined by an equation, an assignment no kernel refutes
-printing `unknown`, and a false original planted into a Boolean `sat` script.
+variable and a word and of two variables, a QF_SLIA Boolean defined by an equation, a checked unary-language commutativity
+refutation, a different-language query remaining `unknown`, and a false original planted into a Boolean `sat` script.
 
 The `cli-reset-assertions` [protocol tests](../../tests/cli_reset_assertions.rs) cover every script family, global
 declarations and definitions across pop and reset, retained named definitions, model and core invalidation,

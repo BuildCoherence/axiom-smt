@@ -530,16 +530,27 @@ fn a_boolean_under_qf_slia_is_answered() {
 }
 
 #[test]
-fn an_assignment_no_kernel_refutes_is_unknown_never_unsat() {
-    let output = transcript(
-        &format!(
-            "{BOOLEAN}(assert (not (= (str.++ x y) (str.++ y x))))(assert (str.in_re x (re.* (str.to_re \"a\"))))(assert (str.in_re y (re.* (str.to_re \"a\"))))(check-sat)(get-info :reason-unknown)"
-        ),
-        &[],
-        &[],
-    );
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(lines(&output), ["unknown", "(:reason-unknown incomplete)"]);
+fn unary_language_refutations_do_not_refute_distinct_languages() {
+    for (letter, expected) in [
+        ("a", "unsat\n"),
+        ("b", "unknown\n(:reason-unknown incomplete)\n"),
+    ] {
+        let reason = if letter == "b" {
+            "(get-info :reason-unknown)"
+        } else {
+            ""
+        };
+        let output = transcript(
+            &format!(
+                "{BOOLEAN}(assert (not (= (str.++ x y) (str.++ y x))))(assert (str.in_re x (re.* (str.to_re \"a\"))))(assert (str.in_re y (re.* (str.to_re \"{letter}\"))))(check-sat){reason}"
+            ),
+            &[],
+            &[],
+        );
+        assert!(output.status.success(), "{letter}: {output:?}");
+        assert!(output.stderr.is_empty(), "{letter}: {output:?}");
+        assert_eq!(output.stdout, expected.as_bytes(), "{letter}: {output:?}");
+    }
 }
 
 #[cfg(feature = "test-panic-injection")]
