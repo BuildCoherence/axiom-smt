@@ -37,6 +37,7 @@ struct Reader<'a> {
     names: &'a dyn Fn(usize) -> Result<String, String>,
     control: &'a CheckControl,
     remaining: usize,
+    divisions: bool,
     calls: HashMap<(usize, Vec<Expression>), Expression>,
 }
 
@@ -318,6 +319,8 @@ impl Reader<'_> {
             "-" => Op::Sub,
             "*" => Op::Mul,
             "/" => Op::Div,
+            "div" if self.divisions => Op::IntegerDiv,
+            "mod" if self.divisions => Op::Mod,
             "abs" => Op::Abs,
             "<" => Op::Lt,
             "<=" => Op::Leq,
@@ -326,11 +329,17 @@ impl Reader<'_> {
             _ => return Err("source unsupported operator".into()),
         };
         let sort = match operator {
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Abs => self.numeric_sort()?,
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::IntegerDiv | Op::Mod | Op::Abs => {
+                self.numeric_sort()?
+            }
             Op::Ite => arguments.get(1).ok_or("source ite arity")?.sort(),
             _ => Ty::Boolean,
         };
-        application(operator, sort, arguments)
+        if self.divisions {
+            elimination::application(operator, sort, arguments)
+        } else {
+            application(operator, sort, arguments)
+        }
     }
 }
 
@@ -345,6 +354,24 @@ pub(super) fn read(
         names,
         control,
         remaining: NODE_BUDGET,
+        divisions: false,
+        calls: HashMap::new(),
+    }
+    .read(form, &Vec::new(), 0, environment.definitions.len(), 0)
+}
+
+pub(super) fn read_elimination(
+    form: &SExpr,
+    environment: &RealSyntaxEnvironment,
+    names: &dyn Fn(usize) -> Result<String, String>,
+    control: &CheckControl,
+) -> Result<Expression, String> {
+    Reader {
+        environment,
+        names,
+        control,
+        remaining: NODE_BUDGET,
+        divisions: true,
         calls: HashMap::new(),
     }
     .read(form, &Vec::new(), 0, environment.definitions.len(), 0)

@@ -59,6 +59,26 @@ fn one(source: &str) -> ScriptAnswer {
 }
 
 #[test]
+fn quantified_constant_division_uses_checked_integer_elimination() {
+    for (body, expected) in [
+        ("(assert (forall ((x Int)) (and (<= 0 (mod x (- 5))) (< (mod x (- 5)) 5))))", ScriptAnswer::Sat),
+        ("(assert (exists ((x Int)) (and (= x (- 13)) (= (div x (- 5)) 2))))", ScriptAnswer::Unsat),
+        ("(declare-const c Int)(assert (= c 7))(assert (forall ((x Int)) (exists ((y Int)) (= y (+ x c)))))", ScriptAnswer::Sat),
+    ] {
+        assert_eq!(one(&format!("(set-logic NIA){body}(check-sat)")), expected);
+    }
+}
+
+#[test]
+fn quantified_real_elimination_preserves_alternating_interval_endpoints() {
+    assert_eq!(one("(set-logic LRA)(assert (forall ((x Real)) (exists ((y Real)) (and (> y x) (< y (+ x 1))))))(check-sat)"), ScriptAnswer::Sat);
+    assert_eq!(
+        one("(set-logic LRA)(assert (exists ((y Real)) (forall ((x Real)) (> y x))))(check-sat)"),
+        ScriptAnswer::Unsat
+    );
+}
+
+#[test]
 fn only_owned_quantifier_free_integer_status_scripts_enable_rewriting() {
     for logic in [
         "QF_LIA", "QF_IDL", "LIA", "QF_LRA", "QF_NIA", "UFLIA", "UFIDL",

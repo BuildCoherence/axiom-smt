@@ -22,6 +22,7 @@ use crate::term::quantified::{OriginalFormulaRef, OriginalKind, OriginalNodeId};
 use crate::term::{Declaration, Operator, Term};
 
 mod adapter;
+pub(crate) mod elimination;
 pub(super) mod existential;
 pub(crate) mod sat;
 mod source;
@@ -333,7 +334,7 @@ fn prepared(
                     }
                     Ok(result)
                 }
-                op => application(op, *sort, args),
+                op => elimination::application(op, *sort, args),
             }
         }
     }
@@ -692,12 +693,14 @@ fn spelling(op: Op) -> Result<&'static str, String> {
         Op::Sub => "-",
         Op::Mul => "*",
         Op::Div => "/",
+        Op::IntegerDiv => "div",
+        Op::Mod => "mod",
         Op::Abs => "abs",
         Op::Lt => "<",
         Op::Leq => "<=",
         Op::Gt => ">",
         Op::Geq => ">=",
-        Op::IntegerDiv | Op::Mod | Op::Divisible | Op::Symbol(_) | Op::DefinedFunction(_) => {
+        Op::Divisible | Op::Symbol(_) | Op::DefinedFunction(_) => {
             return Err("unsupported arithmetic printer operator".into())
         }
     })
