@@ -697,6 +697,19 @@ pub(super) fn solve(
     let script = cache.read(std::slice::from_ref(&lowered))?;
     let lowered = schema.constrain(&lowered, &script, control)?;
     let mut script = cache.read(std::slice::from_ref(&lowered))?;
+    if matches!(mode, Mode::Integer) {
+        let refs = lowered.iter().collect::<Vec<_>>();
+        if let Some(candidate) =
+            super::refine::combination::predicate_candidate(&refs, &script, control)
+        {
+            if let Ok(printed) = reconstruct(&schema, &candidate, control) {
+                if super::judge::judge(commands, &printed).is_ok() {
+                    control.poll().map_err(|e| format!("{e:?}"))?;
+                    return Ok(printed);
+                }
+            }
+        }
+    }
     let candidate = if matches!(mode, Mode::BitVector) {
         let refs: Vec<_> = lowered.iter().collect();
         let printed = super::mixed::native(&refs, crate::query::Logic::QfUfBv, control)?

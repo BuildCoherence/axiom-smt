@@ -52,6 +52,49 @@ fn arithmetic_fields_and_functions_reconstruct_from_constructor_rows() {
 }
 
 #[test]
+fn integer_datatype_predicates_preserve_constructor_fields_and_congruence() {
+    let source = "(declare-datatype D ((left (field Int)) (right)))\
+        (declare-const x D)(declare-fun p (D) Bool)\
+        (assert (= x (left 3)))(assert (= (field x) 3))\
+        (assert (p x))(assert (not (p right)))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let schema = Schema::read(&refs).unwrap();
+    let lowered = schema.lower(&refs, Mode::Integer).unwrap();
+    let mut cache = term::ReadCache::datatype(false);
+    let script = cache.read(std::slice::from_ref(&lowered)).unwrap();
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let lowered = schema.constrain(&lowered, &script, &control).unwrap();
+    let script = cache.read(std::slice::from_ref(&lowered)).unwrap();
+    let model = super::super::refine::combination::predicate_candidate(
+        &lowered.iter().collect::<Vec<_>>(),
+        &script,
+        &control,
+    )
+    .expect("a combined predicate candidate");
+    let printed = reconstruct(&schema, &model, &control).unwrap();
+    super::super::judge::judge(&refs, &printed).unwrap();
+    let (answer, driver) = decide("QF_UFDTLIA", source);
+    assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
+}
+
+#[test]
+fn integer_datatype_predicate_contradictions_require_original_refutations() {
+    let (answer, driver) = decide(
+        "QF_UFDTLIA",
+        "(declare-datatype D ((d (field Int))))\
+         (declare-const x D)(declare-fun p (D) Bool)\
+         (assert (= x (d 3)))(assert (p x))(assert (not (p (d 3))))",
+    );
+    assert_ne!(answer, Decision::Sat);
+    if answer == Decision::Unsat {
+        assert!(driver
+            .unsat_level()
+            .is_some_and(|level| level.satisfies(crate::certify::UnsatEvidenceLevel::Lemma)));
+    }
+}
+
+#[test]
 fn bit_vector_fields_reconstruct_through_the_existing_ufbv_candidate() {
     let (answer, driver) = decide("QF_UFBVDT", "(declare-datatype Box ((box (field (_ BitVec 8))))) (declare-const b Box) (declare-fun f (Box) (_ BitVec 8)) (assert (= b (box #x03))) (assert (= (f b) #x07))");
     assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
