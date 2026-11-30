@@ -106,6 +106,17 @@ impl crate::certify::bv_algebra::AlgebraView for View<'_> {
 }
 
 impl crate::certify::bv_rewrite::RewriteView for View<'_> {
+    fn word_opcode(&self, index: usize) -> crate::certify::bv_rewrite::WordOpcode {
+        use crate::certify::bv_rewrite::WordOpcode;
+        use crate::engine::ir::BvKind;
+        match self.0.nodes().get(index).map(|node| node.kind) {
+            Some(IrKind::BitVector(BvKind::Add)) => WordOpcode::Add,
+            Some(IrKind::BitVector(BvKind::Negate)) => WordOpcode::Negate,
+            Some(IrKind::BitVector(BvKind::Multiply)) => WordOpcode::Multiply,
+            Some(IrKind::BitVector(BvKind::Constant(_))) => WordOpcode::Constant,
+            _ => WordOpcode::Other,
+        }
+    }
     fn node_epoch(&self, index: usize) -> Option<u64> {
         self.0.node_epoch(index)
     }

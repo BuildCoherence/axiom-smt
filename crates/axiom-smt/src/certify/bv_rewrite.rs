@@ -18,10 +18,22 @@ pub(crate) enum Atom<Id> {
     Boolean(Id),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum WordOpcode {
+    Add,
+    Negate,
+    Multiply,
+    Constant,
+    Other,
+}
+
 pub(crate) trait RewriteView: ProblemView {
     fn shape(&self, index: usize) -> Shape;
     fn node_epoch(&self, index: usize) -> Option<u64>;
     fn atom_entry(&self, index: usize) -> Option<(u64, u32, Atom<Self::Id>)>;
+    fn word_opcode(&self, _: usize) -> WordOpcode {
+        WordOpcode::Other
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,10 +73,11 @@ pub(crate) struct SubstitutionGroup<'a, Id> {
     pub(crate) epoch: u64,
     pub(crate) roots: &'a [Root<Id>],
     pub(crate) definitions: &'a [SubstitutionDefinition<Id>],
+    pub(crate) word_redirects: &'a [(Id, Id)],
     pub(crate) image: &'a [usize],
 }
 
-const SUBSTITUTION_WORK_LIMIT: usize = 1_000_000;
+const SUBSTITUTION_WORK_LIMIT: usize = 16_000_000;
 
 struct Work<'a> {
     control: &'a CheckControl,
@@ -337,6 +350,7 @@ fn nodes<P: RewriteView>(
             None => {
                 if from.kind != to.kind
                     || source.shape(position) != target.shape(mapped)
+                    || source.word_opcode(position) != target.word_opcode(mapped)
                     || from.arguments.len() != to.arguments.len()
                 {
                     return Err(Error::InvalidTarget);
@@ -643,6 +657,154 @@ where
     Ok(())
 }
 
+fn word_operation<P: RewriteView>(
+    source: P,
+    positions: &HashMap<P::Id, usize>,
+    position: usize,
+    sort: P::Sort,
+    width: u32,
+    arity: usize,
+    work: &mut Work<'_>,
+) -> Result<(), Error> {
+    work.visit()?;
+    let node = source.node(position).ok_or(Error::InvalidOriginal)?;
+    if node.sort != sort
+        || node.width != Some(width)
+        || width == 0
+        || node.constant.is_some()
+        || node.arguments.len() != arity
+    {
+        return Err(Error::InvalidOriginal);
+    }
+    for child in node.arguments {
+        work.visit()?;
+        let child = source
+            .node(*positions.get(child).ok_or(Error::InvalidOriginal)?)
+            .ok_or(Error::InvalidOriginal)?;
+        if child.sort != sort || child.width != Some(width) {
+            return Err(Error::InvalidOriginal);
+        }
+    }
+    Ok(())
+}
+
+fn word_literal<P: RewriteView>(
+    source: P,
+    position: usize,
+    sort: P::Sort,
+    width: u32,
+    value: bool,
+    work: &mut Work<'_>,
+) -> Result<bool, Error> {
+    work.visit()?;
+    if source.word_opcode(position) != WordOpcode::Constant {
+        return Ok(false);
+    }
+    let node = source.node(position).ok_or(Error::InvalidOriginal)?;
+    let bits = node.constant.ok_or(Error::InvalidOriginal)?;
+    work.charge(bits.len())?;
+    if node.sort != sort
+        || node.width != Some(width)
+        || width == 0
+        || !node.arguments.is_empty()
+        || usize::try_from(width).ok() != Some(bits.len())
+    {
+        return Err(Error::InvalidOriginal);
+    }
+    Ok(bits.iter().all(|&bit| bit == value))
+}
+
+fn word_opposites<P: RewriteView>(
+    source: P,
+    positions: &HashMap<P::Id, usize>,
+    pair: (P::Id, P::Id),
+    sort: P::Sort,
+    width: u32,
+    work: &mut Work<'_>,
+) -> Result<bool, Error> {
+    for (negative, positive) in [pair, (pair.1, pair.0)] {
+        work.visit()?;
+        let index = *positions.get(&negative).ok_or(Error::InvalidOriginal)?;
+        let node = source.node(index).ok_or(Error::InvalidOriginal)?;
+        match source.word_opcode(index) {
+            WordOpcode::Negate => {
+                word_operation(source, positions, index, sort, width, 1, work)?;
+                if node.arguments == [positive] {
+                    return Ok(true);
+                }
+            }
+            WordOpcode::Multiply => {
+                word_operation(source, positions, index, sort, width, 2, work)?;
+                for (constant, argument) in [
+                    (node.arguments[0], node.arguments[1]),
+                    (node.arguments[1], node.arguments[0]),
+                ] {
+                    if argument == positive
+                        && word_literal(
+                            source,
+                            *positions.get(&constant).ok_or(Error::InvalidOriginal)?,
+                            sort,
+                            width,
+                            true,
+                            work,
+                        )?
+                    {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+fn word_identity<P: RewriteView>(
+    source: P,
+    positions: &HashMap<P::Id, usize>,
+    position: usize,
+    rhs: P::Id,
+    work: &mut Work<'_>,
+) -> Result<bool, Error> {
+    work.visit()?;
+    if source.word_opcode(position) != WordOpcode::Add {
+        return Ok(false);
+    }
+    let node = source.node(position).ok_or(Error::InvalidOriginal)?;
+    let width = node.width.ok_or(Error::InvalidRecord)?;
+    word_operation(source, positions, position, node.sort, width, 2, work)?;
+    let left = node.arguments[0];
+    let right = node.arguments[1];
+    for (sum, other) in [(left, right), (right, left)] {
+        let index = *positions.get(&sum).ok_or(Error::InvalidOriginal)?;
+        if rhs == other && word_literal(source, index, node.sort, width, false, work)? {
+            return Ok(true);
+        }
+        if source.word_opcode(index) == WordOpcode::Add {
+            word_operation(source, positions, index, node.sort, width, 2, work)?;
+            let inner = source.node(index).ok_or(Error::InvalidOriginal)?;
+            for (cancel, keep) in [
+                (inner.arguments[0], inner.arguments[1]),
+                (inner.arguments[1], inner.arguments[0]),
+            ] {
+                if rhs == keep
+                    && word_opposites(source, positions, (cancel, other), node.sort, width, work)?
+                {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(word_literal(
+        source,
+        *positions.get(&rhs).ok_or(Error::InvalidRecord)?,
+        node.sort,
+        width,
+        false,
+        work,
+    )? && word_opposites(source, positions, (left, right), node.sort, width, work)?)
+}
+
 pub(crate) fn check_substitution<P: RewriteView>(
     source: P,
     target: P,
@@ -751,6 +913,18 @@ where
         if redirects.insert(variable, Redirect::Node(rhs)).is_some()
             || !dropped.insert(definition.premise.ordinal)
         {
+            return Err(Error::InvalidRecord);
+        }
+    }
+    for &(expression, rhs) in group.word_redirects {
+        work.visit()?;
+        let position = *positions.get(&expression).ok_or(Error::InvalidRecord)?;
+        let target = *positions.get(&rhs).ok_or(Error::InvalidRecord)?;
+        if !word_identity(source, &positions, position, rhs, &mut work)? {
+            return Err(Error::InvalidRecord);
+        }
+        redirects.try_reserve(1).map_err(|_| work.allocation())?;
+        if redirects.insert(position, Redirect::Node(target)).is_some() {
             return Err(Error::InvalidRecord);
         }
     }

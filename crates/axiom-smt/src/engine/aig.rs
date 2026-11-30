@@ -13,6 +13,7 @@ const MAX_LIT_VAR: u32 = u32::MAX >> 1;
 /// One AIG edge: a node and its complement polarity. Node zero is false; its
 /// complement is true.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(C, packed)]
 pub(crate) struct AigLit {
     node: u32,
     negated: bool,
@@ -137,8 +138,7 @@ impl<'a> Aig<'a> {
             .map_or(AigLit::FALSE, |node| AigLit::of(node, false))
     }
 
-    /// The AND of two edges. Only the elementary constant, identical-child, and
-    /// complementary-child reductions apply; no semantic rewrite.
+    /// The AND of two edges, reduced without creating replacement gates.
     pub(crate) fn and(&mut self, a: AigLit, b: AigLit) -> AigLit {
         if !self.construction_step() {
             return AigLit::FALSE;
@@ -157,6 +157,16 @@ impl<'a> Aig<'a> {
         }
         if lo == AigLit::TRUE || hi == AigLit::TRUE {
             return if lo == AigLit::TRUE { hi } else { lo };
+        }
+        for (gate, other) in [(lo, hi), (hi, lo)] {
+            if let NodeKind::And(left, right) = self.node_kind(gate.node()) {
+                if other == left.negate() || other == right.negate() {
+                    return if gate.negated() { other } else { AigLit::FALSE };
+                }
+                if !gate.negated() && (other == left || other == right) {
+                    return gate;
+                }
+            }
         }
         if let Some(&node) = self.gates.get(&(lo, hi)) {
             return AigLit::of(node, false);
@@ -492,6 +502,9 @@ impl LoweredAig {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod layout_tests;
 
 #[cfg(test)]
 mod census;

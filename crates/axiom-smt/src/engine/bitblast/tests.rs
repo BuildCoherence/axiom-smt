@@ -1429,7 +1429,7 @@ fn the_gate_counts_at_width_four() {
     assert_eq!(auo_gates, 39);
     assert_eq!(aso_gates, 44);
     assert_eq!(neo_gates, 4);
-    assert_eq!(mul_gates, 124);
+    assert_eq!(mul_gates, 59);
     assert_eq!(umulo_gates, 127);
     assert_eq!(smulo_gates, 584);
 }

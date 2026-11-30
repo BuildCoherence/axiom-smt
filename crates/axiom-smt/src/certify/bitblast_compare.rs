@@ -14,9 +14,11 @@ pub(crate) const DEFAULT_COMPARE_WORK: usize = 8_000_000;
 pub(crate) const DEFAULT_COMPARE_TIMEOUT: Duration = Duration::from_secs(3);
 
 use super::bitblast::{AcceptedBitBlast, BitBlast, BitRoot};
-use super::bitblast_canonical::{index, reduce_and, signed, AndKey, CanonicalBit, CanonicalTable};
+use super::bitblast_canonical::{
+    index, reduce_two_level, signed, AndKey, CanonicalBit, CanonicalTable,
+};
 use super::bitblast_ops::{
-    validate_shape, BvOpError, BvOpRecord, BvParameterizedOperation, BvResult,
+    validate_shape, BvOp, BvOpError, BvOpKind, BvOpRecord, BvParameterizedOperation, BvResult,
 };
 use super::bitblast_reference::{Node, RefLit, Reference};
 
@@ -59,7 +61,7 @@ impl<I: Clone + Eq, B: Clone + Eq, O: Clone + Eq> AcceptedCircuitOp<I, B, O> {
 
 pub(crate) struct CircuitChecker<'a, I> {
     token: &'a AcceptedBitBlast<I>,
-    table: Option<CanonicalTable>,
+    table: Option<CanonicalTable<'a>>,
     references: ReferenceCache,
 }
 
@@ -96,6 +98,44 @@ impl<'a, I: Clone + Eq> CircuitChecker<'a, I> {
         O: Copy + Eq + Into<BvParameterizedOperation>,
     {
         let result_bits = shape(self.token.payload().wires.len(), record, work)?;
+        if record.op.into().kind == BvOpKind::Bv(BvOp::Mul) {
+            for constant in 0..record.operands.len() {
+                let mut minus_one = true;
+                for &bit in &record.operands[constant] {
+                    work.step()?;
+                    if bit.into() != BitRoot::True {
+                        minus_one = false;
+                        break;
+                    }
+                }
+                if !minus_one {
+                    continue;
+                }
+                let operand = &record.operands[1 - constant];
+                let lengths = work.filled(1, operand.len())?;
+                let reference = self.references.reference(
+                    BvOp::Neg.into(),
+                    index(record.width),
+                    lengths,
+                    work,
+                )?;
+                match compare_operands_cached(
+                    self.token,
+                    std::slice::from_ref(operand),
+                    &result_bits,
+                    reference.as_ref(),
+                    work,
+                    &mut self.table,
+                ) {
+                    Ok(()) => return accept_record(self.token, record, work),
+                    Err(
+                        CompareError::MissingReferencePair { .. }
+                        | CompareError::ResultMismatch { .. },
+                    ) => break,
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         let mut lengths = work.vector(record.operands.len())?;
         for operand in &record.operands {
             work.step()?;
@@ -174,12 +214,23 @@ fn realised_literal(values: &[CanonicalBit], lit: RefLit) -> CanonicalBit {
 fn realise_and(
     table: &CanonicalTable,
     extension: &mut HashMap<AndKey, CanonicalBit>,
+    definitions: &mut Vec<AndKey>,
     next_virtual: &mut usize,
     left: CanonicalBit,
     right: CanonicalBit,
     work: &Work<'_>,
 ) -> Result<CanonicalBit, WorkError> {
-    match reduce_and(left, right) {
+    let children = |gate| {
+        let CanonicalBit::Wire { wire, .. } = gate else {
+            return None;
+        };
+        if wire < table.wires.len() {
+            table.children(gate)
+        } else {
+            definitions.get(wire - table.wires.len()).copied()
+        }
+    };
+    match reduce_two_level(left, right, children) {
         Ok(value) => Ok(value),
         Err(key) => {
             if let Some(&value) = table.pairs.get(&key) {
@@ -198,30 +249,34 @@ fn realise_and(
                 negated: false,
             };
             work.map(extension, 1)?;
+            work.grow(definitions, 1)?;
+            definitions.push(key);
             extension.insert(key, value);
             Ok(value)
         }
     }
 }
 
-fn realise_controlled<I, B: Copy + Into<BitRoot>, O>(
+fn realise_controlled<B: Copy + Into<BitRoot>>(
     table: &CanonicalTable,
     reference: &Reference,
-    record: &BvOpRecord<I, B, O>,
+    operands: &[Vec<B>],
     work: &mut Work<'_>,
 ) -> Result<Vec<CanonicalBit>, WorkError> {
     work.reserve(reference.nodes.len())?;
     let mut values = work.vector(reference.nodes.len())?;
     let mut extension = HashMap::default();
+    let mut definitions = Vec::new();
     let mut next_virtual = table.wires.len();
     for kind in &reference.nodes {
         work.step()?;
         let value = match *kind {
             Node::Constant(value) => CanonicalBit::Constant(value),
-            Node::Operand { operand, bit } => table.root(record.operands[operand][bit].into()),
+            Node::Operand { operand, bit } => table.root(operands[operand][bit].into()),
             Node::And(left, right) => realise_and(
                 table,
                 &mut extension,
+                &mut definitions,
                 &mut next_virtual,
                 realised_literal(&values, left),
                 realised_literal(&values, right),
@@ -265,19 +320,31 @@ where
     CircuitChecker::new(token).check(record, max_work, control)
 }
 
-fn compare_reference_cached<I, B, O>(
-    token: &AcceptedBitBlast<I>,
+fn compare_reference_cached<'a, I, B, O>(
+    token: &'a AcceptedBitBlast<I>,
     record: &BvOpRecord<I, B, O>,
     result_bits: &[BitRoot],
     reference: &Reference,
     work: &mut Work<'_>,
-    cache: &mut Option<CanonicalTable>,
+    cache: &mut Option<CanonicalTable<'a>>,
 ) -> Result<AcceptedCircuitOp<I, B, O>, CompareError>
 where
     I: Clone + Eq,
     B: Copy + Eq + Into<BitRoot>,
     O: Copy + Eq + Into<BvParameterizedOperation>,
 {
+    compare_operands_cached(token, &record.operands, result_bits, reference, work, cache)?;
+    accept_record(token, record, work)
+}
+
+fn compare_operands_cached<'a, I: Clone + Eq, B: Copy + Into<BitRoot>>(
+    token: &'a AcceptedBitBlast<I>,
+    operands: &[Vec<B>],
+    result_bits: &[BitRoot],
+    reference: &Reference,
+    work: &mut Work<'_>,
+    cache: &mut Option<CanonicalTable<'a>>,
+) -> Result<(), CompareError> {
     if reference.results.len() != result_bits.len() {
         return Err(CompareError::ResultCountMismatch {
             reference: reference.results.len(),
@@ -288,7 +355,7 @@ where
         *cache = Some(CanonicalTable::new_controlled(token, work)?);
     }
     let table = cache.as_ref().expect("canonical table initialized");
-    let values = realise_controlled(table, reference, record, work)?;
+    let values = realise_controlled(table, reference, operands, work)?;
     for (bit, (&expected, &got)) in reference.results.iter().zip(result_bits).enumerate() {
         work.step()?;
         let value = realised_literal(&values, expected);
@@ -301,6 +368,14 @@ where
             return Err(CompareError::ResultMismatch { bit });
         }
     }
+    Ok(())
+}
+
+fn accept_record<I: Clone + Eq, B: Copy, O: Copy>(
+    token: &AcceptedBitBlast<I>,
+    record: &BvOpRecord<I, B, O>,
+    work: &mut Work<'_>,
+) -> Result<AcceptedCircuitOp<I, B, O>, CompareError> {
     let mut operands = work.vector(record.operands.len())?;
     for operand in &record.operands {
         work.step()?;
@@ -329,6 +404,10 @@ where
 mod tests;
 
 #[cfg(test)]
+#[path = "bitblast_two_level_tests.rs"]
+mod two_level_tests;
+
+#[cfg(test)]
 fn realise<I, B: Copy + Into<BitRoot>, O>(
     table: &CanonicalTable,
     reference: &Reference,
@@ -336,7 +415,7 @@ fn realise<I, B: Copy + Into<BitRoot>, O>(
 ) -> Vec<CanonicalBit> {
     let control = CheckControl::new(&CheckLimits::default());
     let mut work = Work::new(&control, 16_000_000).unwrap();
-    realise_controlled(table, reference, record, &mut work).unwrap()
+    realise_controlled(table, reference, &record.operands, &mut work).unwrap()
 }
 
 #[cfg(test)]

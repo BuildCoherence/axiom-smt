@@ -18,7 +18,9 @@ use std::time::Instant;
 
 mod extend;
 mod resources;
+mod shared_payload;
 pub(crate) use extend::{ExtendingBv, Searched};
+use shared_payload::SharedPayload;
 #[path = "bv_compose/wide.rs"]
 mod wide;
 use crate::check_control::{CheckControl, StopReason};
@@ -143,8 +145,8 @@ pub(crate) struct CompiledBv {
     #[cfg(not(feature = "certify"))]
     encoding: LoweredAig,
     sealed_manifest: Manifest,
-    pub(crate) payload: BitBlast<u32>,
-    sealed_payload: BitBlast<u32>,
+    pub(crate) payload: SharedPayload,
+    sealed_payload: SharedPayload,
     pub(crate) operations: Vec<OperationRecord>,
     sealed_operations: Vec<OperationRecord>,
 }
@@ -722,7 +724,8 @@ pub(crate) fn compile_bv_with_limits(
             .count();
         (payload, operations, operations_above_four)
     };
-    Ok(CompiledBv {
+    let payload = SharedPayload::from(payload);
+    let compiled = CompiledBv {
         limits: *limits,
         metrics: RefCell::new(Metrics {
             compile_ns: started.elapsed().as_nanos(),
@@ -735,11 +738,13 @@ pub(crate) fn compile_bv_with_limits(
         encoding: lowered,
         sealed_manifest: manifest.clone(),
         manifest,
-        sealed_payload: payload.copy_with(control).map_err(ComposeError::Stopped)?,
+        sealed_payload: payload.clone(),
         payload,
         sealed_operations: operations.clone(),
         operations,
-    })
+    };
+    control.poll().map_err(ComposeError::Stopped)?;
+    Ok(compiled)
 }
 
 fn build_operation_records(
@@ -958,10 +963,17 @@ fn check_operations(
         let record = bv_record(operation)?;
         #[allow(clippy::disallowed_methods, reason = "R B102")]
         let started = Instant::now();
-        let result = if operation.check_width() <= BV_WIDTH_BOUND {
-            check_bv_op_with(accepted, &record, &mut scratch)
-                .map(|_| ())
-                .map_err(|error| ComposeError::FirstLayer(operation.source, error))
+        let exhaustive = if operation.check_width() <= BV_WIDTH_BOUND {
+            match check_bv_op_with(accepted, &record, &mut scratch) {
+                Ok(_) => Some(Ok(())),
+                Err(BvOpError::WordMismatch { .. } | BvOpError::PredicateMismatch { .. }) => None,
+                Err(error) => Some(Err(ComposeError::FirstLayer(operation.source, error))),
+            }
+        } else {
+            None
+        };
+        let result = if let Some(result) = exhaustive {
+            result
         } else {
             let compared = compare(accepted, &record, compiled.limits.compare_work, control);
             control.poll().map_err(ComposeError::Stopped)?;
@@ -1617,6 +1629,9 @@ pub(crate) fn bridge_with(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod shared_payload_tests;
 
 #[cfg(test)]
 mod formulas;

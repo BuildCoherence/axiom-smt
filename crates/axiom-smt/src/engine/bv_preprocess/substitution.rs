@@ -9,12 +9,13 @@ use crate::engine::hash::{FxHashMap, FxHashSet};
 use crate::engine::ir::{BvKind, BvProblem, IrId, IrKind};
 use crate::term::Operator;
 
-const MAX_WORK: usize = 1_000_000;
+const MAX_WORK: usize = 16_000_000;
 
 pub(super) struct Checked<'a> {
     source: &'a BvProblem,
     target: BvProblem,
     image: Vec<usize>,
+    #[cfg(test)]
     remaining_work: usize,
     lift_limit: usize,
     #[cfg(test)]
@@ -23,6 +24,8 @@ pub(super) struct Checked<'a> {
     proof_roots: Vec<Root<IrId>>,
     #[cfg(test)]
     proof_steps: Vec<SubstitutionDefinition<IrId>>,
+    #[cfg(test)]
+    proof_words: Vec<(IrId, IrId)>,
     #[cfg(test)]
     producer_work: usize,
 }
@@ -64,6 +67,101 @@ fn lift_allowance(
     Ok(total)
 }
 
+fn literal(
+    source: &BvProblem,
+    positions: &FxHashMap<IrId, usize>,
+    id: IrId,
+    value: bool,
+    work: &mut Work<'_>,
+) -> Result<bool, Error> {
+    work.charge(1)?;
+    let node = &source.nodes()[*positions.get(&id).ok_or(Error::Invalid)?];
+    if !matches!(node.kind, IrKind::BitVector(BvKind::Constant(_))) {
+        return Ok(false);
+    }
+    let bits = node.constant.as_ref().ok_or(Error::Invalid)?;
+    work.charge(bits.len())?;
+    Ok(bits.iter().all(|&bit| bit == value))
+}
+
+fn opposites(
+    source: &BvProblem,
+    positions: &FxHashMap<IrId, usize>,
+    left: IrId,
+    right: IrId,
+    work: &mut Work<'_>,
+) -> Result<bool, Error> {
+    for (negative, positive) in [(left, right), (right, left)] {
+        work.charge(1)?;
+        let node = &source.nodes()[*positions.get(&negative).ok_or(Error::Invalid)?];
+        match (node.kind, node.arguments.as_ref()) {
+            (IrKind::BitVector(BvKind::Negate), [argument]) if *argument == positive => {
+                return Ok(true)
+            }
+            (IrKind::BitVector(BvKind::Multiply), [a, b]) => {
+                for (constant, argument) in [(*a, *b), (*b, *a)] {
+                    if argument == positive && literal(source, positions, constant, true, work)? {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+fn word_reductions(
+    source: &BvProblem,
+    positions: &FxHashMap<IrId, usize>,
+    work: &mut Work<'_>,
+) -> Result<Vec<(IrId, IrId)>, Error> {
+    let mut zeros = FxHashMap::default();
+    for node in source.nodes() {
+        work.charge(1)?;
+        if literal(source, positions, node.id, false, work)? {
+            zeros.try_reserve(1).map_err(|_| Error::Allocation)?;
+            zeros.insert(node.sort, node.id);
+        }
+    }
+    let mut reductions = Vec::new();
+    for node in source.nodes() {
+        work.charge(1)?;
+        let (IrKind::BitVector(BvKind::Add), [left, right]) = (node.kind, node.arguments.as_ref())
+        else {
+            continue;
+        };
+        let mut replacement = None;
+        for (sum, other) in [(*left, *right), (*right, *left)] {
+            if literal(source, positions, sum, false, work)? {
+                replacement = Some(other);
+                break;
+            }
+            let inner = &source.nodes()[*positions.get(&sum).ok_or(Error::Invalid)?];
+            if let (IrKind::BitVector(BvKind::Add), [a, b]) = (inner.kind, inner.arguments.as_ref())
+            {
+                for (cancel, keep) in [(*a, *b), (*b, *a)] {
+                    if opposites(source, positions, cancel, other, work)? {
+                        replacement = Some(keep);
+                        break;
+                    }
+                }
+            }
+            if replacement.is_some() {
+                break;
+            }
+        }
+        if replacement.is_none() && opposites(source, positions, *left, *right, work)? {
+            replacement = zeros.get(&node.sort).copied();
+        }
+        if let Some(rhs) = replacement {
+            reserve(&mut reductions, 1)?;
+            reductions.push((node.id, rhs));
+        }
+    }
+    Ok(reductions)
+}
+
 fn attempt<'a>(
     source: &'a BvProblem,
     control: &CheckControl,
@@ -71,20 +169,6 @@ fn attempt<'a>(
 ) -> Result<Option<Checked<'a>>, Error> {
     let mut work = Work::new(control, limit);
     work.charge(0)?;
-    let mut has_product = false;
-    for node in source.nodes() {
-        work.charge(1)?;
-        if matches!(
-            node.kind,
-            IrKind::BitVector(BvKind::Multiply | BvKind::Negate | BvKind::Shl)
-        ) {
-            has_product = true;
-            break;
-        }
-    }
-    if !has_product {
-        return Ok(None);
-    }
     let positions = positions(source, &mut work)?;
     let mut definitions = Vec::new();
     let mut roots = Vec::new();
@@ -131,6 +215,9 @@ fn attempt<'a>(
                 || x.width.is_none()
                 || x.width != t.width
                 || x.sort != t.sort
+                || (x.width.is_some_and(|width| width.get() == 1)
+                    && matches!(t.kind, IrKind::Ground(Operator::Apply(_)))
+                    && t.arguments.is_empty())
             {
                 continue;
             }
@@ -147,7 +234,15 @@ fn attempt<'a>(
             break;
         }
     }
-    if definitions.is_empty() {
+    let word_redirects = word_reductions(source, &positions, &mut work)?;
+    for &(expression, rhs) in &word_redirects {
+        work.charge(1)?;
+        redirects.try_reserve(1).map_err(|_| Error::Allocation)?;
+        if redirects.insert(expression, rhs).is_some() {
+            return Err(Error::Invalid);
+        }
+    }
+    if definitions.is_empty() && word_redirects.is_empty() {
         return Ok(None);
     }
     let (target, image) = source.bounded_substitute(&redirects, &dropped, &mut work)?;
@@ -156,6 +251,7 @@ fn attempt<'a>(
         epoch: source.epoch(),
         roots: &roots,
         definitions: &definitions,
+        word_redirects: &word_redirects,
         image: &image,
     };
     bv_rewrite::check_substitution(View(source), View(&target), &group, control, limit).map_err(
@@ -168,6 +264,7 @@ fn attempt<'a>(
         source,
         target,
         image,
+        #[cfg(test)]
         remaining_work: work.remaining(),
         lift_limit,
         #[cfg(test)]
@@ -176,6 +273,8 @@ fn attempt<'a>(
         proof_roots: roots,
         #[cfg(test)]
         proof_steps: definitions,
+        #[cfg(test)]
+        proof_words: word_redirects,
         #[cfg(test)]
         producer_work: limit - work.remaining(),
     }))
@@ -198,6 +297,7 @@ impl Checked<'_> {
         &self.target
     }
 
+    #[cfg(test)]
     pub(super) fn useful_fold(
         &self,
         folded: &algebra::Target<'_>,
@@ -208,6 +308,7 @@ impl Checked<'_> {
             .map(|(useful, _)| useful)
     }
 
+    #[cfg(test)]
     fn fold_work(
         &self,
         folded: &algebra::Target<'_>,
@@ -304,6 +405,7 @@ impl Checked<'_> {
     }
 }
 
+#[cfg(test)]
 fn reachable_folds(
     source: &BvProblem,
     target: &BvProblem,

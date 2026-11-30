@@ -260,14 +260,23 @@ impl<'a, 'b> Arena<'a, 'b> {
         left: &[RefLit],
         right: &[RefLit],
     ) -> Result<Vec<RefLit>, WorkError> {
-        let width = left.len();
-        let doubled = width
+        let doubled = left
+            .len()
             .checked_mul(2)
             .ok_or_else(|| self.work.memory_error())?;
-        let mut acc = self.work.filled(doubled, self.falsity())?;
+        self.multiply_columns(left, right, doubled)
+    }
+
+    fn multiply_columns(
+        &mut self,
+        left: &[RefLit],
+        right: &[RefLit],
+        columns: usize,
+    ) -> Result<Vec<RefLit>, WorkError> {
+        let mut acc = self.work.filled(columns, self.falsity())?;
         for (i, &bit) in right.iter().enumerate() {
-            let mut partial = self.work.filled(doubled, self.falsity())?;
-            for (k, &a) in left.iter().enumerate() {
+            let mut partial = self.work.filled(columns, self.falsity())?;
+            for (k, &a) in left.iter().take(columns.saturating_sub(i)).enumerate() {
                 partial[i + k] = self.and(bit, a)?;
             }
             acc = self.add(&acc, &partial)?.0;
@@ -423,10 +432,7 @@ impl<'a, 'b> Arena<'a, 'b> {
             }
             BvOp::Add => self.add(a, &words[1])?.0,
             BvOp::Sub => self.subtract(a, &words[1])?.0,
-            BvOp::Mul => {
-                let product = self.full_multiply(a, &words[1])?;
-                self.work.copy(&product[..width])?
-            }
+            BvOp::Mul => self.multiply_columns(a, &words[1], width)?,
             BvOp::MulUOv => {
                 let product = self.full_multiply(a, &words[1])?;
                 let mut over = self.falsity();
@@ -506,12 +512,8 @@ impl<'a, 'b> Arena<'a, 'b> {
                 self.work.filled(1, result)?
             }
             BvOp::Ule => {
-                let less = self.subtract(a, &words[1])?.1;
-                let same = self.equal(a, &words[1])?;
-                {
-                    let result = self.or(less, same)?;
-                    self.work.filled(1, result)?
-                }
+                let result = self.subtract(&words[1], a)?.1.negate();
+                self.work.filled(1, result)?
             }
             BvOp::Ugt => {
                 let result = self.subtract(&words[1], a)?.1;
@@ -526,12 +528,8 @@ impl<'a, 'b> Arena<'a, 'b> {
                 self.work.filled(1, result)?
             }
             BvOp::Sle => {
-                let less = self.signed_less(a, &words[1])?;
-                let same = self.equal(a, &words[1])?;
-                {
-                    let result = self.or(less, same)?;
-                    self.work.filled(1, result)?
-                }
+                let result = self.signed_less(&words[1], a)?.negate();
+                self.work.filled(1, result)?
             }
             BvOp::Sgt => {
                 let result = self.signed_less(&words[1], a)?;

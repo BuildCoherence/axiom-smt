@@ -114,6 +114,92 @@ fn elementary_reductions_apply_without_new_nodes() {
 }
 
 #[test]
+fn two_level_reductions_preserve_every_signed_assignment_without_new_nodes() {
+    fn value(aig: &Aig<'_>, edge: AigLit, assignment: u32) -> bool {
+        let mut values = vec![false; aig.node_count() as usize];
+        for node in 1..aig.node_count() {
+            values[node as usize] = match aig.node_kind(node) {
+                NodeKind::False => false,
+                NodeKind::Input => assignment & (1 << (node - 1)) != 0,
+                NodeKind::And(left, right) => {
+                    (values[left.node() as usize] != left.negated())
+                        && (values[right.node() as usize] != right.negated())
+                }
+            };
+        }
+        values[edge.node() as usize] != edge.negated()
+    }
+
+    for left_negative in [false, true] {
+        for right_negative in [false, true] {
+            for swapped in [false, true] {
+                let mut aig = Aig::new();
+                let input_left = aig.new_input();
+                let input_right = aig.new_input();
+                let left = if left_negative {
+                    input_left.negate()
+                } else {
+                    input_left
+                };
+                let right = if right_negative {
+                    input_right.negate()
+                } else {
+                    input_right
+                };
+                let gate = aig.and(left, right);
+                let count = aig.node_count();
+                for (a, b, expected) in [
+                    (gate, left, gate),
+                    (gate, right, gate),
+                    (gate, left.negate(), AigLit::FALSE),
+                    (gate, right.negate(), AigLit::FALSE),
+                    (gate.negate(), left.negate(), left.negate()),
+                    (gate.negate(), right.negate(), right.negate()),
+                ] {
+                    let result = if swapped {
+                        aig.and(b, a)
+                    } else {
+                        aig.and(a, b)
+                    };
+                    assert_eq!(result, expected);
+                    assert_eq!(aig.node_count(), count);
+                    for assignment in 0..4 {
+                        assert_eq!(
+                            value(&aig, result, assignment),
+                            value(&aig, a, assignment) && value(&aig, b, assignment)
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn two_level_rules_do_not_fold_the_nonabsorbing_signed_cases() {
+    let mut aig = Aig::new();
+    let x = aig.new_input();
+    let y = aig.new_input();
+    let unrelated = aig.new_input();
+    let gate = aig.and(x, y);
+    let count = aig.node_count();
+    for (offset, (a, b)) in [
+        (gate.negate(), x),
+        (gate, unrelated),
+        (gate.negate(), unrelated),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let result = aig.and(a, b);
+        assert!(!result.is_constant());
+        assert_ne!(result, a);
+        assert_ne!(result, b);
+        assert_eq!(aig.node_count() as usize, count as usize + offset + 1);
+    }
+}
+
+#[test]
 fn same_and_swapped_gates_share_one_node() {
     let mut aig = Aig::new();
     let a = aig.new_input();
@@ -754,13 +840,16 @@ fn generate_corpus() -> Vec<CorpusGraph> {
                 let (left, right) = distinct_operand_draw(&mut rng, &pool);
                 pool.push(aig.and(left, right));
             }
-            let roots: Vec<AigLit> = (0..(1 + rng.below(8) as usize))
+            let mut roots: Vec<AigLit> = (0..(1 + rng.below(8) as usize))
                 .map(|_| match rng.below(4) {
                     0 => AigLit::TRUE,
                     1 => AigLit::FALSE,
                     _ => draw_wire(&mut rng, &pool),
                 })
                 .collect();
+            let first = aig.and(pool[0], pool[1]);
+            let second = aig.and(pool[0], pool[1].negate());
+            roots.extend([first, second.negate()]);
             CorpusGraph { aig, roots }
         })
         .collect()
