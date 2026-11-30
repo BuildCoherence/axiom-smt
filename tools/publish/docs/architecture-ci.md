@@ -59,7 +59,7 @@ flowchart LR
 ### Does not own
 
 - **Case semantics** — `tools/bench/nextest_gate.py` defines listing and JUnit interpretation. No architecture document covers that file.
-- **Job graphs** — `.github/workflows/ci.yml` and `.github/workflows/publication.yml` select runners and define jobs, schedules, permissions, and artifact transfers. No architecture document covers those files.
+- **Job graphs** — `.github/workflows/ci.yml` and `.github/workflows/publication.yml` select GitHub-hosted runners and define jobs, schedules, permissions, and artifact transfers. No architecture document covers those files.
 - **Resource observation** — [Resource observation](architecture-resources.md) owns command memory evidence, descendant completion, and finalization.
 - **Solver semantics** — The Rust components define solver behavior and original test bodies under `crates/axiom-smt/src/`.
 - **Publication scanning** — `tools/publish/scan.py` defines scan policy. No architecture document covers that file.

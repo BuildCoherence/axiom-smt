@@ -55,87 +55,81 @@ class WorkflowRuleTests(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def namespace_workflow(self, events):
-        data = workflow()
-        data["on"] = events
-        data["jobs"]["check"]["runs-on"] = "namespace-profile-standard"
-        return data
-
     def assert_cli(self, data, accepted):
         self.write(data)
         result = subprocess.run([sys.executable, str(Path(rules.__file__)), "--root", str(self.root)],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, accepted, result.stdout + result.stderr)
 
-    def test_namespace_push_passes_cli(self):
-        self.assert_cli(self.namespace_workflow({"push": {"branches": ["relay/*"]}}), True)
-
-    def test_namespace_schedule_passes_cli(self):
-        self.assert_cli(self.namespace_workflow({"schedule": [{"cron": "0 0 * * 1"}]}), True)
-
-    def test_namespace_workflow_dispatch_passes_cli(self):
-        self.assert_cli(self.namespace_workflow({"workflow_dispatch": {}}), True)
-
-    def test_namespace_safe_trigger_forms_and_combinations_pass_cli(self):
-        for events in ("push", ["push"], "workflow_dispatch", ["workflow_dispatch"],
-                       {"push": {}, "schedule": [{"cron": "0 0 * * 1"}], "workflow_dispatch": {}}):
-            with self.subTest(events=events):
-                self.assert_cli(self.namespace_workflow(events), True)
-
-    def test_namespace_pull_request_fails_cli(self):
-        self.assert_cli(self.namespace_workflow({"pull_request": {}}), False)
-
-    def test_namespace_pull_request_target_fails_cli(self):
-        self.assert_cli(self.namespace_workflow({"pull_request_target": {}}), False)
-
-    def test_namespace_fork_capable_and_unknown_triggers_fail_cli(self):
-        for event in ("workflow_run", "pull_request_review", "pull_request_review_comment", "issue_comment",
-                      "issues", "check_run", "check_suite", "fork", "merge_group", "repository_dispatch",
-                      "workflow_call", "unknown_event"):
-            with self.subTest(event=event):
-                self.assert_cli(self.namespace_workflow({event: {}}), False)
-
-    def test_namespace_mixed_safe_and_unsafe_triggers_fail_cli(self):
-        for event in ("pull_request", "pull_request_target", "workflow_run", "issue_comment", "unknown_event"):
-            for events in ({"push": {}, event: {}}, ["push", event]):
-                with self.subTest(events=events):
-                    self.assert_cli(self.namespace_workflow(events), False)
-
-    def test_namespace_missing_or_malformed_triggers_fail_cli(self):
-        for events in (None, [], {}, "", [{"push": {}}], {"": {}}):
-            with self.subTest(events=events):
-                self.assert_cli(self.namespace_workflow(events), False)
-
-    def test_namespace_exceptions_do_not_allow_other_runner_shapes(self):
-        for runner in ("self-hosted", "namespace-profile-no-cache", "namespace-profile-other", "custom",
-                       "${{ matrix.runner }}", ["namespace-profile-standard"],
-                       ["self-hosted", "namespace-profile-standard"], {"group": "namespace-profile-standard"}):
+    def test_all_allowed_hosted_runners_pass_cli(self):
+        for runner in sorted(rules.HOSTED_RUNNERS):
             with self.subTest(runner=runner):
-                data = self.namespace_workflow({"push": {}})
+                data = workflow()
+                data["jobs"]["check"]["runs-on"] = runner
+                self.assert_cli(data, True)
+
+    def test_namespace_runners_fail_for_every_formerly_allowed_trigger(self):
+        for runner in ("namespace-profile-standard", "namespace-profile-no-cache", "namespace-profile-other"):
+            for events in ("push", ["push"], {"push": {"branches": ["relay/*"]}},
+                           {"schedule": [{"cron": "0 0 * * 1"}]}, "workflow_dispatch", ["workflow_dispatch"],
+                           {"workflow_dispatch": {}}, {"pull_request": {}},
+                           {"push": {}, "schedule": [{"cron": "0 0 * * 1"}], "workflow_dispatch": {}}):
+                with self.subTest(runner=runner, events=events):
+                    data = workflow()
+                    data["on"] = events
+                    data["jobs"]["check"]["runs-on"] = runner
+                    self.assert_cli(data, False)
+
+    def test_only_hosted_scalar_runner_labels_pass_cli(self):
+        for runner in ("self-hosted", "custom", "${{ matrix.runner }}", ["ubuntu-24.04"],
+                       ["namespace-profile-standard"], ["self-hosted", "namespace-profile-standard"],
+                       {"group": "namespace-profile-standard"}, None):
+            with self.subTest(runner=runner):
+                data = workflow()
                 data["jobs"]["check"]["runs-on"] = runner
                 self.assert_cli(data, False)
+
+    def test_missing_or_malformed_triggers_fail_cli(self):
+        for events in (None, [], {}, "", [{"push": {}}], {"": {}}):
+            with self.subTest(events=events):
+                data = workflow()
+                if events is None:
+                    data.pop("on")
+                else:
+                    data["on"] = events
+                self.assert_cli(data, False)
+
+    def test_cache_actions_require_pinning_and_reject_nscloud(self):
+        for action, accepted in (("actions/cache@" + "a" * 40, True),
+                                 ("actions/cache@v4", False),
+                                 ("namespacelabs/nscloud-cache-action@" + "a" * 40, False),
+                                 ("namespacelabs/nscloud-cache-action/restore@" + "a" * 40, False),
+                                 ("NamespaceLabs/NSCloud-Cache-Action@" + "a" * 40, False)):
+            with self.subTest(action=action):
+                data = workflow()
+                data["jobs"]["check"]["steps"][0]["uses"] = action
+                self.assert_cli(data, accepted)
 
     def test_github_hosted_pull_request_stays_allowed(self):
         data = workflow()
         data["on"] = {"pull_request": {}}
         self.assert_cli(data, True)
 
-    def test_private_namespace_aggregates_require_only_relay_pushes(self):
+    def test_hosted_aggregates_require_relay_pushes_and_pull_requests(self):
         for aggregate in ("ci", "publication"):
             self.path = self.directory / (aggregate + ".yml")
-            data = self.namespace_workflow({"push": {"branches": ["relay/*"]}})
-            data["jobs"][aggregate] = {"name": aggregate, "runs-on": "namespace-profile-standard",
+            data = workflow()
+            data["jobs"][aggregate] = {"name": aggregate, "runs-on": "ubuntu-24.04",
                                        "needs": ["check"], "if": "always()", "steps": [{"run": "true"}]}
-            self.write(data)
-            self.assertEqual(rules.check(self.path), [])
-            for events in ({"push": {"branches": ["main"]}}, {"workflow_dispatch": {}},
-                           {"push": {"branches": ["relay/*"]}, "pull_request": {}},
-                           {"push": {"branches": ["relay/*"], "paths": ["src/**"]}}, "push", ["push"]):
+            self.assert_cli(data, True)
+            for events in ({"push": {"branches": ["relay/*"]}}, {"push": {"branches": ["main"]}},
+                           {"workflow_dispatch": {}}, {"pull_request": {}},
+                           {"push": {"branches": ["relay/*"], "paths": ["src/**"]}, "pull_request": {}},
+                           "push", ["push"]):
                 with self.subTest(aggregate=aggregate, events=events):
                     changed = copy.deepcopy(data)
                     changed["on"] = events
-                    self.write(changed)
-                    self.assertTrue(rules.check(self.path))
+                    self.assert_cli(changed, False)
             self.path.unlink()
 
     def test_each_forbidden_workflow_plant_fails_cli(self):
@@ -258,12 +252,12 @@ class TieredWorkflowTests(unittest.TestCase):
 
     def test_schedule_dispatch_filters_and_runner_switch(self):
         data = tiered_workflow()
-        for runner in ("namespace-profile-standard", "ubuntu-24.04"):
+        for runner, accepted in (("namespace-profile-standard", False), ("ubuntu-24.04", True)):
             changed = copy.deepcopy(data)
             for job in changed["jobs"].values():
                 job["runs-on"] = runner
             with self.subTest(runner=runner):
-                self.assert_cli(changed, True)
+                self.assert_cli(changed, accepted)
         for event in ("schedule", "workflow_dispatch"):
             changed = copy.deepcopy(data)
             del changed["on"][event]
