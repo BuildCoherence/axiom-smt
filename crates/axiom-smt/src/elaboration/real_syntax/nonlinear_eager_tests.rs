@@ -148,42 +148,22 @@ fn eager_guards_preserve_models_away_from_neutral_factors_and_at_zero() {
 }
 
 #[test]
-fn eager_seed_keeps_admitted_lemmas_and_a_checked_linear_model() {
+fn eager_linear_model_passes_original_validation_before_publication() {
     let held = control();
     let script = source("(assert (= x 2.0))(assert (= y 3.0))(assert (= (* x y) 6.0))");
     let original = capture(&script, &held);
     let abstraction = abstracted(&original, &held);
-    let EagerOutcome::Model(seed) = eager_check(&original, &abstraction, &Limits::corpus(), &held)
+    let EagerOutcome::Model(abstract_model) =
+        eager_check(&original, &abstraction, &Limits::corpus(), &held)
     else {
-        panic!("checked linear seed");
+        panic!("checked linear model");
     };
-    assert!(!seed.lemmas.is_empty());
-    let relaxed = capture(
-        &abstraction
-            .with_lemmas(&seed.lemmas)
-            .replace("QF_LRA", "QF_NRA"),
-        &held,
+    let model = lifted_candidate(
+        &original,
+        &abstraction,
+        &abstract_model,
+        Limits::corpus().bits,
     );
-    assert!(schemas::check(
-        &graph(&original),
-        &graph(&relaxed),
-        &seed.claims,
-        100_000,
-        4096,
-        &held,
-    )
-    .is_ok());
-    let roots = RealRoots {
-        assertions: relaxed.roots.clone().into(),
-        assumptions: Box::new([]),
-    };
-    assert!(satisfies(
-        &relaxed,
-        &roots,
-        &seed.model,
-        &Limits::corpus(),
-        &held,
-    ));
     let roots = RealRoots {
         assertions: original.roots.clone().into(),
         assumptions: Box::new([]),
@@ -191,7 +171,7 @@ fn eager_seed_keeps_admitted_lemmas_and_a_checked_linear_model() {
     assert!(satisfies(
         &original,
         &roots,
-        &candidate(&original, &seed.model),
+        &model,
         &Limits::corpus(),
         &held,
     ));
@@ -202,17 +182,22 @@ fn eager_seed_keeps_admitted_lemmas_and_a_checked_linear_model() {
 }
 
 #[test]
-fn spurious_eager_seed_retains_its_claims_through_checked_refinement() {
+fn spurious_eager_model_leaves_weak_abstraction_refinement_available() {
     let held = control();
     let script = source("(assert (= x 2.0))(assert (= y 3.0))(assert (= (* x y) 7.0))");
     let original = capture(&script, &held);
     let abstraction = abstracted(&original, &held);
-    let EagerOutcome::Model(mut seed) =
+    let EagerOutcome::Model(abstract_model) =
         eager_check(&original, &abstraction, &Limits::corpus(), &held)
     else {
-        panic!("spurious linear seed");
+        panic!("spurious linear model");
     };
-    let model = candidate(&original, &seed.model);
+    let model = lifted_candidate(
+        &original,
+        &abstraction,
+        &abstract_model,
+        Limits::corpus().bits,
+    );
     let roots = RealRoots {
         assertions: original.roots.clone().into(),
         assumptions: Box::new([]),
@@ -224,25 +209,30 @@ fn spurious_eager_seed_retains_its_claims_through_checked_refinement() {
         &Limits::corpus(),
         &held,
     ));
+    let (decision, weak_model) =
+        decide_model(&mut abstraction.script.as_bytes(), held.clone(), usize::MAX);
+    assert!(matches!(decision, Decision::CheckedSat));
+    let weak_model = weak_model.expect("weak linear model");
+    let weak_point = lifted_candidate(&original, &abstraction, &weak_model, Limits::corpus().bits);
     let next = refinement_lemmas(
         &original,
         &abstraction,
-        &seed.model,
-        &model,
+        &weak_model,
+        &weak_point,
         Limits::corpus().bits,
         false,
     );
     assert!(!next.is_empty());
+    let mut lemmas = Vec::new();
+    let mut claims = Vec::new();
     for (text, claim) in next {
-        if !seed.lemmas.contains(&text) {
-            seed.lemmas.push(text);
-            seed.claims.push(claim.expect("real product schema"));
-        }
+        lemmas.push(text);
+        claims.push(claim.expect("real product schema"));
     }
     assert!(decide_checked_refinement(
-        &mut abstraction.with_lemmas(&seed.lemmas).as_bytes(),
+        &mut abstraction.with_lemmas(&lemmas).as_bytes(),
         &original,
-        &seed.claims,
+        &claims,
         held.clone(),
         usize::MAX,
     )

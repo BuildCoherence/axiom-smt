@@ -286,6 +286,17 @@ fn candidate(originals: &Originals, abstract_model: &RealModel) -> RealModel {
     model_of(originals, values)
 }
 
+fn lifted_candidate(
+    originals: &Originals,
+    abstraction: &Abstraction,
+    abstract_model: &RealModel,
+    bits: usize,
+) -> RealModel {
+    let mut model = candidate(originals, abstract_model);
+    exceptional::complete(originals, abstraction, abstract_model, &mut model, bits);
+    model
+}
+
 /// The model giving each original symbol its value, in symbol order.
 fn model_of(originals: &Originals, values: Vec<RealEvalValue>) -> RealModel {
     RealModel {
@@ -921,15 +932,9 @@ pub(super) fn check(
     (answer, model)
 }
 
-struct EagerSeed {
-    lemmas: Vec<String>,
-    claims: Vec<Claim>,
-    model: RealModel,
-}
-
 enum EagerOutcome {
     Unsat,
-    Model(EagerSeed),
+    Model(RealModel),
     Inconclusive,
 }
 
@@ -960,11 +965,7 @@ fn eager_check(
         usize::MAX,
     ) {
         Ok(_) => EagerOutcome::Unsat,
-        Err((Decision::CheckedSat, Some(model))) => EagerOutcome::Model(EagerSeed {
-            lemmas: texts,
-            claims,
-            model,
-        }),
+        Err((Decision::CheckedSat, Some(model))) => EagerOutcome::Model(model),
         Err(_) => EagerOutcome::Inconclusive,
     }
 }
@@ -1035,9 +1036,6 @@ fn decide(
         Ok(abstraction) => abstraction,
         Err(reason) => return unknown(reason),
     };
-    let mut lemmas = Vec::new();
-    let mut claims = Vec::new();
-    let mut eager_model = None;
     if !logic.is_integer() {
         match eager_check(&originals, &abstraction, &limits, &control) {
             EagerOutcome::Unsat => {
@@ -1046,10 +1044,15 @@ fn decide(
                 }
                 return (ScriptAnswer::Unsat, None);
             }
-            EagerOutcome::Model(seed) => {
-                lemmas = seed.lemmas;
-                claims = seed.claims;
-                eager_model = Some(seed.model);
+            EagerOutcome::Model(abstract_model) => {
+                let model =
+                    lifted_candidate(&originals, &abstraction, &abstract_model, limits.bits);
+                if satisfies(&source.originals, &roots, &model, &limits, &control) {
+                    if let Err(reason) = control.poll() {
+                        return unknown(format!("{reason:?}"));
+                    }
+                    return (ScriptAnswer::Sat, Some(model));
+                }
             }
             EagerOutcome::Inconclusive => {}
         }
@@ -1070,6 +1073,8 @@ fn decide(
             return (ScriptAnswer::Sat, Some(model));
         }
     }
+    let mut lemmas: Vec<String> = Vec::new();
+    let mut claims = Vec::new();
     let mut last = None;
     let mut prefix_result = None;
     let rounds = if logic.is_integer() {
@@ -1110,8 +1115,6 @@ fn decide(
                 Outcome::CheckedSat => row.model,
                 outcome => return unknown(format!("abstraction round {round}: {outcome:?}")),
             }
-        } else if let Some(model) = eager_model.take() {
-            Some(model)
         } else {
             let decided = if round == 0 {
                 let bind = |parsed: &Parsed, prepared: &Prepared, control: &CheckControl| {
@@ -1163,14 +1166,7 @@ fn decide(
         let Some(abstract_model) = model else {
             return unknown("abstraction has no model");
         };
-        let mut model = candidate(&originals, &abstract_model);
-        exceptional::complete(
-            &originals,
-            &abstraction,
-            &abstract_model,
-            &mut model,
-            limits.bits,
-        );
+        let model = lifted_candidate(&originals, &abstraction, &abstract_model, limits.bits);
         let outcome = evaluate_originals(
             &source.originals.nodes,
             &roots,
