@@ -500,7 +500,7 @@ impl Reader {
         while let Some((args, ready)) = pending.pop() {
             self.conditional_work = self
                 .conditional_work
-                .checked_sub(1)
+                .checked_sub(args.len().max(1))
                 .ok_or("array conditional expansion budget")?;
             if built.contains_key(&args) {
                 continue;
