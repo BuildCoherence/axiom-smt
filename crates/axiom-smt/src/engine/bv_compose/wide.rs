@@ -12,6 +12,7 @@ pub(crate) struct ComposeLimits {
     pub(crate) compare_work: usize,
     pub(crate) model_nodes: usize,
     pub(crate) elimination: Elimination,
+    pub(crate) circuit_style: CircuitStyle,
     /// Whether elimination may take manifest node edges as pivots. Only a check whose model is
     /// read once sets it: a caller that refines over the model keeps edges frozen, because a
     /// reconstructed edge takes a default value that steers its next round (an Alive2 QF_AUFBV
@@ -27,6 +28,7 @@ impl ComposeLimits {
             compare_work: usize::MAX,
             model_nodes: budget.max_work.saturating_mul(3),
             elimination: Elimination::Run,
+            circuit_style: CircuitStyle::Compact,
             edge_pivots: false,
         }
     }

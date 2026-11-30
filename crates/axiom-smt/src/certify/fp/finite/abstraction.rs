@@ -52,11 +52,14 @@ impl<'a> Projection<'a> {
             },
             ..SessionConfig::default()
         };
-        let session = match control.runtime() {
+        let mut session = match control.runtime() {
             Some(runtime) => Session::try_with_runtime(config, runtime),
             None => Session::try_with_config(config),
         }
         .map_err(|e| format!("abstract BV session: {e:?}"))?;
+        if config.logic == Logic::QfAbv {
+            session.mark_fp_array_lowering();
+        }
         let mut result = Self {
             source,
             control,

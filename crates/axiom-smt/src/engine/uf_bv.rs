@@ -12,13 +12,13 @@ use crate::certify::uf_bv::{
 use crate::check_control::{CheckControl, StopReason};
 use crate::term::{Context, Declaration, Operator, TermError};
 
-use super::aig::{AigBudget, AigError};
+use super::aig::{AigBudget, AigError, CircuitStyle};
+use super::bv_compose::{
+    decide_bv_certified_with_limits, AcceptedBvUnsat, Candidate, CertifiedBvOutcome, ComposeError,
+    ComposeLimits, ExtendingBv, Searched,
+};
 #[cfg(test)]
 use super::bv_compose::{decide_bv_with_limits, BvOutcome};
-use super::bv_compose::{
-    AcceptedBvUnsat, Candidate, CertifiedBvOutcome, ComposeError, ComposeLimits, ExtendingBv,
-    Searched,
-};
 use super::bv_preprocess::decide_preprocessed_certified_with_limits;
 use super::encode::bv_terminal::Elimination;
 use super::ir::{BvError, IrArena, IrError, IrId, IrKind};
@@ -50,9 +50,19 @@ pub(crate) struct Limits {
     /// Whether rounds after the first search one appended payload with a kept SAT search before
     /// any fresh certified round.
     pub(crate) reuse: bool,
+    /// Preserve the checked search pipeline of FP-generated array queries.
+    pub(crate) fp_arrays: bool,
 }
 
 impl Limits {
+    fn circuit_style(&self) -> CircuitStyle {
+        if self.fp_arrays {
+            CircuitStyle::Expanded
+        } else {
+            CircuitStyle::Compact
+        }
+    }
+
     /// The public route's bounds: no fixed node, round, lemma or circuit cap; the check's control
     /// stops it.
     pub(crate) fn public() -> Self {
@@ -74,6 +84,7 @@ impl Default for Limits {
             lemmas: 100_000,
             seed_pairs: EAGER_PAIR_LIMIT,
             reuse: true,
+            fp_arrays: false,
             aig: AigBudget {
                 max_vars: 100_000,
                 max_clauses: 400_000,
@@ -800,24 +811,27 @@ fn compose_certified_round(
     #[allow(clippy::disallowed_methods, reason = "R B254")]
     let start = Instant::now();
     stats.fresh_rounds += 1;
-    let result = decide_preprocessed_certified_with_limits(
-        &problem,
-        &limits.aig,
-        &ComposeLimits {
-            elimination: if !refinement.reduced.applications.is_empty()
-                && problem
-                    .widths()
-                    .iter()
-                    .all(|(_, width)| width.get() <= u64::BITS)
-            {
-                Elimination::Skip
-            } else {
-                Elimination::Run
-            },
-            ..ComposeLimits::for_budget(&limits.aig)
-        },
-        control,
-    );
+    let mut compose = ComposeLimits {
+        circuit_style: limits.circuit_style(),
+        ..ComposeLimits::for_budget(&limits.aig)
+    };
+    let result = if limits.fp_arrays {
+        // Keep the FP projection's established model/refinement trajectory. This terminal
+        // independently checks the original round; word preprocessing remains on ordinary UF.
+        decide_bv_certified_with_limits(&problem, &limits.aig, &compose, control)
+    } else {
+        compose.elimination = if !refinement.reduced.applications.is_empty()
+            && problem
+                .widths()
+                .iter()
+                .all(|(_, width)| width.get() <= u64::BITS)
+        {
+            Elimination::Skip
+        } else {
+            Elimination::Run
+        };
+        decide_preprocessed_certified_with_limits(&problem, &limits.aig, &compose, control)
+    };
     stats.round_ns += start.elapsed().as_nanos();
     let (outcome, metrics) = result?;
     if let CertifiedBvOutcome::Unsatisfiable(receipt) = &outcome {
@@ -975,9 +989,15 @@ fn solve_rounds(
         limits,
     )?;
     let mut refinement = Refinement::new(context, arena, &reduced, control, limits, stats)?;
-    let mut reuse = limits
-        .reuse
-        .then(|| ExtendingBv::new(ComposeLimits::for_budget(&limits.aig), control));
+    let mut reuse = limits.reuse.then(|| {
+        ExtendingBv::new(
+            ComposeLimits {
+                circuit_style: limits.circuit_style(),
+                ..ComposeLimits::for_budget(&limits.aig)
+            },
+            control,
+        )
+    });
     for round in 0..limits.rounds {
         control.poll().map_err(Error::Stopped)?;
         stats.rounds = round + 1;

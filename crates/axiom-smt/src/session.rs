@@ -1080,6 +1080,7 @@ pub struct Session {
     next_assertion: u64,
     config: SessionConfig,
     native_uf_source: bool,
+    fp_array_lowering: bool,
     array_state: array::ArrayState,
     query_generation: u64,
     mutation_epoch: u64,
@@ -1364,6 +1365,7 @@ impl Session {
             next_assertion: 0,
             config,
             native_uf_source: false,
+            fp_array_lowering: false,
             array_state: array::ArrayState::default(),
             query_generation: 0,
             mutation_epoch: 0,
@@ -3139,7 +3141,11 @@ impl Session {
             drop(prior);
             let proposal = if uf_bit_vector::has_functions(&snapshot) {
                 let roles = self.captured_arrays(&snapshot);
-                uf_bit_vector::propose_arrays(snapshot, roles, &control, &mut stats)
+                if self.fp_array_lowering {
+                    uf_bit_vector::propose_fp_arrays(snapshot, roles, &control, &mut stats)
+                } else {
+                    uf_bit_vector::propose_arrays(snapshot, roles, &control, &mut stats)
+                }
             } else {
                 let elimination = self.bit_vector_elimination();
                 self.bit_vector_checked = true;
@@ -4033,6 +4039,7 @@ impl Session {
         self.clear_live_term_cache();
         self.config = config;
         self.native_uf_source = false;
+        self.fp_array_lowering = false;
         self.produce_unsat_cores = false;
         self.backend_health = BackendHealth::Ready;
         self.memory_shed = false;

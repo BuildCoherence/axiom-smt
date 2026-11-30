@@ -1292,3 +1292,38 @@ fn checking_entry_preserves_seal_refusals() {
         Err(ComposeError::OperationBindingChanged)
     );
 }
+
+#[test]
+fn checked_terminals_accept_both_arithmetic_styles_for_wide_comparisons() {
+    use crate::engine::aig::CircuitStyle;
+    let foreign = formula_problem("z:8", "(= z z)");
+    for width in [8, 65, 129] {
+        for (comparison, opposite, reverse) in [
+            ("bvule", "bvult", true),
+            ("bvuge", "bvult", false),
+            ("bvsle", "bvslt", true),
+            ("bvsge", "bvslt", false),
+        ] {
+            let arguments = if reverse { "y x" } else { "x y" };
+            let problem = formula_problem(
+                &format!("x:{width} y:{width}"),
+                &format!("(and ({comparison} x y) ({opposite} {arguments}))"),
+            );
+            for style in [CircuitStyle::Compact, CircuitStyle::Expanded] {
+                let budget = budget();
+                let limits = ComposeLimits {
+                    circuit_style: style,
+                    ..ComposeLimits::for_budget(&budget)
+                };
+                let (outcome, _) =
+                    decide_bv_certified_with_limits(&problem, &budget, &limits, &control())
+                        .unwrap();
+                let CertifiedBvOutcome::Unsatisfiable(receipt) = outcome else {
+                    panic!("{comparison} at width {width} with {style:?} did not certify UNSAT");
+                };
+                assert!(receipt.matches(&problem));
+                assert!(!receipt.matches(&foreign));
+            }
+        }
+    }
+}

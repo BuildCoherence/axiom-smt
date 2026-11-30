@@ -472,6 +472,9 @@ A bounded conservative projection precedes candidate search; exact projection fo
 Untimed exact checks use a bounded child control.
 Exact bounded circuits cover admitted arithmetic and conversions; unsupported operations retain conservative abstractions.
 BV-indexed arrays admit BV, Boolean, and FP elements, preserving NaN canonicalization and signed zero during model decoding.
+The candidate and native-projection sessions identify FP-origin arrays. Their rounds use expanded arithmetic DAGs,
+current comparison recipes, direct checked fresh terminals, and the same DAG style in retained SAT payloads.
+Source binding, operation checking, original evaluation, and caller bounds apply to both circuit styles.
 Nested arrays, FP indices, unbounded Reals, and unsupported function combinations remain refused by projection.
 Abstract SAT, restricted candidate exhaustion, Trusted evidence, and unchecked word-blast refutations confer no UNSAT authority.
 The route makes no Full LRAT claim; unsuccessful checked refutation leaves unknown.
@@ -542,9 +545,10 @@ The route makes no Full LRAT claim; unsuccessful checked refutation leaves unkno
     independent reader binds the frozen problem node by node to the captured term table. The binding compares operator,
     indices, width, child order, literal value, and declaration. An unbound problem answers `unknown`. QF_UFBV lowers
     into a private context, passes a binding check against the capture, then abstracts applications and refines with
-    checked congruence lemmas. Fresh private rounds independently check root normalization, word definitions, and
+    checked congruence lemmas. Ordinary fresh private rounds independently check root normalization, word definitions, and
     algebra folding before terminal search. The accepted preprocessing binds its exact source and target to that terminal receipt.
-    SAT lifts through the checked preprocessing before original evaluation; a foreign target receipt cannot compose.
+    Transformed SAT lifts through the checked preprocessing before original evaluation; a foreign target receipt cannot compose.
+    FP-origin array rounds bind the direct checked terminal to their frozen original round and retain original node identities.
     QF_ABV and QF_AUFBV take the same route, abstracting selects and array equalities to
     fresh constants refined by checked read and extensionality lemmas. Wide multiply, divide and remainder results
     become fresh constants. Candidate violations add re-derived guarded lemmas; after a large round, unguarded exact
@@ -1351,6 +1355,11 @@ Stops authorize no SAT.
 Guard: type:CertifiedFiniteCandidate. See: § 3 "Pipeline".
 
 ## 5. Decisions and alternatives
+
+- **FP-origin array rounds use expanded arithmetic graphs and direct checked fresh terminals.** The candidate and
+  native-projection factories both mark that origin. Ordinary rounds use compact graphs and checked word preprocessing.
+  Current comparison recipes keep both graph styles admissible. Rejected: selecting one circuit/search strategy
+  uniformly, which changed FP refinement trajectories and lost previously checked refutations.
 
 - **Direct word substitution admits independently checked acyclic definitions.** Ordinary additive definitions can reduce
   the search target without any product fold. A private owner retains exact source and target images through model lifting.

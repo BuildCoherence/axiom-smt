@@ -25,7 +25,7 @@ use shared_payload::SharedPayload;
 mod wide;
 use crate::check_control::{CheckControl, StopReason};
 use crate::engine::aig::RootValue;
-use crate::engine::aig::{Aig, AigBudget, AigError, AigLit, LoweredAig, NodeKind};
+use crate::engine::aig::{Aig, AigBudget, AigError, AigLit, CircuitStyle, LoweredAig, NodeKind};
 use crate::engine::bitblast::{self as circuits, Word, WordError};
 use crate::engine::encode::bv_terminal::{BveRemains, Elimination};
 use crate::engine::hash::FxHashMap;
@@ -611,7 +611,7 @@ pub(crate) fn compile_bv_with_limits(
     }
     resources::preflight(problem, budget, control)?;
     resources::check_admitted_arities(problem, control)?;
-    let mut aig = Aig::controlled(control);
+    let mut aig = Aig::controlled_with_style(control, limits.circuit_style);
     let mut nodes = Vec::new();
     let mut node_index = FxHashMap::default();
     for node in problem.nodes() {

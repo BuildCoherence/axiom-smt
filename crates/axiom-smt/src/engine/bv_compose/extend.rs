@@ -49,7 +49,7 @@ pub(crate) struct ExtendingBv<'a> {
 impl<'a> ExtendingBv<'a> {
     pub(crate) fn new(limits: ComposeLimits, control: &'a CheckControl) -> Self {
         Self {
-            aig: Aig::controlled(control),
+            aig: Aig::controlled_with_style(control, limits.circuit_style),
             limits,
             nodes: Vec::new(),
             node_index: FxHashMap::default(),

@@ -3,6 +3,10 @@ use crate::elaboration::bv_syntax::{self, Sort as PreparedSort};
 use crate::term::{BitVectorDescriptor, BitVectorOperation, BitVectorOperator, SortDescriptor};
 
 impl Session {
+    pub(crate) fn mark_fp_array_lowering(&mut self) {
+        self.fp_array_lowering = true;
+    }
+
     pub(crate) fn copy_bit_vector_operation(
         &mut self,
         snapshot: &QuerySnapshot,

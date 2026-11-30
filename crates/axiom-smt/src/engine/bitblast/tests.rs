@@ -180,6 +180,35 @@ pub(crate) fn word_value(aig: &Aig, word: &Word, assign: &HashMap<u32, bool>) ->
 // Exhaustive checks at widths 1 to 4 against the integer reference.
 
 #[test]
+fn arithmetic_circuit_styles_match_independent_small_word_oracles() {
+    use crate::engine::aig::CircuitStyle;
+    for style in [CircuitStyle::Compact, CircuitStyle::Expanded] {
+        for width in 1..=4 {
+            let control = CheckControl::new(&CheckLimits::default());
+            let mut aig = Aig::controlled_with_style(&control, style);
+            let a = input_word(&mut aig, width).unwrap();
+            let b = input_word(&mut aig, width).unwrap();
+            let product = multiply(&mut aig, &a, &b).unwrap();
+            let unsigned = bvule(&mut aig, &a, &b).unwrap();
+            let signed_le = bvsle(&mut aig, &a, &b).unwrap();
+            for x in 0..1u64 << width {
+                for y in 0..1u64 << width {
+                    let mut assign = HashMap::new();
+                    assign_word(&mut assign, &a, x);
+                    assign_word(&mut assign, &b, y);
+                    assert_eq!(word_value(&aig, &product, &assign), ref_mul(x, y, width));
+                    assert_eq!(const_or(&aig, unsigned, &assign), x <= y);
+                    assert_eq!(
+                        const_or(&aig, signed_le, &assign),
+                        signed(x, width) <= signed(y, width)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn add_matches_the_reference_at_every_width() {
     let mut cases = 0usize;
     for width in 1..=4u32 {

@@ -10,6 +10,13 @@ use crate::engine::lit::{Lit, Var};
 /// The largest variable index the packed `Lit` space (`2 * var + negated`) holds.
 const MAX_LIT_VAR: u32 = u32::MAX >> 1;
 
+/// Arithmetic graph representation chosen by the producer; both forms require the same checks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum CircuitStyle {
+    Compact,
+    Expanded,
+}
+
 /// One AIG edge: a node and its complement polarity. Node zero is false; its
 /// complement is true.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -77,6 +84,7 @@ pub(crate) struct Aig<'a> {
     control: Option<&'a CheckControl>,
     failure: Option<AigError>,
     work: usize,
+    style: CircuitStyle,
 }
 
 impl<'a> Aig<'a> {
@@ -87,6 +95,7 @@ impl<'a> Aig<'a> {
             control: None,
             failure: None,
             work: 0,
+            style: CircuitStyle::Compact,
         }
     }
 
@@ -94,6 +103,16 @@ impl<'a> Aig<'a> {
         let mut aig = Self::new();
         aig.control = Some(control);
         aig
+    }
+
+    pub(crate) fn controlled_with_style(control: &'a CheckControl, style: CircuitStyle) -> Self {
+        let mut aig = Self::controlled(control);
+        aig.style = style;
+        aig
+    }
+
+    pub(crate) fn circuit_style(&self) -> CircuitStyle {
+        self.style
     }
 
     /// A failed construction cannot supply a lowering or a circuit artifact.
@@ -158,13 +177,15 @@ impl<'a> Aig<'a> {
         if lo == AigLit::TRUE || hi == AigLit::TRUE {
             return if lo == AigLit::TRUE { hi } else { lo };
         }
-        for (gate, other) in [(lo, hi), (hi, lo)] {
-            if let NodeKind::And(left, right) = self.node_kind(gate.node()) {
-                if other == left.negate() || other == right.negate() {
-                    return if gate.negated() { other } else { AigLit::FALSE };
-                }
-                if !gate.negated() && (other == left || other == right) {
-                    return gate;
+        if self.style == CircuitStyle::Compact {
+            for (gate, other) in [(lo, hi), (hi, lo)] {
+                if let NodeKind::And(left, right) = self.node_kind(gate.node()) {
+                    if other == left.negate() || other == right.negate() {
+                        return if gate.negated() { other } else { AigLit::FALSE };
+                    }
+                    if !gate.negated() && (other == left || other == right) {
+                        return gate;
+                    }
                 }
             }
         }

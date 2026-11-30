@@ -995,6 +995,9 @@ impl Blast {
             None => Session::try_with_config(config),
         }
         .map_err(|e| format!("BV session: {e:?}"))?;
+        if config.logic == Logic::QfAbv {
+            session.mark_fp_array_lowering();
+        }
         let mut terms = Vec::new();
         self.extend(&mut session, &mut terms, control)?;
         Ok((session, terms))

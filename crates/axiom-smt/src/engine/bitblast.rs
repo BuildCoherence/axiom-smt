@@ -532,6 +532,11 @@ pub(crate) fn full_multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, W
 
 pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
+    if aig.circuit_style() == crate::engine::aig::CircuitStyle::Expanded {
+        let product = full_multiply(aig, a, b)?;
+        let bits = (0..a.width() as usize).map(|i| product.bit(i)).collect();
+        return Ok(Word::of(bits));
+    }
     if a.bits.iter().all(|&bit| bit == AigLit::TRUE) {
         return Ok(negate(aig, b));
     }

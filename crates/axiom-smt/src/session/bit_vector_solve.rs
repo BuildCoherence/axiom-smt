@@ -357,12 +357,21 @@ impl Session {
             self.propose_quantified_decision(&snapshot, control)
         } else if super::uf_bit_vector::has_functions(&snapshot) {
             let roles = self.captured_arrays(&snapshot);
-            super::uf_bit_vector::propose_arrays(
-                snapshot,
-                roles,
-                control,
-                &mut CheckStats::default(),
-            )
+            if self.fp_array_lowering {
+                super::uf_bit_vector::propose_fp_arrays(
+                    snapshot,
+                    roles,
+                    control,
+                    &mut CheckStats::default(),
+                )
+            } else {
+                super::uf_bit_vector::propose_arrays(
+                    snapshot,
+                    roles,
+                    control,
+                    &mut CheckStats::default(),
+                )
+            }
         } else {
             propose(
                 snapshot,

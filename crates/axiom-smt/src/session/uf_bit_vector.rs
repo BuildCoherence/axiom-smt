@@ -131,6 +131,34 @@ pub(super) fn propose_arrays(
     control: &CheckControl,
     stats: &mut CheckStats,
 ) -> Result<FinalDecision, ProducerFailure<FinalizeError>> {
+    propose_arrays_with_limits(snapshot, roles, control, stats, &Limits::public())
+}
+
+pub(super) fn propose_fp_arrays(
+    snapshot: QuerySnapshot,
+    roles: Vec<CapturedArray>,
+    control: &CheckControl,
+    stats: &mut CheckStats,
+) -> Result<FinalDecision, ProducerFailure<FinalizeError>> {
+    propose_arrays_with_limits(
+        snapshot,
+        roles,
+        control,
+        stats,
+        &Limits {
+            fp_arrays: true,
+            ..Limits::public()
+        },
+    )
+}
+
+fn propose_arrays_with_limits(
+    snapshot: QuerySnapshot,
+    roles: Vec<CapturedArray>,
+    control: &CheckControl,
+    stats: &mut CheckStats,
+    limits: &Limits,
+) -> Result<FinalDecision, ProducerFailure<FinalizeError>> {
     let mut query = match lower_private_arrays(&snapshot, &roles, control) {
         Ok(query) => query,
         Err(bv_query::Error::Stopped(reason)) => return Err(ProducerFailure::Stopped(reason)),
@@ -161,7 +189,7 @@ pub(super) fn propose_arrays(
         },
         &private_roles,
         control,
-        &Limits::public(),
+        limits,
         &mut solver,
     );
     let (source, lifted) = match outcome {
