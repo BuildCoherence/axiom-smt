@@ -7060,6 +7060,7 @@ mod tests {
             old_value,
             ")".repeat(5_000)
         );
+        let session = Box::new(session);
         std::thread::Builder::new()
             .stack_size(64 * 1024)
             .spawn(move || {
