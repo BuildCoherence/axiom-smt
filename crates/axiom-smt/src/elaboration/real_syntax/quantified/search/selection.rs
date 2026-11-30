@@ -506,24 +506,29 @@ fn choose(
                     let Some(part) = affine(transport, &diff, symbol, sort, control, 0)? else {
                         continue;
                     };
-                    if part.coefficient == 0
-                        || (transport.ty(sort)? == Ty::Integer
-                            && part.coefficient != 1
-                            && part.coefficient != -1)
-                    {
+                    if part.coefficient == 0 {
                         continue;
                     }
                     let Some(rest) = number(&part.rest, transport, Some(model), control, 0) else {
                         continue;
                     };
                     let value = -rest / &part.coefficient;
-                    let term = scale(
-                        transport,
-                        part.rest,
-                        -Rational::from(1) / &part.coefficient,
-                        sort,
-                        control,
-                    )?;
+                    let factor = -Rational::from(1) / &part.coefficient;
+                    let term = if transport.ty(sort)? == Ty::Integer && *factor.denom() != 1 {
+                        let mut sum = Sum::default();
+                        sum.collect(transport, &part.rest, factor, control, 0)?;
+                        if *sum.constant.denom() != 1
+                            || sum
+                                .terms
+                                .iter()
+                                .any(|(_, coefficient)| *coefficient.denom() != 1)
+                        {
+                            continue;
+                        }
+                        sum.term(transport, sort, control)?
+                    } else {
+                        scale(transport, part.rest, factor, sort, control)?
+                    };
                     let is_lower = (part.coefficient < 0) == less;
                     let symbolic = number(&term, transport, None, control, 0).is_none();
                     if equality || is_lower {
@@ -871,6 +876,70 @@ pub(super) fn tuple(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integer_selection_divides_only_integral_symbolic_coefficients() {
+        for (coefficient, offset, quotient) in [(2, 2, Some(1)), (-3, 6, Some(-2)), (2, 1, None)] {
+            let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+            let coefficient = numeral(&Rational::from(coefficient), false);
+            let source = format!("(set-logic QF_LIA)(declare-const a Int)(assert (forall ((x Int)) (= (* {coefficient} x) (+ (* {coefficient} a) {offset}))))");
+            let mut transport = Transport::capture(&source, true, &control).unwrap();
+            let lowering = Lowering::of_query(&transport.snapshot).unwrap();
+            let sort = transport.integer_sort;
+            let body = substitute_with(
+                &lowering.atoms()[0].body,
+                &[Formula::Witness { symbol: 0, sort }],
+                0,
+                0,
+                &control,
+            )
+            .unwrap();
+            let model = Counterexample {
+                model: ScriptModel::from_constants(vec![
+                    ("v0".into(), "Int", "0".into()),
+                    (
+                        "k0".into(),
+                        "Int",
+                        numeral(&Rational::from(quotient.unwrap_or(0)), false),
+                    ),
+                ]),
+                names: None,
+                literals: Vec::new(),
+            };
+            let selected = choose(&mut transport, &body, 0, sort, &model, &control).unwrap();
+            assert_eq!(selected.is_some(), quotient.is_some());
+            if let (Some(selected), Some(quotient)) = (selected, quotient) {
+                let selected = term(&transport, &selected, 0, &mut Vec::new(), &control).unwrap();
+                let quotient = numeral(&Rational::from(quotient), false);
+                let source = format!("(set-logic QF_LIA)(declare-const v0 Int)(assert (distinct {selected} (+ v0 {quotient})))");
+                assert_eq!(
+                    decide(&source, true, control, false).unwrap().0,
+                    ScriptAnswer::Unsat
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn exact_integer_quotients_keep_original_model_checks() {
+        let source = "(set-logic QF_LIA)(assert (forall ((a Int)) (exists ((x Int)) (= (* 2 x) (+ (* 2 a) 2)))))";
+        let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+        let (refutation, model) = check_with_model(source, true, Rc::clone(&control)).unwrap();
+        assert!(refutation.is_none());
+        assert!(
+            checker::sat::check(source, true, model.unwrap(), Rc::clone(&control))
+                .unwrap()
+                .matches(source)
+        );
+        let false_source = "(set-logic QF_LIA)(assert (forall ((a Int)) (exists ((x Int)) (= (* 2 x) (+ (* 2 a) 1)))))";
+        assert!(checker::sat::check(
+            false_source,
+            true,
+            ScriptModel::from_constants(Vec::new()),
+            control
+        )
+        .is_none());
+    }
 
     #[test]
     fn symbolic_tuple_preserves_memory_and_cancellation_stops() {
