@@ -12,6 +12,7 @@ const MAX_ANALYSIS_WORK: usize = 32768;
 const MAX_DEPTH: usize = 128;
 
 pub(crate) mod abstraction;
+mod sampling;
 
 fn constant_call(
     env: &Environment,
@@ -528,7 +529,7 @@ pub(crate) fn check(
         }
     }
     let Some(domains) = domains(&support, bounds, control)? else {
-        return Ok(None);
+        return sampling::check(commands, control);
     };
     let count = domains
         .iter()

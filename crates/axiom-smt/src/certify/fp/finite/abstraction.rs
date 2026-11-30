@@ -12,6 +12,11 @@ thread_local! {
     static EVIDENCE_FAULT: std::cell::Cell<Option<UnsatEvidenceLevel>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(test)]
+pub(crate) fn force_evidence_for_test(level: UnsatEvidenceLevel) {
+    EVIDENCE_FAULT.with(|fault| fault.set(Some(level)));
+}
+
 #[derive(Clone)]
 struct Typed {
     sort: Sort,
@@ -994,8 +999,39 @@ pub(crate) fn refute(commands: &[&SExpr], control: &CheckControl) -> Result<bool
     refute_modes(commands, control, &[(false, false), (true, false)])
 }
 
+pub(crate) fn check(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    Ok(solve_modes(
+        commands,
+        control,
+        &[(false, false), (true, false)],
+        Models::Check,
+    )?
+    .checked)
+}
+
+pub(crate) fn propose(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<String>, String> {
+    Ok(solve_modes(
+        commands,
+        control,
+        &[(false, false), (true, false)],
+        Models::Propose,
+    )?
+    .candidates)
+}
+
 pub(crate) fn refute_exact(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
     refute_modes(commands, control, &[(true, true)])
+}
+
+pub(crate) fn refute_complete(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
+    refute_modes(
+        commands,
+        control,
+        &[(false, false), (true, false), (true, true)],
+    )
 }
 
 fn refute_modes(
@@ -1003,6 +1039,32 @@ fn refute_modes(
     control: &CheckControl,
     modes: &[(bool, bool)],
 ) -> Result<bool, String> {
+    Ok(matches!(
+        solve_modes(commands, control, modes, Models::Ignore)?.checked,
+        Some(Outcome::Unsat)
+    ))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Models {
+    Ignore,
+    Check,
+    Propose,
+}
+
+#[derive(Default)]
+struct Search {
+    checked: Option<Outcome>,
+    candidates: Vec<String>,
+}
+
+fn solve_modes(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    modes: &[(bool, bool)],
+    models: Models,
+) -> Result<Search, String> {
+    let mut result = Search::default();
     let preparation = control.within_work(MAX_PREPARATION);
     let source = Analysis::read(commands, &preparation)?;
     if !super::has_fp(commands, &preparation)?
@@ -1011,7 +1073,7 @@ fn refute_modes(
             .iter()
             .any(|(_, sort)| matches!(sort, Sort::Float(_) | Sort::FloatArray(_, _)))
     {
-        return Ok(false);
+        return Ok(result);
     }
     #[cfg(test)]
     let evidence_fault = EVIDENCE_FAULT.with(|fault| fault.take());
@@ -1051,10 +1113,82 @@ fn refute_modes(
         if status == CheckStatus::Unsat
             && level.is_some_and(|level| level.satisfies(UnsatEvidenceLevel::Lemma))
         {
-            return Ok(true);
+            result.checked = Some(Outcome::Unsat);
+            return Ok(result);
+        }
+        if models != Models::Ignore && status == CheckStatus::Sat {
+            if let Ok(printed) = projection.model() {
+                if models == Models::Propose {
+                    result.candidates.push(printed);
+                    return Ok(result);
+                }
+                if let Ok(env) = super::super::judge(commands, &printed, control) {
+                    control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                    result.checked = Some(Outcome::Sat(printed, env));
+                    return Ok(result);
+                }
+            }
         }
     }
-    Ok(false)
+    Ok(result)
+}
+
+impl Projection<'_> {
+    fn model(&self) -> Result<String, String> {
+        let handle = self
+            .session
+            .current_model_handle()
+            .ok_or("missing abstract model")?;
+        let mut arrays = if self
+            .source
+            .declarations
+            .iter()
+            .any(|(_, sort)| sort.array_parts().is_some())
+        {
+            let text = self
+                .session
+                .serialize_model(handle)
+                .map_err(|e| format!("abstract array model: {e:?}"))?;
+            super::super::model_values(&text, self.control)?
+        } else {
+            HashMap::new()
+        };
+        let mut printed = String::from("(");
+        for (ordinal, (name, sort)) in self.source.declarations.iter().enumerate() {
+            self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            let value = if sort.array_parts().is_some() {
+                let Value::Array(array) = arrays
+                    .remove(&format!("@fp-cert{ordinal}"))
+                    .ok_or("missing abstract array value")?
+                else {
+                    return Err("invalid abstract array value".into());
+                };
+                Value::Array(array.decode(*sort)?)
+            } else {
+                let term = self
+                    .symbols
+                    .get(name)
+                    .ok_or("missing abstract constant")?
+                    .term()?;
+                let value = self
+                    .session
+                    .get_value(handle, term)
+                    .map_err(|e| format!("abstract model value: {e:?}"))?;
+                let text = self
+                    .session
+                    .serialize_value(handle, value)
+                    .map_err(|e| format!("abstract model serialization: {e:?}"))?;
+                Value::decoded(*sort, &text, self.control)?
+            };
+            printed.push_str(&format!(
+                "\n (define-fun |{name}| () {} {})",
+                sort.text(),
+                value.text()
+            ));
+        }
+        printed.push_str("\n)");
+        Ok(printed)
+    }
 }
 
 mod bounded;

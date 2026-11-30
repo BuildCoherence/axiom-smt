@@ -16,6 +16,96 @@ pub(super) fn driver(source: &str) -> Driver {
 }
 
 #[test]
+fn fp_projected_models_require_every_original_assertion() {
+    for source in [
+        "(declare-const x Float32)(assert (fp.isNaN x))(assert (= (fp.add RNE x x) x))",
+        "(declare-const a (Array (_ BitVec 2) Float32))(assert (fp.isZero (select a #b01)))",
+    ] {
+        let mut driver = driver(source);
+        let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+        let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
+        let Some(fp::finite::Outcome::Sat(text, _)) =
+            fp::finite::abstraction::check(&commands, &control).unwrap()
+        else {
+            panic!("no checked projected model: {source}");
+        };
+        fp::judge(&commands, &text, &control).unwrap();
+        PRINTED_MODEL.with(|fault| *fault.borrow_mut() = Some("()".into()));
+        assert_eq!(driver.check(control).unwrap(), Decision::Unknown);
+        assert!(!driver.has_model());
+    }
+    let contradictory =
+        driver("(declare-const x Float32)(assert (fp.isZero x))(assert (fp.isInfinite x))");
+    let commands = contradictory.levels.iter().flatten().collect::<Vec<_>>();
+    assert!(!matches!(
+        fp::finite::abstraction::check(&commands, &CheckControl::new(&CheckLimits::default()))
+            .unwrap(),
+        Some(fp::finite::Outcome::Sat(..))
+    ));
+}
+
+#[test]
+fn fp_untrusted_proposals_never_authorize_a_checked_sat_answer() {
+    let driver = driver("(declare-const x Float32)(assert (fp.isZero x))(assert (not (fp.isZero (fp.add RNE x x))))");
+    let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let proposals = fp::finite::abstraction::propose(&commands, &control).unwrap();
+    assert!(!proposals.is_empty());
+    for text in proposals {
+        assert!(fp::judge(&commands, &text, &control).is_err());
+    }
+    assert!(matches!(
+        fp::finite::abstraction::check(&commands, &control).unwrap(),
+        Some(fp::finite::Outcome::Unsat)
+    ));
+}
+
+#[test]
+fn fp_quantified_projected_witnesses_are_hidden_and_independently_checked() {
+    let mut driver = driver("(declare-const x Float32)(assert (fp.isNaN x))(assert (exists ((y Float32)) (and (fp.isZero y) (= (fp.add RNE x y) x))))");
+    driver.quantified = true;
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let (text, _) = driver.projected_witnesses(&control).unwrap().unwrap();
+    assert!(!text.contains("@fp-witness"));
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Sat);
+    PRINTED_MODEL.with(|fault| *fault.borrow_mut() = Some("()".into()));
+    assert_eq!(driver.check(control).unwrap(), Decision::Unknown);
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn fp_quantified_counterexample_models_require_all_original_assertions() {
+    let mut driver = driver("(declare-const a Float32)(assert (= a (_ NaN 8 24)))(assert (forall ((x Float32)) (not (fp.isNegative (fp.abs x)))))");
+    driver.quantified = true;
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    assert!(driver.decide(&control).is_err());
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Sat);
+    let printed = driver.model(&control).unwrap();
+    let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
+    fp::judge(&commands, &printed, &control).unwrap();
+    PRINTED_MODEL.with(|fault| {
+        *fault.borrow_mut() = Some("((define-fun a () Float32 (_ +zero 8 24)))".into())
+    });
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Unknown);
+    assert!(!driver.has_model());
+    driver.push(Some(1)).unwrap().unwrap();
+    let mut reader = SExprReader::new("quantified FP scope");
+    reader
+        .feed(b"(assert (exists ((x Float32)) (fp.isNegative (fp.abs x))))")
+        .unwrap();
+    reader.finish();
+    let ReadOutcome::Item(form) = reader.next_form().unwrap() else {
+        panic!("assertion")
+    };
+    driver
+        .command(Syntax::from_tree(&form).root(), &control)
+        .unwrap();
+    assert_eq!(driver.check(control.clone()).unwrap(), Decision::Unsat);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control).unwrap(), Decision::Sat);
+}
+
+#[test]
 fn fp_typed_array_models_are_printed_and_checked_against_original_assertions() {
     for source in [
         "(declare-const a (Array (_ BitVec 2) Float32))(assert (= (select a #b00) (_ -zero 8 24)))(assert (fp.isNaN (select a #b01)))",

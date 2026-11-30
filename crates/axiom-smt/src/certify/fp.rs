@@ -11,7 +11,7 @@ use crate::term::floating_point::{
 mod array;
 pub(crate) mod finite;
 mod number;
-mod quantified;
+pub(crate) mod quantified;
 use array::Array;
 use number::Float;
 
@@ -180,6 +180,8 @@ pub(crate) struct Environment {
     functions: HashMap<String, Function>,
     aliases: HashMap<String, Sort>,
     quantifiers: Vec<(crate::reader::SourceSpan, Vec<(String, Value)>)>,
+    quantified_models: bool,
+    quantified_samples: Vec<Value>,
 }
 
 impl Environment {
@@ -301,11 +303,13 @@ impl Environment {
             return Err("empty original term".into());
         };
         if reserved(head, "exists") || reserved(head, "forall") {
-            let (_, bindings) = self
-                .quantifiers
-                .iter()
-                .find(|(span, _)| span == &expr.span)
-                .ok_or("missing original quantifier witnesses")?;
+            let assigned = self.quantifiers.iter().find(|(span, _)| span == &expr.span);
+            let Some((_, bindings)) = assigned else {
+                if self.quantified_models {
+                    return quantified::evaluate(self, expr, locals, control).map(Value::Boolean);
+                }
+                return Err("missing original quantifier witnesses".into());
+            };
             let mut next = locals.clone();
             next.extend(bindings.iter().cloned());
             let value = self.eval(&xs[2], &next, control)?;
@@ -911,7 +915,47 @@ pub(crate) fn judge(
     printed: &str,
     control: &CheckControl,
 ) -> Result<Environment, String> {
-    judge_with_witnesses(commands, printed, &[], control)
+    judge_inner(commands, printed, &[], &[], true, control)
+}
+
+fn judge_with_samples(
+    commands: &[&SExpr],
+    printed: &str,
+    samples: &[Value],
+    control: &CheckControl,
+) -> Result<Environment, String> {
+    judge_inner(commands, printed, &[], samples, true, control)
+}
+
+fn printed_model(values: HashMap<String, Value>) -> String {
+    let mut entries = values.into_iter().collect::<Vec<_>>();
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut printed = String::from("(");
+    for (name, value) in entries {
+        printed.push_str(&format!(
+            "\n (define-fun |{name}| () {} {})",
+            value.sort().text(),
+            value.text()
+        ));
+    }
+    printed.push_str("\n)");
+    printed
+}
+
+pub(crate) fn judge_projected_witnesses(
+    commands: &[&SExpr],
+    printed: &str,
+    names: &[String],
+    control: &CheckControl,
+) -> Result<(String, Environment), String> {
+    let mut values = model_values(printed, control)?;
+    let witnesses = names
+        .iter()
+        .map(|name| values.remove(name).ok_or("missing projected witness"))
+        .collect::<Result<Vec<_>, _>>()?;
+    let printed = printed_model(values);
+    let env = judge_with_witnesses(commands, &printed, &witnesses, control)?;
+    Ok((printed, env))
 }
 
 pub(crate) fn judge_with_witnesses(
@@ -920,8 +964,23 @@ pub(crate) fn judge_with_witnesses(
     witnesses: &[Value],
     control: &CheckControl,
 ) -> Result<Environment, String> {
+    judge_inner(commands, printed, witnesses, &[], false, control)
+}
+
+fn judge_inner(
+    commands: &[&SExpr],
+    printed: &str,
+    witnesses: &[Value],
+    samples: &[Value],
+    quantified_models: bool,
+    control: &CheckControl,
+) -> Result<Environment, String> {
     let mut model = model_values(printed, control)?;
-    let mut env = Environment::default();
+    let mut env = Environment {
+        quantified_models,
+        quantified_samples: samples.to_vec(),
+        ..Environment::default()
+    };
     let quantified = !witnesses.is_empty();
     let mut witnesses = witnesses.iter();
     for command in commands {
