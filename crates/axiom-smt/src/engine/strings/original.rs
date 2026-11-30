@@ -539,7 +539,11 @@ impl<'a> Table<'a> {
             other => return Err(format!("the original check does not read {other}")),
         };
         // These operators fold left over the evaluator's binary nodes.
-        if matches!(kind, StrKind::ReDiff | StrKind::IntDiv) && operands.len() > 2 {
+        if matches!(
+            kind,
+            StrKind::ReDiff | StrKind::IntDiv | StrKind::IntAdd | StrKind::IntSub | StrKind::IntMul
+        ) && operands.len() > 2
+        {
             let mut rest = operands.into_iter();
             let (Some(first), Some(second)) = (rest.next(), rest.next()) else {
                 return Err(format!("a {name} without two operands"));
