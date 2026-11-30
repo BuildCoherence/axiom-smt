@@ -301,6 +301,106 @@ fn cycles_and_self_occurrence_refuse_without_exhausting_the_check() {
 }
 
 #[test]
+fn cyclic_definitions_preserve_independent_substitutions_and_original_answers() {
+    for (cycle, cycle_unsat) in [
+        ("(assert (= x (bvmul x x)))", false),
+        ("(assert (= x y)) (assert (= y x))", false),
+        (
+            "(assert (= x (bvadd y #x1))) (assert (= y (bvsub x #x1)))",
+            false,
+        ),
+        ("(assert (= x (bvadd x #x1)))", true),
+    ] {
+        for goal_unsat in [false, true] {
+            let source = problem(&format!(
+                "{cycle} (assert (= z (bvadd x #x1)))
+                 (assert (= a (bvadd b #x1))) (assert (= b #x2))
+                 (assert {})",
+                if goal_unsat {
+                    "(not (= a #x3))"
+                } else {
+                    "(= a #x3)"
+                },
+            ));
+            let control = control();
+            let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+            assert_eq!(checked.definitions, 2, "{cycle}");
+            assert_eq!(checked.problem().roots().len(), source.roots().len() - 2);
+            let budget = budget();
+            let (outcome, _) =
+                crate::engine::bv_preprocess::decide_preprocessed_certified_with_limits(
+                    &source,
+                    &budget,
+                    &ComposeLimits::for_budget(&budget),
+                    &control,
+                )
+                .unwrap();
+            match outcome {
+                CertifiedBvOutcome::Satisfiable(candidate) if !goal_unsat && !cycle_unsat => {
+                    assert!(matches!(
+                        crate::engine::bv_preprocess::guard(&source, &candidate, &control),
+                        crate::engine::bv_preprocess::GuardOutcome::Accepted
+                    ));
+                }
+                CertifiedBvOutcome::Unsatisfiable(receipt) if goal_unsat || cycle_unsat => {
+                    assert!(receipt.matches(&source));
+                }
+                _ => panic!("cyclic definitions must retain the original answer: {cycle}"),
+            }
+            assert!(control.poll().is_ok());
+        }
+    }
+}
+
+#[test]
+fn cyclic_definitions_preserve_unconditional_word_reductions() {
+    let source = problem("(assert (= x (bvmul x x))) (assert (not (= (bvadd #x0 z) z)))");
+    let control = control();
+    let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+    assert_eq!(checked.definitions, 0);
+    assert!(!checked.proof_words.is_empty());
+    let budget = budget();
+    let (outcome, _) = crate::engine::bv_preprocess::decide_preprocessed_certified_with_limits(
+        &source,
+        &budget,
+        &ComposeLimits::for_budget(&budget),
+        &control,
+    )
+    .unwrap();
+    let CertifiedBvOutcome::Unsatisfiable(receipt) = outcome else {
+        panic!("the unconditional identity must refute the original query");
+    };
+    assert!(receipt.matches(&source));
+}
+
+#[test]
+fn filtering_a_cycle_does_not_authorize_dropping_its_assertion() {
+    let source = problem(
+        "(assert (= x (bvmul x x)))
+         (assert (= a (bvadd b #x1))) (assert (= b #x2))",
+    );
+    let control = control();
+    let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+    assert_eq!(checked.definitions, 2);
+    let wrong = checked.target.with_roots(Vec::new(), &control).unwrap();
+    let group = SubstitutionGroup {
+        epoch: source.epoch(),
+        roots: &checked.proof_roots,
+        definitions: &checked.proof_steps,
+        word_redirects: &checked.proof_words,
+        image: &checked.image,
+    };
+    assert!(bv_rewrite::check_substitution(
+        View(&source),
+        View(&wrong),
+        &group,
+        &control,
+        MAX_WORK,
+    )
+    .is_err());
+}
+
+#[test]
 fn equal_epoch_and_contents_do_not_transfer_the_checked_source_binding() {
     let source = problem(SAT);
     let control = control();

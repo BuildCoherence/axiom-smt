@@ -164,6 +164,74 @@ fn word_reductions(
     Ok(reductions)
 }
 
+fn retain_acyclic_definitions(
+    source: &BvProblem,
+    positions: &FxHashMap<IrId, usize>,
+    definitions: &mut Vec<SubstitutionDefinition<IrId>>,
+    redirects: &mut FxHashMap<IrId, IrId>,
+    dropped: &mut FxHashSet<u32>,
+    work: &mut Work<'_>,
+) -> Result<(), Error> {
+    if definitions.is_empty() {
+        return Ok(());
+    }
+    let count = source.nodes().len();
+    work.charge(count)?;
+    let mut remaining = Vec::new();
+    reserve(&mut remaining, count)?;
+    remaining.resize(count, 0usize);
+    work.charge(count)?;
+    let mut dependents = Vec::new();
+    reserve(&mut dependents, count)?;
+    dependents.resize_with(count, Vec::new);
+    work.charge(count)?;
+    let mut ready = Vec::new();
+    reserve(&mut ready, count)?;
+    for (position, node) in source.nodes().iter().enumerate() {
+        work.charge(1)?;
+        let dependencies = match redirects.get(&node.id) {
+            Some(rhs) => std::slice::from_ref(rhs),
+            None => node.arguments.as_ref(),
+        };
+        remaining[position] = dependencies.len();
+        for dependency in dependencies {
+            work.charge(1)?;
+            let dependency = *positions.get(dependency).ok_or(Error::Invalid)?;
+            reserve(&mut dependents[dependency], 1)?;
+            dependents[dependency].push(position);
+        }
+        if dependencies.is_empty() {
+            ready.push(position);
+        }
+    }
+    while let Some(position) = ready.pop() {
+        work.charge(1)?;
+        for &dependent in &dependents[position] {
+            work.charge(1)?;
+            remaining[dependent] = remaining[dependent].checked_sub(1).ok_or(Error::Invalid)?;
+            if remaining[dependent] == 0 {
+                ready.push(dependent);
+            }
+        }
+    }
+    // Cycle dependents also retain their assertions; removing variable redirects only deletes edges.
+    let mut retained = 0;
+    for index in 0..definitions.len() {
+        work.charge(1)?;
+        let definition = definitions[index];
+        let position = *positions.get(&definition.variable).ok_or(Error::Invalid)?;
+        if remaining[position] == 0 {
+            definitions[retained] = definition;
+            retained += 1;
+        } else {
+            redirects.remove(&definition.variable);
+            dropped.remove(&definition.premise.ordinal);
+        }
+    }
+    definitions.truncate(retained);
+    Ok(())
+}
+
 fn attempt<'a>(
     source: &'a BvProblem,
     control: &CheckControl,
@@ -244,6 +312,14 @@ fn attempt<'a>(
             return Err(Error::Invalid);
         }
     }
+    retain_acyclic_definitions(
+        source,
+        &positions,
+        &mut definitions,
+        &mut redirects,
+        &mut dropped,
+        &mut work,
+    )?;
     if definitions.is_empty() && word_redirects.is_empty() {
         return Ok(None);
     }
