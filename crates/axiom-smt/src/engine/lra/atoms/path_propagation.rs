@@ -294,6 +294,68 @@ mod tests {
     }
 
     #[test]
+    fn checked_path_propagation_preserves_work_for_publishable_bounds() {
+        let mut table = AtomTable::new(35).unwrap();
+        let mut asserted = FxHashSet::default();
+        for variable in 0..31 {
+            asserted.insert(intern(
+                &mut table,
+                &[(variable, "1"), (variable + 1, "-1")],
+                Relation::LessEqual,
+                "1",
+            ));
+            intern(
+                &mut table,
+                &[(0, "1"), (variable + 1, "-1")],
+                Relation::Equal,
+                "40",
+            );
+        }
+        let mut graph = feasible_graph(&table, &asserted);
+        let mut remaining = 16 * table.bound_count();
+        assert!(graph
+            .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+            .unwrap()
+            .is_empty());
+        let a = intern(
+            &mut table,
+            &[(32, "1"), (33, "-1")],
+            Relation::LessEqual,
+            "2",
+        );
+        let b = intern(
+            &mut table,
+            &[(33, "1"), (34, "-1")],
+            Relation::LessEqual,
+            "3",
+        );
+        let target = intern(
+            &mut table,
+            &[(32, "1"), (34, "-1")],
+            Relation::LessEqual,
+            "5",
+        );
+        for literal in [a, b] {
+            asserted.insert(literal);
+            let Recipe::Bounds(tags) = table.recipe_for(literal).unwrap() else {
+                unreachable!()
+            };
+            for &tag in tags {
+                assert!(graph.assert(table.bound(tag).unwrap()));
+            }
+        }
+        assert!(graph.check(&control(), &table).unwrap().is_none());
+        let proposals = graph
+            .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+            .unwrap();
+        let (_, conflict) = proposals
+            .iter()
+            .find(|(literal, _)| *literal == target)
+            .unwrap();
+        assert!(accepts_path_conflict(&table, &asserted, target, conflict));
+    }
+
+    #[test]
     fn checked_path_propagation_discards_backtracked_paths() {
         let mut table = AtomTable::new(3).unwrap();
         let a = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "2");
@@ -387,11 +449,22 @@ impl Work<'_> {
     }
 }
 
-fn pending_target(table: &AtomTable, literal: Literal, asserted: &FxHashSet<Literal>) -> bool {
+fn pending_target(
+    table: &AtomTable,
+    literal: Literal,
+    asserted: &FxHashSet<Literal>,
+    inequalities_only: bool,
+) -> bool {
     if asserted.contains(&literal) {
         return false;
     }
     let opposite = literal.complement();
+    // The checked publisher cannot emit equalities; reject them before searching paths.
+    if inequalities_only
+        && !matches!(table.recipe_for(opposite).unwrap(), Recipe::Bounds(tags) if tags.len() == 1)
+    {
+        return false;
+    }
     // Feasibility excludes an asserted bound's opposite; disequalities still need both bounds.
     !(asserted.contains(&opposite)
         && matches!(table.recipe_for(opposite).unwrap(), Recipe::Bounds(_)))
@@ -707,6 +780,7 @@ impl Graph {
                     table,
                     table.bound(u32::try_from(tag).unwrap()).unwrap().literal,
                     asserted,
+                    inequalities_only,
                 )
             {
                 settled = false;
@@ -760,7 +834,7 @@ impl Graph {
                         break;
                     }
                     let literal = table.bound(tag).unwrap().literal;
-                    if pending_target(table, literal, asserted)
+                    if pending_target(table, literal, asserted, inequalities_only)
                         && !proposals.emitted.contains(&literal)
                     {
                         pending = true;
@@ -778,7 +852,7 @@ impl Graph {
                         break;
                     }
                     let bound = table.bound(tag).unwrap();
-                    if asserted.contains(&bound.literal)
+                    if !pending_target(table, bound.literal, asserted, inequalities_only)
                         || proposals.emitted.contains(&bound.literal)
                     {
                         continue;

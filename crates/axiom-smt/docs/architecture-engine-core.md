@@ -823,6 +823,9 @@ A difference backend selected before assertions inserts reversible directed boun
 reconstructs conflicts from bound tags. After feasibility, bounded incident paths propose implied atom literals. Final
 checks concretize the graph model. Unselected solvers retain tableau checks. Propagation skips settled targets before
 constructing target indexes or searching incident paths. Asserted disequalities retain their opposite equality targets.
+The checked Farkas publisher also excludes equality and disequality targets before target construction and path search:
+their negations are not single bounds. The unchecked proposer retains equality targets. This leaves the cumulative
+propagation allowance available for independently checked inequality witnesses.
 Targets use the same difference-form admission as edges. Refused bounds and graph work exhaustion return distinct
 incomplete reasons. Conflict keys reserve the high bit used by graph propagation.
 
