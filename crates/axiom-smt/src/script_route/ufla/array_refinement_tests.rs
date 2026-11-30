@@ -43,6 +43,35 @@ fn array_conditionals_are_checked_through_reads_equalities_and_macros() {
 }
 
 #[test]
+fn array_conditionals_bound_cartesian_expansion_by_the_source_term() {
+    use crate::script_route::{Decision, ScriptDriver};
+    let mut declarations =
+        String::from("(declare-const a (Array Int Int))(declare-const b (Array Int Int))");
+    let arguments = "(Array Int Int) ".repeat(14);
+    declarations.push_str(&format!("(declare-fun f ({arguments}) Int)"));
+    let mut call = String::from("(f");
+    for index in 0..14 {
+        declarations.push_str(&format!("(declare-const p{index} Bool)"));
+        call.push_str(&format!(" (ite p{index} a b)"));
+    }
+    call.push(')');
+    for padding in [0, 256] {
+        let mut source = declarations.clone();
+        for index in 0..padding {
+            source.push_str(&format!("(declare-const unused{index} Int)"));
+        }
+        source.push_str(&format!("(assert (= {call} 0))"));
+        let (answer, driver) = super::super::tests::decide("QF_AUFLIA", &source);
+        assert_eq!(answer, Decision::Unknown);
+        assert!(driver
+            .reason()
+            .unwrap()
+            .contains("array conditional expansion budget"));
+        assert!(!driver.has_model());
+    }
+}
+
+#[test]
 fn elementary_array_paths_refute_conflicting_reads() {
     for assertions in [
         "(assert (distinct (select (store a i v) i) v))",

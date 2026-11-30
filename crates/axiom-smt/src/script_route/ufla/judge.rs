@@ -364,7 +364,7 @@ impl Judge {
                     let base = values.pop().ok_or("existential base")?;
                     let array = values.pop().ok_or("existential array")?;
                     let value = self.apply("select", &[array.clone(), index.clone()])?;
-                    self.declarations.check_type(&value, sort)?;
+                    self.declarations.check_bound_type(&value, sort)?;
                     let update = self.apply("store", &[base, index, value])?;
                     values.push(Value::Bool(equal(&array, &update)));
                 }

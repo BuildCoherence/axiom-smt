@@ -264,6 +264,10 @@ impl Declarations {
         if self.sorts.is_empty() && self.uninterpreted.is_empty() {
             return bit_vector::check_type(value, sort);
         }
+        self.check_bound_type(value, sort)
+    }
+
+    pub(super) fn check_bound_type(&self, value: &Value, sort: &SExpr) -> Result<(), String> {
         let mut pending = vec![(value, sort)];
         while let Some((value, sort)) = pending.pop() {
             let sort = self.resolve(sort)?;

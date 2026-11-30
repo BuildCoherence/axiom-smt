@@ -264,14 +264,21 @@ fn existential_store_dependencies_and_malformed_sorts_are_refused() {
 fn original_existential_judge_rejects_a_false_claim_and_bad_binder_type() {
     let printed = "((define-fun a () (Array Int Int) ((as const (Array Int Int)) 0))\
         (define-fun b () (Array Int Int) (store ((as const (Array Int Int)) 0) 1 1)))";
-    for binder in ["Int", "(Array Int Int)"] {
-        let source = forms(&format!(
-            "(declare-const a (Array Int Int))\
-            (declare-const b (Array Int Int))\
-            (assert (exists ((v {binder})) (= b (store a 0 v))))"
-        ));
-        assert!(judge::judge(&source.iter().collect::<Vec<_>>(), printed).is_err());
-    }
+    let source = forms(
+        "(declare-const a (Array Int Int))\
+        (declare-const b (Array Int Int))\
+        (assert (exists ((v Int)) (= b (store a 0 v))))",
+    );
+    assert!(judge::judge(&source.iter().collect::<Vec<_>>(), printed).is_err());
+    let printed = "((define-fun a () (Array Int Int) ((as const (Array Int Int)) 0))\
+        (define-fun b () (Array Int Int) ((as const (Array Int Int)) 0)))";
+    assert!(judge::judge(&source.iter().collect::<Vec<_>>(), printed).is_ok());
+    let bad_sort = forms(
+        "(declare-const a (Array Int Int))\
+        (declare-const b (Array Int Int))\
+        (assert (exists ((v (Array Int Int))) (= b (store a 0 v))))",
+    );
+    assert!(judge::judge(&bad_sort.iter().collect::<Vec<_>>(), printed).is_err());
 }
 
 #[cfg(feature = "certify")]

@@ -341,6 +341,7 @@ impl ReadState {
             real,
             mixed: false,
             boolean_arguments: false,
+            conditional_work: 0,
             constants: Vec::new(),
             constant_sorts: HashMap::new(),
             functions: HashMap::new(),
@@ -426,6 +427,8 @@ struct Reader {
     real: bool,
     mixed: bool,
     boolean_arguments: bool,
+    /// One allowance per source term, shared with its macro instantiations.
+    conditional_work: usize,
     constants: Vec<(String, Sort)>,
     constant_sorts: HashMap<String, Sort>,
     functions: HashMap<String, Signature>,
@@ -492,15 +495,13 @@ impl Reader {
         {
             return Ok(self.arena.intern(Node::App(head, arguments), sort));
         }
-        let limit = self.arena.len().max(1).saturating_pow(2);
         let mut pending = vec![(arguments.clone(), false)];
         let mut built = HashMap::new();
-        let mut work = 0usize;
         while let Some((args, ready)) = pending.pop() {
-            work = work.saturating_add(1);
-            if work > limit {
-                return Err("array conditional expansion budget".into());
-            }
+            self.conditional_work = self
+                .conditional_work
+                .checked_sub(1)
+                .ok_or("array conditional expansion budget")?;
             if built.contains_key(&args) {
                 continue;
             }
@@ -648,6 +649,7 @@ impl Reader {
 
     /// Builds `e` without recursion: the nesting depth of a script is not bounded by the stack.
     fn term(&mut self, e: &SExpr) -> Result<Id, Refusal> {
+        self.conditional_work = e.span.end.saturating_sub(e.span.start);
         let mut tasks = vec![Task::Visit(e)];
         let mut values: Vec<Id> = Vec::new();
         let mut undo: Vec<Vec<String>> = Vec::new();
