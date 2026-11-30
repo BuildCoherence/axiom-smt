@@ -275,7 +275,7 @@ pub(in crate::elaboration::real_syntax) struct State<'a> {
     nodes: &'a [RealNode],
     roots: &'a [RealRoot],
     domains: Vec<Domain>,
-    aliases: Vec<Vec<usize>>,
+    live: Vec<bool>,
     symbols: std::collections::HashMap<u32, usize>,
     polynomials: Vec<Option<Polynomial<u32>>>,
     univariate: Vec<Option<Interval>>,
@@ -287,31 +287,36 @@ impl<'a> State<'a> {
         roots: &'a [RealRoot],
         control: &'a CheckControl,
     ) -> Option<Self> {
-        let mut symbols = std::collections::HashMap::<u32, Vec<usize>>::new();
         for (id, node) in nodes.iter().enumerate() {
             control.poll().ok()?;
             if node.args.iter().any(|&child| child as usize >= id) {
                 return None;
             }
-            if let K::Variable(symbol) = node.kind {
-                symbols.entry(symbol).or_default().push(id);
-            }
         }
         if roots.iter().any(|root| root.node as usize >= nodes.len()) {
             return None;
         }
-        let aliases = nodes
-            .iter()
-            .map(|node| match node.kind {
-                K::Variable(symbol) => symbols[&symbol].clone(),
-                _ => Vec::new(),
-            })
-            .collect();
-        let variables = symbols
-            .iter()
-            .map(|(&symbol, ids)| (symbol, ids[0]))
-            .collect();
-        let polynomials = polynomials(nodes, control)?;
+        let mut live = vec![false; nodes.len()];
+        for root in roots {
+            live[root.node as usize] = true;
+        }
+        for id in (0..nodes.len()).rev() {
+            control.poll().ok()?;
+            if live[id] {
+                for &child in &nodes[id].args {
+                    live[child as usize] = true;
+                }
+            }
+        }
+        let mut symbols = std::collections::HashMap::new();
+        for (id, node) in nodes.iter().enumerate() {
+            if live[id] {
+                if let K::Variable(symbol) = node.kind {
+                    symbols.entry(symbol).or_insert(id);
+                }
+            }
+        }
+        let polynomials = polynomials(nodes, &live, control)?;
         let univariate = nodes
             .iter()
             .zip(&polynomials)
@@ -326,8 +331,8 @@ impl<'a> State<'a> {
             control,
             nodes,
             roots,
-            aliases,
-            symbols: variables,
+            live,
+            symbols,
             polynomials,
             univariate,
             domains: nodes
@@ -616,21 +621,35 @@ impl<'a> State<'a> {
     }
 
     fn number(&self, id: usize) -> Option<&Interval> {
-        match self.domains.get(id)? {
+        match self.domain(id)? {
             Domain::Number(v) => Some(v),
             _ => None,
         }
     }
 
     fn truth(&self, id: usize) -> Option<bool> {
-        match self.domains.get(id)? {
+        match self.domain(id)? {
             Domain::Truth(v) => *v,
             _ => None,
         }
     }
 
+    fn target(&self, id: usize) -> Option<usize> {
+        if !self.live.get(id).copied()? {
+            return None;
+        }
+        Some(match self.nodes[id].kind {
+            K::Variable(symbol) => *self.symbols.get(&symbol)?,
+            _ => id,
+        })
+    }
+
+    fn domain(&self, id: usize) -> Option<&Domain> {
+        self.domains.get(self.target(id)?)
+    }
+
     fn intersect(&self, id: usize, value: Domain) -> Option<Domain> {
-        match (&self.domains[id], value) {
+        match (self.domain(id)?, value) {
             (Domain::Number(a), Domain::Number(b)) => {
                 let mut value = a.intersect(&b);
                 if self.nodes[id].sort == RealSort::Int {
@@ -698,19 +717,13 @@ impl<'a> State<'a> {
 
     fn forward(&self, id: usize) -> Option<Domain> {
         let node = &self.nodes[id];
+        self.control.account_work(node.args.len());
+        self.control.poll().ok()?;
         let args = node.args.iter().map(|&a| a as usize).collect::<Vec<_>>();
         let number = |i| self.number(args[i]);
         let truth = |i| self.truth(args[i]);
         if let K::Variable(_) = node.kind {
-            let mut value = self.domains[id].clone();
-            for &other in &self.aliases[id] {
-                value = match (value, &self.domains[other]) {
-                    (Domain::Number(a), Domain::Number(b)) => Domain::Number(a.intersect(b)),
-                    (Domain::Truth(a), Domain::Truth(b)) => Domain::Truth(a.or(*b)),
-                    _ => return None,
-                };
-            }
-            return Some(value);
+            return None;
         }
         let numeric = match node.kind {
             K::RealNumeral | K::IntNumeral => {
@@ -723,7 +736,11 @@ impl<'a> State<'a> {
             K::Add => {
                 let mut sum = Interval::point(Rational::new());
                 for &arg in &args {
+                    self.control.poll().ok()?;
                     sum = sum.add(self.number(arg)?);
+                    if !sum.bounded() {
+                        return None;
+                    }
                 }
                 Some(sum)
             }
@@ -734,18 +751,27 @@ impl<'a> State<'a> {
                     value = value.neg();
                 }
                 for &arg in &args[1..] {
+                    self.control.poll().ok()?;
                     value = value.add(&self.number(arg)?.neg());
+                    if !value.bounded() {
+                        return None;
+                    }
                 }
                 Some(value)
             }
             K::Mul => {
                 let mut factors = std::collections::BTreeMap::<usize, u32>::new();
                 for &arg in &args {
+                    self.control.poll().ok()?;
                     *factors.entry(arg).or_default() += 1;
                 }
                 let mut value = Interval::point(Rational::from(1));
                 for (arg, power) in factors {
+                    self.control.poll().ok()?;
                     value = value.mul(&self.number(arg)?.power(power)?);
+                    if !value.bounded() {
+                        return None;
+                    }
                 }
                 Some(value)
             }
@@ -767,10 +793,7 @@ impl<'a> State<'a> {
                 })
             }
             K::Itte if args.len() == 3 => {
-                return self
-                    .domains
-                    .get(args[if truth(0)? { 1 } else { 2 }])
-                    .cloned()
+                return self.domain(args[if truth(0)? { 1 } else { 2 }]).cloned()
             }
             _ => None,
         };
@@ -818,6 +841,8 @@ impl<'a> State<'a> {
 
     fn backward(&self, id: usize, slot: usize) -> Option<(usize, Domain)> {
         let node = &self.nodes[id];
+        self.control.account_work(node.args.len());
+        self.control.poll().ok()?;
         let args = node.args.iter().map(|&a| a as usize).collect::<Vec<_>>();
         let &child = args.get(slot)?;
         if let Some(parent) = self.number(id) {
@@ -829,6 +854,7 @@ impl<'a> State<'a> {
                     };
                     let mut value = parent.clone();
                     for (i, &arg) in args.iter().enumerate() {
+                        self.control.poll().ok()?;
                         if i == slot {
                             continue;
                         }
@@ -838,6 +864,9 @@ impl<'a> State<'a> {
                         } else {
                             other.neg()
                         });
+                        if !value.bounded() {
+                            return None;
+                        }
                     }
                     if negative(slot) {
                         value.neg()
@@ -848,8 +877,12 @@ impl<'a> State<'a> {
                 K::Mul => {
                     let mut other = Interval::point(Rational::from(1));
                     for (i, &arg) in args.iter().enumerate() {
+                        self.control.poll().ok()?;
                         if i != slot {
                             other = other.mul(self.number(arg)?);
+                            if !other.bounded() {
+                                return None;
+                            }
                         }
                     }
                     parent.mul(&other.reciprocal()?)
@@ -965,6 +998,7 @@ impl<'a> State<'a> {
     pub fn propose(&self, node: u32, rule: Rule) -> Option<Step> {
         let id = node as usize;
         self.nodes.get(id)?;
+        self.target(id)?;
         if let Rule::Substitute { equation, variable } = rule {
             return Some(Step {
                 node,
@@ -991,7 +1025,7 @@ impl<'a> State<'a> {
             Rule::Substitute { .. } => unreachable!(),
         };
         let value = self.intersect(target, value)?;
-        (value != self.domains[target]).then_some(Step { node, rule, value })
+        (Some(&value) != self.domain(target)).then_some(Step { node, rule, value })
     }
 
     pub fn apply(&mut self, step: &Step) -> Option<bool> {
@@ -1008,6 +1042,7 @@ impl<'a> State<'a> {
             Rule::PolynomialBound(variable) => variable as usize,
             _ => step.node as usize,
         };
+        let target = self.target(target)?;
         self.domains[target] = step.value.clone();
         Some(step.value == Domain::Empty)
     }
@@ -1069,12 +1104,20 @@ fn univariate_sign(polynomial: &Polynomial<u32>, control: &CheckControl) -> Opti
     })
 }
 
-fn polynomials(nodes: &[RealNode], control: &CheckControl) -> Option<Vec<Option<Polynomial<u32>>>> {
+fn polynomials(
+    nodes: &[RealNode],
+    live: &[bool],
+    control: &CheckControl,
+) -> Option<Vec<Option<Polynomial<u32>>>> {
     // Expansion caps are resource refusals, never evidence for a sign.
     let budget = POLYNOMIAL_BUDGET;
     let mut values: Vec<Option<Polynomial<u32>>> = Vec::with_capacity(nodes.len());
-    for node in nodes {
+    for (id, node) in nodes.iter().enumerate() {
         control.poll().ok()?;
+        if !live[id] {
+            values.push(None);
+            continue;
+        }
         let build = || -> Option<Polynomial<u32>> {
             let child = |index: usize| values.get(*node.args.get(index)? as usize)?.as_ref();
             let constant =

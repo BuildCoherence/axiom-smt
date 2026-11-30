@@ -357,3 +357,66 @@ fn nonlinear_interval_keeps_zero_division_and_integer_quotients_out_of_polynomia
         );
     }
 }
+
+#[test]
+fn nonlinear_interval_ignores_detached_nodes_when_replaying_a_bound_source() {
+    use crate::certify::real_eval::RealRational;
+    let (text, logic) = script(false, "(assert (= x (/ 1 2)))");
+    let mut original = capture(&text, logic);
+    let variable = original
+        .nodes
+        .iter()
+        .find(|node| matches!(node.kind, K::Variable(_)))
+        .unwrap()
+        .clone();
+    let detached = original.nodes.len() as u32;
+    let mut forged = variable;
+    forged.sort = RealSort::Int;
+    original.nodes.push(forged);
+    original.nodes.push(RealNode {
+        kind: K::IntNumeral,
+        sort: RealSort::Int,
+        args: Box::new([]),
+        constant: Some(RealRational::from_parts(1.into(), 2.into())),
+    });
+    let mut source = NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+    assert!(source.matches(&original, &control()).is_ok());
+    assert!(interval_proposal::propose(&original, &control()).is_none());
+    for node in [detached, detached + 1] {
+        let forged = vec![Step {
+            node,
+            rule: Rule::Forward,
+            value: Domain::Empty,
+        }];
+        assert!(!source.check_interval_proof(&original, &forged, &control()));
+    }
+    let active = control();
+    let state = State::new(&original.nodes, &original.roots, &active).unwrap();
+    assert!(state.target(detached as usize).is_none());
+    assert!(state.polynomials[detached as usize].is_none());
+}
+
+#[test]
+fn nonlinear_interval_alias_domains_preserve_cross_assertion_truth_and_stop_inner_work() {
+    let (text, logic) = script(false, "(assert (> x 2))(assert (< x 1))");
+    let original = capture(&text, logic);
+    let proof = interval_proposal::propose(&original, &control()).unwrap();
+    assert!(check(&original.nodes, &original.roots, &proof, &control()));
+    let (text, logic) = script(
+        true,
+        "(assert (= x 2))(assert (= y 3))(assert (= z (+ x y x y x y x y)))",
+    );
+    let original = capture(&text, logic);
+    let active = control();
+    let mut state = State::new(&original.nodes, &original.roots, &active).unwrap();
+    let sum = original
+        .nodes
+        .iter()
+        .position(|node| node.kind == K::Add)
+        .unwrap();
+    let limited = active.within_work(2);
+    state.control = &limited;
+    assert!(state.propose(sum as u32, Rule::Backward(0)).is_none());
+    assert!(limited.work_exhausted());
+    assert!(active.poll().is_ok());
+}
