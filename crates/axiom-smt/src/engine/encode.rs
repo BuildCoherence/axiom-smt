@@ -2981,12 +2981,15 @@ fn symmetry_range_occurrence(
                     (InputOccurrence::Assumption(ordinal as u32), assumption.term)
                 }),
         );
-    let mut seen = super::hash::FxHashSet::default();
+    let mut seen = vec![0u64; table.len().div_ceil(u64::BITS as usize)];
+    let mut stack = Vec::new();
+    let mut path = Vec::new();
     for (occurrence, root) in roots {
-        let mut stack = vec![(root, 0)];
-        let mut path = Vec::new();
+        let root = table.find(root)?;
+        stack.push((root, 0));
         while let Some((current, next)) = stack.last_mut() {
-            if *current == term {
+            let node = table.node(*current);
+            if node.term == term {
                 let result = Some((occurrence, path.into_boxed_slice()));
                 #[cfg(test)]
                 if let Some(reference) = reference {
@@ -2994,19 +2997,14 @@ fn symmetry_range_occurrence(
                 }
                 return result;
             }
-            let Some(id) = table.find(*current) else {
-                #[cfg(test)]
-                if let Some(reference) = reference {
-                    assert_eq!(reference, None);
-                }
-                return None;
-            };
-            let node = table.node(id);
-            if node.operator == Operator::And && (*next as usize) < table.args(id).len() {
+            if node.operator == Operator::And && (*next as usize) < table.args(*current).len() {
                 let index = *next;
                 *next += 1;
-                let child = table.node(table.args(id)[index as usize]).term;
-                if seen.insert(child) {
+                let child = table.args(*current)[index as usize];
+                let word = child as usize / u64::BITS as usize;
+                let bit = 1u64 << (child % u64::BITS);
+                if seen[word] & bit == 0 {
+                    seen[word] |= bit;
                     stack.push((child, 0));
                     path.push(index);
                 }
