@@ -79,6 +79,65 @@ fn integer_datatype_predicates_preserve_constructor_fields_and_congruence() {
 }
 
 #[test]
+fn rejected_integer_predicate_candidates_fall_back_to_a_judged_datatype_model() {
+    thread_local! {
+        static REJECTED: std::cell::RefCell<Option<Model>> = const {
+            std::cell::RefCell::new(None)
+        };
+    }
+    fn nonintegral_constant(candidate: &mut Model) {
+        candidate
+            .constants
+            .insert("n".into(), Value::Number(rug::Rational::from((1, 2))));
+        REJECTED.with(|slot| *slot.borrow_mut() = Some(candidate.clone()));
+    }
+    fn false_predicate(candidate: &mut Model) {
+        let table = candidate.functions.get_mut("p").unwrap();
+        for (_, value) in &mut table.rows {
+            *value = Value::Bool(false);
+        }
+        table.default = Some(Value::Bool(false));
+        REJECTED.with(|slot| *slot.borrow_mut() = Some(candidate.clone()));
+    }
+    let source = "(declare-datatype D ((d (field Int))))\
+        (declare-const x D)(declare-const n Int)(declare-fun p (D) Bool)\
+        (assert (= n 3))(assert (= x (d n)))(assert (p x))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let schema = Schema::read(&refs).unwrap();
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    for (corrupt, reconstruction_fails) in [
+        (nonintegral_constant as fn(&mut Model), true),
+        (false_predicate as fn(&mut Model), false),
+    ] {
+        tamper::set(Some(corrupt));
+        let result = solve(&refs, Mode::Integer, &control);
+        tamper::set(None);
+        let rejected = REJECTED
+            .with(|slot| slot.borrow_mut().take())
+            .expect("the integer predicate candidate must reach reconstruction");
+        let proposed = reconstruct(&schema, &rejected, &control);
+        if reconstruction_fails {
+            assert!(proposed.unwrap_err().contains("nonintegral"));
+        } else {
+            let printed = proposed.expect("a well-typed but false predicate model");
+            assert!(super::super::judge::judge(&refs, &printed).is_err());
+        }
+        let printed = result.expect("a rejected proposal must leave refinement available");
+        super::super::judge::judge(&refs, &printed).unwrap();
+        assert_eq!(
+            super::super::judge::evaluate(&refs, &printed, &parse("n (field x) (p x)").unwrap(),)
+                .unwrap(),
+            vec![
+                Value::Number(3.into()),
+                Value::Number(3.into()),
+                Value::Bool(true),
+            ]
+        );
+    }
+}
+
+#[test]
 fn integer_datatype_predicate_contradictions_require_original_refutations() {
     let (answer, driver) = decide(
         "QF_UFDTLIA",

@@ -702,6 +702,8 @@ pub(super) fn solve(
         if let Some(candidate) =
             super::refine::combination::predicate_candidate(&refs, &script, control)
         {
+            #[cfg(test)]
+            let candidate = tamper::apply(candidate);
             if let Ok(printed) = reconstruct(&schema, &candidate, control) {
                 if super::judge::judge(commands, &printed).is_ok() {
                     control.poll().map_err(|e| format!("{e:?}"))?;
@@ -1199,6 +1201,30 @@ fn reconstruct(
     }
     printed.push_str("\n)");
     Ok(printed)
+}
+
+#[cfg(test)]
+mod tamper {
+    use std::cell::Cell;
+
+    use super::Model;
+
+    type Tamper = fn(&mut Model);
+
+    thread_local! {
+        static TAMPER: Cell<Option<Tamper>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn set(tamper: Option<Tamper>) {
+        TAMPER.with(|slot| slot.set(tamper));
+    }
+
+    pub(super) fn apply(mut candidate: Model) -> Model {
+        if let Some(tamper) = TAMPER.with(Cell::get) {
+            tamper(&mut candidate);
+        }
+        candidate
+    }
 }
 
 #[cfg(test)]
