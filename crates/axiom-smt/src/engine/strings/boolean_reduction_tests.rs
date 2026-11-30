@@ -5,11 +5,119 @@ use crate::query::CheckLimits;
 fn live() -> CheckControl {
     CheckControl::new(&CheckLimits::default())
 }
+
 fn encoded(assertions: &str) -> (Lowered, Skeleton) {
     let lowered = lowered_text(&format!("(declare-const b Bool)(declare-const x String)(declare-const y String)(declare-const n Int)(declare-const m Int){assertions}(check-sat)")).unwrap();
     let skeleton = super::super::extended_skeleton(&lowered).unwrap();
     assert_eq!(check(&lowered, &skeleton, &live()), Ok(()), "{assertions}");
     (lowered, skeleton)
+}
+
+#[test]
+fn empty_length_bounds_are_checked_once_without_splitting_other_lengths() {
+    let (_, skeleton) = encoded(
+        "(assert (<= (str.len x) 0))(assert (<= (str.len x) 0))\
+         (assert (= (str.len x) (str.len y)))",
+    );
+    assert_eq!(skeleton.evidence.empty_bounds.len(), 1);
+    assert_eq!(skeleton.evidence.empty_bounds[0].0, "x");
+    for assertions in [
+        "(assert (= (str.len x) 0))",
+        "(assert (= (str.len x) (str.len y)))",
+        "(assert (> (str.len x) (- (str.len x) 1)))",
+        "(assert (= (str.len x) 2))",
+    ] {
+        let (_, skeleton) = encoded(assertions);
+        assert!(skeleton.evidence.empty_bounds.is_empty());
+    }
+    encoded("(assert (>= 0 (str.len x)))");
+}
+
+#[test]
+fn empty_length_schemas_reject_missing_wrong_and_duplicate_evidence() {
+    let (source, skeleton) = encoded("(assert (<= (str.len x) 0))");
+    let mut missing = skeleton.clone();
+    missing.evidence.empty_bounds.clear();
+    refused(&source, &missing);
+    for name in ["y", "n", "b", "undeclared"] {
+        let mut wrong = skeleton.clone();
+        wrong.evidence.empty_bounds[0].0 = name.into();
+        refused(&source, &wrong);
+    }
+    let mut duplicate = skeleton.clone();
+    duplicate
+        .evidence
+        .empty_bounds
+        .push(duplicate.evidence.empty_bounds[0].clone());
+    refused(&source, &duplicate);
+    let mut flipped = skeleton.clone();
+    flipped.evidence.empty_bounds[0].1 = !flipped.evidence.empty_bounds[0].1;
+    refused(&source, &flipped);
+    let empty = skeleton
+        .atoms
+        .iter()
+        .find(|atom| atom.positive == eq(s("x"), Form::Str(Vec::new())))
+        .unwrap()
+        .var
+        .pos();
+    let mut unguarded = skeleton;
+    unguarded.lemmas.push(vec![empty]);
+    refused(&source, &unguarded);
+}
+
+#[test]
+fn equivalent_integer_indices_share_one_checked_definition() {
+    let (_, skeleton) = encoded(
+        "(assert (= (str.at x (+ 1 n)) (str.at x (- (+ n 2) 1))))\
+         (assert (= (str.substr x (+ n 1) (- (+ m 2) 1))\
+                    (str.substr x (+ 1 n) (+ 1 m))))",
+    );
+    for head in ["str.at", "str.substr"] {
+        assert_eq!(
+            skeleton
+                .evidence
+                .definitions
+                .iter()
+                .filter(|definition| definition.term.head() == Some(head))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn unequal_indices_cannot_reuse_a_checked_definition() {
+    let (mut lowered, skeleton) = encoded("(assert (= (str.at x (+ 1 n)) (str.at x (+ n 1))))");
+    lowered.assertions[0] = eq(
+        app("str.at", [s("x"), app("+", [s("n"), n(2)])]),
+        app("str.at", [s("x"), app("+", [n(1), s("n")])]),
+    );
+    refused(&lowered, &skeleton);
+    let (_, distinct) = encoded("(assert (= (str.at x (+ 1 n)) (str.at x (+ n 2))))");
+    assert_eq!(
+        distinct
+            .evidence
+            .definitions
+            .iter()
+            .filter(|definition| definition.term.head() == Some("str.at"))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn literal_memberships_after_definition_expansion_match_ground_predicates() {
+    encoded(r#"(assert (ite (str.prefixof "-" (str.at "0" (+ (- 1) (str.len "0")))) false true))"#);
+    encoded(r#"(assert (not (str.contains (str.at "a" (- (str.len "a") 1)) "b")))"#);
+}
+
+#[test]
+fn evaluated_memberships_do_not_admit_a_changed_ground_predicate() {
+    let (mut lowered, skeleton) = encoded(
+        r#"(assert (ite (str.prefixof "-" (str.at "0" (+ (- 1) (str.len "0")))) false true))"#,
+    );
+    lowered.assertions[0] = neg(lowered.assertions[0].clone());
+    refused(&lowered, &skeleton);
 }
 fn refused(lowered: &Lowered, skeleton: &Skeleton) {
     assert!(check(lowered, skeleton, &live()).is_err());

@@ -20,6 +20,7 @@ use super::{
 use crate::engine::hash::FxHashMap;
 use crate::engine::lit::Lit;
 use crate::engine::strings::form::Form;
+use crate::engine::strings::script::Lowered;
 use crate::exact::ExactInteger;
 use crate::regular_language::CodePoint;
 
@@ -261,6 +262,30 @@ pub(super) struct Linear {
 }
 
 impl Linear {
+    fn form(self) -> Form {
+        let one = ExactInteger::from(1);
+        let mut terms: Vec<Form> = self
+            .terms
+            .into_iter()
+            .filter(|(_, coefficient)| !coefficient.is_zero())
+            .map(|(term, coefficient)| {
+                if coefficient == one {
+                    term
+                } else {
+                    list("*", vec![integer(&coefficient), term])
+                }
+            })
+            .collect();
+        terms.sort_by_cached_key(|term| format!("{term:?}"));
+        if !self.constant.is_zero() || terms.is_empty() {
+            terms.push(integer(&self.constant));
+        }
+        match terms.len() {
+            1 => terms.remove(0),
+            _ => list("+", terms),
+        }
+    }
+
     fn zero() -> Self {
         Linear {
             terms: Vec::new(),
@@ -316,7 +341,7 @@ pub(super) fn linear(form: &Form) -> Option<Linear> {
         Form::List(_) => {
             let (head, args) = (form.head()?, form.args()?);
             let parts: Vec<Linear> = match head {
-                "str.len" => return Some(unknown()),
+                "str.len" | "str.indexof" | "str.to_int" | "ite" => return Some(unknown()),
                 "+" | "-" | "*" => args.iter().map(linear).collect::<Option<_>>()?,
                 _ => return None,
             };
@@ -389,6 +414,32 @@ fn pattern<'f>(form: &'f Form, head: &str) -> Result<&'f [CodePoint], String> {
 }
 
 impl Encoder<'_> {
+    fn term_key(&mut self, form: &Form, depth: usize) -> Result<Form, String> {
+        if depth > super::SKELETON_DEPTH {
+            return Err("a term past the nesting bound".into());
+        }
+        if let Some(key) = self.term_keys.get(form) {
+            return Ok(key.clone());
+        }
+        let key = match form {
+            Form::List(items) => {
+                let mut parts = Vec::with_capacity(items.len());
+                for part in items {
+                    parts.push(self.term_key(part, depth + 1)?);
+                }
+                let rebuilt = Form::List(parts);
+                if matches!(rebuilt.head(), Some("+" | "-" | "*")) {
+                    linear(&rebuilt).map_or(rebuilt, Linear::form)
+                } else {
+                    rebuilt
+                }
+            }
+            _ => form.clone(),
+        };
+        self.term_keys.insert(form.clone(), key.clone());
+        Ok(key)
+    }
+
     /// A fresh variable of `sort`, by a name no declaration can spell: a
     /// symbol never holds a bar inside it.
     fn fresh_variable(&mut self, sort: Sort) -> Form {
@@ -470,7 +521,9 @@ impl Encoder<'_> {
             }
         } else {
             for pair in terms.windows(2) {
-                pairs.push(self.comparison_atom(head, pair[0].clone(), pair[1].clone())?);
+                let bound = self.comparison_atom(head, pair[0].clone(), pair[1].clone())?;
+                self.empty_bound(head, &pair[0], &pair[1], bound)?;
+                pairs.push(bound);
             }
         }
         self.and(&pairs)
@@ -528,6 +581,37 @@ impl Encoder<'_> {
                 "an integer term the Boolean layer does not read: {other}"
             )),
         }
+    }
+
+    fn empty_bound(&mut self, head: &str, a: &Form, b: &Form, bound: Lit) -> Result<(), String> {
+        let (length, zero) = match head {
+            "<=" => (a, b),
+            ">=" => (b, a),
+            _ => return Ok(()),
+        };
+        if !constant(zero).is_some_and(|value| value.is_zero()) {
+            return Ok(());
+        }
+        let (Some("str.len"), Some([Form::Sym(name)])) = (length.head(), length.args()) else {
+            return Ok(());
+        };
+        if self.sort_of_name(name) != Some(Sort::String)
+            || self
+                .skeleton
+                .evidence
+                .empty_bounds
+                .iter()
+                .any(|(previous, literal)| previous == name && *literal == bound)
+        {
+            return Ok(());
+        }
+        self.skeleton
+            .evidence
+            .empty_bounds
+            .push((name.clone(), bound));
+        let empty = self.equation_atom(&Form::Sym(name.clone()), &Form::Str(Vec::new()))?;
+        self.skeleton.lemmas.push(vec![!bound, empty]);
+        Ok(())
     }
 
     /// The concatenation standing for the string term `form`, its extended
@@ -712,7 +796,8 @@ impl Encoder<'_> {
     /// The fresh variable of an extended term, made and reduced on its
     /// first occurrence.
     fn purify(&mut self, form: &Form, sort: Sort, depth: usize) -> Result<Form, String> {
-        if let Some(var) = self.purified.get(form) {
+        let key = self.term_key(form, depth)?;
+        if let Some(var) = self.purified.get(&key) {
             return Ok(var.clone());
         }
         let (Some(head), Some(args)) = (form.head(), form.args()) else {
@@ -739,7 +824,7 @@ impl Encoder<'_> {
             ("ite", [c, a, b]) => self.choice(&var, sort, c, a, b, depth)?,
             _ => return Err(format!("a {head} with the wrong arguments")),
         }
-        self.purified.insert(form.clone(), var.clone());
+        self.purified.insert(key, var.clone());
         Ok(var)
     }
 
@@ -1135,6 +1220,38 @@ impl Encoder<'_> {
     /// value, read in order, when `t` is empty.
     fn read_int(&mut self, n: &Form, s: &Form, depth: usize) -> Result<(), String> {
         let single = s.head() == Some("str.at");
+        let upper = match (s.head(), s.args()) {
+            (Some("str.at"), Some([_, _])) => Some(ExactInteger::from(9)),
+            (Some("str.substr"), Some([_, _, count])) => constant(count).and_then(|count| {
+                if count <= ExactInteger::from(0) {
+                    Some(ExactInteger::from(-1))
+                } else {
+                    let digits = count
+                        .as_small()
+                        .and_then(|v| u32::try_from(v).ok())
+                        .filter(|&v| v as usize <= CONVERSION_DIGITS)?;
+                    Some(
+                        ExactInteger::from(10)
+                            .pow(digits)
+                            .sub(&ExactInteger::from(1)),
+                    )
+                }
+            }),
+            _ => None,
+        };
+        self.skeleton
+            .evidence
+            .reductions
+            .push(Reduction::ToIntBounds {
+                result: n.clone(),
+                upper: upper.clone(),
+            });
+        let lower = self.comparison_atom(">=", n.clone(), numeral(-1))?;
+        self.skeleton.lemmas.push(vec![lower]);
+        if let Some(upper) = upper {
+            let high = self.comparison_atom("<=", n.clone(), integer(&upper))?;
+            self.skeleton.lemmas.push(vec![high]);
+        }
         let s = self.string_term(s, depth + 1)?;
         self.lazy = Some(Vec::new());
         let built = self.read_int_lemmas(n, &s, single);
@@ -1319,6 +1436,96 @@ impl Encoder<'_> {
                 clauses,
             });
         }
+    }
+
+    pub(super) fn conversion_range_lemmas(&mut self, lowered: &Lowered) -> Result<(), String> {
+        let conversions: Vec<_> = self
+            .skeleton
+            .evidence
+            .definitions
+            .iter()
+            .filter_map(|definition| {
+                if definition.alias {
+                    return None;
+                }
+                let (Some("str.to_int"), Some([at])) =
+                    (definition.term.head(), definition.term.args())
+                else {
+                    return None;
+                };
+                let (Some("str.at"), Some([Form::Sym(subject), _])) = (at.head(), at.args()) else {
+                    return None;
+                };
+                Some((sym(&definition.name), subject.clone()))
+            })
+            .collect();
+        if conversions.is_empty() {
+            return Ok(());
+        }
+        let sources: FxHashMap<_, _> = conversions
+            .iter()
+            .map(|(_, source)| (source.as_str(), ()))
+            .collect();
+        let members: FxHashMap<_, _> = self.skeleton.atoms.iter().filter(|atom| {
+            matches!((atom.positive.head(), atom.positive.args()),
+                (Some("str.in_re"), Some([Form::Sym(name), _])) if sources.contains_key(name.as_str()))
+        }).map(|atom| (&atom.positive, atom.var.pos())).collect();
+        if members.is_empty() {
+            return Ok(());
+        }
+        let mut observed: FxHashMap<String, Vec<(Lit, u8)>> = FxHashMap::default();
+        let mut pending: Vec<_> = lowered.assertions.iter().collect();
+        while let Some(form) = pending.pop() {
+            if let (Some("str.in_re"), Some([Form::Sym(name), regex])) = (form.head(), form.args())
+            {
+                if sources.contains_key(name.as_str())
+                    && self
+                        .declarations
+                        .get(name.as_str())
+                        .is_some_and(|(_, sort)| *sort == Sort::String)
+                {
+                    if let (Some("re.+" | "re.*"), Some([range])) = (regex.head(), regex.args()) {
+                        if let (Some("re.range"), Some([Form::Str(low), Form::Str(high)])) =
+                            (range.head(), range.args())
+                        {
+                            if let ([low], [high]) = (low.as_slice(), high.as_slice()) {
+                                if low.as_u32() >= u32::from(b'0')
+                                    && low <= high
+                                    && high.as_u32() <= u32::from(b'9')
+                                {
+                                    if let Some(&guard) = members.get(form) {
+                                        let item = (guard, (high.as_u32() - u32::from(b'0')) as u8);
+                                        let group = observed.entry(name.clone()).or_default();
+                                        if !group.contains(&item) {
+                                            group.push(item);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Form::List(items) = form {
+                pending.extend(items.iter().skip(1));
+            }
+        }
+        for (result, subject) in conversions {
+            for (guard, upper) in observed.get(&subject).into_iter().flatten() {
+                let bound =
+                    self.comparison_atom("<=", result.clone(), numeral(i64::from(*upper)))?;
+                self.skeleton
+                    .evidence
+                    .reductions
+                    .push(Reduction::DigitRange {
+                        result: result.clone(),
+                        guard: *guard,
+                        upper: *upper,
+                    });
+                self.skeleton.lemmas.push(vec![!*guard, bound]);
+            }
+        }
+        Ok(())
     }
 
     /// Lemmas between atoms on one unknown, so the search meets no conflict

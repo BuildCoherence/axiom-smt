@@ -28,7 +28,7 @@
 //! independent check refutes its negated literals (`boolean_integer`).
 //! The lazy groups are admitted with the initial clauses. Folded closures
 //! require independently bound query positions and fixing premises.
-//! Alignment exclusions remain unjustified.
+//! Alignment exclusions require independently checked character positions.
 //! An assignment with integer literals is decided by lengths and then words
 //! (`boolean_lengths`); its query keeps only the atoms the clauses need.
 //! A word conflict is learned as a clause over the clashing equations and
@@ -143,6 +143,7 @@ struct Encoder<'a> {
     extended: bool,
     /// The fresh variable of each purified term or defined concatenation.
     purified: FxHashMap<Form, Form>,
+    term_keys: FxHashMap<Form, Form>,
     fresh_sorts: FxHashMap<String, Sort>,
     fresh_names: u64,
     /// The clauses of the lazy reduction being built, if one is.
@@ -199,6 +200,7 @@ fn encode_skeleton(lowered: &Lowered, extended: bool) -> Result<Skeleton, String
         top: Var(0),
         extended,
         purified: FxHashMap::default(),
+        term_keys: FxHashMap::default(),
         fresh_sorts: FxHashMap::default(),
         fresh_names: 0,
         lazy: None,
@@ -211,6 +213,7 @@ fn encode_skeleton(lowered: &Lowered, extended: bool) -> Result<Skeleton, String
         encoder.skeleton.evidence.roots.push(literal);
     }
     if extended {
+        encoder.conversion_range_lemmas(lowered)?;
         encoder.value_lemmas();
         link_shared_memberships(&mut encoder.skeleton);
     }
@@ -989,7 +992,9 @@ fn search_with_lengths(
                 let pending = receipt.borrow().pending.clone();
                 let admitted = || {
                     reductions::check(lowered, initial, control).is_ok()
-                        && integer::justified(lowered, initial, &pending, control)
+                        && integer::justified_extension(
+                            lowered, initial, skeleton, &pending, control,
+                        )
                 };
                 if let Some(answer) =
                     checked_refutation(&receipt.borrow(), skeleton.extended, control, admitted)
@@ -1365,6 +1370,7 @@ fn search_with_lengths(
                 } => {
                     last =
                         "the equations have no words under the chosen lengths' alignments".into();
+                    integer_conflict = skeleton.extended;
                     blocking = literals.into_iter().map(|l| !l).collect();
                     for condition in excluded {
                         let var = match conditions.get(&condition) {

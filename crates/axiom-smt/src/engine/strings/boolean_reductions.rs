@@ -11,6 +11,7 @@ use crate::engine::hash::{FxHashMap, FxHashSet};
 use crate::engine::lit::{Lit, Var};
 use crate::engine::strings::form::Form;
 use crate::engine::strings::script::{Declaration, Lowered};
+use crate::exact::ExactInteger;
 use crate::regular_language::CodePoint;
 use terms::*;
 
@@ -75,6 +76,15 @@ pub(super) enum Reduction {
     },
     Choice(Form),
     Index(Form),
+    ToIntBounds {
+        result: Form,
+        upper: Option<ExactInteger>,
+    },
+    DigitRange {
+        result: Form,
+        guard: Lit,
+        upper: u8,
+    },
     Predicate {
         subject: Form,
         pattern: Vec<CodePoint>,
@@ -138,6 +148,7 @@ pub(super) struct Evidence {
     pub(super) fresh: Vec<(String, Sort)>,
     pub(super) definitions: Vec<Definition>,
     pub(super) proxies: Vec<(Var, Lit, bool)>,
+    pub(super) empty_bounds: Vec<(String, Lit)>,
     pub(super) reductions: Vec<Reduction>,
     pub(super) lazy: Vec<LazyBundle>,
 }
@@ -318,6 +329,22 @@ impl<'a> Checker<'a> {
     }
     fn schemas(&mut self) -> Result<Vec<Vec<Form>>> {
         let mut expected = Vec::new();
+        let mut empty_bounds = FxHashSet::default();
+        for (name, bound) in &self.skeleton.evidence.empty_bounds {
+            self.tick(0)?;
+            if self.sorts.get(name) != Some(&Type::String)
+                || bound.is_negated()
+                || !empty_bounds.insert((name.as_str(), *bound))
+            {
+                return Err("invalid empty-length bound");
+            }
+            let upper = self.normalized(relation("<=", len(s(name)), n(0)))?;
+            if self.literal(*bound, 0)? != upper {
+                return Err("empty-length premise mismatch");
+            }
+            let empty = eq(s(name), Form::Str(Vec::new()));
+            expected.push(vec![neg(upper), empty]);
+        }
         for &(proxy, member, eager) in &self.skeleton.evidence.proxies {
             if eager {
                 expected.push(vec![Self::reference(proxy.pos()), Self::reference(!member)]);
@@ -406,6 +433,89 @@ impl<'a> Checker<'a> {
                         ],
                         vec![relation("<=", result.clone(), len(subject.clone()))],
                         vec![relation(">=", result.clone(), n(-1))],
+                    ]);
+                }
+                Reduction::ToIntBounds { result, upper } => {
+                    let source = self.original_term(result)?;
+                    let (Some("str.to_int"), Some([subject])) = (source.head(), source.args())
+                    else {
+                        return Err("conversion bound origin");
+                    };
+                    expected.push(vec![relation(">=", result.clone(), n(-1))]);
+                    if let Some(upper) = upper {
+                        let count = match (subject.head(), subject.args()) {
+                            (Some("str.at"), Some([_, _])) => ExactInteger::from(1),
+                            (Some("str.substr"), Some([_, _, count])) => {
+                                let normalized = self.normalized(count.clone())?;
+                                integer(&normalized).ok_or("conversion bound count")?
+                            }
+                            _ => return Err("conversion bound subject"),
+                        };
+                        let actual = if count <= ExactInteger::from(0) {
+                            ExactInteger::from(-1)
+                        } else {
+                            let digits = count
+                                .as_small()
+                                .and_then(|v| u32::try_from(v).ok())
+                                .filter(|&v| v as usize <= READING_POSITIONS)
+                                .ok_or("conversion bound work")?;
+                            ExactInteger::from(10)
+                                .pow(digits)
+                                .sub(&ExactInteger::from(1))
+                        };
+                        if *upper != actual {
+                            return Err("conversion upper mismatch");
+                        }
+                        expected.push(vec![relation("<=", result.clone(), number(upper))]);
+                    }
+                }
+                Reduction::DigitRange {
+                    result,
+                    guard,
+                    upper,
+                } => {
+                    if guard.is_negated() {
+                        return Err("negative digit-range guard");
+                    }
+                    let source = self.original_term(result)?;
+                    let (Some("str.to_int"), Some([at])) = (source.head(), source.args()) else {
+                        return Err("digit-range conversion origin");
+                    };
+                    let (Some("str.at"), Some([subject @ Form::Sym(_), _])) =
+                        (at.head(), at.args())
+                    else {
+                        return Err("digit-range letter origin");
+                    };
+                    let member = self.literal(*guard, 0)?;
+                    let (Some("str.in_re"), Some([base, regex])) = (member.head(), member.args())
+                    else {
+                        return Err("digit-range membership");
+                    };
+                    if base != subject {
+                        return Err("digit-range source mismatch");
+                    }
+                    let (Some("re.+" | "re.*"), Some([range])) = (regex.head(), regex.args())
+                    else {
+                        return Err("digit-range repetition");
+                    };
+                    let (Some("re.range"), Some([Form::Str(low), Form::Str(high)])) =
+                        (range.head(), range.args())
+                    else {
+                        return Err("digit-range alphabet");
+                    };
+                    let ([low], [high]) = (low.as_slice(), high.as_slice()) else {
+                        return Err("digit-range endpoints");
+                    };
+                    if low.as_u32() < u32::from(b'0')
+                        || low > high
+                        || high.as_u32() > u32::from(b'9')
+                        || high.as_u32() - u32::from(b'0') != u32::from(*upper)
+                    {
+                        return Err("digit-range upper mismatch");
+                    }
+                    expected.push(vec![
+                        neg(member),
+                        relation("<=", result.clone(), n(i64::from(*upper))),
                     ]);
                 }
                 Reduction::Predicate {
@@ -1225,3 +1335,7 @@ pub(super) fn checked_meanings(
 #[cfg(test)]
 #[path = "boolean_reduction_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "boolean_conversion_bounds_tests.rs"]
+mod conversion_bounds_tests;

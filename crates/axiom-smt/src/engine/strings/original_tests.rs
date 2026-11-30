@@ -25,6 +25,24 @@ fn verdict(assertions: &str, words: &[&str]) -> OriginalVerdict {
 }
 
 #[test]
+fn nary_integer_operations_fold_left_without_losing_operands() {
+    for (term, answer) in [
+        ("(+ (str.len x) 2 4)", "9"),
+        ("(- (str.len x) 2 3)", "(- 2)"),
+        ("(* (str.len x) 2 4)", "24"),
+    ] {
+        assert_eq!(
+            verdict(&format!("(assert (= {term} {answer}))"), &["abc", ""]),
+            OriginalVerdict::True,
+        );
+        assert_eq!(
+            verdict(&format!("(assert (not (= {term} {answer})))"), &["abc", ""]),
+            OriginalVerdict::Vetoed("the original assertion 0 is false".into()),
+        );
+    }
+}
+
+#[test]
 fn regular_language_model_words_are_checked_in_string_to_regex() {
     for body in [
         "(assert (str.in_re \"a\" (str.to_re x)))",

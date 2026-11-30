@@ -28,6 +28,13 @@ use crate::exact::ExactInteger;
 use crate::reader::SExpr;
 use crate::regular_language::CodePoint;
 
+#[path = "morphism.rs"]
+mod morphism;
+#[path = "periodic.rs"]
+mod periodic;
+#[path = "driver_subset.rs"]
+mod subset;
+
 /// The stabilization kernel's automaton bound in the driver: unbounded, as
 /// the library measurements ran it; the caller's control bounds time and
 /// memory.
@@ -188,6 +195,12 @@ pub(crate) fn decide_lowered(
         if let Err(reason) = control.poll() {
             return Ok(ScriptAnswer::Stopped(reason));
         }
+    }
+    if let Some(recovery) = functional::propose(lowered, control) {
+        return Ok(match recovery {
+            Recovery::Sat => ScriptAnswer::Sat,
+            Recovery::Stopped(reason) => ScriptAnswer::Stopped(reason),
+        });
     }
     let search = LengthSearch::new(lowered, control);
     let mut answer = decide_once(lowered, control, &search)?;
@@ -368,6 +381,12 @@ fn decide_once(
     control: &Rc<CheckControl>,
     search: &LengthSearch<'_>,
 ) -> Result<ScriptAnswer, NfaError> {
+    if periodic::refute(lowered, control).is_some()
+        || morphism::refute(lowered, control).is_some()
+        || subset::refute(lowered, control)
+    {
+        return Ok(ScriptAnswer::Unsat);
+    }
     let problem = match problem_of(lowered) {
         Ok(problem) => problem,
         Err(reason) => {

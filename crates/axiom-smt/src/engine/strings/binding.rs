@@ -325,7 +325,7 @@ fn variable_equation(form: &Form) -> Result<(&Form, &Form), Declined> {
     }
 }
 
-fn conjuncts<'a>(
+pub(super) fn conjuncts<'a>(
     form: &'a Form,
     atoms: &mut Vec<&'a Form>,
     control: &CheckControl,
