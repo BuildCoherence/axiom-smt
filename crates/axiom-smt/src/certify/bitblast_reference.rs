@@ -512,12 +512,8 @@ impl<'a, 'b> Arena<'a, 'b> {
                 self.work.filled(1, result)?
             }
             BvOp::Ule => {
-                let less = self.subtract(a, &words[1])?.1;
-                let same = self.equal(a, &words[1])?;
-                {
-                    let result = self.or(less, same)?;
-                    self.work.filled(1, result)?
-                }
+                let result = self.subtract(&words[1], a)?.1.negate();
+                self.work.filled(1, result)?
             }
             BvOp::Ugt => {
                 let result = self.subtract(&words[1], a)?.1;
@@ -532,12 +528,8 @@ impl<'a, 'b> Arena<'a, 'b> {
                 self.work.filled(1, result)?
             }
             BvOp::Sle => {
-                let less = self.signed_less(a, &words[1])?;
-                let same = self.equal(a, &words[1])?;
-                {
-                    let result = self.or(less, same)?;
-                    self.work.filled(1, result)?
-                }
+                let result = self.signed_less(&words[1], a)?.negate();
+                self.work.filled(1, result)?
             }
             BvOp::Sgt => {
                 let result = self.signed_less(&words[1], a)?;

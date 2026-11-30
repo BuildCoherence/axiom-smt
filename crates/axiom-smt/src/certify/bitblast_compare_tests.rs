@@ -92,6 +92,37 @@ fn minus_one_product_still_accepts_the_generic_multiplication_recipe() {
     }
 }
 
+#[test]
+fn less_equal_circuits_bind_signedness_operand_order_and_complement() {
+    for width in [1, 4, 32, 65] {
+        for kind in [BvOp::Ule, BvOp::Sle] {
+            let (gates, record) = fixture(kind, width);
+            let payload = gates.accepted();
+            let accepted = check_bv_op_circuit(&payload, &record).unwrap();
+            assert!(accepted.matches(&payload, &record));
+            let mut changed = record.clone();
+            let BvResult::Predicate(bit) = &mut changed.result else {
+                unreachable!();
+            };
+            *bit = invert(*bit);
+            wrong(&gates, &changed);
+            changed = record.clone();
+            changed.operands.swap(0, 1);
+            wrong(&gates, &changed);
+            if width > 1 {
+                changed = record.clone();
+                changed.op = if kind == BvOp::Ule {
+                    BvOp::Sle
+                } else {
+                    BvOp::Ule
+                }
+                .into();
+                wrong(&gates, &changed);
+            }
+        }
+    }
+}
+
 fn idx(value: u32) -> usize {
     usize::try_from(value).expect("fixture index fits usize")
 }

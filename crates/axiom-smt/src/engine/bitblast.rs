@@ -259,10 +259,7 @@ pub(crate) fn bvult(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordErr
 
 /// Unsigned less-or-equal.
 pub(crate) fn bvule(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
-    check_widths(a, b)?;
-    let less = bvult(aig, a, b)?;
-    let same = equal(aig, a, b)?;
-    Ok(or(aig, less, same))
+    bvult(aig, b, a).map(|less| less.negate())
 }
 
 /// Unsigned greater-than: unsigned less-than with the operands swapped.
@@ -285,10 +282,7 @@ pub(crate) fn bvslt(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordErr
 
 /// Signed less-or-equal.
 pub(crate) fn bvsle(aig: &mut Aig, a: &Word, b: &Word) -> Result<AigLit, WordError> {
-    check_widths(a, b)?;
-    let less = bvslt(aig, a, b)?;
-    let same = equal(aig, a, b)?;
-    Ok(or(aig, less, same))
+    bvslt(aig, b, a).map(|less| less.negate())
 }
 
 /// Signed greater-than: signed less-than with the operands swapped.

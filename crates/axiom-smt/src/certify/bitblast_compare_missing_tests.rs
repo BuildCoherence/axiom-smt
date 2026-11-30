@@ -3,7 +3,7 @@ use crate::certify::bitblast::{BitRoot, BitWire, WireLit};
 use crate::certify::bitblast_canonical::{CanonicalBit, CanonicalTable};
 use crate::certify::bitblast_compare::{check_bv_op_circuit, CompareError};
 use crate::certify::bitblast_ops::{BvOp, BvOpKind, BvResult};
-use crate::certify::bitblast_reference::Reference;
+use crate::certify::bitblast_reference::{Node, RefLit, Reference};
 
 fn prune(gates: Gates, record: Record) -> (Gates, Record) {
     let mut reachable = vec![false; gates.wires.len()];
@@ -180,6 +180,33 @@ fn seeded_comparison() -> (Gates, Record) {
     (gates, record)
 }
 
+fn complementary_comparison_reference() -> Reference {
+    let mut reference = Reference::build(BvOp::Ult.into(), 3, &[3, 3]).unwrap();
+    let equality = Reference::build(BvOp::Equal.into(), 3, &[3, 3]).unwrap();
+    let offset = reference.nodes.len();
+    let remap = |lit: RefLit| RefLit {
+        node: lit.node + offset,
+        ..lit
+    };
+    reference
+        .nodes
+        .extend(equality.nodes.into_iter().map(|node| match node {
+            Node::And(left, right) => Node::And(remap(left), remap(right)),
+            other => other,
+        }));
+    let less = reference.results[0];
+    let same = remap(equality.results[0]);
+    let result = RefLit {
+        node: reference.nodes.len(),
+        negated: true,
+    };
+    reference
+        .nodes
+        .push(Node::And(less.negate(), same.negate()));
+    reference.results = vec![result];
+    reference
+}
+
 fn contains_virtual(values: &[CanonicalBit], table: &CanonicalTable) -> bool {
     values
         .iter()
@@ -192,9 +219,13 @@ fn seeded_0137_complementary_dead_branches_are_accepted() {
     let payload = gates.accepted();
     assert!(super::check_bv_op(&payload, &record).is_ok());
     let table = CanonicalTable::new(&payload);
-    let reference = Reference::build(record.op, 3, &[3, 3]).expect("built comparison");
+    let reference = complementary_comparison_reference();
     let values = super::super::realise(&table, &reference, &record);
     assert!(contains_virtual(&values, &table));
+    assert_eq!(
+        values[reference.results[0].node].negate(),
+        CanonicalBit::Constant(true)
+    );
     assert!(check_bv_op_circuit(&payload, &record).is_ok());
 }
 
@@ -232,7 +263,7 @@ fn virtual_wires_do_not_enter_the_payload_table() {
     let table = CanonicalTable::new(&payload);
     let original_wires = table.wires.clone();
     let original_pairs = table.pairs.clone();
-    let reference = Reference::build(record.op, 3, &[3, 3]).expect("built comparison");
+    let reference = complementary_comparison_reference();
     let values = super::super::realise(&table, &reference, &record);
     assert!(contains_virtual(&values, &table));
     assert_eq!(table.wires, original_wires);
