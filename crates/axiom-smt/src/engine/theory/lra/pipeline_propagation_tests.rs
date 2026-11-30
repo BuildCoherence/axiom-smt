@@ -309,3 +309,57 @@ fn checked_bound_propagation_preserves_a_satisfiable_exact_endpoint() {
     .unwrap();
     assert_eq!(run.answer.logical_status(), Some(SolveResult::Sat));
 }
+
+#[cfg(feature = "certify")]
+#[test]
+fn checked_difference_generated_path_rejects_corrupted_certificate() {
+    let _recomputes = crate::engine::recompute_switch::set_off_for_test(true);
+    let (_, mut prepared, control) = fixture(
+        "path\tgraph\t3\tl:1,-1,0:0:0,0,0:2;L:0,1,-1:0:0,0,0:3;l:1,0,-1:0:0,0,0:5\ta,0;a,1;a,2\t0,1\tsat",
+        true,
+    );
+    let plugin = prepared
+        .solver
+        .theory_mut()
+        .arithmetic_mut(super::super::ARITHMETIC);
+    assert!(plugin.solver.uses_difference());
+    for index in [0, 1] {
+        let literal = plugin.prepared[&plugin.input.atoms[index].0];
+        plugin.solver.assert(literal).unwrap();
+    }
+    assert_eq!(plugin.solver.check(&control, 1).unwrap(), Check::Feasible);
+    let target = plugin.prepared[&plugin.input.atoms[2].0];
+    let mut remaining = usize::MAX;
+    let (_, conflict) = plugin
+        .solver
+        .path_propagation_conflicts(&control, &mut remaining)
+        .unwrap()
+        .into_iter()
+        .find(|(literal, _)| *literal == target)
+        .unwrap();
+    let physical = [
+        plugin.physical(target),
+        !plugin.physical(plugin.prepared[&plugin.input.atoms[0].0]),
+        !plugin.physical(plugin.prepared[&plugin.input.atoms[1].0]),
+    ];
+    let mut checked = plugin.checked.take().unwrap();
+    let mut evidence = checked
+        .propagation(plugin, target, &conflict.premises, &physical)
+        .unwrap();
+    plugin.checked = Some(checked);
+    assert_eq!(check(&mut prepared, &evidence, &physical), Ok(()));
+    let RealArithmeticEvidence::Conflict { premises, .. } = &mut evidence else {
+        unreachable!()
+    };
+    premises[0].multiplier = rational(2);
+    assert!(matches!(
+        check(&mut prepared, &evidence, &physical),
+        Err(RealArithmeticRefusal::Farkas(_))
+    ));
+    let mut wrong = physical;
+    wrong[0] = !wrong[0];
+    assert_eq!(
+        check(&mut prepared, &evidence, &wrong),
+        Err(RealArithmeticRefusal::ClauseMismatch)
+    );
+}

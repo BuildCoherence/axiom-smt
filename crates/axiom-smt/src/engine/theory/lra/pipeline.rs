@@ -587,6 +587,12 @@ fn prepare_with_mode<M: Mode>(
     let (declared, definitions) = definition_sources(&encoding, &input, &originals)?;
     let mut hub = super::runtime::controlled_hub(input.clone(), control.clone(), pivot_budget)
         .map_err(RealArithmeticRefusal::Stopped)?;
+    #[cfg(feature = "certify")]
+    if matches!(search, runtime::Search::LeastFill(_)) {
+        hub.arithmetic_mut(super::ARITHMETIC)
+            .select_checked_difference(&control)
+            .map_err(RealArithmeticRefusal::Stopped)?;
+    }
     search.configure(hub.arithmetic_mut(super::ARITHMETIC));
     let certificates = Certificates::new(
         hub.arithmetic(super::ARITHMETIC),
@@ -596,7 +602,7 @@ fn prepare_with_mode<M: Mode>(
     )?;
     let pending = certificates.pending.clone();
     hub.arithmetic_mut(super::ARITHMETIC).checked = Some(Box::new(certificates));
-    if bound_propagation {
+    if bound_propagation || hub.arithmetic(super::ARITHMETIC).solver.uses_difference() {
         hub.arithmetic_mut(super::ARITHMETIC)
             .enable_checked_bound_propagation();
     }
@@ -1063,3 +1069,7 @@ mod full_tests;
 #[cfg(test)]
 #[path = "pipeline_propagation_tests.rs"]
 mod propagation_tests;
+
+#[cfg(all(test, feature = "certify"))]
+#[path = "checked_difference_tests.rs"]
+mod difference_tests;

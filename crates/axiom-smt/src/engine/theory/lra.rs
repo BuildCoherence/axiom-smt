@@ -876,5 +876,4 @@ mod runtime;
 #[cfg(test)]
 mod runtime_tests;
 
-#[cfg(not(feature = "certify"))]
 mod difference;

@@ -57,6 +57,21 @@ impl AtomSolver {
         }
     }
 
+    pub(crate) fn path_propagation_conflicts(
+        &mut self,
+        control: &CheckControl,
+        remaining: &mut usize,
+    ) -> Result<Vec<(Literal, Conflict)>, StopReason> {
+        match self.difference.as_mut() {
+            Some(state) => {
+                state
+                    .graph
+                    .propagation_conflicts(&self.table, &self.asserted, control, remaining)
+            }
+            None => Ok(Vec::new()),
+        }
+    }
+
     pub(super) fn invalidate_difference_model(&mut self) {
         if let Some(state) = self.difference.as_mut() {
             state.model = None;

@@ -372,7 +372,6 @@ impl LraPlugin {
                 };
                 self.branch_remaining -= 1;
                 self.cost.branches += 1;
-                #[cfg(not(feature = "certify"))]
                 let branch = match self.difference_branch(cx.check_control()) {
                     Ok(Some(branch)) => branch,
                     Ok(None) => branch,

@@ -178,7 +178,19 @@ fn checked_generated_terms_accept_originals_and_lemma_conflicts() {
         assert!(result.stats.splits >= result.costs[3]);
     }
     assert_eq!((problems, sat, unsat), (5000, 2504, 2496));
-    assert_eq!(costs, [23875, 43015, 4745, 1605]);
+    assert_eq!(
+        costs,
+        [
+            23875,
+            if cfg!(feature = "certify") {
+                43010
+            } else {
+                43015
+            },
+            4745,
+            1605
+        ]
+    );
     assert_eq!((legacy_accepted, legacy_refused), (4745, 0));
     println!("checked_native problems={problems} sat_originals={sat} unsat_lemma={unsat} conflicts_accepted={conflicts} emitted_conflicts={} legacy_accepted={legacy_accepted} legacy_refused={legacy_refused} splits_accepted={splits} emitted_splits={} bound_recipes={recipes} boolean_steps={boolean_steps} reordered_records={reordered}", costs[2], costs[3]);
 }

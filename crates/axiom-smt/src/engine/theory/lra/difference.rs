@@ -5,6 +5,7 @@ use crate::engine::lra::atoms::AtomTable;
 const MAX_DIFFERENCE_VARIABLES: usize = 1000;
 const SMALL_DIFFERENCE_VARIABLES: usize = 200;
 const INTEGER_ATOM_DENSITY: usize = 10;
+#[cfg(not(feature = "certify"))]
 const PATH_REASON_BIT: u32 = 1 << 31;
 
 #[derive(Debug, Eq, PartialEq)]
@@ -58,12 +59,14 @@ impl Profile {
 }
 
 impl LraPlugin {
+    #[cfg(not(feature = "certify"))]
     pub(super) fn push_difference_level(&mut self) {
         if self.solver.uses_difference() {
             self.path_marks.push(self.path_reasons.len());
         }
     }
 
+    #[cfg(not(feature = "certify"))]
     pub(super) fn pop_difference_levels(&mut self, count: usize) {
         if self.solver.uses_difference() {
             let keep = self.path_marks.len() - count;
@@ -83,6 +86,7 @@ impl LraPlugin {
             .is_some_and(|profile| profile.selects_difference()))
     }
 
+    #[cfg(not(feature = "certify"))]
     pub(super) fn select_integer_difference(
         &mut self,
         control: &CheckControl,
@@ -93,6 +97,7 @@ impl LraPlugin {
         Ok(())
     }
 
+    #[cfg(not(feature = "certify"))]
     pub(super) fn propagate_difference(
         &mut self,
         cx: &mut PluginCtx<'_, '_>,
@@ -103,6 +108,7 @@ impl LraPlugin {
         self.propagate_difference_active(cx)
     }
 
+    #[cfg(not(feature = "certify"))]
     #[inline(never)]
     fn propagate_difference_active(&mut self, cx: &mut PluginCtx<'_, '_>) -> Option<PluginCheck> {
         let proposals = match self.solver.path_propagations(cx.check_control()) {
@@ -140,6 +146,7 @@ impl LraPlugin {
         progress.then_some(PluginCheck::Progress)
     }
 
+    #[cfg(not(feature = "certify"))]
     pub(super) fn explain_difference(&self, reason: ExplanationKey, out: &mut Vec<Lit>) -> bool {
         if reason.0 & PATH_REASON_BIT == 0 {
             return false;
@@ -149,6 +156,25 @@ impl LraPlugin {
                 [usize::try_from(reason.0 & !PATH_REASON_BIT).expect("path reason index")],
         );
         true
+    }
+
+    #[cfg(feature = "certify")]
+    pub(super) fn select_checked_difference(
+        &mut self,
+        control: &CheckControl,
+    ) -> Result<(), StopReason> {
+        if (!self.input.integer_vars.is_empty()
+            && self.input.integer_vars.len() != self.input.variables.len())
+            || self.solver.table().row_count() == 0
+        {
+            return Ok(());
+        }
+        if Profile::read(self.solver.table(), control)?
+            .is_some_and(|profile| profile.selects_difference())
+        {
+            self.solver.enable_difference(control)?;
+        }
+        Ok(())
     }
 
     pub(super) fn difference_branch(
@@ -200,7 +226,7 @@ impl LraPlugin {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "certify")))]
 fn recheck_proposal(table: &AtomTable, target: Literal, premises: &[Literal]) {
     fn refuted(mut solver: crate::engine::lra::atoms::solver::AtomSolver) {
         use crate::engine::lra::atoms::solver::Check;
@@ -235,7 +261,7 @@ fn recheck_proposal(table: &AtomTable, target: Literal, premises: &[Literal]) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "certify")))]
 mod tests {
     use super::*;
 

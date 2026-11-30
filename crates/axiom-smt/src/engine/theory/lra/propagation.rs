@@ -251,8 +251,10 @@ impl BoundPropagation {
 impl LraPlugin {
     pub(super) fn enable_checked_bound_propagation(&mut self) {
         assert!(self.checked.is_some());
-        assert!(self.input.integer_vars.is_empty() && !self.integer_mode);
-        assert!(!self.solver.uses_difference());
+        assert!(
+            self.solver.uses_difference()
+                || (self.input.integer_vars.is_empty() && !self.integer_mode)
+        );
         assert_eq!(self.solver.levels(), 0);
         assert!(self.propagation.is_none());
         self.propagation = Some(Box::new(BoundPropagation::new()));
@@ -263,7 +265,7 @@ impl LraPlugin {
         cx: &mut PluginCtx<'_, '_>,
     ) -> Option<PluginCheck> {
         let mut state = self.propagation.take()?;
-        assert!(self.checked.is_some() && !self.solver.uses_difference());
+        assert!(self.checked.is_some());
         let result = self.propagate_registered_bounds_active(&mut state, cx);
         self.propagation = Some(state);
         result
@@ -277,7 +279,22 @@ impl LraPlugin {
         if state.issued as usize == MAX_REASONS || state.remaining == 0 {
             return None;
         }
-        let proposals = match state.proposals(&self.solver, cx.check_control()) {
+        let proposed = if self.solver.uses_difference() {
+            self.solver
+                .path_propagation_conflicts(cx.check_control(), &mut state.remaining)
+                .map(|proposals| {
+                    proposals
+                        .into_iter()
+                        .map(|(target, conflict)| Proposal {
+                            target,
+                            premises: conflict.premises,
+                        })
+                        .collect()
+                })
+        } else {
+            state.proposals(&self.solver, cx.check_control())
+        };
+        let proposals = match proposed {
             Ok(proposals) => proposals,
             Err(reason) => return Some(self.certificate_stop(reason)),
         };
