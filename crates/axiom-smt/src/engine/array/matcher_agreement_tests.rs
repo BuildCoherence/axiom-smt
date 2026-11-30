@@ -718,6 +718,7 @@ fn an_instance_whose_index_is_a_select_is_accepted() {
 #[test]
 fn the_count_comparison_is_equal_or_a_typed_refusal() {
     let admitted = AdmittedShape {
+        roots: vec![],
         arrays: vec![],
         indices: vec![],
         instances: 5,

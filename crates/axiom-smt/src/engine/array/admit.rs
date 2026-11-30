@@ -93,6 +93,8 @@ fn collect(
             pending.push(root);
         }
     }
+    let mut roots = pending.clone();
+    roots.sort_by_key(|term| term.identity_key());
     let mut nodes = 0u64;
     let mut pairs = 0u64;
     while let Some(term) = pending.pop() {
@@ -182,6 +184,7 @@ fn collect(
         }
     }
     let mut shape = AdmittedShape {
+        roots,
         arrays: Vec::new(),
         indices: Vec::new(),
         instances: 0,
