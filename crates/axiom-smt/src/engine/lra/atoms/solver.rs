@@ -422,21 +422,32 @@ impl AtomSolver {
         Ok(())
     }
 
-    /// The current symbolic assignment's preference for one inequality literal.
+    /// The current symbolic assignment's preference for one arithmetic literal.
     pub(crate) fn preferred_phase(&self, literal: Literal) -> Option<bool> {
         if !self.feasible || self.uses_difference() {
             return None;
         }
-        let Recipe::Bounds(tags) = self.table.recipe_for(literal).ok()? else {
-            return None;
+        let (tags, negate) = match self.table.recipe_for(literal).ok()? {
+            Recipe::Bounds(tags) => (tags, false),
+            Recipe::Disequality(_) => {
+                let Recipe::Bounds(tags) = self.table.recipe_for(literal.complement()).ok()? else {
+                    return None;
+                };
+                (tags, true)
+            }
+            Recipe::Constant { .. } => return None,
         };
-        let [tag] = tags.as_slice() else {
-            return None;
-        };
-        let bound = self.table.bound(*tag)?;
-        self.table
-            .kernel
-            .bound_holds(bound.variable?, bound.side, &bound.value, bound.strict)
+        let mut holds = true;
+        for tag in tags {
+            let bound = self.table.bound(*tag)?;
+            holds &= self.table.kernel.bound_holds(
+                bound.variable?,
+                bound.side,
+                &bound.value,
+                bound.strict,
+            )?;
+        }
+        Some(holds != negate)
     }
 
     pub(crate) fn model(&self) -> Result<Model, Error> {

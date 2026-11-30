@@ -58,7 +58,7 @@ mod cross_check;
 pub(crate) use cross_check::{accepts, cross_checks};
 
 #[test]
-fn preferred_phases_use_current_single_bounds_and_strict_infinitesimals() {
+fn preferred_phases_use_current_bounds_equalities_and_strict_infinitesimals() {
     let mut table = AtomTable::new(2).unwrap();
     let le = intern(&mut table, &[(0, "1")], Relation::LessEqual, "0");
     let lt = intern(&mut table, &[(0, "1")], Relation::Less, "0");
@@ -68,11 +68,11 @@ fn preferred_phases_use_current_single_bounds_and_strict_infinitesimals() {
     let mut solver = AtomSolver::new(table);
     assert_eq!(solver.preferred_phase(le), None);
     assert_eq!(solver.check(&control(), 100).unwrap(), Check::Feasible);
-    for (literal, phase) in [(le, true), (lt, false), (sum, true)] {
+    for (literal, phase) in [(le, true), (lt, false), (sum, true), (equal, true)] {
         assert_eq!(solver.preferred_phase(literal), Some(phase));
         assert_eq!(solver.preferred_phase(literal.complement()), Some(!phase));
     }
-    for literal in [equal, equal.complement(), constant, Literal(u32::MAX)] {
+    for literal in [constant, Literal(u32::MAX)] {
         assert_eq!(solver.preferred_phase(literal), None);
     }
     let fresh = solver
@@ -91,6 +91,8 @@ fn preferred_phases_use_current_single_bounds_and_strict_infinitesimals() {
     assert_eq!(solver.check(&control(), 100).unwrap(), Check::Feasible);
     assert_eq!(solver.preferred_phase(le), Some(false));
     assert_eq!(solver.preferred_phase(lt.complement()), Some(true));
+    assert_eq!(solver.preferred_phase(equal), Some(false));
+    assert_eq!(solver.preferred_phase(equal.complement()), Some(true));
     solver.pop(1).unwrap();
     assert_eq!(solver.preferred_phase(le), None);
 }

@@ -117,6 +117,38 @@ fn optional_propagation_work_never_returns_after_backtracking() {
 }
 
 #[test]
+fn same_form_propagation_skips_true_targets_and_rechecks_after_pop() {
+    let (table, source, target) = table(Relation::Less, 3, Relation::LessEqual, 3);
+    let mut solver = AtomSolver::new(table);
+    let mut state = BoundPropagation::new();
+    let control = CheckControl::new(&CheckLimits::default());
+    solver.push();
+    state.push();
+    solver.assert(source).unwrap();
+    solver.assert(target).unwrap();
+    assert!(state.proposals(&solver, &control).unwrap().is_empty());
+    solver.pop(1).unwrap();
+    state.pop(1, solver.assertion_order().len());
+    solver.push();
+    state.push();
+    solver.assert(source).unwrap();
+    solver.assert(target.complement()).unwrap();
+    let proposals = state.proposals(&solver, &control).unwrap();
+    assert!(proposals.iter().any(|proposal| proposal.target == target));
+    for proposal in &proposals {
+        recheck_proposal(solver.table(), proposal);
+    }
+    solver.pop(1).unwrap();
+    state.pop(1, solver.assertion_order().len());
+    solver.assert(source).unwrap();
+    let proposals = state.proposals(&solver, &control).unwrap();
+    assert!(proposals.iter().any(|proposal| proposal.target == target));
+    for proposal in &proposals {
+        recheck_proposal(solver.table(), proposal);
+    }
+}
+
+#[test]
 #[should_panic(expected = "propagation premises and negated target must be inconsistent")]
 fn propagation_recheck_rejects_a_bad_premise() {
     let (table, source, target) = table(Relation::LessEqual, 3, Relation::Less, 3);
@@ -139,13 +171,13 @@ fn propagation_recheck_rejects_a_bad_premise() {
     );
 }
 
-fn empty_evidence(target: Lit, premise: Lit) -> RealArithmeticEvidence {
-    RealArithmeticEvidence::Conflict {
+fn empty_evidence(target: Lit, premise: Lit) -> Option<RealArithmeticEvidence> {
+    Some(RealArithmeticEvidence::Conflict {
         clause: checked::clause(&[target, !premise]),
         rows: Box::new([]),
         bounds: Box::new([]),
         premises: Box::new([]),
-    }
+    })
 }
 
 #[test]
@@ -182,6 +214,58 @@ fn checked_bound_propagation_preserves_root_reasons_across_pop() {
 }
 
 #[test]
+fn live_reason_capacity_returns_after_nested_backtracking() {
+    let (table, source, _) = table(Relation::Less, 3, Relation::LessEqual, 3);
+    let mut solver = AtomSolver::new(table);
+    solver.assert(source).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let mut state = BoundPropagation::new();
+    let premise = Var(0).pos();
+    let target = Var(1).pos();
+    let root = state.insert(target, vec![premise], None);
+    state.push();
+    let middle = state.insert(target, vec![premise], None);
+    state.push();
+    while state.available() > 0 {
+        state.insert(target, vec![premise], None);
+    }
+    let spent = state.remaining;
+    assert!(state.proposals(&solver, &control).unwrap().is_empty());
+    assert_eq!(state.remaining, spent);
+    state.pop(1, 1);
+    assert_eq!(state.available(), MAX_LIVE_REASONS - 2);
+    assert!(!state.proposals(&solver, &control).unwrap().is_empty());
+    let fresh = state.insert(target, vec![premise], None);
+    assert_ne!(fresh, middle);
+    let mut out = Vec::new();
+    state.explain(root, &mut out);
+    state.explain(middle, &mut out);
+    assert_eq!(out, vec![premise, premise]);
+    state.pop(1, 1);
+    assert_eq!(state.available(), MAX_LIVE_REASONS - 1);
+    assert!(!state.by_key.contains_key(&fresh));
+    assert!(!state.by_key.contains_key(&middle));
+    state.explain(root, &mut Vec::new());
+    state.pop(0, 1);
+    assert_eq!(state.reasons.len(), 1);
+}
+
+#[test]
+fn exhausted_reason_key_namespace_never_wraps_after_pop() {
+    let mut state = BoundPropagation::new();
+    state.issued = REASON_TAG - 1;
+    let target = Var(1).pos();
+    state.push();
+    let last = state.insert(target, vec![Var(0).pos()], None);
+    assert!(is_propagation_key(last));
+    assert_eq!(last.0, (1 << 31) - 1);
+    assert_eq!(state.available(), 0);
+    state.pop(1, 0);
+    assert_eq!(state.available(), 0);
+    assert!(!state.by_key.contains_key(&last));
+}
+
+#[test]
 fn propagation_lookup_rejects_changed_keys_targets_and_clauses() {
     let mut state = BoundPropagation::new();
     let target = Var(1).pos();
@@ -213,6 +297,26 @@ fn propagation_lookup_rejects_changed_keys_targets_and_clauses() {
     };
     *target = !*target;
     assert!(!changed.is_bound_to(owner, &reversed));
+}
+
+#[test]
+fn native_implication_reasons_cannot_supply_checked_witnesses() {
+    let mut state = BoundPropagation::new();
+    let target = Var(1).pos();
+    let premise = Var(0).pos();
+    let key = state.insert(target, vec![premise], None);
+    let mut out = Vec::new();
+    state.explain(key, &mut out);
+    assert_eq!(out, vec![premise]);
+    let owner = PluginId::new(1);
+    let clause = vec![target, !premise];
+    assert!(state
+        .witness(
+            owner,
+            causal::Binding::new(owner, key, clause.clone()),
+            &clause
+        )
+        .is_none());
 }
 
 #[test]

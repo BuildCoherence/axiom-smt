@@ -59,6 +59,7 @@ impl LraPlugin {
 
     pub(in crate::engine::theory) fn use_blands_rule(&mut self) {
         self.solver.use_blands_rule();
+        self.model_phases = false;
     }
 
     pub(in crate::engine::theory) fn new_controlled(
@@ -70,6 +71,12 @@ impl LraPlugin {
         let prepared = super::integer::prepare_controlled(&input, control)?;
         let mut plugin = Self::from_prepared(id, input, pivot_budget, prepared);
         plugin.integer_patching = true;
+        if !plugin.input.integer_vars.is_empty()
+            && plugin.input.integer_vars.len() == plugin.input.variables.len()
+        {
+            plugin.enable_bound_propagation();
+            plugin.model_phases = true;
+        }
         Ok(plugin)
     }
 
@@ -219,8 +226,11 @@ pub(super) fn controlled_default_integer_hub(
     #[cfg(not(feature = "certify"))]
     let hub = {
         let mut hub = hub;
-        hub.arithmetic_mut(ARITHMETIC)
-            .select_integer_difference(&control)?;
+        let plugin = hub.arithmetic_mut(ARITHMETIC);
+        plugin.select_integer_difference(&control)?;
+        if plugin.solver.uses_difference() {
+            plugin.propagation = None;
+        }
         hub
     };
     Ok(hub)

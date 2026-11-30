@@ -1,7 +1,7 @@
 use super::*;
 use crate::certify::lra_farkas::LraFarkasRefusal;
 use crate::engine::lit::LBool;
-use crate::engine::theory::{Theory, TheoryCtx, TheoryRequests};
+use crate::engine::theory::{Theory, TheoryCtx, TheoryRequests, TheoryWitnessEvidence};
 use crate::query::CheckLimits;
 
 type Problem = crate::engine::lra::atoms::loop_tests::Problem;
@@ -66,7 +66,16 @@ fn evidence(
     sources: &[usize],
     target_index: usize,
 ) -> (Prepared<Lemma>, RealArithmeticEvidence, Vec<Lit>) {
-    let (_, mut prepared, _) = fixture(line, false);
+    evidence_with_integer(line, sources, target_index, false)
+}
+
+fn evidence_with_integer(
+    line: &str,
+    sources: &[usize],
+    target_index: usize,
+    integer: bool,
+) -> (Prepared<Lemma>, RealArithmeticEvidence, Vec<Lit>) {
+    let (_, mut prepared, _) = fixture_with_integer(line, false, integer);
     let plugin = prepared
         .solver
         .theory_mut()
@@ -238,7 +247,7 @@ fn false_bound_target_keeps_its_checked_propagation_reason() {
 }
 
 #[test]
-fn unchecked_and_integer_constructors_leave_bound_propagation_disabled() {
+fn unchecked_real_constructors_leave_bound_propagation_disabled() {
     let problem = crate::engine::lra::atoms::loop_tests::parse_problem(PROPAGATING);
     let input = super::super::tests::node_input(&problem);
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));
@@ -278,15 +287,119 @@ fn checked_bound_propagation_keeps_root_reason_across_repeated_solves() {
 }
 
 #[test]
-#[should_panic(expected = "self.input.integer_vars.is_empty() && !self.integer_mode")]
-fn checked_bound_propagation_cannot_opt_in_integer_input() {
-    let (_, mut prepared, _) = fixture_with_integer(PROPAGATING, false, true);
+fn checked_bound_propagation_survives_the_old_lifetime_cap_without_stale_witnesses() {
+    let (_, mut prepared, _) = fixture(PROPAGATING, true);
+    let plugin = prepared
+        .solver
+        .theory()
+        .arithmetic(super::super::ARITHMETIC);
+    let source = plugin.physical(plugin.prepared[&plugin.input.atoms[0].0]);
+    let target = plugin.physical(plugin.prepared[&plugin.input.atoms[1].0]);
+    let mut values = vec![LBool::Undef; 64];
+    values[source.index()] = LBool::True;
+    values[(!source).index()] = LBool::False;
+    let clause = [target, !source];
+    let mut first_binding: Option<Rc<crate::engine::theory::causal::Binding>> = None;
+    for round in 0..=65_536 {
+        let hub = prepared.solver.theory_mut();
+        hub.push_level();
+        let mut requests = TheoryRequests::default();
+        let mut cx = TheoryCtx::for_search(&values, 1, &mut requests, &[], 32);
+        hub.assert_lits(&[source], &mut cx);
+        assert!(requests.propagations.contains(&target), "round {round}");
+        let mut antecedents = Vec::new();
+        hub.explain(target, &mut antecedents);
+        assert_eq!(antecedents, vec![source]);
+        let record = hub.theory_witness_record(&clause).unwrap();
+        let TheoryWitnessEvidence::ArithmeticPropagation { binding, .. } = &record.evidence else {
+            unreachable!()
+        };
+        if let Some(first) = first_binding.as_ref() {
+            assert!(!Rc::ptr_eq(first, binding));
+            assert!(hub
+                .arithmetic(super::super::ARITHMETIC)
+                .propagation
+                .as_ref()
+                .unwrap()
+                .witness(super::super::ARITHMETIC, first.clone(), &clause)
+                .is_none());
+        } else {
+            first_binding = Some(binding.clone());
+        }
+        hub.pop_levels(1);
+        if round == 0 || round == 65_536 {
+            prepared.solver.with_artifacts_and_certificate(|_, sink| {
+                assert_eq!(sink.check_theory_witness_record(&record, &clause), Ok(()));
+                let mut forged = record.clone();
+                let TheoryWitnessEvidence::ArithmeticPropagation { evidence, .. } =
+                    &mut forged.evidence
+                else {
+                    unreachable!()
+                };
+                let RealArithmeticEvidence::Conflict { premises, .. } = evidence.as_mut() else {
+                    unreachable!()
+                };
+                premises[0].multiplier = rational(2);
+                assert!(sink.check_theory_witness_record(&forged, &clause).is_err());
+            });
+        }
+    }
+}
+
+#[test]
+fn checked_bound_propagation_accepts_integer_rounding() {
+    let (problem, mut prepared, control) = fixture_with_integer(PROPAGATING, false, true);
     let plugin = prepared
         .solver
         .theory_mut()
         .arithmetic_mut(super::super::ARITHMETIC);
-    assert!(plugin.propagation.is_none());
-    plugin.enable_checked_bound_propagation();
+    assert!(plugin.propagation.is_some());
+    let raw = prepared.solver.solve(&[], &mut || false);
+    assert_eq!(raw, SolveResult::Sat);
+    assert!(prepared.solver.stats().theory_propagations > 0);
+    let run = read_result(
+        &mut prepared,
+        Encoding::Problem(&problem),
+        control,
+        &[],
+        raw,
+        None,
+        None,
+        Phase::Solve,
+        false,
+    )
+    .unwrap();
+    assert_eq!(run.answer.logical_status(), Some(SolveResult::Sat));
+}
+
+#[test]
+fn integer_bound_implication_rejects_forged_certificates() {
+    let (mut prepared, evidence, clause) = evidence_with_integer(
+        "integer\tbound\t2\tl:2,0:0:0,0:7;L:1,0:0:0,0:4\ta,0;a,1\t0,1\tsat",
+        &[0],
+        1,
+        true,
+    );
+    assert_eq!(check(&mut prepared, &evidence, &clause), Ok(()));
+    for mutation in 0..4 {
+        let mut forged = evidence.clone();
+        let RealArithmeticEvidence::Conflict {
+            premises, bounds, ..
+        } = &mut forged
+        else {
+            unreachable!()
+        };
+        match mutation {
+            0 => premises[0].multiplier = rational(2),
+            1 => *premises = premises[1..].into(),
+            2 => bounds[0].value = rational(2),
+            _ => bounds[0].literal = bounds[1].literal,
+        }
+        assert!(check(&mut prepared, &forged, &clause).is_err());
+    }
+    let mut wrong_clause = clause.clone();
+    wrong_clause[0] = !wrong_clause[0];
+    assert!(check(&mut prepared, &evidence, &wrong_clause).is_err());
 }
 
 #[test]

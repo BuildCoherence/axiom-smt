@@ -12,7 +12,7 @@ pub(super) const REASON_TAG: u32 = 1 << 30;
 const MAX_FORM_TERMS: usize = 64;
 const MAX_COEFFICIENT_BITS: u64 = 4096;
 const OPTIONAL_WORK: usize = 16_000_000;
-const MAX_REASONS: usize = 65_536;
+const MAX_LIVE_REASONS: usize = 65_536;
 
 pub(in crate::engine::theory) fn is_propagation_key(key: ExplanationKey) -> bool {
     key.0 & (REASON_TAG | (1 << 31)) == REASON_TAG
@@ -22,7 +22,7 @@ struct Reason {
     key: ExplanationKey,
     target: Lit,
     antecedents: Vec<Lit>,
-    evidence: RealArithmeticEvidence,
+    evidence: Option<RealArithmeticEvidence>,
 }
 
 pub(super) struct Proposal {
@@ -117,11 +117,20 @@ impl BoundPropagation {
         true
     }
 
+    fn available(&self) -> usize {
+        // Popping reclaims payloads, but keys must never alias a discarded reason.
+        (MAX_LIVE_REASONS - self.reasons.len()).min((REASON_TAG - self.issued) as usize)
+    }
+
     fn proposals(
         &mut self,
         solver: &AtomSolver,
         control: &CheckControl,
     ) -> Result<Vec<Proposal>, StopReason> {
+        let available = self.available();
+        if available == 0 {
+            return Ok(Vec::new());
+        }
         let table = solver.table();
         while self.indexed < table.bound_count() {
             control.poll()?;
@@ -160,13 +169,16 @@ impl BoundPropagation {
                     }
                     let negated = table.bound(other).expect("target bound");
                     let target = negated.literal.complement();
-                    if target != literal && contradicts(premise, negated) && targets.insert(target)
+                    if target != literal
+                        && !solver.asserted().contains(&target)
+                        && contradicts(premise, negated)
+                        && targets.insert(target)
                     {
                         proposals.push(Proposal {
                             target,
                             premises: vec![(tag, rational(1)), (other, rational(1))],
                         });
-                        if proposals.len() == MAX_REASONS - self.issued as usize {
+                        if proposals.len() == available {
                             return Ok(proposals);
                         }
                     }
@@ -180,9 +192,9 @@ impl BoundPropagation {
         &mut self,
         target: Lit,
         antecedents: Vec<Lit>,
-        evidence: RealArithmeticEvidence,
+        evidence: Option<RealArithmeticEvidence>,
     ) -> ExplanationKey {
-        assert!(self.issued < u32::try_from(MAX_REASONS).unwrap());
+        assert!(self.available() > 0);
         let key = ExplanationKey(REASON_TAG | self.issued);
         self.issued += 1;
         self.by_key.insert(key, self.reasons.len());
@@ -223,7 +235,7 @@ impl BoundPropagation {
             clause: emitted,
             permutation: (0..reason.antecedents.len() + 1).collect(),
             evidence: TheoryWitnessEvidence::ArithmeticPropagation {
-                evidence: Box::new(reason.evidence.clone()),
+                evidence: Box::new(reason.evidence.as_ref()?.clone()),
                 binding,
                 target: reason.target,
             },
@@ -251,13 +263,15 @@ impl BoundPropagation {
 impl LraPlugin {
     pub(super) fn enable_checked_bound_propagation(&mut self) {
         assert!(self.checked.is_some());
-        assert!(
-            self.solver.uses_difference()
-                || (self.input.integer_vars.is_empty() && !self.integer_mode)
-        );
         assert_eq!(self.solver.levels(), 0);
-        assert!(self.propagation.is_none());
-        self.propagation = Some(Box::new(BoundPropagation::new()));
+        self.enable_bound_propagation();
+    }
+
+    pub(super) fn enable_bound_propagation(&mut self) {
+        assert_eq!(self.solver.levels(), 0);
+        if self.propagation.is_none() {
+            self.propagation = Some(Box::new(BoundPropagation::new()));
+        }
     }
 
     pub(super) fn propagate_registered_bounds(
@@ -265,7 +279,6 @@ impl LraPlugin {
         cx: &mut PluginCtx<'_, '_>,
     ) -> Option<PluginCheck> {
         let mut state = self.propagation.take()?;
-        assert!(self.checked.is_some());
         let result = self.propagate_registered_bounds_active(&mut state, cx);
         self.propagation = Some(state);
         result
@@ -276,7 +289,7 @@ impl LraPlugin {
         state: &mut BoundPropagation,
         cx: &mut PluginCtx<'_, '_>,
     ) -> Option<PluginCheck> {
-        if state.issued as usize == MAX_REASONS || state.remaining == 0 {
+        if state.available() == 0 || state.remaining == 0 {
             return None;
         }
         let proposed = if self.solver.uses_difference() {
@@ -300,7 +313,7 @@ impl LraPlugin {
         };
         let mut progress = false;
         for proposal in proposals {
-            if state.issued as usize == MAX_REASONS {
+            if state.available() == 0 {
                 break;
             }
             let Some(&positive) = self.physical.get(&proposal.target.atom()) else {
@@ -342,13 +355,16 @@ impl LraPlugin {
             let physical: Vec<_> = std::iter::once(target)
                 .chain(antecedents.iter().map(|&lit| !lit))
                 .collect();
-            let mut checked = self.checked.take().expect("checked bound propagation");
-            let evidence =
-                checked.propagation(self, proposal.target, &proposal.premises, &physical);
-            self.checked = Some(checked);
-            let evidence = match evidence {
-                Ok(evidence) => evidence,
-                Err(reason) => return Some(self.certificate_stop(reason)),
+            let evidence = if let Some(mut checked) = self.checked.take() {
+                let evidence =
+                    checked.propagation(self, proposal.target, &proposal.premises, &physical);
+                self.checked = Some(checked);
+                match evidence {
+                    Ok(evidence) => Some(evidence),
+                    Err(reason) => return Some(self.certificate_stop(reason)),
+                }
+            } else {
+                None
             };
             #[cfg(test)]
             if crate::engine::recompute_switch::gate_farkas_recheck() {
