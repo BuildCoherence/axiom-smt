@@ -767,31 +767,3 @@ fn a_kept_round_without_new_instances_is_decided_fresh_before_unknown() {
     );
     assert_eq!(answers, [CheckStatus::Sat]);
 }
-
-#[test]
-fn spent_counterexample_work_preserves_checked_symbolic_instantiation() {
-    let (_session, snapshot, lowering) = unit_offset();
-    let control = CheckControl::new(&CheckLimits::default());
-    let probe = control.within_work(0);
-    assert!(matches!(
-        counterexample(
-            &snapshot,
-            &lowering,
-            AtomId(0),
-            &HashMap::new(),
-            &HashMap::new(),
-            &HashMap::new(),
-            &probe,
-        ),
-        Err(Incomplete::Stopped(
-            crate::check_control::StopReason::ResourceExhausted(
-                crate::check_control::ResourceKind::Steps
-            )
-        ))
-    ));
-    assert_eq!(control.poll(), Ok(()));
-    assert!(matches!(
-        solve(&snapshot, &control, None),
-        Outcome::Unsat(_)
-    ));
-}

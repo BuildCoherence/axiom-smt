@@ -360,7 +360,6 @@ fn counterexample(
     witnesses: &HashMap<u32, Value>,
     control: &CheckControl,
 ) -> Result<Option<Vec<Value>>, Incomplete> {
-    control.poll().map_err(Incomplete::Stopped)?;
     let entry = &lowering.atoms[atom.0 as usize];
     let mut query = Counterexample {
         session: private_session(),
@@ -921,8 +920,6 @@ fn solve_inner_with_ground_nodes(
             return Ok(Outcome::Unknown);
         }
         let mut proposed = Vec::new();
-        let counterexample_control = control.within_work(EVALUATION_NODES);
-        let probe_work = EVALUATION_NODES / lowering.atoms.len().max(1);
         for index in 0..lowering.atoms.len() {
             let atom = AtomId(index as u32);
             let binders = &lowering.atoms[index].binders;
@@ -933,20 +930,15 @@ fn solve_inner_with_ground_nodes(
                     proposed.push((atom, one_seeds(&snapshot, binders)?));
                 }
             }
-            let probe_control = counterexample_control.within_work(probe_work);
-            let counterexample = counterexample(
+            if let Ok(Some(tuple)) = counterexample(
                 &snapshot,
                 &lowering,
                 atom,
                 &interpretation.constants,
                 &interpretation.functions,
                 &witnesses,
-                &probe_control,
-            );
-            control
-                .propagate_stop(&probe_control)
-                .map_err(Incomplete::Stopped)?;
-            if let Ok(Some(tuple)) = counterexample {
+                control,
+            ) {
                 proposed.push((atom, tuple));
             }
             proposed.extend(
