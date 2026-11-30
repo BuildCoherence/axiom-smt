@@ -41,11 +41,20 @@ fn identity_hash_distribution_has_no_shifted_or_packed_key_cliff() {
 
 #[test]
 fn integer_writes_preserve_every_identity_bit() {
+    for bits in [64, 128] {
+        let hashes = (0..bits)
+            .map(|bit| {
+                if bits == 64 {
+                    hash(1u64 << bit)
+                } else {
+                    hash(1u128 << bit)
+                }
+            })
+            .collect::<collections::HashSet<_>>();
+        assert_eq!(hashes.len(), bits);
+    }
     for value in [0, 1, 255, 256, 65535, u32::MAX as u64, u64::MAX] {
         let expected = hash(value);
-        let mut bytes = IdHasher::default();
-        bytes.write(&value.to_le_bytes());
-        assert_eq!(bytes.finish(), expected);
         let mut pointer = IdHasher::default();
         pointer.write_usize(value as usize);
         assert_eq!(pointer.finish(), expected);
@@ -65,36 +74,27 @@ fn integer_writes_preserve_every_identity_bit() {
             assert_eq!(small.finish(), expected);
         }
     }
-    let value = 0x1234_5678_9abc_def0_fedc_ba98_7654_3210u128;
-    let mut wide = IdHasher::default();
-    wide.write_u128(value);
-    let mut halves = IdHasher::default();
-    halves.write_u64(value as u64);
-    halves.write_u64((value >> 64) as u64);
-    assert_eq!(wide.finish(), halves.finish());
-    assert_ne!(hash(value), hash(value ^ (1 << 100)));
 }
 
 #[test]
-fn byte_writes_preserve_full_chunks_and_partial_tails() {
-    for length in 0..32 {
-        let bytes = (1..=length).collect::<Vec<u8>>();
-        let mut actual = IdHasher::default();
-        actual.write(&bytes);
-        let mut expected = IdHasher::default();
-        for chunk in bytes.chunks(8) {
-            let mut word = [0; 8];
-            word[..chunk.len()].copy_from_slice(chunk);
-            expected.write_u64(u64::from_le_bytes(word));
-        }
-        assert_eq!(actual.finish(), expected.finish());
+fn byte_writes_preserve_full_chunks_partial_tails_and_length() {
+    for length in 0..=257 {
+        let bytes = (0..length).map(|index| index as u8).collect::<Vec<_>>();
+        let hashed = hash(&bytes);
         for index in 0..bytes.len() {
             let mut changed = bytes.clone();
             changed[index] ^= 1;
-            let mut other = IdHasher::default();
-            other.write(&changed);
-            assert_ne!(actual.finish(), other.finish());
+            assert_ne!(hashed, hash(&changed), "length={length} index={index}");
         }
+        let mut extended = bytes.clone();
+        extended.push(0);
+        assert_ne!(hashed, hash(&extended));
+        let mut direct = IdHasher::default();
+        direct.write(&bytes);
+        let finished = direct.finish();
+        assert_eq!(direct.finish(), finished);
+        direct.write_u64(17);
+        assert_ne!(direct.finish(), finished);
     }
 }
 
@@ -114,4 +114,98 @@ fn identity_structures_keep_order_and_sequence_length() {
     assert_eq!(set.hasher().hash_one((1u32, 2u32)), hash((1u32, 2u32)));
     assert!(set.insert((1u32, 2u32)));
     assert!(!set.insert((1u32, 2u32)));
+}
+
+#[test]
+fn randomized_keys_defeat_the_fixed_polynomial_collision_family() {
+    const OLD_MULTIPLIER: u64 = 0x9e37_79b1_85eb_ca87;
+    const COUNT: i64 = 256;
+    let mut coefficients = [0i64; 33];
+    let mut binomial = 1;
+    for index in 0..=16 {
+        coefficients[index * 2] = if index % 2 == 0 { binomial } else { -binomial };
+        if index < 16 {
+            binomial = binomial * (16 - index as i64) / (index as i64 + 1);
+        }
+    }
+    // (M² - 1)^16 is zero modulo 2^64 for every odd multiplier M.
+    let keys = (0..COUNT)
+        .map(|t| {
+            coefficients
+                .map(|c| (12870 * COUNT + t * c) as u64)
+                .to_vec()
+        })
+        .collect::<Vec<_>>();
+    let old_states = keys
+        .iter()
+        .map(|key| {
+            key.iter().fold(0u64, |state, &word| {
+                state.wrapping_add(word).wrapping_mul(OLD_MULTIPLIER)
+            })
+        })
+        .collect::<collections::HashSet<_>>();
+    assert_eq!(
+        old_states.len(),
+        1,
+        "fixture must collide with the old recurrence"
+    );
+    let mut signatures = collections::HashSet::new();
+    for _ in 0..4 {
+        let seed = Box::leak(Box::new(Seed::random()));
+        let hashes = keys
+            .iter()
+            .map(|key| {
+                let mut hasher = IdHasher {
+                    buffer: seed.initial,
+                    seed,
+                    pad: seed.pad,
+                    zero: seed.zero,
+                };
+                (1u32, key).hash(&mut hasher);
+                hasher.finish()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            hashes.iter().collect::<collections::HashSet<_>>().len(),
+            COUNT as usize
+        );
+        assert!(
+            signatures.insert(hashes),
+            "fresh random keys must change the family hashes"
+        );
+    }
+    let mut map = IdentityHashMap::default();
+    for (index, key) in keys.iter().enumerate() {
+        map.insert((1u32, key.clone()), index);
+    }
+    assert_eq!(map.len(), COUNT as usize);
+    assert_eq!(
+        keys.iter()
+            .map(|key| map.hasher().hash_one((1u32, key)))
+            .collect::<collections::HashSet<_>>()
+            .len(),
+        COUNT as usize
+    );
+    for (index, key) in keys.iter().enumerate() {
+        assert_eq!(map.get(&(1u32, key.clone())), Some(&index));
+    }
+}
+
+#[test]
+fn process_key_is_stable_across_maps_clones_and_threads() {
+    let key = (1u32, vec![3u64, 8, 21]);
+    let expected = hash(&key);
+    let mut map = IdHashMap::default();
+    map.insert(key.clone(), 17);
+    assert_eq!(map.hasher().hash_one(&key), expected);
+    let clone = map.clone();
+    assert_eq!(clone[&key], 17);
+    assert_eq!(clone.hasher().hash_one(&key), expected);
+    std::thread::spawn(move || {
+        assert_eq!(clone[&key], 17);
+        assert_eq!(hash(&key), expected);
+    })
+    .join()
+    .unwrap();
+    assert_eq!(hash(0u64), 0);
 }
