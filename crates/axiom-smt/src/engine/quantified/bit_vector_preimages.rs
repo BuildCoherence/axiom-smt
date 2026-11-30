@@ -34,7 +34,18 @@ impl Instances {
                             .bit_vector_descriptor(*operation)
                             .and_then(|d| d.operator)
                         {
-                            if matches!(kind, O::AndBits | O::OrBits | O::Shl | O::Lshr | O::Ashr) {
+                            if matches!(
+                                kind,
+                                O::AndBits
+                                    | O::OrBits
+                                    | O::Shl
+                                    | O::Lshr
+                                    | O::Ashr
+                                    | O::Concat
+                                    | O::Extract(..)
+                                    | O::ZeroExtend(_)
+                                    | O::SignExtend(_)
+                            ) {
                                 inside_image = true;
                             }
                             if matches!(kind, O::Shl | O::Lshr | O::Ashr) {

@@ -26,6 +26,9 @@ pub(super) struct Instances {
 #[path = "bit_vector_affine.rs"]
 mod affine;
 
+#[path = "bit_vector_projections.rs"]
+mod projections;
+
 impl Instances {
     fn visit(&mut self, control: &CheckControl) -> Result<bool, Incomplete> {
         control.poll().map_err(Incomplete::Stopped)?;
@@ -509,6 +512,9 @@ impl Instances {
             if depth > MAX_DEPTH || !self.visit(control)? {
                 return Ok(None);
             }
+            if formula_sort(expression) != formula_sort(target) {
+                return Ok(None);
+            }
             match expression {
                 Formula::Bound { index: 0, .. } => return target.copy_with(control).map(Some),
                 Formula::Ground {
@@ -541,6 +547,14 @@ impl Instances {
                     else {
                         return Ok(None);
                     };
+                    if let Some((position, next)) =
+                        self.projection_path(snapshot, kind, arguments, target, control)?
+                    {
+                        expression = &arguments[position];
+                        current_target = Some(next);
+                        depth += 1;
+                        continue 'descent;
+                    }
                     if equality && matches!(kind, O::AndBits | O::OrBits) && arguments.len() >= 2 {
                         for (position, argument) in arguments.iter().enumerate() {
                             let mut closed = true;
@@ -673,9 +687,9 @@ impl Instances {
         control: &CheckControl,
     ) -> Result<Vec<Formula>, Incomplete> {
         control.poll().map_err(Incomplete::Stopped)?;
-        let Some(width) = snapshot.bit_vector_width(sort) else {
+        if snapshot.bit_vector_width(sort).is_none() {
             return Ok(Vec::new());
-        };
+        }
         let bounds = self.bit_bounds(snapshot, body, sort, control)?;
         let mut pending = Vec::new();
         reserve(&mut pending, 1, control)?;
@@ -728,7 +742,10 @@ impl Instances {
                     Formula::Ground { sort, .. } | Formula::Bound { sort, .. } => *sort,
                     _ => continue,
                 };
-                if expression_sort != sort
+                let Some(width) = snapshot.bit_vector_width(expression_sort) else {
+                    continue;
+                };
+                if formula_sort(target) != Some(expression_sort)
                     || self.closed(expression, control)?
                     || !self.closed(target, control)?
                 {
@@ -749,13 +766,17 @@ impl Instances {
                     } else {
                         (Integer::from(1) << width) - 1
                     };
-                    targets.push(Self::number(snapshot, sort, lower)?);
-                    targets.push(Self::number(snapshot, sort, upper)?);
-                    let one = Self::number(snapshot, sort, Integer::from(1))?;
-                    if let Some(previous) = self.subtract(snapshot, sort, target, &one, control)? {
+                    targets.push(Self::number(snapshot, expression_sort, lower)?);
+                    targets.push(Self::number(snapshot, expression_sort, upper)?);
+                    let one = Self::number(snapshot, expression_sort, Integer::from(1))?;
+                    if let Some(previous) =
+                        self.subtract(snapshot, expression_sort, target, &one, control)?
+                    {
                         targets.push(previous);
                     }
-                    if let Some(next) = self.apply(O::Add, sort, &[target, &one], control)? {
+                    if let Some(next) =
+                        self.apply(O::Add, expression_sort, &[target, &one], control)?
+                    {
                         targets.push(next);
                     }
                 }

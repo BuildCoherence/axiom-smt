@@ -245,28 +245,13 @@ impl QuerySnapshot {
         sort: Sort,
         operator: crate::term::BitVectorOperator,
     ) -> Result<Operator, OriginalCaptureError> {
-        let width = self
-            .bit_vector_width(sort)
-            .ok_or(OriginalCaptureError::ForeignSource)?;
-        let mut context =
-            Context::try_new().map_err(|_| OriginalCaptureError::CapacityExhausted)?;
-        let local = context
-            .bit_vector_sort(width)
-            .map_err(|_| OriginalCaptureError::ForeignSource)?;
-        let arguments = [local, local];
         let arity = if operator == crate::term::BitVectorOperator::Negate {
             1
         } else {
             2
         };
-        let operation = context
-            .bit_vector_operation(operator, &arguments[..arity])
-            .map_err(|_| OriginalCaptureError::ForeignSource)?;
-        let mut descriptor = context
-            .bit_vector_descriptor(operation)
-            .map_err(|_| OriginalCaptureError::ForeignSource)?;
-        descriptor.arguments.fill(sort);
-        descriptor.result = sort;
+        let (operation, descriptor) =
+            self.bit_vector_instance_descriptor(sort, sort, operator, arity)?;
         if let Some((&existing, _)) = self
             .support
             .bit_vectors
@@ -276,6 +261,75 @@ impl QuerySnapshot {
         {
             return Ok(Operator::BitVector(existing));
         }
+        self.insert_bit_vector_instance(operation, descriptor)
+    }
+
+    pub(crate) fn extend_bit_vector_projection(
+        &mut self,
+        argument: Sort,
+        result: Sort,
+        operator: crate::term::BitVectorOperator,
+    ) -> Result<Operator, OriginalCaptureError> {
+        if !matches!(
+            operator,
+            crate::term::BitVectorOperator::Extract(..)
+                | crate::term::BitVectorOperator::ZeroExtend(_)
+        ) {
+            return Err(OriginalCaptureError::ForeignSource);
+        }
+        let (operation, descriptor) =
+            self.bit_vector_instance_descriptor(argument, result, operator, 1)?;
+        self.insert_bit_vector_instance(operation, descriptor)
+    }
+
+    fn bit_vector_instance_descriptor(
+        &self,
+        argument: Sort,
+        result: Sort,
+        operator: crate::term::BitVectorOperator,
+        arity: usize,
+    ) -> Result<
+        (
+            crate::term::BitVectorOperation,
+            crate::term::BitVectorDescriptor,
+        ),
+        OriginalCaptureError,
+    > {
+        let width = self
+            .bit_vector_width(argument)
+            .ok_or(OriginalCaptureError::ForeignSource)?;
+        let result_width = self
+            .bit_vector_width(result)
+            .ok_or(OriginalCaptureError::ForeignSource)?;
+        let mut context =
+            Context::try_new().map_err(|_| OriginalCaptureError::CapacityExhausted)?;
+        let local = context
+            .bit_vector_sort(width)
+            .map_err(|_| OriginalCaptureError::ForeignSource)?;
+        let arguments = [local, local];
+        let operation = context
+            .bit_vector_operation(operator, &arguments[..arity])
+            .map_err(|_| OriginalCaptureError::ForeignSource)?;
+        let mut descriptor = context
+            .bit_vector_descriptor(operation)
+            .map_err(|_| OriginalCaptureError::ForeignSource)?;
+        if context
+            .bit_vector_width(descriptor.result)
+            .map_err(|_| OriginalCaptureError::ForeignSource)?
+            != Some(result_width)
+        {
+            return Err(OriginalCaptureError::ForeignSource);
+        }
+        descriptor.arguments.fill(argument);
+        descriptor.result = result;
+        Ok((operation, descriptor))
+    }
+
+    fn insert_bit_vector_instance(
+        &mut self,
+        operation: crate::term::BitVectorOperation,
+        descriptor: crate::term::BitVectorDescriptor,
+    ) -> Result<Operator, OriginalCaptureError> {
         let operations = Arc::make_mut(&mut self.instance_operations);
         operations
             .try_reserve(1)
