@@ -999,6 +999,10 @@ fn refute_modes(
                 .map_err(|e| format!("abstract BV assertion: {e:?}"))?;
         }
         preparation.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "L: bounded untimed projection check fallback; explicit caller deadlines use remaining time"
+        )]
         let status = projection
             .session
             .check(

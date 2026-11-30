@@ -1958,7 +1958,7 @@ mod operand_checks {
             }
         }
         assert_eq!(payload.roots, vec![BitRoot::True]);
-        let token = check_bit_blast(&payload).expect("altered arena has its exact CNF");
+        let token = check_bit_blast(payload).expect("altered arena has its exact CNF");
         let record = bv_record(&compiled.operations[index]).unwrap();
         assert!(
             matches!(check_bv_op(&token, &record), Err(BvOpError::WordMismatch { operands, bit: 1, .. }) if operands == vec![7, 6])

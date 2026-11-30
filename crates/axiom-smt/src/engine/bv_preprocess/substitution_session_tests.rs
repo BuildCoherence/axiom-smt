@@ -331,7 +331,7 @@ fn thousands_of_product_free_definitions_preserve_the_public_answer() {
 fn nested_additive_cancellation_preserves_unconstrained_original_values() {
     for width in [4, 65] {
         for negative in [
-            format!("(bvneg x)"),
+            "(bvneg x)".to_string(),
             format!("(bvmul x (_ bv{} {width}))", (1u128 << width) - 1),
             format!("(bvmul (_ bv{} {width}) x)", (1u128 << width) - 1),
         ] {

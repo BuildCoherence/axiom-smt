@@ -150,7 +150,13 @@ fn extension() -> (Lowered, Skeleton, Skeleton, Vec<Lit>) {
 fn extension_admits_only_fresh_integer_meanings_and_keeps_the_initial_meanings() {
     let (source, initial, grown, clause) = extension();
     let admitted = |candidate: &Skeleton| {
-        justified_extension(&source, &initial, candidate, &[clause.clone()], &live())
+        justified_extension(
+            &source,
+            &initial,
+            candidate,
+            std::slice::from_ref(&clause),
+            &live(),
+        )
     };
     assert!(admitted(&grown));
 

@@ -401,10 +401,8 @@ pub(super) fn model(
             };
             view.offset = view.offset.checked_add(index)?;
         }
-        if pinned {
-            if view.after.is_none() {
-                place(&mut slots[view.variable], view.offset, pattern)?;
-            }
+        if pinned && view.after.is_none() {
+            place(&mut slots[view.variable], view.offset, pattern)?;
         }
         let item = need(&mut needs, &view, pattern, pinned)?;
         order(&mut needs, item, &view.boundaries);

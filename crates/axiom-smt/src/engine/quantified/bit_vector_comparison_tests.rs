@@ -331,15 +331,18 @@ fn indexed_and_concatenation_preimages_preserve_binder_widths() {
     for width in [4, 65] {
         let wide = width + 3;
         for (expression, target) in [
-            (format!("((_ extract 2 0) x)"), "(_ bv1 3)".to_owned()),
-            (format!("((_ extract 3 1) x)"), "(_ bv1 3)".to_owned()),
-            (format!("((_ zero_extend 3) x)"), format!("(_ bv1 {wide})")),
+            ("((_ extract 2 0) x)".to_owned(), "(_ bv1 3)".to_owned()),
+            ("((_ extract 3 1) x)".to_owned(), "(_ bv1 3)".to_owned()),
             (
-                format!("((_ sign_extend 3) x)"),
+                "((_ zero_extend 3) x)".to_owned(),
+                format!("(_ bv1 {wide})"),
+            ),
+            (
+                "((_ sign_extend 3) x)".to_owned(),
                 format!("(bvnot (_ bv0 {wide}))"),
             ),
-            (format!("(concat x (_ bv0 3))"), format!("(_ bv8 {wide})")),
-            (format!("(concat (_ bv0 3) x)"), format!("(_ bv1 {wide})")),
+            ("(concat x (_ bv0 3))".to_owned(), format!("(_ bv8 {wide})")),
+            ("(concat (_ bv0 3) x)".to_owned(), format!("(_ bv1 {wide})")),
         ] {
             let source = format!(
                 "(assert (forall ((x (_ BitVec {width}))) (not (= {expression} {target}))))"

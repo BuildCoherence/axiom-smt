@@ -326,6 +326,10 @@ impl ScriptDriver for Driver {
                 }
                 _ => {}
             }
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "L: bounded untimed FP abstraction fallback; explicit caller deadlines use remaining time"
+            )]
             let abstraction_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
                 None => control.within(std::time::Duration::from_secs(1)),
@@ -342,6 +346,10 @@ impl ScriptDriver for Driver {
             Err(reason) => {
                 if !self.quantified {
                     let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+                    #[allow(
+                        clippy::disallowed_methods,
+                        reason = "L: bounded untimed exact FP fallback; explicit caller deadlines use remaining time"
+                    )]
                     let exact_control = match control.remaining() {
                         Some(left) => control.within(left),
                         None => control.within(std::time::Duration::from_secs(18)),

@@ -1195,8 +1195,8 @@ fn bind_terms(
             },
         );
         if let Some(&lit) = literals.get(&term.id) {
-            if !matches!(term.operator, Operator::Equal | Operator::BoolConst(false))
-                && !(term.operator == Operator::Distinct && lit.is_negated())
+            if !(matches!(term.operator, Operator::Equal | Operator::BoolConst(false))
+                || term.operator == Operator::Distinct && lit.is_negated())
             {
                 let atom = input
                     .atoms
