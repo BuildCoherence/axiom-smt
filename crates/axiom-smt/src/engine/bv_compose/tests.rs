@@ -1910,6 +1910,7 @@ mod operand_checks {
     fn altered_dependent_definition_is_refused() {
         let (compiled, index) = shared_result_fixture();
         let mut payload = compiled.payload.clone();
+        let payload = &mut *payload;
         payload.wires[12] = BitWire::And(
             WireLit {
                 wire: 0,

@@ -939,11 +939,12 @@ fn shared_bits_within_variable_are_rejected() {
 #[test]
 fn unnamed_primary_input_is_rejected() {
     let (mut compiled, id) = simple_binding();
-    let identity = compiled.payload.identities.iter().copied().max().unwrap() + 1;
-    compiled.payload.wires.push(BitWire::Input);
-    compiled.payload.identities.push(identity);
-    compiled.payload.var_of.push(compiled.payload.num_vars);
-    compiled.payload.num_vars += 1;
+    let payload = &mut *compiled.payload;
+    let identity = payload.identities.iter().copied().max().unwrap() + 1;
+    payload.wires.push(BitWire::Input);
+    payload.identities.push(identity);
+    payload.var_of.push(payload.num_vars);
+    payload.num_vars += 1;
     resealed_refusal(compiled, id, BindingDefect::ExtraInput);
 }
 
