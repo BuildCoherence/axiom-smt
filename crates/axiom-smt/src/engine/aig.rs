@@ -13,6 +13,7 @@ const MAX_LIT_VAR: u32 = u32::MAX >> 1;
 /// One AIG edge: a node and its complement polarity. Node zero is false; its
 /// complement is true.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(C, packed)]
 pub(crate) struct AigLit {
     node: u32,
     negated: bool,
@@ -492,6 +493,9 @@ impl LoweredAig {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod layout_tests;
 
 #[cfg(test)]
 mod census;
