@@ -32,6 +32,8 @@ use crate::regular_language::CodePoint;
 mod morphism;
 #[path = "periodic.rs"]
 mod periodic;
+#[path = "driver_subset.rs"]
+mod subset;
 
 /// The stabilization kernel's automaton bound in the driver: unbounded, as
 /// the library measurements ran it; the caller's control bounds time and
@@ -379,7 +381,9 @@ fn decide_once(
     control: &Rc<CheckControl>,
     search: &LengthSearch<'_>,
 ) -> Result<ScriptAnswer, NfaError> {
-    if periodic::refute(lowered, control).is_some() || morphism::refute(lowered, control).is_some()
+    if periodic::refute(lowered, control).is_some()
+        || morphism::refute(lowered, control).is_some()
+        || subset::refute(lowered, control)
     {
         return Ok(ScriptAnswer::Unsat);
     }
