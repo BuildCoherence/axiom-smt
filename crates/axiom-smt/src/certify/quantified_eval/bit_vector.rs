@@ -646,7 +646,12 @@ impl Evaluator<'_> {
             self.environment.extend(tuple.iter().cloned().map(Some));
             let answer = self.formula(body, depth);
             self.environment.truncate(start);
-            let Value::Bool(answer) = answer?.scalar()? else {
+            let answer = match answer {
+                Ok(answer) => answer,
+                Err(Failure::Undetermined) => continue,
+                Err(error) => return Err(error),
+            };
+            let Value::Bool(answer) = answer.scalar()? else {
                 return Err(Failure::Invalid);
             };
             if answer != universal {

@@ -413,3 +413,46 @@ fn symbolic_validation_keeps_uf_and_array_interpretations_outside_its_domain() {
         ));
     }
 }
+
+#[test]
+fn later_witnesses_can_resolve_an_unassigned_outer_binder() {
+    let source = "(assert (forall ((x (_ BitVec 32)))
+        (exists ((y (_ BitVec 32))) (or (= y (_ bv1 32)) (= x y)))))";
+    let (_session, snapshot) = capture(source);
+    let control = CheckControl::new(&CheckLimits::default());
+    let tuples = [0, 1].map(|value| vec![Value::Word(Word::from_u64(32, value))]);
+    let evaluation = evaluate_interpretation(
+        &snapshot,
+        &Interpretation::default(),
+        &control,
+        100_000,
+        &tuples,
+    )
+    .unwrap();
+    assert_eq!(evaluation.roots, [true]);
+    assert!(evaluation.assignments <= MAX_ASSIGNMENTS);
+}
+
+#[test]
+fn unresolved_witnesses_do_not_establish_truth_or_erase_later_false_instances() {
+    for body in [
+        "(exists ((y (_ BitVec 32))) (or (= y (_ bv2 32)) (= x y)))",
+        "(exists ((y (_ BitVec 32))) (and (= y (_ bv1 32)) (= x y)))",
+        "(forall ((y (_ BitVec 32))) (or (= y (_ bv1 32)) (= x y)))",
+    ] {
+        let (_session, snapshot) =
+            capture(&format!("(assert (forall ((x (_ BitVec 32))) {body}))"));
+        let tuples = [0, 1].map(|value| vec![Value::Word(Word::from_u64(32, value))]);
+        assert!(
+            !evaluate_interpretation(
+                &snapshot,
+                &Interpretation::default(),
+                &CheckControl::new(&CheckLimits::default()),
+                100_000,
+                &tuples,
+            )
+            .is_ok_and(|evaluation| evaluation.roots == [true]),
+            "{body}"
+        );
+    }
+}
