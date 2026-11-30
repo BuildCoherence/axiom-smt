@@ -9,6 +9,7 @@ use rug::Rational;
 const WORK: usize = 4_194_304;
 const ATTEMPT_WORK: usize = WORK / 8;
 const PAIRS: usize = 4096;
+const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
     General,
@@ -384,6 +385,7 @@ fn domain_planes(
     remaining: &mut usize,
     meter: &mut Meter<'_>,
 ) -> Result<Vec<(String, Claim)>, String> {
+    let available = *remaining;
     let intervals = bounds::node_intervals(originals, meter)?;
     let mut lemmas = Vec::new();
     for (id, node) in originals.nodes.iter().enumerate() {
@@ -422,13 +424,18 @@ fn domain_planes(
                 } else {
                     [&zero, &value]
                 };
-                lemmas.extend(refinement::integer_planes(
+                let planes = refinement::integer_planes(
                     &abstraction.names,
                     id as u32,
                     [left, right],
                     anchors,
                     meter.bits,
-                ));
+                );
+                if lemmas.len() + planes.len() > DOMAIN_PLANES {
+                    *remaining = available;
+                    return Ok(Vec::new());
+                }
+                lemmas.extend(planes);
             }
             value += 1;
         }

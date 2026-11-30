@@ -1196,6 +1196,36 @@ fn integer_finite_domains_obey_pair_coefficient_and_work_limits() {
 }
 
 #[test]
+fn integer_finite_domain_batch_cap_accepts_the_boundary_and_rejects_the_whole_overflow() {
+    for count in [8, 9] {
+        let mut body = String::new();
+        for index in 0..count {
+            body.push_str(&format!("(declare-const x{index} Int)(declare-const y{index} Int)(assert (>= x{index} (- 1)))(assert (<= x{index} 1))(assert (= (* x{index} y{index}) 1))"));
+        }
+        let (original, view, reachable) = capture(&body);
+        let held = control();
+        let mut meter = Meter {
+            control: &held,
+            used: 0,
+            bound: WORK,
+            bits: 4096,
+        };
+        let mut remaining = PAIRS;
+        let generated =
+            domain_planes(&original, &view, &reachable, &mut remaining, &mut meter).unwrap();
+        if count == 8 {
+            assert_eq!(generated.len(), DOMAIN_PLANES);
+            assert_eq!(remaining, PAIRS - 16);
+        } else {
+            assert!(generated.is_empty());
+            assert_eq!(remaining, PAIRS);
+        }
+        assert!(meter.used > 0);
+        assert!(held.poll().is_ok());
+    }
+}
+
+#[test]
 fn integer_finite_domain_batches_pass_independent_schema_admission() {
     use crate::certify::real_relaxation::{refinement as schemas, RealGraph};
     for term in [
@@ -1546,4 +1576,204 @@ fn integer_refinement_preserves_unsat_with_many_narrow_factors() {
     let (answer, model) = check(text, RealSyntaxLogic::QfNia, held);
     assert_eq!(answer, ScriptAnswer::Unsat, "{answer:?}");
     assert!(model.is_none());
+}
+
+#[test]
+fn integer_refinement_preserves_sat_with_boolean_guards() {
+    let text = r#"
+(set-option :print-success false)
+(set-logic QF_NIA)
+(declare-fun x161 () Int)
+(declare-fun x76 () Int)
+(declare-fun x73 () Int)
+(declare-fun x160 () Int)
+(declare-fun x147 () Int)
+(declare-fun x77 () Int)
+(declare-fun x74 () Int)
+(declare-fun x173 () Bool)
+(declare-fun x79 () Int)
+(declare-fun x39 () Int)
+(declare-fun x148 () Int)
+(declare-fun x55 () Int)
+(declare-fun x7 () Bool)
+(declare-fun x51 () Int)
+(declare-fun x179 () Int)
+(declare-fun x83 () Int)
+(declare-fun x69 () Int)
+(declare-fun x19 () Int)
+(declare-fun x128 () Int)
+(declare-fun x56 () Int)
+(declare-fun x2 () Int)
+(declare-fun x142 () Int)
+(declare-fun x145 () Int)
+(declare-fun x91 () Int)
+(declare-fun x135 () Int)
+(declare-fun x109 () Int)
+(declare-fun x50 () Int)
+(declare-fun x44 () Int)
+(declare-fun x96 () Int)
+(declare-fun x120 () Int)
+(declare-fun x138 () Int)
+(declare-fun x116 () Int)
+(declare-fun x20 () Int)
+(declare-fun x99 () Int)
+(declare-fun x40 () Int)
+(declare-fun x43 () Int)
+(declare-fun x84 () Int)
+(declare-fun x72 () Int)
+(declare-fun x88 () Int)
+(declare-fun x175 () Int)
+(declare-fun x106 () Int)
+(declare-fun x41 () Int)
+(declare-fun x6 () Int)
+(declare-fun x95 () Int)
+(declare-fun x10 () Int)
+(declare-fun x118 () Int)
+(declare-fun x53 () Int)
+(declare-fun x182 () Int)
+(declare-fun x180 () Int)
+(declare-fun x3 () Int)
+(declare-fun x174 () Int)
+(declare-fun x171 () Int)
+(declare-fun x62 () Int)
+(declare-fun x49 () Int)
+(declare-fun x60 () Int)
+(declare-fun x5 () Int)
+(declare-fun x177 () Int)
+(declare-fun x132 () Int)
+(declare-fun x85 () Int)
+(declare-fun x32 () Int)
+(declare-fun x133 () Int)
+(declare-fun x178 () Int)
+(declare-fun x129 () Int)
+(declare-fun x65 () Int)
+(declare-fun x16 () Int)
+(declare-fun x162 () Int)
+(declare-fun x34 () Int)
+(declare-fun x140 () Int)
+(declare-fun x100 () Int)
+(declare-fun x113 () Int)
+(declare-fun x124 () Int)
+(declare-fun x136 () Int)
+(declare-fun x30 () Int)
+(declare-fun x52 () Int)
+(declare-fun x63 () Int)
+(declare-fun x114 () Int)
+(declare-fun x35 () Int)
+(declare-fun x163 () Int)
+(declare-fun x14 () Int)
+(declare-fun x28 () Int)
+(declare-fun x89 () Int)
+(declare-fun x80 () Int)
+(declare-fun x155 () Int)
+(declare-fun x66 () Bool)
+(declare-fun x167 () Int)
+(declare-fun x111 () Int)
+(declare-fun x181 () Int)
+(declare-fun x122 () Int)
+(declare-fun x71 () Int)
+(declare-fun x121 () Int)
+(declare-fun x144 () Int)
+(declare-fun x154 () Int)
+(declare-fun x102 () Bool)
+(declare-fun x17 () Int)
+(declare-fun x48 () Int)
+(declare-fun x176 () Bool)
+(declare-fun x64 () Int)
+(declare-fun x119 () Int)
+(declare-fun x15 () Int)
+(declare-fun x13 () Int)
+(declare-fun x81 () Int)
+(declare-fun x141 () Int)
+(declare-fun x110 () Int)
+(declare-fun x67 () Int)
+(declare-fun x37 () Int)
+(declare-fun x38 () Int)
+(declare-fun x150 () Int)
+(declare-fun x75 () Int)
+(declare-fun x143 () Int)
+(declare-fun x158 () Int)
+(declare-fun x54 () Int)
+(declare-fun x164 () Int)
+(declare-fun x1 () Int)
+(declare-fun x94 () Int)
+(declare-fun x130 () Int)
+(declare-fun x4 () Int)
+(declare-fun x18 () Int)
+(declare-fun x42 () Int)
+(declare-fun x45 () Int)
+(declare-fun x146 () Int)
+(declare-fun x27 () Int)
+(declare-fun x29 () Bool)
+(declare-fun x9 () Int)
+(declare-fun x104 () Int)
+(declare-fun x47 () Bool)
+(declare-fun x152 () Int)
+(declare-fun x59 () Int)
+(declare-fun x156 () Int)
+(declare-fun x92 () Int)
+(declare-fun x24 () Int)
+(declare-fun x153 () Int)
+(declare-fun x82 () Int)
+(declare-fun x115 () Int)
+(declare-fun x172 () Int)
+(declare-fun x33 () Int)
+(declare-fun x31 () Bool)
+(declare-fun x86 () Int)
+(declare-fun x105 () Int)
+(declare-fun x107 () Int)
+(declare-fun x112 () Int)
+(declare-fun x166 () Int)
+(declare-fun x159 () Bool)
+(declare-fun x8 () Int)
+(declare-fun x46 () Int)
+(declare-fun x68 () Int)
+(declare-fun x87 () Int)
+(declare-fun x90 () Int)
+(declare-fun x23 () Int)
+(declare-fun x78 () Int)
+(declare-fun x21 () Int)
+(declare-fun x117 () Int)
+(declare-fun x151 () Int)
+(declare-fun x137 () Int)
+(declare-fun x97 () Int)
+(declare-fun x101 () Int)
+(declare-fun x103 () Int)
+(declare-fun x149 () Int)
+(declare-fun x165 () Int)
+(declare-fun x36 () Int)
+(declare-fun x26 () Int)
+(declare-fun x93 () Int)
+(declare-fun x157 () Int)
+(declare-fun x131 () Int)
+(declare-fun x169 () Int)
+(declare-fun x134 () Int)
+(declare-fun x61 () Int)
+(declare-fun x57 () Int)
+(declare-fun x123 () Int)
+(declare-fun x168 () Int)
+(declare-fun x139 () Int)
+(declare-fun x22 () Bool)
+(declare-fun x25 () Int)
+(declare-fun x58 () Int)
+(declare-fun x126 () Int)
+(declare-fun x70 () Int)
+(declare-fun x98 () Int)
+(declare-fun x127 () Int)
+(declare-fun x125 () Int)
+(declare-fun x108 () Int)
+(declare-fun x12 () Int)
+(declare-fun x170 () Int)
+(declare-fun x11 () Int)
+(assert (and (= x22 (and (= x108 0) x66)) (or x173 x102 x176) (or (= x24 0) (and (>= 0 (+ 46 (* (- 1) x6))) (>= 0 (+ (* (- 1) x6) 1)) (>= 0 (+ (* x6 (- 1)) 48)) (>= 0 (+ 69 (* x6 (- 1)))) (>= 0 (+ (* x6 (- 1)) 100)) (>= 0 (+ (* (- 1) x6) 61)) (<= (+ (* x6 (- 1)) 2) 0) (not (<= (+ (* x24 x6) x35) 0)) (>= 0 (+ (* (- 1) x6) 49)) (>= 0 (+ (* (- 1) x6) 51)) (<= (+ 28 (* (- 1) x6)) 0) (<= (+ 40 (* (- 1) x6)) 0) (<= (+ (* x6 (- 1)) 101) 0) (<= (+ (* x6 (- 1)) 47) 0) (<= (+ (* x6 (- 1)) 90) 0) (<= (+ (* x6 (- 1)) 50) 0))) (= (and (<= 0 x37) (>= x165 0) (>= x89 0) (<= 0 x82) (<= 0 x120) (<= 0 x107) (>= x46 0) (>= x97 0) (>= x151 0) (<= 0 x161) (>= x9 0) (and (= (+ (* 90 x88) (* x140 700) (* x9 138) (* 50001 x26) (* 124 x150) (* 46 x151) (* (- 599) x106) (* x97 x35) (* 284 x113) (* 49 x165) (* 48 x175) (* (- 1) x120) (* 101 x100) (* 61 x37) (* 51 x144) (* 2 x121) (* 100 x161) (* x107 237) (* x4 28) (* x30 293) (* x63 69) (* x56 50) (* x110 x160) (* x46 (- 199)) (* 269 x3) (* 202 x89) (* 47 x38) (* 90 x60) (* x138 102) (* x82 189) (* x78 1) (* 40 x127)) (+ 1 (* x124 (- 1)))) (= (* x140 (- 1)) x129) (= (+ (* 1 x140) (* x160 x163) (* x37 (- 1)) (* x144 (- 1)) (* x138 (- 1)) (* x89 (- 1)) (* (- 1) x121) (* (- 1) x127) (* (- 1) x78) (* (- 1) x88) (* x97 x24) (* (- 1) x151) (* x150 (- 1)) (* x56 (- 1)) (* (- 1) x175) (* (- 1) x106) (* x113 (- 1)) (* (- 1) x161) (* (- 1) x60) (* x3 (- 1)) (* x4 (- 1)) (* (- 1) x30) (* (- 1) x100) (* (- 1) x26) (* x46 (- 1)) (* (- 1) x82) (* (- 1) x38) (* x165 (- 1)) (* x107 (- 1)) (* (- 1) x9) (* x63 (- 1))) (* x129 (- 1)))) (<= 0 x175) (<= 0 x38) (>= x88 0) (<= 0 x138) (>= x100 0) (<= 0 x3) (<= 0 x26) (<= 0 x63) (<= 0 x113) (>= x56 0) (>= x160 0) (< x124 1) (>= x60 0) (<= 0 x4) (>= x78 0) (<= 0 x127) (>= x121 0) (>= x144 0) (>= x106 0) (>= x124 0) (>= x150 0) (>= x30 0)) x7) (= (and (>= x131 0) (<= 0 x87) (<= 0 x52) (and (= (+ (* x76 (- 1)) (* x108 (* (- 1) x129))) 0) (= (+ (* (- 1) x41) (* (- 1) x148) (* (- 1) x152) (* (- 1) x59) (* (- 1) x132) (* x179 (- 1)) (* x14 (- 1)) (* x10 (- 1)) (* x48 x163) (* x27 (- 1)) (* x76 1) (* (- 1) x146) (* x129 x108) (* (- 1) x87) (* (- 1) x154) (* (- 1) x131) (* x24 x74) (* x171 (- 1)) (* x174 (- 1)) (* x139 (- 1)) (* x167 (- 1)) (* (- 1) x114) (* (- 1) x133) (* (- 1) x53) (* (- 1) x65) (* (- 1) x118) (* (- 1) x70) (* (- 1) x86) (* (- 1) x155) (* (- 1) x52) (* (- 1) x125) (* x72 (- 1))) 0) (< 0 (+ (* 90 x167) (* 138 x179) (* (- 1) x153) (* 101 x133) (* x110 x48) (* x171 46) (* 100 x72) (* x131 28) (* 102 x125) (* 202 x52) (* x114 189) (* x65 69) (* 284 x155) (* x35 x74) (* x139 50) (* x10 51) (* 124 x118) (* 2 x27) (* x87 50001) (* 47 x148) (* (- 599) x41) (* x108 (+ (* x54 (- 1)) 1)) (* 269 x146) (* 293 x152) (* x154 40) (* 48 x53) (* 90 x70) (* 237 x132) (* 61 x86) (* x76 700) (* 1 x59) (* x14 49) (* (- 199) x174)))) (>= x132 0) (<= 0 x41) (<= 0 x54) (>= x148 0) (<= 0 x155) (>= x86 0) (< x54 1) (<= 0 x65) (>= x70 0) (<= x108 1) (>= x108 0) (<= 0 x146) (<= 0 x152) (>= x171 0) (<= 0 x133) (<= 0 x27) (>= x118 0) (<= 0 x179) (>= x72 0) (>= x114 0) (<= 0 x139) (>= x167 0) (<= 0 x125) (>= x153 0) (>= x154 0) (>= x53 0) (>= x74 0) (>= x10 0) (>= x174 0) (<= 0 x14) (>= x48 0) (>= x59 0)) x66) (and (>= x18 0) (> 1 x16) (>= x103 0) (<= 0 x172) (>= x157 0) (>= x156 0) (>= x25 0) (<= 0 x58) (>= x91 0) (>= x93 0) (<= 0 x143) (<= 0 x109) (<= 0 x130) (<= 0 x71) (<= 0 x20) (and (= (* x123 (- 1)) x163) (= 0 (+ (* (- 1) x177) (* x45 x24) (* x25 (- 1)) (* (- 1) x103) (* (- 1) x39) (* x84 (- 1)) (* (- 1) x156) (* (- 1) x181) (* (- 1) x12) (* (- 1) x147) (* (- 1) x172) (* (- 1) x134) (* (- 1) x20) (* (- 1) x73) (* x123 1) (* x91 (- 1)) (* (- 1) x67) (* x130 (- 1)) (* (- 1) x93) (* (- 1) x71) (* x2 (- 1)) (* x18 (- 1)) (* x58 (- 1)) (* (- 1) x162) (* (- 1) x94) (* x143 (- 1)) (* x109 (- 1)) (* x83 (- 1)) (* x23 (- 1)) (* (- 1) x157))) (= (+ (* x172 61) (* x84 102) (* x130 48) (* x91 28) (* x156 50001) (* 124 x71) (* x12 284) (* x39 47) (* x147 202) (* x109 101) (* 138 x67) (* x103 90) (* 50 x181) (* 90 x83) (* 40 x162) (* 2 x134) (* 189 x20) (* 237 x177) (* 269 x23) (* 1 x94) (* 293 x73) (* 100 x143) (* x90 (- 1)) (* x58 49) (* x157 (- 599)) (* (- 199) x93) (* x2 51) (* x25 69) (* 700 x123) (* 46 x18) (* x35 x45)) (+ x110 (* x16 (- 1))))) (<= 0 x181) (>= x83 0) (>= x94 0) (<= 0 x2) (<= 0 x134) (>= x147 0) (<= 0 x23) (>= x39 0) (>= x90 0) (>= x73 0) (<= 0 x84) (>= x67 0) (>= x177 0) (<= 0 x162) (<= 0 x45) (<= 0 x16) (<= 0 x12)) (<= x24 1) (= (not (= x24 0)) x176) (= (and x7 x29) x31) (and (< x164 1) (and (= (* x166 (- 1)) x24) (= (+ (* (- 1) x75) (* 1 x166)) 0) (= (+ (* x164 (- 1)) x35) (+ (* x75 (- 99)) (* (- 1) x135) (* 200 x166)))) (>= x164 0) (>= x135 0) (>= x75 0)) (= (and (> 1 x142) (<= 0 x92) (<= 0 x98) (>= x44 0) (>= x5 0) (>= x11 0) (>= x62 0) (<= 0 x36) (>= x115 0) (>= x1 0) (<= 0 x168) (and (= (+ (* 28 x19) (* x17 (- 599)) (* 269 x11) (* x115 51) (* x110 x95) (* x69 284) (* x8 700) (* x5 90) (* 100 x137) (* 101 x92) (* 90 x62) (* 47 x44) (* x128 49) (* x1 50) (* 40 x49) (* 189 x79) (* 61 x43) (* x168 1) (* x149 124) (* 48 x99) (* 46 x112) (* x35 x36) (* 2 x15) (* 237 x28) (* (- 199) x158) (* 202 x64) (* x122 50001) (* 138 x51) (* 69 x81) (* x117 102) (* 293 x98) (* x68 (- 1))) (+ (* x142 (- 1)) (* x116 (- 1)))) (= 0 (* x8 (- 1))) (= (+ (* x137 (- 1)) (* (- 1) x158) (* x122 (- 1)) (* x8 1) (* x81 (- 1)) (* (- 1) x62) (* x44 (- 1)) (* x168 (- 1)) (* x95 x163) (* x5 (- 1)) (* (- 1) x19) (* (- 1) x128) (* (- 1) x17) (* x79 (- 1)) (* x49 (- 1)) (* x43 (- 1)) (* (- 1) x92) (* x117 (- 1)) (* x64 (- 1)) (* (- 1) x112) (* (- 1) x149) (* x36 x24) (* x99 (- 1)) (* x69 (- 1)) (* x11 (- 1)) (* x98 (- 1)) (* x115 (- 1)) (* x28 (- 1)) (* (- 1) x1) (* x51 (- 1)) (* (- 1) x15)) (* (- 1) x129))) (>= x51 0) (>= x64 0) (<= 0 x149) (<= 0 x81) (>= x142 0) (<= 0 x19) (>= x112 0) (>= x17 0) (>= x137 0) (>= x68 0) (>= x122 0) (>= x99 0) (>= x69 0) (<= 0 x158) (>= x49 0) (>= x79 0) (<= 0 x95) (>= x117 0) (<= 0 x43) (>= x15 0) (>= x128 0) (<= 0 x28)) x29) (<= x163 1) (>= x163 (- 1)) (and (> 1 x50) (<= 0 x32) (>= x85 0) (<= 0 x42) (>= x50 0) (<= 0 x57) (<= 0 x21) (>= x182 0) (>= x136 0) (<= 0 x55) (and (= (+ (* x104 700) (* 90 x77) (* x182 101) (* x96 51) (* x21 69) (* x32 50) (* x80 28) (* x61 46) (* x180 49) (* x126 (- 199)) (* x35 x85) (* 61 x55) (* (- 599) x57) (* 2 x33) (* x141 100) (* x13 (- 1)) (* x145 40) (* 48 x42) (* 1 x34) (* x136 47)) (+ (* (- 1) x50) x35)) (= x24 (* (- 1) x104)) (= 0 (+ (* x180 (- 1)) (* x57 (- 1)) (* (- 1) x21) (* x24 x85) (* (- 1) x55) (* (- 1) x182) (* x33 (- 1)) (* x42 (- 1)) (* x141 (- 1)) (* (- 1) x61) (* (- 1) x32) (* (- 1) x136) (* (- 1) x34) (* (- 1) x80) (* x104 1) (* x96 (- 1)) (* (- 1) x145) (* x126 (- 1)) (* x77 (- 1))))) (<= 0 x80) (>= x96 0) (<= 0 x33) (>= x77 0) (>= x126 0) (<= 0 x13) (>= x145 0) (<= 0 x34) (<= 0 x141) (<= 0 x180) (>= x61 0)) (= x159 x31) (<= (- 1) x24) (or (and (<= (- 2) x129) (>= 2 x129) (>= x116 0) (not (= 0 x129)) (or (or (and (>= (* x101 (- 1)) (* (- 1) x111)) (<= (+ (* x101 x129) 1) (* x129 x111))) (= 0 x129)) x159)) (not x173)) (or (= x163 0) (and (not (<= (+ (* x163 x170) x110) 0)) (<= (+ 124 (* x170 (- 1))) 0) (>= 0 (+ (* (- 1) x170) 49)) (<= (+ 40 (* (- 1) x170)) 0) (<= (+ 51 (* (- 1) x170)) 0) (<= (+ 102 (* (- 1) x170)) 0) (>= 0 (+ 90 (* x170 (- 1)))) (<= (+ 284 (* x170 (- 1))) 0) (>= 0 (+ (* (- 1) x170) 100)) (>= 0 (+ 46 (* (- 1) x170))) (<= (+ (* (- 1) x170) 1) 0) (>= 0 (+ (* (- 1) x170) 237)) (>= 0 (+ 101 (* x170 (- 1)))) (<= (+ 90 (* x170 (- 1))) 0) (>= 0 (+ (* x170 (- 1)) 293)) (>= 0 (+ 61 (* x170 (- 1)))) (>= 0 (+ 269 (* (- 1) x170))) (<= (+ 47 (* (- 1) x170)) 0) (<= (+ (* (- 1) x170) 189) 0) (<= (+ 48 (* (- 1) x170)) 0) (>= 0 (+ 202 (* x170 (- 1)))) (<= (+ (* (- 1) x170) 69) 0) (>= 0 (+ 50 (* (- 1) x170))) (<= (+ 138 (* x170 (- 1))) 0) (>= 0 (+ 28 (* x170 (- 1)))) (>= 0 (+ 2 (* x170 (- 1)))))) (= x66 x173) (= (not (= x163 0)) x102) (= (or x173 x22) x47) (and (> 1 x40) (<= 0 x169) (<= 0 x105) (and (= (+ (* 1 x178) (* x169 (- 1)) (* (- 1) x119)) 0) (= x24 (* x178 (- 1))) (= (+ (* x40 (- 1)) x35) (+ (* 1 x119) (* x105 (- 1)) (* x178 500) (* (- 399) x169)))) (>= x119 0) (<= 0 x40))))
+(check-sat)
+(exit)
+"#;
+    let held = Rc::new(CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(60)),
+        ..CheckLimits::default()
+    }));
+    let (answer, model) = check(text, RealSyntaxLogic::QfNia, held);
+    assert_eq!(answer, ScriptAnswer::Sat, "{answer:?}");
+    assert!(model.is_some());
 }
