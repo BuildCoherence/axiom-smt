@@ -60,6 +60,13 @@ fn predicate_seeds_have_checked_clauses_and_preserve_their_premises() {
     state.seed_predicates(&mut script, &control).unwrap();
     assert_eq!(state.records.len(), 1);
     assert_eq!(state.recorded.len(), 2);
+    let records = state.records.clone();
+    let clauses = state.recorded.clone();
+    let nodes = script.arena.len();
+    state.seed_predicates(&mut script, &control).unwrap();
+    assert_eq!(state.records, records);
+    assert_eq!(state.recorded, clauses);
+    assert_eq!(script.arena.len(), nodes);
     let mut terms = Terms {
         arena: &mut script.arena,
         functions: &script.functions,
@@ -77,6 +84,125 @@ fn predicate_seeds_have_checked_clauses_and_preserve_their_premises() {
         ),
         Outcome::Sat(_)
     ));
+}
+
+#[test]
+fn eager_predicate_pairs_fit_a_linear_work_slice() {
+    let applications = 24;
+    let mut source = "(declare-fun p (Int) Bool)".to_owned();
+    for index in 0..applications {
+        source.push_str(&format!(
+            "(declare-const x{index} Int)(assert (p x{index}))"
+        ));
+    }
+    let mut script = script(&source, false);
+    let nodes = script.arena.len();
+    assert!(applications * (applications - 1) / 2 > nodes);
+    let parent = CheckControl::new(&CheckLimits::default());
+    let bounded = parent.within_work(nodes * 2);
+    let mut state = RoundState::new(false);
+    state.seed_predicates(&mut script, &bounded).unwrap();
+    assert_eq!(state.records.len(), nodes);
+    let mut terms = Terms {
+        arena: &mut script.arena,
+        functions: &script.functions,
+    };
+    kernel::admit(&mut terms, &state.records, &state.recorded).unwrap();
+    assert_eq!(parent.poll(), Ok(()));
+}
+
+#[test]
+fn predicate_refutation_records_survive_growth_without_poisoning_pop_or_rebinding() {
+    fn judge(source: &str, script: &Script, model: &Model) {
+        let mut reader = FormReader::new("predicate-reuse");
+        reader.feed(source.as_bytes()).unwrap();
+        reader.finish();
+        let mut commands = Vec::new();
+        while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
+            commands.push(form.to_sexpr());
+        }
+        let printed = super::super::model::print(script, model).unwrap();
+        super::super::judge::judge(&commands.iter().collect::<Vec<_>>(), &printed).unwrap();
+    }
+    let declarations = "(declare-const x Int)(declare-const y Int)(declare-fun p (Int) Bool)";
+    let predicates = "(assert (p x))(assert (not (p y)))";
+    let refuted = format!("{declarations}{predicates}(assert (= x y))");
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let mut reuse = Reuse::new();
+    for source in [
+        refuted.clone(),
+        format!("{refuted}(declare-const z Int)(assert (= z 4))"),
+    ] {
+        let mut current = script(&source, false);
+        assert!(matches!(
+            solve_reusing(
+                &mut current,
+                false,
+                false,
+                UnsatEvidenceLevel::Lemma,
+                &control,
+                &mut reuse,
+            ),
+            Outcome::Unsat(level) if level.satisfies(UnsatEvidenceLevel::Lemma)
+        ));
+        reuse.commit(current);
+        let mut retained = script(&source, false);
+        let seed = reuse.seed(&mut retained, &control).unwrap().unwrap();
+        assert_eq!(seed.records.len(), 1);
+        assert!(matches!(seed.records[0], LemmaRecord::Congruence { .. }));
+        let mut terms = Terms {
+            arena: &mut retained.arena,
+            functions: &retained.functions,
+        };
+        kernel::admit(&mut terms, &seed.records, &seed.recorded).unwrap();
+    }
+    let popped_source = format!("{declarations}{predicates}");
+    let mut popped = script(&popped_source, false);
+    let Outcome::Sat(model) = solve_reusing(
+        &mut popped,
+        false,
+        false,
+        UnsatEvidenceLevel::Lemma,
+        &control,
+        &mut reuse,
+    ) else {
+        panic!("popping the argument equality must restore satisfiability")
+    };
+    assert_ne!(model.constants["x"], model.constants["y"]);
+    judge(&popped_source, &popped, &model);
+    reuse.commit(popped);
+    let rebound_source = "(declare-const x Int)(declare-const y Int)(declare-fun p (Int) Int)\
+        (assert (= x y))(assert (= (p x) 3))";
+    let mut rebound = script(rebound_source, false);
+    let nodes = rebound.arena.len();
+    assert!(reuse.seed(&mut rebound, &control).unwrap().is_none());
+    assert_eq!(rebound.arena.len(), nodes);
+    let Outcome::Sat(model) = solve_reusing(
+        &mut rebound,
+        false,
+        false,
+        UnsatEvidenceLevel::Lemma,
+        &control,
+        &mut reuse,
+    ) else {
+        panic!("rebinding the predicate as a numeric function must yield a model")
+    };
+    judge(rebound_source, &rebound, &model);
+}
+
+#[test]
+fn numeric_only_functions_keep_their_initial_work_slice() {
+    let mut script = script(
+        "(declare-fun f (Int) Int)(declare-const x Int)(assert (= (f x) 1))",
+        false,
+    );
+    let parent = CheckControl::new(&CheckLimits::default());
+    let bounded = parent.within_work(1);
+    let mut state = RoundState::new(false);
+    state.seed_predicates(&mut script, &bounded).unwrap();
+    assert!(state.records.is_empty());
+    assert_eq!(bounded.poll(), Ok(()));
+    assert_eq!(parent.poll(), Ok(()));
 }
 
 #[test]

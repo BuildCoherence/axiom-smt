@@ -172,6 +172,15 @@ impl RoundState {
         script: &mut Script,
         control: &CheckControl,
     ) -> Result<(), String> {
+        if !script.functions.values().any(|signature| {
+            signature.result == Sort::Bool
+                && signature
+                    .arguments
+                    .iter()
+                    .all(|sort| matches!(sort, Sort::Int | Sort::Real))
+        }) {
+            return Ok(());
+        }
         let abstraction = Abstraction::new(script, &script.roots);
         let mut applications: HashMap<super::term::Head, Vec<Id>> = HashMap::new();
         let mut pairs = Vec::new();
