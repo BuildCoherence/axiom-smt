@@ -137,16 +137,27 @@ impl Instances {
         let Some(&operator) = self.operations.get(&(kind, sort)) else {
             return Ok(None);
         };
+        self.apply_operator(operator, sort, arguments, control)
+            .map(Some)
+    }
+
+    fn apply_operator(
+        &self,
+        operator: Operator,
+        sort: Sort,
+        arguments: &[&Formula],
+        control: &CheckControl,
+    ) -> Result<Formula, Incomplete> {
         let mut copied = Vec::new();
         reserve(&mut copied, arguments.len(), control)?;
         for argument in arguments {
             copied.push(argument.copy_with(control)?);
         }
-        Ok(Some(Formula::Ground {
+        Ok(Formula::Ground {
             operator,
             sort,
             arguments: copied.into_boxed_slice(),
-        }))
+        })
     }
 
     fn number(
@@ -171,20 +182,31 @@ impl Instances {
         if self.operations.contains_key(&(O::Negate, sort)) {
             return self.apply(O::Negate, sort, &[value], control);
         }
-        if let Some(inverted) = self.apply(O::NotBits, sort, &[value], control)? {
-            let one = Self::number(snapshot, sort, Integer::from(1))?;
-            if let Some(negative) = self.apply(O::Add, sort, &[&inverted, &one], control)? {
-                return Ok(Some(negative));
-            }
+        let Some(inverted) = self.apply(O::NotBits, sort, &[value], control)? else {
+            return Ok(None);
+        };
+        let one = Self::number(snapshot, sort, Integer::from(1))?;
+        self.apply(O::Add, sort, &[&inverted, &one], control)
+    }
+
+    fn inverse_negate(
+        &mut self,
+        snapshot: &mut QuerySnapshot,
+        sort: Sort,
+        value: &Formula,
+        control: &CheckControl,
+    ) -> Result<Option<Formula>, Incomplete> {
+        if let Some(negative) = self.negate(snapshot, sort, value, control)? {
+            return Ok(Some(negative));
+        }
+        if !self.visit(control)? {
+            return Ok(None);
         }
         let operator = snapshot
             .extend_bit_vector_negate(sort)
             .map_err(|_| Incomplete::Originals)?;
-        self.operations
-            .try_reserve(1)
-            .map_err(|_| memory_stop(control))?;
-        self.operations.insert((O::Negate, sort), operator);
-        self.apply(O::Negate, sort, &[value], control)
+        self.apply_operator(operator, sort, &[value], control)
+            .map(Some)
     }
 
     fn subtract(
@@ -198,7 +220,7 @@ impl Instances {
         if self.operations.contains_key(&(O::Subtract, sort)) {
             return self.apply(O::Subtract, sort, &[left, right], control);
         }
-        let Some(negative) = self.negate(snapshot, sort, right, control)? else {
+        let Some(negative) = self.inverse_negate(snapshot, sort, right, control)? else {
             return Ok(None);
         };
         self.apply(O::Add, sort, &[left, &negative], control)
@@ -522,7 +544,7 @@ impl Instances {
                     }
                     if arguments.len() == 1 {
                         let next = match kind {
-                            O::Negate => self.negate(snapshot, *sort, target, control)?,
+                            O::Negate => self.inverse_negate(snapshot, *sort, target, control)?,
                             O::NotBits => self.apply(O::NotBits, *sort, &[target], control)?,
                             _ => None,
                         };
