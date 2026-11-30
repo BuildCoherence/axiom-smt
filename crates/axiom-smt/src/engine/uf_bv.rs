@@ -19,6 +19,7 @@ use super::bv_compose::{
 };
 #[cfg(test)]
 use super::bv_compose::{decide_bv_checked_with_limits, decide_bv_with_limits, BvOutcome};
+use super::encode::bv_terminal::Elimination;
 use super::ir::{BvError, IrArena, IrError, IrId, IrKind};
 
 mod arithmetic;
@@ -801,7 +802,19 @@ fn compose_certified_round(
     let result = decide_bv_certified_with_limits(
         &problem,
         &limits.aig,
-        &ComposeLimits::for_budget(&limits.aig),
+        &ComposeLimits {
+            elimination: if !refinement.reduced.applications.is_empty()
+                && problem
+                    .widths()
+                    .iter()
+                    .all(|(_, width)| width.get() <= u64::BITS)
+            {
+                Elimination::Skip
+            } else {
+                Elimination::Run
+            },
+            ..ComposeLimits::for_budget(&limits.aig)
+        },
         control,
     );
     stats.round_ns += start.elapsed().as_nanos();

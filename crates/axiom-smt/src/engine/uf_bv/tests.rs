@@ -21,10 +21,14 @@ struct Fixture {
 }
 
 fn conflicting_fixture(binary: bool) -> Fixture {
+    conflicting_fixture_width(binary, 4)
+}
+
+fn conflicting_fixture_width(binary: bool, width: u32) -> Fixture {
     let mut context = Context::new();
     let boolean = context.bool_sort();
     let mut arena = IrArena::try_new(boolean).unwrap();
-    let word = arena.intern_bv_sort(&mut context, 4).unwrap();
+    let word = arena.intern_bv_sort(&mut context, width).unwrap();
     let x_declaration = context.declare("x", &[], word).unwrap();
     let y_declaration = context.declare("y", &[], word).unwrap();
     let x = arena.intern_bv_variable(&context, x_declaration).unwrap();
@@ -535,4 +539,100 @@ fn a_satisfiable_query_refines_on_the_reused_search_after_round_zero() {
     assert!(matches!(outcome, Outcome::Sat { .. }));
     assert_eq!(stats.fresh_rounds, 1);
     assert_eq!(stats.reused_rounds, stats.rounds - 1);
+}
+
+#[test]
+fn native_word_function_rounds_keep_model_checks_and_the_wide_fallback() {
+    for width in [4, u64::BITS, u64::BITS + 1] {
+        let mut fixture = conflicting_fixture_width(false, width);
+        let sort = fixture.arena.view(fixture.x).unwrap().sort;
+        let application = fixture
+            .arena
+            .intern_application(fixture.functions[0], &[sort], sort, &[fixture.x])
+            .unwrap();
+        let one = fixture.arena.intern_bv_constant(sort, &[true]).unwrap();
+        fixture.roots = vec![fixture.arena.intern_bv_equal(application, one).unwrap()];
+        let limits = Limits::default();
+        let mut stats = Stats::default();
+        crate::engine::bv_compose::census::start();
+        let outcome = solve(
+            &mut fixture.context,
+            &mut fixture.arena,
+            &Original {
+                roots: &fixture.roots,
+                functions: &fixture.functions,
+                declarations: &fixture.declarations,
+            },
+            &control(),
+            &limits,
+            &mut stats,
+        )
+        .unwrap();
+        let Outcome::Sat { source, mut model } = outcome else {
+            panic!("a function can return one");
+        };
+        let counters = crate::engine::bv_compose::census::take();
+        if width <= u64::BITS {
+            assert_eq!(counters.bve_variables, 0);
+            assert!(!counters.bve_prefix_checked);
+        } else {
+            assert!(counters.bve_prefix_checked);
+        }
+        assert_eq!(
+            (stats.rounds, stats.reused_rounds, stats.fresh_rounds),
+            (1, 0, 1)
+        );
+        check_model(&source, &model, &control(), &limits).unwrap();
+        for row in &mut model.functions[0].rows {
+            row.result = bv_value(width, 0);
+        }
+        model.functions[0].default = bv_value(width, 0);
+        assert!(matches!(
+            check_model(&source, &model, &control(), &limits),
+            Err(Error::Model(uf::UfError::False { .. }))
+        ));
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn direct_cnf_refutation_cannot_bypass_a_certificate_veto() {
+    let mut fixture = conflicting_fixture(false);
+    let original = Original {
+        roots: &fixture.roots,
+        functions: &fixture.functions,
+        declarations: &fixture.declarations,
+    };
+    crate::engine::encode::set_certificate_fault("final-conflict");
+    let mut stats = Stats::default();
+    let outcome = solve_certified_with_arrays(
+        &mut fixture.context,
+        &mut fixture.arena,
+        &original,
+        &[],
+        &control(),
+        &Limits::default(),
+        &mut stats,
+    );
+    assert!(matches!(
+        outcome,
+        Err(Error::Certificate(
+            crate::engine::encode::bv_terminal::Reason::Certificate(_)
+        ))
+    ));
+    assert_eq!((stats.reused_rounds, stats.fresh_rounds), (0, 1));
+    let outcome = solve_certified_with_arrays(
+        &mut fixture.context,
+        &mut fixture.arena,
+        &original,
+        &[],
+        &control(),
+        &Limits::default(),
+        &mut Stats::default(),
+    )
+    .unwrap();
+    let CertifiedOutcome::Unsat(receipt) = outcome else {
+        panic!("the checked congruence conflict refutes the original query");
+    };
+    assert!(receipt.matches(&fixture.roots, &fixture.declarations, fixture.arena.epoch()));
 }
