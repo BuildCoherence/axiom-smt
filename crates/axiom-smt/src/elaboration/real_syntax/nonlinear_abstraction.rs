@@ -921,12 +921,24 @@ pub(super) fn check(
     (answer, model)
 }
 
-fn eager_refutation(
+struct EagerSeed {
+    lemmas: Vec<String>,
+    claims: Vec<Claim>,
+    model: RealModel,
+}
+
+enum EagerOutcome {
+    Unsat,
+    Model(EagerSeed),
+    Inconclusive,
+}
+
+fn eager_check(
     originals: &Originals,
     abstraction: &Abstraction,
     limits: &Limits,
     control: &CheckControl,
-) -> bool {
+) -> EagerOutcome {
     let active = Rc::new(control.within_work(limits.work));
     let Some(generated) = refinement::eager_products(
         &originals.nodes,
@@ -934,20 +946,40 @@ fn eager_refutation(
         &abstraction.fresh,
         &active,
     ) else {
-        return false;
+        return EagerOutcome::Inconclusive;
     };
     if generated.is_empty() {
-        return false;
+        return EagerOutcome::Inconclusive;
     }
     let (texts, claims): (Vec<_>, Vec<_>) = generated.into_iter().unzip();
-    decide_checked_refinement(
+    match decide_checked_refinement(
         &mut abstraction.with_lemmas(&texts).as_bytes(),
         originals,
         &claims,
         active,
         usize::MAX,
+    ) {
+        Ok(_) => EagerOutcome::Unsat,
+        Err((Decision::CheckedSat, Some(model))) => EagerOutcome::Model(EagerSeed {
+            lemmas: texts,
+            claims,
+            model,
+        }),
+        Err(_) => EagerOutcome::Inconclusive,
+    }
+}
+
+#[cfg(test)]
+fn eager_refutation(
+    originals: &Originals,
+    abstraction: &Abstraction,
+    limits: &Limits,
+    control: &CheckControl,
+) -> bool {
+    matches!(
+        eager_check(originals, abstraction, limits, control),
+        EagerOutcome::Unsat
     )
-    .is_ok()
 }
 
 /// Decides `script`; a SAT whose model has a constant at an irrational root leaves that constant's
@@ -1003,12 +1035,23 @@ fn decide(
         Ok(abstraction) => abstraction,
         Err(reason) => return unknown(reason),
     };
+    let mut lemmas = Vec::new();
+    let mut claims = Vec::new();
+    let mut eager_model = None;
     if !logic.is_integer() {
-        if eager_refutation(&originals, &abstraction, &limits, &control) {
-            if let Err(reason) = control.poll() {
-                return unknown(format!("{reason:?}"));
+        match eager_check(&originals, &abstraction, &limits, &control) {
+            EagerOutcome::Unsat => {
+                if let Err(reason) = control.poll() {
+                    return unknown(format!("{reason:?}"));
+                }
+                return (ScriptAnswer::Unsat, None);
             }
-            return (ScriptAnswer::Unsat, None);
+            EagerOutcome::Model(seed) => {
+                lemmas = seed.lemmas;
+                claims = seed.claims;
+                eager_model = Some(seed.model);
+            }
+            EagerOutcome::Inconclusive => {}
         }
         if let Some(model) =
             parameter_point_with_bounds(&source.originals, &roots, &limits, &control, true)
@@ -1027,8 +1070,6 @@ fn decide(
             return (ScriptAnswer::Sat, Some(model));
         }
     }
-    let mut lemmas: Vec<String> = Vec::new();
-    let mut claims = Vec::new();
     let mut last = None;
     let mut prefix_result = None;
     let rounds = if logic.is_integer() {
@@ -1069,6 +1110,8 @@ fn decide(
                 Outcome::CheckedSat => row.model,
                 outcome => return unknown(format!("abstraction round {round}: {outcome:?}")),
             }
+        } else if let Some(model) = eager_model.take() {
+            Some(model)
         } else {
             let decided = if round == 0 {
                 let bind = |parsed: &Parsed, prepared: &Prepared, control: &CheckControl| {

@@ -148,6 +148,112 @@ fn eager_guards_preserve_models_away_from_neutral_factors_and_at_zero() {
 }
 
 #[test]
+fn eager_seed_keeps_admitted_lemmas_and_a_checked_linear_model() {
+    let held = control();
+    let script = source("(assert (= x 2.0))(assert (= y 3.0))(assert (= (* x y) 6.0))");
+    let original = capture(&script, &held);
+    let abstraction = abstracted(&original, &held);
+    let EagerOutcome::Model(seed) = eager_check(&original, &abstraction, &Limits::corpus(), &held)
+    else {
+        panic!("checked linear seed");
+    };
+    assert!(!seed.lemmas.is_empty());
+    let relaxed = capture(
+        &abstraction
+            .with_lemmas(&seed.lemmas)
+            .replace("QF_LRA", "QF_NRA"),
+        &held,
+    );
+    assert!(schemas::check(
+        &graph(&original),
+        &graph(&relaxed),
+        &seed.claims,
+        100_000,
+        4096,
+        &held,
+    )
+    .is_ok());
+    let roots = RealRoots {
+        assertions: relaxed.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    assert!(satisfies(
+        &relaxed,
+        &roots,
+        &seed.model,
+        &Limits::corpus(),
+        &held,
+    ));
+    let roots = RealRoots {
+        assertions: original.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    assert!(satisfies(
+        &original,
+        &roots,
+        &candidate(&original, &seed.model),
+        &Limits::corpus(),
+        &held,
+    ));
+    assert_eq!(
+        check(&script, RealSyntaxLogic::QfNra, held).0,
+        ScriptAnswer::Sat,
+    );
+}
+
+#[test]
+fn spurious_eager_seed_retains_its_claims_through_checked_refinement() {
+    let held = control();
+    let script = source("(assert (= x 2.0))(assert (= y 3.0))(assert (= (* x y) 7.0))");
+    let original = capture(&script, &held);
+    let abstraction = abstracted(&original, &held);
+    let EagerOutcome::Model(mut seed) =
+        eager_check(&original, &abstraction, &Limits::corpus(), &held)
+    else {
+        panic!("spurious linear seed");
+    };
+    let model = candidate(&original, &seed.model);
+    let roots = RealRoots {
+        assertions: original.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    assert!(!satisfies(
+        &original,
+        &roots,
+        &model,
+        &Limits::corpus(),
+        &held,
+    ));
+    let next = refinement_lemmas(
+        &original,
+        &abstraction,
+        &seed.model,
+        &model,
+        Limits::corpus().bits,
+        false,
+    );
+    assert!(!next.is_empty());
+    for (text, claim) in next {
+        if !seed.lemmas.contains(&text) {
+            seed.lemmas.push(text);
+            seed.claims.push(claim.expect("real product schema"));
+        }
+    }
+    assert!(decide_checked_refinement(
+        &mut abstraction.with_lemmas(&seed.lemmas).as_bytes(),
+        &original,
+        &seed.claims,
+        held.clone(),
+        usize::MAX,
+    )
+    .is_ok());
+    assert_eq!(
+        check(&script, RealSyntaxLogic::QfNra, held).0,
+        ScriptAnswer::Unsat,
+    );
+}
+
+#[test]
 fn eager_products_leave_other_operators_and_linear_terms_alone() {
     let held = control();
     for term in ["(/ x y)", "(* x y x)", "(* x 2.0)"] {
@@ -189,14 +295,17 @@ fn eager_work_exhaustion_preserves_the_parent_control() {
     let held = control();
     let original = capture(&source("(assert (= (* x y) 1.0))"), &held);
     let abstraction = abstracted(&original, &held);
-    assert!(!eager_refutation(
-        &original,
-        &abstraction,
-        &Limits {
-            work: 0,
-            ..Limits::corpus()
-        },
-        &held,
+    assert!(matches!(
+        eager_check(
+            &original,
+            &abstraction,
+            &Limits {
+                work: 0,
+                ..Limits::corpus()
+            },
+            &held,
+        ),
+        EagerOutcome::Inconclusive
     ));
     assert!(held.poll().is_ok());
 }
