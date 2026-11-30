@@ -43,6 +43,7 @@ struct Plan<'a> {
     atoms: Vec<BoundAtom>,
     atoms_by_id: FxHashMap<AtomId, usize>,
     literals: FxHashMap<IrId, Lit>,
+    observed: FxHashSet<IrId>,
     gates: Vec<Gate>,
     clauses: Vec<Vec<Lit>>,
     variables: u32,
@@ -70,6 +71,7 @@ impl<'a> Plan<'a> {
             atoms: Vec::new(),
             atoms_by_id: FxHashMap::default(),
             literals: FxHashMap::default(),
+            observed: FxHashSet::default(),
             gates: Vec::new(),
             clauses: Vec::new(),
             variables: 0,
@@ -151,6 +153,19 @@ impl<'a> Plan<'a> {
         let operator = term.operator;
         let arguments = term.arguments.clone();
         let lit = match operator {
+            Operator::Distinct
+                if arguments.len() == 2
+                    && !self.observed.contains(&id)
+                    && arguments
+                        .iter()
+                        .all(|id| self.terms[self.by_id[id]].arguments.is_empty()) =>
+            {
+                let atom = self
+                    .arena
+                    .intern_equality_atom(arguments[0], arguments[1])
+                    .map_err(|e| format!("{e:?}"))?;
+                !self.atom(atom)?
+            }
             Operator::BoolConst(false) => {
                 let true_id = self.by_term[&self.true_term];
                 !self.literal(true_id)?
@@ -203,6 +218,11 @@ impl<'a> Plan<'a> {
     }
 
     fn boolean_definitions(&mut self) -> Result<(), String> {
+        self.observed = self
+            .terms
+            .iter()
+            .flat_map(|term| term.arguments.iter().copied())
+            .collect();
         let mut index = 0;
         while index < self.terms.len() {
             self.control.poll().map_err(|e| format!("{e:?}"))?;
@@ -244,6 +264,12 @@ impl<'a> Plan<'a> {
                     };
                     self.gate(operation, output.expect("Boolean output"), args);
                 }
+                Operator::Distinct
+                    if arguments.len() == 2
+                        && !self.observed.contains(&id)
+                        && arguments
+                            .iter()
+                            .all(|id| self.terms[self.by_id[id]].arguments.is_empty()) => {}
                 Operator::Distinct => {
                     let original = self
                         .context
@@ -324,8 +350,33 @@ impl<'a> Plan<'a> {
                 return Err("datatype atom identity differs".into());
             }
         }
+        let observed: FxHashSet<_> = self
+            .terms
+            .iter()
+            .flat_map(|term| term.arguments.iter().copied())
+            .collect();
         for (&id, &literal) in &self.literals {
             let term = &self.terms[self.by_id[&id]];
+            if term.operator == Operator::Distinct
+                && term.arguments.len() == 2
+                && !observed.contains(&id)
+                && term
+                    .arguments
+                    .iter()
+                    .all(|id| self.terms[self.by_id[id]].arguments.is_empty())
+            {
+                let matches = match atoms.get(&!literal) {
+                    Some(AtomKind::Equality(left, right)) => {
+                        term.arguments.as_slice() == [*left, *right]
+                            || term.arguments.as_slice() == [*right, *left]
+                    }
+                    _ => false,
+                };
+                if !matches {
+                    return Err("datatype distinct alias differs from its source term".into());
+                }
+                continue;
+            }
             if term.operator == Operator::BoolConst(false) {
                 if literal != !self.literals[&self.by_term[&self.true_term]] {
                     return Err("datatype false literal differs".into());
@@ -364,6 +415,16 @@ impl<'a> Plan<'a> {
             let view = self.context.term(term.term).map_err(|e| format!("{e:?}"))?;
             let operation = match view.operator {
                 Operator::Not => BooleanOperation::Not,
+                Operator::Distinct
+                    if view.arguments().len() == 2
+                        && !observed.contains(&term.id)
+                        && term
+                            .arguments
+                            .iter()
+                            .all(|id| self.terms[self.by_id[id]].arguments.is_empty()) =>
+                {
+                    continue
+                }
                 Operator::And | Operator::Distinct => BooleanOperation::And,
                 Operator::Or => BooleanOperation::Or,
                 Operator::Xor => BooleanOperation::Xor,
@@ -1080,6 +1141,9 @@ fn bind_terms(
                 hub.datatype_bind(term.id, term.sort, node)
                     .map_err(|e| format!("{e:?}"))?
             }
+            Operator::Distinct if literals[&term.id].is_negated() => hub
+                .datatype_bind(term.id, term.sort, hub.datatype_true())
+                .map_err(|e| format!("{e:?}"))?,
             Operator::Equal if term.arguments.len() == 2 => {
                 let lit = literals[&term.id];
                 let atom = input
@@ -1124,11 +1188,16 @@ fn bind_terms(
             node,
             match term.operator {
                 Operator::BoolConst(value) => crate::certify::QfUfNode::Bool(value),
+                Operator::Distinct if literals[&term.id].is_negated() => {
+                    crate::certify::QfUfNode::Bool(true)
+                }
                 _ => crate::certify::QfUfNode::Term(crate::certify::TermRef::Original(term.term)),
             },
         );
         if let Some(&lit) = literals.get(&term.id) {
-            if !matches!(term.operator, Operator::Equal | Operator::BoolConst(false)) {
+            if !matches!(term.operator, Operator::Equal | Operator::BoolConst(false))
+                && !(term.operator == Operator::Distinct && lit.is_negated())
+            {
                 let atom = input
                     .atoms
                     .get(lit.var().index())
@@ -1249,10 +1318,11 @@ mod binding_tests {
             "(xor p q)",
             "(=> p q)",
             "(ite p q p)",
-            "(distinct p q)",
+            "(distinct p q r)",
+            "(distinct (f p) (f q))",
         ] {
             let mut source = super::super::bridge::source(&format!(
-                "(declare-const p Bool) (declare-const q Bool) (assert {assertion})"
+                "(declare-const p Bool) (declare-const q Bool) (declare-const r Bool) (declare-fun f (Bool) Bool) (assert {assertion})"
             ))
             .unwrap();
             let mut plan = Plan::new(&mut source.context, &control, usize::MAX).unwrap();
@@ -1274,6 +1344,68 @@ mod binding_tests {
             assert!(plan.verify_gate_sources().is_err(), "{assertion}");
             plan.gates.clear();
             assert!(plan.verify_gate_sources().is_err(), "{assertion}");
+        }
+    }
+
+    #[test]
+    fn native_distinct_aliases_reject_changed_polarity_and_operands() {
+        let control = CheckControl::new(&crate::query::CheckLimits::default());
+        let mut source = super::super::bridge::source(
+            "(declare-const p Bool) (declare-const q Bool) (assert (distinct p q))",
+        )
+        .unwrap();
+        let assertion = source.assertions[0];
+        let mut plan = Plan::new(&mut source.context, &control, usize::MAX).unwrap();
+        plan.capture(plan.true_term).unwrap();
+        plan.capture(plan.false_term).unwrap();
+        let id = plan.capture(assertion).unwrap();
+        plan.boolean_definitions().unwrap();
+        let literal = plan.literals[&id];
+        assert!(literal.is_negated());
+        assert!(plan.gates.is_empty());
+        plan.literals.insert(id, !literal);
+        assert!(plan.verify_gate_sources().is_err());
+        plan.literals.insert(id, literal);
+        let atom = &mut plan.atoms[literal.var().index()];
+        let AtomKind::Equality(left, _) = atom.kind else {
+            panic!("equality alias")
+        };
+        atom.kind = AtomKind::Equality(left, left);
+        assert!(plan.verify_gate_sources().is_err());
+    }
+
+    #[test]
+    fn native_binary_distinct_preserves_assertions_and_observed_boolean_values() {
+        let header = "(declare-datatype E ((a) (b))) (declare-const x E) (declare-const y E)";
+        for (assertions, status) in [
+            ("(assert (distinct x y))", "sat"),
+            ("(assert (distinct x y)) (assert (= x y))", "unsat"),
+            ("(assert (distinct x x))", "unsat"),
+            (
+                "(declare-fun f (E) E) (assert (distinct (f a) (f b)))",
+                "sat",
+            ),
+            (
+                "(declare-fun f (E) E) (assert (distinct (f a) (f b))) (assert (= (f a) (f b)))",
+                "unsat",
+            ),
+            (
+                "(assert (distinct x y)) (assert (not (distinct y x)))",
+                "unsat",
+            ),
+            (
+                "(declare-fun f (Bool) E) (assert (= (f (distinct x y)) a)) \
+              (assert (= (f true) b)) (assert (distinct x y))",
+                "unsat",
+            ),
+        ] {
+            let run = super::super::solve_str(&format!("{header} {assertions}")).unwrap();
+            assert_eq!(run.status, status, "{assertions}");
+            if status == "sat" {
+                assert!(run.model_evaluated);
+            } else {
+                assert!(run.proof.terminal);
+            }
         }
     }
 }
