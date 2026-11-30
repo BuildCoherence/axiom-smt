@@ -551,7 +551,18 @@ fn native_word_function_rounds_keep_model_checks_and_the_wide_fallback() {
             .intern_application(fixture.functions[0], &[sort], sort, &[fixture.x])
             .unwrap();
         let one = fixture.arena.intern_bv_constant(sort, &[true]).unwrap();
-        fixture.roots = vec![fixture.arena.intern_bv_equal(application, one).unwrap()];
+        fixture.roots = [
+            crate::engine::ir::BvComparison::Uge,
+            crate::engine::ir::BvComparison::Ule,
+        ]
+        .into_iter()
+        .map(|comparison| {
+            fixture
+                .arena
+                .intern_bv_compare(comparison, application, one)
+                .unwrap()
+        })
+        .collect();
         let limits = Limits::default();
         let mut stats = Stats::default();
         crate::engine::bv_compose::census::start();

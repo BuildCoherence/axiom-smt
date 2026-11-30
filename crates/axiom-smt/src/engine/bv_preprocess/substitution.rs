@@ -3,7 +3,9 @@ use crate::certify::bv_algebra::{Error, Work};
 use crate::certify::bv_rewrite::{self, SubstitutionDefinition, SubstitutionGroup};
 use crate::certify::bv_roots::Root;
 use crate::check_control::CheckControl;
-use crate::engine::bv_compose::{BvOutcome, Candidate, ComposeError, DecodedNode, Metrics};
+use crate::engine::bv_compose::{
+    BvOutcome, Candidate, CertifiedBvOutcome, ComposeError, DecodedNode, Metrics,
+};
 use crate::engine::encode::bv_terminal::{BveRemains, Reason};
 use crate::engine::hash::{FxHashMap, FxHashSet};
 use crate::engine::ir::{BvKind, BvProblem, IrId, IrKind};
@@ -455,6 +457,38 @@ pub(super) trait Output: Sized {
         self,
         lift: impl FnOnce(&Candidate) -> Result<Candidate, Error>,
     ) -> Result<Self, ComposeError>;
+
+    fn bind_unsat(self, _: &BvProblem, _: &BvProblem) -> Result<Self, ComposeError> {
+        Ok(self)
+    }
+}
+
+impl Output for (CertifiedBvOutcome, Metrics) {
+    fn map_candidate(
+        mut self,
+        lift: impl FnOnce(&Candidate) -> Result<Candidate, Error>,
+    ) -> Result<Self, ComposeError> {
+        if let CertifiedBvOutcome::Satisfiable(candidate) = &self.0 {
+            self.0 = match lift(candidate) {
+                Ok(candidate) => CertifiedBvOutcome::Satisfiable(candidate),
+                Err(Error::Stopped(reason)) => return Err(ComposeError::Stopped(reason)),
+                Err(_) => CertifiedBvOutcome::CertificateUnknown(Reason::Incomplete),
+            };
+        }
+        Ok(self)
+    }
+
+    fn bind_unsat(mut self, source: &BvProblem, target: &BvProblem) -> Result<Self, ComposeError> {
+        if let CertifiedBvOutcome::Unsatisfiable(receipt) = self.0 {
+            self.0 = CertifiedBvOutcome::Unsatisfiable(Box::new(receipt.through_preprocessing(
+                super::CheckedPreprocessing {
+                    source: source.clone(),
+                    target: target.clone(),
+                },
+            )?));
+        }
+        Ok(self)
+    }
 }
 
 impl Output for (BvOutcome, Metrics, Option<BveRemains>) {

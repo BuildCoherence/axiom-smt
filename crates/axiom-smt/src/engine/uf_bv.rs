@@ -13,12 +13,13 @@ use crate::check_control::{CheckControl, StopReason};
 use crate::term::{Context, Declaration, Operator, TermError};
 
 use super::aig::{AigBudget, AigError};
-use super::bv_compose::{
-    decide_bv_certified_with_limits, AcceptedBvUnsat, Candidate, CertifiedBvOutcome, ComposeError,
-    ComposeLimits, ExtendingBv, Searched,
-};
 #[cfg(test)]
-use super::bv_compose::{decide_bv_checked_with_limits, decide_bv_with_limits, BvOutcome};
+use super::bv_compose::{decide_bv_with_limits, BvOutcome};
+use super::bv_compose::{
+    AcceptedBvUnsat, Candidate, CertifiedBvOutcome, ComposeError, ComposeLimits, ExtendingBv,
+    Searched,
+};
+use super::bv_preprocess::decide_preprocessed_certified_with_limits;
 use super::encode::bv_terminal::Elimination;
 use super::ir::{BvError, IrArena, IrError, IrId, IrKind};
 
@@ -799,7 +800,7 @@ fn compose_certified_round(
     #[allow(clippy::disallowed_methods, reason = "R B254")]
     let start = Instant::now();
     stats.fresh_rounds += 1;
-    let result = decide_bv_certified_with_limits(
+    let result = decide_preprocessed_certified_with_limits(
         &problem,
         &limits.aig,
         &ComposeLimits {
@@ -824,7 +825,7 @@ fn compose_certified_round(
             return Err(Error::Compose(ComposeError::SourceChanged));
         }
     }
-    stats.compile_ns += metrics.compile_ns;
+    stats.compile_ns += metrics.compile_ns + metrics.root_check_ns;
     stats.compare_ns += metrics.compare_ns;
     stats.search_ns += metrics.search_ns;
     stats.model_ns += metrics.model_ns;

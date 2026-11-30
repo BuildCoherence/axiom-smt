@@ -52,13 +52,14 @@ fn compose_round_counts_freeze_work_before_compilation() {
     let plain = env.arena.freeze_bv_problem(&env.reduced_roots).unwrap();
     let limits = Limits::default();
     let (control, baseline) = clock(usize::MAX);
-    let (expected, _) = decide_bv_checked_with_limits(
+    let (expected, _) = decide_preprocessed_certified_with_limits(
         &plain,
         &limits.aig,
         &ComposeLimits::for_budget(&limits.aig),
         &control,
     )
     .unwrap();
+    let expected: BvOutcome = expected.into();
     let reduced = Reduced {
         mapping: Vec::new(),
         map: HashMap::new(),

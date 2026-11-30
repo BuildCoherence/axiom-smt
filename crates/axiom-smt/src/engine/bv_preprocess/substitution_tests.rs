@@ -123,6 +123,89 @@ fn product_free_definitions_are_checked_and_restore_original_models() {
 }
 
 #[test]
+fn certified_wide_definitions_lift_models_and_bind_refutations_to_original_roots() {
+    let control = control();
+    let budget = AigBudget::CONTROLLED;
+    let limits = ComposeLimits::for_budget(&budget);
+    for unsat in [false, true] {
+        let source = lower(&mut session(&format!(
+            "(declare-const a (_ BitVec 256)) (declare-const x (_ BitVec 256))
+             (declare-const y (_ BitVec 256))
+             (assert (and (= x (bvadd a (_ bv1 256))) (= x y)))
+             (assert (= a (_ bv7 256)))
+             (assert {})",
+            if unsat {
+                "(not (= y (_ bv8 256)))"
+            } else {
+                "(= y (_ bv8 256))"
+            },
+        )));
+        let (outcome, _) = crate::engine::bv_preprocess::decide_preprocessed_certified_with_limits(
+            &source, &budget, &limits, &control,
+        )
+        .unwrap();
+        match outcome {
+            CertifiedBvOutcome::Satisfiable(candidate) if !unsat => {
+                assert!(matches!(
+                    crate::engine::bv_preprocess::guard(&source, &candidate, &control),
+                    crate::engine::bv_preprocess::GuardOutcome::Accepted
+                ));
+            }
+            CertifiedBvOutcome::Unsatisfiable(receipt) if unsat => {
+                assert!(receipt.matches(&source));
+                let foreign = source.with_roots(Vec::new(), &control).unwrap();
+                assert!(!receipt.matches(&foreign));
+            }
+            _ => panic!("checked definitions must preserve the original answer"),
+        }
+    }
+}
+
+#[test]
+fn preprocessing_cannot_rebind_a_foreign_terminal_receipt() {
+    let foreign = problem("(assert (= x #x0)) (assert (= x #x1))");
+    let control = control();
+    let source = foreign
+        .with_roots(vec![foreign.roots()[0]], &control)
+        .unwrap();
+    assert_eq!(source.epoch(), foreign.epoch());
+    let budget = budget();
+    let limits = ComposeLimits::for_budget(&budget);
+    let result =
+        crate::engine::bv_preprocess::with_checked_roots(&source, &control, MAX_WORK, |_| {
+            bv_compose::decide_bv_certified_with_limits(&foreign, &budget, &limits, &control)
+        });
+    assert!(matches!(result, Err(ComposeError::SourceChanged)));
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn preprocessed_refutation_keeps_terminal_veto_and_recovery() {
+    let source = problem("(assert (= x a)) (assert (= a #x0)) (assert (not (= x #x0)))");
+    let budget = budget();
+    let limits = ComposeLimits::for_budget(&budget);
+    crate::engine::encode::set_certificate_fault("final-conflict");
+    let decide = || {
+        crate::engine::bv_preprocess::decide_preprocessed_certified_with_limits(
+            &source,
+            &budget,
+            &limits,
+            &control(),
+        )
+        .unwrap()
+        .0
+    };
+    assert!(matches!(
+        decide(),
+        CertifiedBvOutcome::CertificateUnknown(_)
+    ));
+    let CertifiedBvOutcome::Unsatisfiable(receipt) = decide() else {
+        panic!("a fresh accepted terminal must recover");
+    };
+    assert!(receipt.matches(&source));
+}
+
+#[test]
 fn one_bit_aliases_retain_the_native_elimination_path() {
     let source = lower(&mut session(
         "(declare-const a (_ BitVec 1)) (declare-const b (_ BitVec 1)) (assert (= a b))",

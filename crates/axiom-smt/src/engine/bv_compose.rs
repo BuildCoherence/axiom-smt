@@ -176,21 +176,43 @@ pub(crate) enum BvOutcome {
 pub(crate) struct AcceptedBvUnsat {
     terminal: Box<crate::engine::encode::bv_terminal::AcceptedUnsat>,
     problem: BvProblem,
+    preprocessing: Option<super::bv_preprocess::CheckedPreprocessing>,
 }
 
 impl AcceptedBvUnsat {
     #[cfg(feature = "certify")]
     pub(super) fn refuting_problem(&self) -> &BvProblem {
-        &self.problem
+        self.bound_problem()
     }
 
     pub(crate) fn validates(&self) -> bool {
         self.terminal.validates()
+            && self
+                .preprocessing
+                .as_ref()
+                .is_none_or(|checked| checked.matches_target(&self.problem))
+    }
+
+    fn bound_problem(&self) -> &BvProblem {
+        self.preprocessing
+            .as_ref()
+            .map_or(&self.problem, |checked| checked.source())
+    }
+
+    pub(super) fn through_preprocessing(
+        mut self,
+        checked: super::bv_preprocess::CheckedPreprocessing,
+    ) -> Result<Self, ComposeError> {
+        if self.preprocessing.is_some() || !checked.matches_target(&self.problem) {
+            return Err(ComposeError::SourceChanged);
+        }
+        self.preprocessing = Some(checked);
+        Ok(self)
     }
 
     /// Whether the receipt validates and refutes exactly `problem`.
     pub(crate) fn matches(&self, problem: &BvProblem) -> bool {
-        self.validates() && self.problem == *problem
+        self.validates() && *self.bound_problem() == *problem
     }
 }
 
@@ -1308,6 +1330,7 @@ fn decide_certified(
         Outcome::Unsat(terminal) => CertifiedBvOutcome::Unsatisfiable(Box::new(AcceptedBvUnsat {
             terminal,
             problem: compiled.problem.clone(),
+            preprocessing: None,
         })),
         Outcome::Unknown(Reason::Stopped(reason)) => CertifiedBvOutcome::Unknown(reason),
         Outcome::Unknown(reason) => CertifiedBvOutcome::CertificateUnknown(reason),

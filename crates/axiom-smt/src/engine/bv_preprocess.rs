@@ -3,7 +3,8 @@
 use crate::check_control::{CheckControl, ProducerFailure, StopReason};
 use crate::engine::aig::AigBudget;
 use crate::engine::bv_compose::{
-    decide_bv_with_limits, BvOutcome, Candidate, ComposeError, ComposeLimits, Metrics,
+    decide_bv_with_limits, BvOutcome, Candidate, CertifiedBvOutcome, ComposeError, ComposeLimits,
+    Metrics,
 };
 use crate::engine::encode::bv_terminal::BveRemains;
 use crate::engine::hash::{FxHashMap, FxHashSet};
@@ -22,6 +23,22 @@ mod substitution;
 mod substitution_session_tests;
 use passes::*;
 use reconstruction::{guard, reconstruct, GuardOutcome};
+
+#[derive(Debug)]
+pub(super) struct CheckedPreprocessing {
+    source: BvProblem,
+    target: BvProblem,
+}
+
+impl CheckedPreprocessing {
+    pub(super) fn source(&self) -> &BvProblem {
+        &self.source
+    }
+
+    pub(super) fn matches_target(&self, target: &BvProblem) -> bool {
+        self.target == *target
+    }
+}
 
 pub(crate) struct Walk<'a> {
     control: &'a CheckControl,
@@ -581,6 +598,22 @@ pub(crate) fn decide_preprocessed_checked_with_remains(
     Ok((outcome, metrics, remains))
 }
 
+pub(super) fn decide_preprocessed_certified_with_limits(
+    original: &BvProblem,
+    budget: &AigBudget,
+    limits: &ComposeLimits,
+    control: &CheckControl,
+) -> Result<(CertifiedBvOutcome, Metrics), ComposeError> {
+    let ((outcome, mut metrics), root_check_ns) =
+        with_checked_roots(original, control, limits.max_nodes, |input| {
+            crate::engine::bv_compose::decide_bv_certified_with_limits(
+                input, budget, limits, control,
+            )
+        })?;
+    metrics.root_check_ns += root_check_ns;
+    Ok((outcome, metrics))
+}
+
 fn with_checked_roots<T: substitution::Output>(
     original: &BvProblem,
     control: &CheckControl,
@@ -612,13 +645,16 @@ fn with_checked_roots<T: substitution::Output>(
         let outcome = decide(folded.problem())?;
         return substituted
             .finish(&folded, outcome, control, bound)
+            .and_then(|outcome| outcome.bind_unsat(original, folded.problem()))
             .map(|outcome| (outcome, root_check_ns));
     }
     let input = algebra::fold(input.0, control, bound).map_err(ComposeError::Stopped)?;
     control.poll().map_err(ComposeError::Stopped)?;
     #[allow(clippy::disallowed_methods, reason = "R B129")]
     let root_check_ns = started.elapsed().as_nanos();
-    decide(input.problem()).map(|outcome| (outcome, root_check_ns))
+    decide(input.problem())
+        .and_then(|outcome| outcome.bind_unsat(original, input.problem()))
+        .map(|outcome| (outcome, root_check_ns))
 }
 
 /// The ordinary checked root target, searched only for a model proposal. No refutation leaves
