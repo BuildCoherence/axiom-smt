@@ -1308,3 +1308,16 @@ fn acyclic_regular_language_aliases_preserve_all_equations() {
         ScriptAnswer::Sat
     );
 }
+
+#[test]
+fn equal_length_regex_candidates_can_use_distinct_words() {
+    let text = r#"(declare-const x String)(declare-const y String)
+        (assert (str.in_re x (re.* (re.++ (re.* (str.to_re "bbbb")) (str.to_re "aaaa")))))
+        (assert (str.in_re y (re.* (re.++ (re.* (str.to_re "bbbb")) (str.to_re "aaaa")))))
+        (assert (= 28 (str.len x)))(assert (= (str.len x) (str.len y)))
+        (assert (not (= x y)))"#;
+    assert_eq!(decide_script(text, &live()).unwrap(), ScriptAnswer::Sat);
+    PLANTED.with(|flag| flag.set(true));
+    assert_ne!(decide_script(text, &live()).unwrap(), ScriptAnswer::Sat);
+    PLANTED.with(|flag| flag.set(false));
+}

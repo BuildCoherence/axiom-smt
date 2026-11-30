@@ -185,3 +185,20 @@ fn parsed_originals_judge_position_specific_decimal_proposals() {
     missing.assertions.pop();
     assert_eq!(recover(&missing, &live()), None);
 }
+
+#[test]
+fn aliases_reconstruct_delimited_components_before_original_evaluation() {
+    let text = r#"(declare-const root String)(declare-const a String)(declare-const b String)
+        (assert (= a (str.substr root 0 (str.indexof root ":" 0))))
+        (assert (= b (str.substr root (+ 1 (str.indexof root ":" 0)) (str.len root))))
+        (assert (= (str.len a) 3))(assert (= (str.len b) 2))
+        (assert (= (str.at a 0) "a"))(assert (= (str.at a 2) "b"))
+        (assert (= (str.at b 0) "c"))(assert (= (str.at b 1) "1"))
+        (assert (str.contains "0123456789abcdef" (str.at a 1)))
+        (assert (not (str.contains a ":")))"#;
+    let lowered = lowered_text(text).unwrap();
+    assert_eq!(recover(&lowered, &live()), Some(Recovery::Sat));
+    let previous = PLANTED.with(|flag| flag.replace(true));
+    assert_eq!(recover(&lowered, &live()), None);
+    PLANTED.with(|flag| flag.set(previous));
+}

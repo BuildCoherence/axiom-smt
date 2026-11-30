@@ -302,6 +302,21 @@ impl Checker<'_> {
             }
             return Ok((Type::Bool, membership));
         }
+        if matches!(head, "str.replace_re" | "str.replace_re_all") {
+            let [subject, regex, replacement] = raw else {
+                return Err("regex replacement arity");
+            };
+            self.regex(regex, depth + 1)?;
+            let (subject_sort, subject) = self.term(subject, depth + 1)?;
+            let (replacement_sort, replacement) = self.term(replacement, depth + 1)?;
+            if subject_sort != Type::String || replacement_sort != Type::String {
+                return Err("regex replacement sort");
+            }
+            return Ok((
+                Type::String,
+                app(head, [subject, regex.clone(), replacement]),
+            ));
+        }
         let terms = raw
             .iter()
             .map(|arg| self.term(arg, depth + 1))
@@ -456,11 +471,37 @@ impl Checker<'_> {
                 self.conversion(head, &args)?
                     .unwrap_or_else(|| app(head, args)),
             ),
-            ("str.at", [_, _]) if types == [Type::String, Type::Int] => (
-                Type::String,
-                self.concrete(head, &args)?
-                    .unwrap_or_else(|| app(head, args)),
-            ),
+            ("str.at", [subject, index]) if types == [Type::String, Type::Int] => {
+                if integer(index).is_some_and(|index| index.is_zero()) {
+                    if let (Some("str.substr"), Some([base, start, count])) =
+                        (subject.head(), subject.args())
+                    {
+                        let guard = app(
+                            "and",
+                            [
+                                relation(">=", start.clone(), n(0)),
+                                relation(">", count.clone(), n(0)),
+                            ],
+                        );
+                        return self.term(
+                            &app(
+                                "ite",
+                                [
+                                    guard,
+                                    app("str.at", [base.clone(), start.clone()]),
+                                    Form::Str(Vec::new()),
+                                ],
+                            ),
+                            depth + 1,
+                        );
+                    }
+                }
+                (
+                    Type::String,
+                    self.concrete(head, &args)?
+                        .unwrap_or_else(|| app(head, args)),
+                )
+            }
             ("str.substr", [_, _, _]) if types == [Type::String, Type::Int, Type::Int] => (
                 Type::String,
                 self.concrete(head, &args)?
@@ -471,11 +512,27 @@ impl Checker<'_> {
                 self.concrete(head, &args)?
                     .unwrap_or_else(|| app(head, args)),
             ),
-            ("str.replace", [_, _, _]) if all(Type::String) => (
-                Type::String,
-                self.concrete(head, &args)?
-                    .unwrap_or_else(|| app(head, args)),
-            ),
+            ("str.replace" | "str.replace_all", [subject, pattern, replacement])
+                if all(Type::String) =>
+            {
+                let value = if pattern == &Form::Str(Vec::new()) {
+                    if head == "str.replace_all" {
+                        subject.clone()
+                    } else {
+                        self.term(
+                            &app("str.++", [replacement.clone(), subject.clone()]),
+                            depth + 1,
+                        )?
+                        .1
+                    }
+                } else if pattern == replacement {
+                    subject.clone()
+                } else {
+                    self.concrete(head, &args)?
+                        .unwrap_or_else(|| app(head, args))
+                };
+                (Type::String, value)
+            }
             ("str.contains" | "str.prefixof" | "str.suffixof", [a, b]) if all(Type::String) => {
                 if let Some(value) = self.concrete(head, &args)? {
                     (Type::Bool, value)
@@ -486,7 +543,41 @@ impl Checker<'_> {
                         (b, a)
                     };
                     let Form::Str(_) = pattern else {
-                        return Err("nonconstant predicate pattern");
+                        fn single_alphabet(form: &Form, found: &mut Option<CodePoint>) -> bool {
+                            match form {
+                                Form::Str(word) => {
+                                    for &point in word {
+                                        if found.is_some_and(|previous| previous != point) {
+                                            return false;
+                                        }
+                                        *found = Some(point);
+                                    }
+                                    true
+                                }
+                                _ if form.head() == Some("str.++") => {
+                                    form.args().is_some_and(|parts| {
+                                        parts.iter().all(|part| single_alphabet(part, found))
+                                    })
+                                }
+                                _ => match (form.head(), form.args()) {
+                                    (
+                                        Some("str.replace" | "str.replace_all"),
+                                        Some([source, _, replacement]),
+                                    ) => {
+                                        single_alphabet(source, found)
+                                            && single_alphabet(replacement, found)
+                                    }
+                                    _ => false,
+                                },
+                            }
+                        }
+                        if single_alphabet(subject, &mut None) {
+                            return Ok((
+                                Type::Bool,
+                                app("str.prefixof", [pattern.clone(), subject.clone()]),
+                            ));
+                        }
+                        return Ok((Type::Bool, app(head, args)));
                     };
                     let piece = app("str.to_re", [pattern.clone()]);
                     let regex = match head {
@@ -576,13 +667,20 @@ impl Checker<'_> {
                         )),
                         None => None,
                     },
-                    "str.replace" => {
+                    "str.replace" | "str.replace_all" => {
+                        if !strings::contains(&first, &second, self.control).map_err(failed)? {
+                            return output(first);
+                        }
                         let Some(third) = word(&args[2])? else {
                             return Ok(None);
                         };
                         return output(
-                            strings::replace(&first, &second, &third, &budget, self.control)
-                                .map_err(failed)?,
+                            (if head == "str.replace" {
+                                strings::replace(&first, &second, &third, &budget, self.control)
+                            } else {
+                                strings::replace_all(&first, &second, &third, &budget, self.control)
+                            })
+                            .map_err(failed)?,
                         );
                     }
                     _ => {

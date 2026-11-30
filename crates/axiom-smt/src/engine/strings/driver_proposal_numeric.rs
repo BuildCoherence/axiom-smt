@@ -467,89 +467,210 @@ pub(super) fn model(
                 continue;
             }
             let lengths = [first, second];
-            let mut builder = Builder {
-                names: FxHashMap::default(),
-                problem: IntegerProblem::default(),
-                control,
-            };
-            let mut positions = Vec::new();
-            for (index, (declaration, value)) in lowered.declarations.iter().zip(base).enumerate() {
-                let value =
-                    if let Some(position) = free.iter().position(|&variable| variable == index) {
-                        let mut word = Vec::new();
-                        for _ in 0..lengths[position] {
-                            let variable = builder.problem.variables;
-                            builder.problem.variables += 1;
-                            word.push(Letter::Digit(variable));
-                            positions.push((index, variable));
-                        }
-                        Value::Word(word)
-                    } else {
-                        match value {
-                            ConstantValue::Word(word) if word.len() <= WORD_LENGTH => {
-                                Value::Word(word.iter().copied().map(Letter::Fixed).collect())
-                            }
-                            ConstantValue::Int(number) => {
-                                Value::Number(Linear::constant(number.as_small()?))
-                            }
-                            ConstantValue::Bool(value) => Value::Boolean(Boolean::Fixed(*value)),
-                            _ => return None,
-                        }
-                    };
-                builder.names.insert(declaration.name.as_str(), value);
+            let templates = lengths
+                .iter()
+                .map(|&length| vec![None; length])
+                .collect::<Vec<_>>();
+            if let Some(candidate) = solve_template(
+                lowered, free, base, &templates, &demanded, &mut judge, control,
+            ) {
+                return Some(candidate);
             }
-            let mut viable = true;
-            for &(form, positive) in &demanded {
-                if let Some(Value::Boolean(mut boolean)) = builder.read(form, 0) {
-                    if !positive {
-                        boolean = builder.negate(boolean)?;
-                    }
-                    if !builder.assert(boolean)? {
-                        viable = false;
-                        break;
-                    }
+        }
+    }
+    None
+}
+
+fn solve_template(
+    lowered: &Lowered,
+    free: &[usize],
+    base: &[ConstantValue],
+    templates: &[Vec<Option<CodePoint>>],
+    demanded: &[(&Form, bool)],
+    judge: &mut CandidateJudge,
+    control: &Rc<CheckControl>,
+) -> Option<Vec<ConstantValue>> {
+    let mut builder = Builder {
+        names: FxHashMap::default(),
+        problem: IntegerProblem::default(),
+        control,
+    };
+    let mut positions = Vec::new();
+    for (index, (declaration, value)) in lowered.declarations.iter().zip(base).enumerate() {
+        let value = if let Some(position) = free.iter().position(|&variable| variable == index) {
+            let mut word = Vec::new();
+            for point in &templates[position] {
+                let letter = if let Some(point) = point {
+                    Letter::Fixed(*point)
+                } else {
+                    let variable = builder.problem.variables;
+                    builder.problem.variables += 1;
+                    Letter::Digit(variable)
+                };
+                word.push(letter);
+                positions.push((index, letter));
+            }
+            Value::Word(word)
+        } else {
+            match value {
+                ConstantValue::Word(word) if word.len() <= WORD_LENGTH => {
+                    Value::Word(word.iter().copied().map(Letter::Fixed).collect())
                 }
-                control.poll().ok()?;
+                ConstantValue::Int(number) => Value::Number(Linear::constant(number.as_small()?)),
+                ConstantValue::Bool(value) => Value::Boolean(Boolean::Fixed(*value)),
+                _ => return None,
             }
-            if !viable {
-                continue;
+        };
+        builder.names.insert(declaration.name.as_str(), value);
+    }
+    let mut viable = true;
+    for &(form, positive) in demanded {
+        if let Some(Value::Boolean(mut boolean)) = builder.read(form, 0) {
+            if !positive {
+                boolean = builder.negate(boolean)?;
             }
-            for variable in 0..builder.problem.variables {
-                for (relation, bound) in [(Relation::GreaterEqual, 0), (Relation::LessEqual, 9)] {
-                    let boolean = builder.compare(
-                        Linear::variable(variable),
-                        relation,
-                        Linear::constant(bound),
-                    )?;
-                    builder.assert(boolean)?;
-                }
+            if !builder.assert(boolean)? {
+                viable = false;
+                break;
             }
-            let IntegerOutcome::Model(values) = solve_integer_problem(
-                &builder.problem,
-                DIGIT_BRANCHES,
-                IntegerPolicy::LeastFill,
-                control.clone(),
-            ) else {
-                continue;
-            };
-            let mut candidate = base.to_vec();
-            for &index in free {
-                candidate[index] = ConstantValue::Word(Vec::new());
-            }
-            for (index, variable) in positions {
+        }
+        control.poll().ok()?;
+    }
+    if !viable {
+        return None;
+    }
+    for variable in 0..builder.problem.variables {
+        for (relation, bound) in [(Relation::GreaterEqual, 0), (Relation::LessEqual, 9)] {
+            let boolean = builder.compare(
+                Linear::variable(variable),
+                relation,
+                Linear::constant(bound),
+            )?;
+            builder.assert(boolean)?;
+        }
+    }
+    let IntegerOutcome::Model(values) = solve_integer_problem(
+        &builder.problem,
+        DIGIT_BRANCHES,
+        IntegerPolicy::LeastFill,
+        control.clone(),
+    ) else {
+        return None;
+    };
+    let mut candidate = base.to_vec();
+    for &index in free {
+        candidate[index] = ConstantValue::Word(Vec::new());
+    }
+    for (index, letter) in positions {
+        let point = match letter {
+            Letter::Fixed(point) => point,
+            Letter::Digit(variable) => {
                 let (digit, denominator) = values.get(variable as usize)?.as_small()?;
                 if denominator != 1 || !(0..=9).contains(&digit) {
                     return None;
                 }
-                let ConstantValue::Word(word) = &mut candidate[index] else {
-                    return None;
-                };
-                word.push(CodePoint::new(
-                    u32::from(b'0') + u32::try_from(digit).ok()?,
-                )?);
+                CodePoint::new(u32::from(b'0') + u32::try_from(digit).ok()?)?
             }
-            if judge.accepts(&candidate, control) {
-                return Some(candidate);
+        };
+        let ConstantValue::Word(word) = &mut candidate[index] else {
+            return None;
+        };
+        word.push(point);
+    }
+    if judge.accepts(&candidate, control) {
+        return Some(candidate);
+    }
+    None
+}
+
+pub(super) fn punctuated(
+    lowered: &Lowered,
+    free: &[usize],
+    base: &[ConstantValue],
+    control: &Rc<CheckControl>,
+) -> Option<Vec<ConstantValue>> {
+    if free.len() != 1 {
+        return None;
+    }
+    let demanded = super::demands(&lowered.assertions, control)?;
+    let names = lowered
+        .declarations
+        .iter()
+        .enumerate()
+        .filter(|(_, declaration)| declaration.sort.sym_text() == Some("String"))
+        .map(|(index, declaration)| (declaration.name.as_str(), index))
+        .collect();
+    let seed = super::views::model(&demanded, &names, free, base, control)?;
+    let ConstantValue::Word(seed) = &seed[free[0]] else {
+        return None;
+    };
+    if !seed.iter().any(|point| {
+        point.as_u32() != 0 && !(u32::from(b'0')..=u32::from(b'9')).contains(&point.as_u32())
+    }) {
+        return None;
+    }
+    let mut signs = Vec::new();
+    let mut pending: Vec<_> = lowered.assertions.iter().collect();
+    while let Some(form) = pending.pop() {
+        control.poll().ok()?;
+        if let (Some("str.prefixof"), Some([Form::Str(prefix), subject])) =
+            (form.head(), form.args())
+        {
+            if prefix
+                .iter()
+                .map(|point| point.as_u32())
+                .eq([u32::from(b'-')])
+            {
+                if let Some((variable, at)) = super::views::start(subject, &names, control) {
+                    if variable == free[0] && !signs.contains(&at) {
+                        signs.push(at);
+                    }
+                }
+            }
+        }
+        if let Form::List(parts) = form {
+            pending.extend(parts.iter().skip(1));
+        }
+    }
+    let variants = 1usize.checked_shl(u32::try_from(signs.len()).ok()?)?;
+    if variants > DIGIT_BRANCHES {
+        return None;
+    }
+    let mut judge = CandidateJudge::new(lowered, control)?;
+    for length in seed.len()..=SEED_LENGTH {
+        for mask in 0..variants {
+            let mut template: Vec<_> = seed
+                .iter()
+                .map(|point| (point.as_u32() != 0).then_some(*point))
+                .collect();
+            template.resize(length, None);
+            let mut viable = true;
+            for (bit, &at) in signs.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    let Some(slot) = template.get_mut(at) else {
+                        viable = false;
+                        break;
+                    };
+                    let minus = CodePoint::new(u32::from(b'-'))?;
+                    if slot.is_some_and(|point| point != minus) {
+                        viable = false;
+                        break;
+                    }
+                    *slot = Some(minus);
+                }
+            }
+            if viable {
+                if let Some(candidate) = solve_template(
+                    lowered,
+                    free,
+                    base,
+                    &[template],
+                    &demanded,
+                    &mut judge,
+                    control,
+                ) {
+                    return Some(candidate);
+                }
             }
         }
     }

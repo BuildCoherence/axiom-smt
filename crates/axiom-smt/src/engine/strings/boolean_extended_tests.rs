@@ -94,10 +94,6 @@ fn the_extended_skeleton_refuses_what_it_does_not_reduce() {
     for (assertion, reason) in [
         ("(assert (> (* n n) 1))", "a nonlinear integer term"),
         (
-            "(assert (= y (str.replace_all x \"a\" \"b\")))",
-            "a string term the Boolean layer does not read: str.replace_all",
-        ),
-        (
             "(assert (= n (str.to_code x)))",
             "an integer term the Boolean layer does not read: str.to_code",
         ),
@@ -731,7 +727,7 @@ fn nonconstant_predicate_witnesses_do_not_supply_refutations() {
         "(assert (= x \"abc\"))(assert (= y \"b\"))(assert (not (str.contains x y)))",
     ] {
         let result = answer(&script(constraints));
-        assert!(matches!(result, ScriptAnswer::Unknown(_)), "{result:?}");
+        assert_eq!(result, ScriptAnswer::Unsat);
     }
 }
 
@@ -823,4 +819,138 @@ fn variable_divisor_search_exhaustion_does_not_refute_the_source() {
             "{input}"
         );
     }
+}
+
+#[test]
+fn fixed_concatenation_predicates_reach_checked_answers() {
+    for (predicate, answer) in [
+        ("(str.contains (str.++ x x) y)", ScriptAnswer::Sat),
+        ("(not (str.contains (str.++ x x) y))", ScriptAnswer::Unsat),
+        ("(str.prefixof y x)", ScriptAnswer::Unsat),
+        ("(str.suffixof y x)", ScriptAnswer::Sat),
+    ] {
+        let text = format!(
+            r#"(declare-const x String)(declare-const y String)
+            (assert (= x "a\u{{3bb}}"))(assert (= y "\u{{3bb}}"))(assert {predicate})"#
+        );
+        assert_eq!(
+            super::super::driver::decide_script(&text, &live()).unwrap(),
+            answer,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn ground_search_agrees_with_literal_windows_including_unicode_and_empty_patterns() {
+    let words: Vec<Vec<CodePoint>> = (0..=5)
+        .flat_map(|length| {
+            (0..1 << length).map(move |bits| {
+                (0..length)
+                    .map(|index| {
+                        CodePoint::new(if bits & (1 << index) == 0 { 97 } else { 955 }).unwrap()
+                    })
+                    .collect()
+            })
+        })
+        .collect();
+    for word in &words {
+        for pattern in &words {
+            for from in 0..=word.len() + 1 {
+                let expected =
+                    (from..=word.len()).find(|&index| word[index..].starts_with(pattern));
+                let term = Form::List(vec![
+                    Form::Sym("str.indexof".into()),
+                    Form::Str(word.clone()),
+                    Form::Str(pattern.clone()),
+                    Form::Num(from.to_string()),
+                ]);
+                let expected = expected.map_or(-1, |index| index as i64);
+                assert_eq!(
+                    boolean_terms::ground(&term),
+                    Some(boolean_terms::Ground::Int(expected.into()))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn replacement_identities_preserve_empty_pattern_and_no_match_semantics() {
+    for text in [
+        r#"(declare-const x String)(declare-const y String)(assert (not (= (str.++ "B" x) (str.replace x "" (str.replace "B" "A" y)))))"#,
+        r#"(declare-const x String)(assert (not (= x (str.replace_all x "" "\u{3bb}"))))"#,
+        r#"(declare-const x String)(assert (not (= x (str.replace x "\u{3bb}" "\u{3bb}"))))"#,
+    ] {
+        assert_eq!(answer(text), ScriptAnswer::Unsat, "{text}");
+    }
+    for text in [
+        r#"(declare-const x String)(assert (= x "a"))(assert (= (str.replace x "" "\u{3bb}") "\u{3bb}a"))"#,
+        r#"(declare-const x String)(assert (= x "aaa"))(assert (= (str.replace_all x "aa" "b") "ba"))"#,
+        r#"(declare-const x String)(assert (= x "a"))(assert (= (str.replace_all x "a" "aa") "aa"))"#,
+    ] {
+        assert_eq!(answer(text), ScriptAnswer::Sat, "{text}");
+    }
+}
+
+#[test]
+fn unary_replacement_subjects_have_the_same_substrings_and_prefixes() {
+    assert_eq!(
+        answer(
+            r#"(declare-const x String)(declare-const y String)
+        (assert (not (= (str.prefixof x (str.replace "B" y "B"))
+        (str.contains (str.replace "B" y "B") x))))"#
+        ),
+        ScriptAnswer::Unsat
+    );
+    assert_ne!(
+        answer(
+            r#"(declare-const x String)(declare-const y String)
+        (assert (not (= (str.prefixof x (str.replace "B" y "C"))
+        (str.contains (str.replace "B" y "C") x))))"#
+        ),
+        ScriptAnswer::Unsat
+    );
+}
+
+#[test]
+fn substring_first_character_rewrites_keep_the_start_and_count_guards() {
+    for assertions in [
+        r#"(assert (= (str.at x 0) "a"))(assert (> n 0))
+            (assert (= (str.at (str.substr x 0 n) 0) "b"))"#,
+        r#"(assert (not (= (str.at (str.substr x 0 n) 0)
+            (ite (and (>= 0 0) (> n 0)) (str.at x 0) ""))))"#,
+        r#"(assert (not (= (str.at (str.substr x (- 1) n) 0) "")))"#,
+        r#"(assert (not (= (str.at (str.substr x n 0) 0) "")))"#,
+    ] {
+        assert_eq!(
+            answer(&script(assertions)),
+            ScriptAnswer::Unsat,
+            "{assertions}"
+        );
+    }
+    for assertions in [
+        r#"(assert (= x "ab"))(assert (= n 1))
+            (assert (= (str.at (str.substr x 1 n) 0) "b"))"#,
+        r#"(assert (= x "\u{1f600}a"))(assert (= n 100))
+            (assert (= (str.at (str.substr x 1 n) 0) "a"))"#,
+    ] {
+        assert_eq!(
+            answer(&script(assertions)),
+            ScriptAnswer::Sat,
+            "{assertions}"
+        );
+    }
+}
+
+#[test]
+fn character_count_conflicts_are_checked_before_blocking_word_failures() {
+    let text = r#"(declare-const x String)(declare-const y String)(declare-const z String)(declare-const w String)
+        (assert (= x (str.++ "prefix" y "suffix")))
+        (assert (str.in_re y (re.* (re.range "a" "z"))))
+        (assert (= x (str.++ z ":" w)))
+        (assert (> (str.len x) 5))"#;
+    assert_eq!(answer(text), ScriptAnswer::Unsat);
+    let changed = text.replace("(re.range \"a\" \"z\")", "re.allchar");
+    assert_ne!(answer(&changed), ScriptAnswer::Unsat);
 }

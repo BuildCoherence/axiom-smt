@@ -816,3 +816,123 @@ fn check_conversion_readings_require_typed_bounded_registered_witnesses() {
     reading(&mut non_variable, 0).rest = Form::Str(Vec::new());
     refused(&lowered, &non_variable);
 }
+
+#[test]
+fn replacement_abstractions_bind_the_exact_original_terms() {
+    for term in [
+        r#"(str.replace_all x "a" "bc")"#,
+        r#"(str.replace_re x (re.union (str.to_re "a") (str.to_re "bb")) y)"#,
+        r#"(str.replace_re_all x (re.* (str.to_re "a")) "\u{3bb}")"#,
+    ] {
+        let (source, skeleton) = encoded(&format!("(assert (= y {term}))"));
+        let mut changed = source.clone();
+        changed.assertions = lowered_text("(assert false)").unwrap().assertions;
+        refused(&changed, &skeleton);
+        let mut changed = skeleton.clone();
+        let definition = changed
+            .evidence
+            .definitions
+            .iter_mut()
+            .find(|definition| {
+                definition
+                    .term
+                    .head()
+                    .is_some_and(|head| head.starts_with("str.replace"))
+            })
+            .unwrap();
+        definition.term = s("x");
+        refused(&source, &changed);
+        let mut changed = skeleton.clone();
+        changed.lemmas.push(vec![Var(0).neg()]);
+        refused(&source, &changed);
+    }
+}
+
+#[test]
+fn pinned_nonconstant_predicates_check_every_fixing_premise_and_truth() {
+    let (source, skeleton) = encoded(
+        r#"(assert (= x "a\u{3bb}a\u{3bb}"))(assert (= y "\u{3bb}a"))
+        (assert (str.contains (str.++ x "b") y))"#,
+    );
+    assert!(skeleton
+        .evidence
+        .reductions
+        .iter()
+        .any(|reduction| matches!(reduction, Reduction::GroundPredicate { .. })));
+    for mutation in 0..3 {
+        let mut changed = skeleton.clone();
+        let reduction = changed
+            .evidence
+            .reductions
+            .iter_mut()
+            .find(|reduction| matches!(reduction, Reduction::GroundPredicate { .. }))
+            .unwrap();
+        if let Reduction::GroundPredicate { fixing, truth, .. } = reduction {
+            match mutation {
+                0 => {
+                    fixing.pop();
+                }
+                1 => *truth = !*truth,
+                _ => fixing[0] = !fixing[0],
+            }
+        }
+        refused(&source, &changed);
+    }
+    let mut changed = source.clone();
+    changed.assertions =
+        lowered_text(r#"(assert (= x "b"))(assert (= y "a"))(assert (str.contains x y))"#)
+            .unwrap()
+            .assertions;
+    refused(&changed, &skeleton);
+}
+
+#[test]
+fn unary_subject_predicates_bind_the_alphabet_and_argument_order() {
+    let assertions = r#"(assert (not (= (str.prefixof x (str.replace "B" y "B"))
+        (str.contains (str.replace "B" y "B") x))))"#;
+    let (source, skeleton) = encoded(assertions);
+    for changed in [
+        assertions.replace("y \"B\"", "y \"C\""),
+        assertions.replace("(str.prefixof x", "(str.prefixof y"),
+    ] {
+        let mut modified = source.clone();
+        modified.assertions = lowered_text(&changed).unwrap().assertions;
+        refused(&modified, &skeleton);
+    }
+}
+
+#[test]
+fn replacement_absence_requires_the_exact_regex_and_guard() {
+    let (source, skeleton) = encoded(r#"(assert (= y (str.replace_re x (str.to_re ".") "_")))"#);
+    for mutation in 0..3 {
+        let mut changed = skeleton.clone();
+        let reduction = changed
+            .evidence
+            .reductions
+            .iter_mut()
+            .find(|reduction| matches!(reduction, Reduction::ReplacementAbsence { .. }))
+            .unwrap();
+        if let Reduction::ReplacementAbsence { occurs, result } = reduction {
+            match mutation {
+                0 => *occurs = !*occurs,
+                1 => *result = s("y"),
+                _ => changed.lemmas.clear(),
+            }
+        }
+        refused(&source, &changed);
+    }
+}
+
+#[test]
+fn substring_first_character_source_binding_rejects_changed_offsets_and_counts() {
+    let text = r#"(assert (= y (str.at (str.substr x 0 n) 0)))"#;
+    let (source, skeleton) = encoded(text);
+    for altered in [
+        text.replace("x 0 n", "x 1 n"),
+        text.replace("x 0 n", "x 0 0"),
+    ] {
+        let mut changed = source.clone();
+        changed.assertions = lowered_text(&altered).unwrap().assertions;
+        refused(&changed, &skeleton);
+    }
+}

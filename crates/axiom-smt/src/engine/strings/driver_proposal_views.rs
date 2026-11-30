@@ -107,6 +107,7 @@ fn boundary<'a>(
 fn view(
     form: &Form,
     names: &FxHashMap<&str, usize>,
+    aliases: &FxHashMap<&str, View>,
     needs: &mut Vec<Need>,
     control: &CheckControl,
     depth: usize,
@@ -116,6 +117,9 @@ fn view(
         return None;
     }
     if let Form::Sym(name) = form {
+        if let Some(found) = aliases.get(name.as_str()) {
+            return Some(found.clone());
+        }
         return Some(View {
             variable: *names.get(name.as_str())?,
             offset: 0,
@@ -126,13 +130,13 @@ fn view(
     }
     match (form.head(), form.args()) {
         (Some("str.replace"), Some([subject, _, _])) => {
-            return view(subject, names, needs, control, depth + 1)
+            return view(subject, names, aliases, needs, control, depth + 1)
         }
         (Some("str.++"), Some(parts)) => {
             let mut best: Option<(View, Vec<Need>)> = None;
             for part in parts {
                 let mut trial = trial_needs(needs, control)?;
-                if let Some(found) = view(part, names, &mut trial, control, depth + 1) {
+                if let Some(found) = view(part, names, aliases, &mut trial, control, depth + 1) {
                     if best
                         .as_ref()
                         .is_none_or(|(old, _)| found.offset < old.offset)
@@ -150,7 +154,7 @@ fn view(
     let (Some("str.substr"), Some([subject, from, count])) = (form.head(), form.args()) else {
         return None;
     };
-    let mut found = view(subject, names, needs, control, depth + 1)?;
+    let mut found = view(subject, names, aliases, needs, control, depth + 1)?;
     if let Some(pattern) = boundary(count, subject, control) {
         let delimiter = need(needs, &found, pattern, false)?;
         found.boundaries.push(delimiter);
@@ -306,6 +310,25 @@ fn place(slots: &mut Vec<Option<CodePoint>>, at: usize, pattern: &[CodePoint]) -
     Some(())
 }
 
+pub(super) fn start(
+    form: &Form,
+    names: &FxHashMap<&str, usize>,
+    control: &CheckControl,
+) -> Option<(usize, usize)> {
+    let found = view(
+        form,
+        names,
+        &FxHashMap::default(),
+        &mut Vec::new(),
+        control,
+        0,
+    )?;
+    found
+        .after
+        .is_none()
+        .then_some((found.variable, found.offset))
+}
+
 pub(super) fn model(
     demanded: &[(&Form, bool)],
     names: &FxHashMap<&str, usize>,
@@ -313,21 +336,75 @@ pub(super) fn model(
     base: &[ConstantValue],
     control: &CheckControl,
 ) -> Option<Vec<ConstantValue>> {
+    model_with_views(
+        demanded,
+        names,
+        free,
+        base,
+        control,
+        &FxHashMap::default(),
+        Vec::new(),
+    )
+}
+
+fn model_with_views(
+    demanded: &[(&Form, bool)],
+    names: &FxHashMap<&str, usize>,
+    free: &[usize],
+    base: &[ConstantValue],
+    control: &CheckControl,
+    aliases: &FxHashMap<&str, View>,
+    mut needs: Vec<Need>,
+) -> Option<Vec<ConstantValue>> {
     let mut slots = vec![Vec::new(); base.len()];
-    let mut needs = Vec::new();
     let mut forbidden = Vec::new();
     let mut end_pins = Vec::new();
     let mut changed = false;
     for &(form, positive) in demanded {
         control.poll().ok()?;
+        if let (Some(relation), Some([a, b])) = (form.head(), form.args()) {
+            for (length, bound, reversed) in [(a, b, false), (b, a, true)] {
+                let (Some("str.len"), Some([Form::Sym(name)])) = (length.head(), length.args())
+                else {
+                    continue;
+                };
+                let Some(mut selected) = aliases.get(name.as_str()).cloned() else {
+                    continue;
+                };
+                let Some(bound) = integer(bound, control) else {
+                    continue;
+                };
+                let relation = match (relation, reversed) {
+                    ("<", true) => ">",
+                    (">", true) => "<",
+                    ("<=", true) => ">=",
+                    (">=", true) => "<=",
+                    (relation, _) => relation,
+                };
+                let minimum = match (relation, positive) {
+                    (">", true) | ("<=", false) => bound.checked_add(1)?,
+                    (">=", true) | ("<", false) | ("=", true) => bound,
+                    ("=", false) if bound == 0 => 1,
+                    _ => continue,
+                };
+                selected.offset = selected.offset.checked_add(minimum)?;
+                if selected.offset > WORD_LENGTH {
+                    return None;
+                }
+                let marker = need(&mut needs, &selected, &[], true)?;
+                order(&mut needs, marker, &selected.boundaries);
+                changed = true;
+            }
+        }
         if !positive {
             if let (Some("str.contains"), Some([subject, Form::Str(pattern)])) =
                 (form.head(), form.args())
             {
                 let mut trial = trial_needs(&needs, control)?;
-                if let (Some(view), Some([_, _, count])) =
-                    (view(subject, names, &mut trial, control, 0), subject.args())
-                {
+                if let (Some(view), Some([_, _, count])) = (
+                    view(subject, names, aliases, &mut trial, control, 0),
+                    subject.args(),
+                ) {
                     if let Some(count) = integer(count, control).filter(|_| view.after.is_none()) {
                         needs = trial;
                         if forbidden.len() >= NEEDS {
@@ -353,7 +430,7 @@ pub(super) fn model(
                     if tail(subject, control).is_none() {
                         continue;
                     }
-                    let Some(view) = view(subject, names, &mut needs, control, 0) else {
+                    let Some(view) = view(subject, names, aliases, &mut needs, control, 0) else {
                         continue;
                     };
                     if !free.contains(&view.variable) {
@@ -381,7 +458,7 @@ pub(super) fn model(
             }
             _ => (subject, None),
         };
-        let Some(mut view) = view(subject, names, &mut needs, control, 0) else {
+        let Some(mut view) = view(subject, names, aliases, &mut needs, control, 0) else {
             continue;
         };
         if !free.contains(&view.variable) {
@@ -550,6 +627,97 @@ pub(super) fn model(
             .map(|slot| slot.unwrap_or(CodePoint::new(0).unwrap()))
             .collect();
         result[variable] = ConstantValue::Word(word);
+    }
+    Some(result)
+}
+
+pub(super) fn aliased_model(
+    demanded: &[(&Form, bool)],
+    names: &FxHashMap<&str, usize>,
+    free: &[usize],
+    base: &[ConstantValue],
+    control: &CheckControl,
+) -> Option<Vec<ConstantValue>> {
+    let mut aliases = FxHashMap::default();
+    for &(form, positive) in demanded {
+        if !positive {
+            continue;
+        }
+        if let (Some("="), Some([a, b])) = (form.head(), form.args()) {
+            for (name, term) in [(a, b), (b, a)] {
+                if let Form::Sym(name) = name {
+                    if names.contains_key(name.as_str())
+                        && matches!(term.head(), Some("str.substr" | "str.at"))
+                    {
+                        aliases.entry(name.as_str()).or_insert(term);
+                    }
+                }
+            }
+        }
+    }
+    if aliases.is_empty() {
+        return None;
+    }
+    let mut views = FxHashMap::default();
+    let mut needs = Vec::new();
+    for _ in 0..aliases.len() {
+        let mut changed = false;
+        for (&name, &term) in &aliases {
+            if views.contains_key(name) {
+                continue;
+            }
+            let mut trial = trial_needs(&needs, control)?;
+            let found = view(term, names, &views, &mut trial, control, 0)?;
+            if aliases
+                .keys()
+                .any(|root| names.get(root).copied() == Some(found.variable))
+            {
+                continue;
+            }
+            views.insert(name, found);
+            needs = trial;
+            changed = true;
+        }
+        if views.len() == aliases.len() {
+            break;
+        }
+        if !changed {
+            return None;
+        }
+    }
+    let mut result = model_with_views(demanded, names, free, base, control, &views, needs)?;
+    for &index in free {
+        if let ConstantValue::Word(word) = &mut result[index] {
+            for point in word {
+                if point.as_u32() == 0 {
+                    *point = CodePoint::new(u32::from(b'0'))?;
+                }
+            }
+        }
+    }
+    let mut known: Vec<_> = result.iter().cloned().map(Some).collect();
+    for name in aliases.keys() {
+        known[*names.get(name)?] = None;
+    }
+    for _ in 0..aliases.len() {
+        let mut changed = false;
+        for (&name, &term) in &aliases {
+            let index = *names.get(name)?;
+            if known[index].is_none() {
+                if let Some(value) = value(term, names, &known, control, 0) {
+                    known[index] = Some(value);
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for (index, value) in known.into_iter().enumerate() {
+        if let Some(value) = value {
+            result[index] = value;
+        }
     }
     Some(result)
 }

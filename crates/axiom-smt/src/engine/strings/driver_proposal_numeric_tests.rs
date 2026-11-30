@@ -90,3 +90,33 @@ fn numeric_candidate_work_stops_without_exhausting_parent() {
     assert!(model(&lowered, &[0], &[ConstantValue::Word(Vec::new())], &local).is_none());
     assert_eq!(parent.poll(), Ok(()));
 }
+
+#[test]
+fn punctuated_templates_keep_fixed_characters_and_signed_numeric_fields() {
+    let text = r#"(declare-const x String)
+        (assert (= (str.len x) 15))
+        (assert (= (str.at x 2) ":"))(assert (= (str.at x 8) "."))
+        (assert (>= (str.to_int (str.substr x 0 2)) 0))
+        (assert (>= (str.to_int (str.substr x 9 6)) 0))
+        (assert (< (ite (str.prefixof "-" (str.substr x 6 2))
+            (- (str.to_int (str.substr (str.substr x 6 2) 1 1)))
+            (str.to_int (str.substr x 6 2))) 0))"#;
+    let lowered = lowered_text(text).unwrap();
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let base = vec![ConstantValue::Word(Vec::new())];
+    let values = punctuated(&lowered, &[0], &base, &control).unwrap();
+    assert_eq!(
+        check_values(&lowered, &values, &control, ORIGINAL_WORK),
+        OriginalVerdict::True
+    );
+    let mut wrong = values;
+    let ConstantValue::Word(word) = &mut wrong[0] else {
+        panic!()
+    };
+    word[8] = CodePoint::new(u32::from(b':')).unwrap();
+    assert!(matches!(
+        check_values(&lowered, &wrong, &control, ORIGINAL_WORK),
+        OriginalVerdict::Vetoed(_)
+    ));
+    assert!(punctuated(&lowered, &[0], &base, &Rc::new(control.within_work(1))).is_none());
+}
