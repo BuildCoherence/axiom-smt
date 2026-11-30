@@ -183,6 +183,9 @@ pub(super) fn model(lowered: &Lowered, control: &CheckControl) -> Option<Vec<Vec
     {
         return None;
     }
+    if let Some(words) = diverse_model(lowered, control) {
+        return Some(words);
+    }
     let mut pending: Vec<&Form> = lowered.assertions.iter().collect();
     let mut atoms = Vec::new();
     let mut indexed = false;
@@ -247,4 +250,111 @@ pub(super) fn model(lowered: &Lowered, control: &CheckControl) -> Option<Vec<Vec
         }
     }
     words.into_iter().collect()
+}
+
+fn diverse_model(lowered: &Lowered, control: &CheckControl) -> Option<Vec<Vec<CodePoint>>> {
+    use super::driver::LENGTH_BUDGETS;
+    use super::length::{
+        fixed::{fixed_words, FixedInput},
+        length_model,
+        lowered::script_of,
+        IntegerPolicy, LengthCache,
+    };
+    use std::rc::Rc;
+    if lowered.declarations.len() != 2 {
+        return None;
+    }
+    let names: Vec<_> = lowered
+        .declarations
+        .iter()
+        .map(|d| d.name.as_str())
+        .collect();
+    let mut pending: Vec<_> = lowered.assertions.iter().collect();
+    let mut assertions = Vec::new();
+    let mut unequal = None;
+    while let Some(form) = pending.pop() {
+        control.poll().ok()?;
+        if form.head() == Some("and") {
+            pending.extend(form.args()?);
+            continue;
+        }
+        let equation = match (form.head(), form.args()) {
+            (Some("not"), Some([equation])) if equation.head() == Some("=") => Some(equation),
+            (Some("distinct"), _) => Some(form),
+            _ => None,
+        };
+        if let Some(equation) = equation {
+            if let Some([Form::Sym(a), Form::Sym(b)]) = equation.args() {
+                if a != b && names.contains(&a.as_str()) && names.contains(&b.as_str()) {
+                    unequal = Some(names.iter().position(|&name| name == b)?);
+                    continue;
+                }
+            }
+        }
+        assertions.push(form.clone());
+    }
+    let variable = unequal?;
+    let local = Rc::new(control.within_work(COPY_BOUND));
+    let projected = Lowered {
+        originals: None,
+        reglan: None,
+        declarations: lowered.declarations.clone(),
+        assertions,
+    };
+    let script = script_of(&projected).ok()?;
+    let mut model = length_model(
+        &script.script,
+        &LENGTH_BUDGETS,
+        &local,
+        &mut LengthCache::default(),
+        IntegerPolicy::LeastFill,
+    )
+    .ok()?;
+    let lengths: Vec<u64> = model
+        .values
+        .get(..lowered.declarations.len())?
+        .iter()
+        .map(|value| u64::try_from(value.as_small()?).ok())
+        .collect::<Option<_>>()?;
+    let equations = [];
+    let words = {
+        let input = FixedInput {
+            lengths: &lengths,
+            automata: &model.automata,
+            constrained: &[true, true],
+            equations: &equations,
+            fresh: &[],
+        };
+        fixed_words(&input, &LENGTH_BUDGETS, &local).ok()?
+    };
+    if words[0] != words[1] {
+        control.propagate_stop(&local).ok()?;
+        return (!local.work_exhausted()).then_some(words);
+    }
+    let literal = super::Builder::new(LEAF_BUDGET)
+        .build(
+            &RegExpr::ToRe {
+                word: words[variable].clone(),
+            },
+            &local,
+        )
+        .ok()?;
+    model.automata[variable] = crate::engine::nfa::boolean::difference(
+        &model.automata[variable],
+        literal.nfa(),
+        &LEAF_BUDGET,
+        &local,
+    )
+    .ok()?
+    .into_nfa();
+    let input = FixedInput {
+        lengths: &lengths,
+        automata: &model.automata,
+        constrained: &[true, true],
+        equations: &equations,
+        fresh: &[],
+    };
+    let words = fixed_words(&input, &LENGTH_BUDGETS, &local).ok()?;
+    control.propagate_stop(&local).ok()?;
+    (!local.work_exhausted()).then_some(words)
 }

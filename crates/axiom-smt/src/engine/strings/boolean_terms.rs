@@ -146,7 +146,36 @@ fn word_of(value: Option<Ground>) -> Option<Vec<CodePoint>> {
 
 /// Where `needle` first occurs in `word` at or after `from`.
 fn find(word: &[CodePoint], needle: &[CodePoint], from: usize) -> Option<usize> {
-    (from..=word.len().checked_sub(needle.len())?).find(|&at| word[at..].starts_with(needle))
+    if from > word.len() {
+        return None;
+    }
+    if needle.is_empty() {
+        return Some(from);
+    }
+    let mut failure = vec![0; needle.len()];
+    let mut matched = 0;
+    for index in 1..needle.len() {
+        while matched > 0 && needle[index] != needle[matched] {
+            matched = failure[matched - 1];
+        }
+        if needle[index] == needle[matched] {
+            matched += 1;
+        }
+        failure[index] = matched;
+    }
+    matched = 0;
+    for (index, point) in word.iter().enumerate().skip(from) {
+        while matched > 0 && *point != needle[matched] {
+            matched = failure[matched - 1];
+        }
+        if *point == needle[matched] {
+            matched += 1;
+        }
+        if matched == needle.len() {
+            return Some(index + 1 - matched);
+        }
+    }
+    None
 }
 
 /// The value of a ground term of literals, numerals and the string and
@@ -198,12 +227,35 @@ pub(super) fn ground(form: &Form) -> Option<Ground> {
                 None => ExactInteger::from(-1),
             })
         }
-        ("str.replace", [s, t, u]) => {
+        (head @ ("str.replace" | "str.replace_all"), [s, t, u]) => {
             let (s, t, u) = (
                 word_of(ground(s))?,
                 word_of(ground(t))?,
                 word_of(ground(u))?,
             );
+            if head == "str.replace_all" {
+                if t.is_empty() {
+                    return Some(Ground::Word(s));
+                }
+                let mut result = Vec::new();
+                let mut from = 0;
+                while let Some(at) = find(&s, &t, from) {
+                    let next = result.len().checked_add(at - from)?.checked_add(u.len())?;
+                    if next > super::super::script::MAX_EXPANDED_NODES {
+                        return None;
+                    }
+                    result.extend_from_slice(&s[from..at]);
+                    result.extend_from_slice(&u);
+                    from = at + t.len();
+                }
+                if result.len().checked_add(s.len() - from)?
+                    > super::super::script::MAX_EXPANDED_NODES
+                {
+                    return None;
+                }
+                result.extend_from_slice(&s[from..]);
+                return Some(Ground::Word(result));
+            }
             Ground::Word(match find(&s, &t, 0) {
                 Some(at) => {
                     let mut out = s[..at].to_vec();
@@ -411,6 +463,137 @@ fn containing(word: &[CodePoint]) -> Form {
 fn pattern<'f>(form: &'f Form, head: &str) -> Result<&'f [CodePoint], String> {
     form.str_chars()
         .ok_or_else(|| format!("a {head} of a non-constant pattern"))
+}
+
+pub(super) fn identity_term(form: &Form, depth: usize) -> Option<Form> {
+    if depth > super::SKELETON_DEPTH {
+        return None;
+    }
+    let Form::List(parts) = form else {
+        return Some(form.clone());
+    };
+    let head = form.head()?;
+    let args = parts[1..]
+        .iter()
+        .map(|arg| identity_term(arg, depth + 1))
+        .collect::<Option<Vec<_>>>()?;
+    if head == "str.++" {
+        let mut merged: Vec<Form> = Vec::new();
+        for arg in args {
+            let flat = if arg.head() == Some("str.++") {
+                arg.args()?.to_vec()
+            } else {
+                vec![arg]
+            };
+            for arg in flat {
+                if let (Some(Form::Str(previous)), Form::Str(word)) = (merged.last_mut(), &arg) {
+                    previous.extend(word);
+                } else if arg != Form::Str(Vec::new()) {
+                    merged.push(arg);
+                }
+            }
+        }
+        return Some(concat(merged));
+    }
+    if let ("str.replace" | "str.replace_all", [subject, pattern, replacement]) =
+        (head, args.as_slice())
+    {
+        if pattern == &Form::Str(Vec::new()) {
+            return if head == "str.replace_all" {
+                Some(subject.clone())
+            } else {
+                identity_term(
+                    &list("str.++", vec![replacement.clone(), subject.clone()]),
+                    depth + 1,
+                )
+            };
+        }
+        if pattern == replacement {
+            return Some(subject.clone());
+        }
+        if let (Form::Str(word), Form::Str(needle)) = (subject, pattern) {
+            if find(word, needle, 0).is_none() {
+                return Some(subject.clone());
+            }
+        }
+    }
+    Some(list(head, args))
+}
+
+fn unary_subject(form: &Form, alphabet: &mut Option<CodePoint>, depth: usize) -> bool {
+    if depth > super::SKELETON_DEPTH {
+        return false;
+    }
+    match form {
+        Form::Str(word) => word.iter().all(|point| match alphabet {
+            Some(previous) => previous == point,
+            None => {
+                *alphabet = Some(*point);
+                true
+            }
+        }),
+        _ => match (form.head(), form.args()) {
+            (Some("str.++"), Some(parts)) => parts
+                .iter()
+                .all(|part| unary_subject(part, alphabet, depth + 1)),
+            (Some("str.replace" | "str.replace_all"), Some([subject, _, replacement])) => {
+                unary_subject(subject, alphabet, depth + 1)
+                    && unary_subject(replacement, alphabet, depth + 1)
+            }
+            _ => false,
+        },
+    }
+}
+
+fn args_for_predicate(head: &str, subject: Form, needle: Form) -> Vec<Form> {
+    if head == "str.contains" {
+        vec![subject, needle]
+    } else {
+        vec![needle, subject]
+    }
+}
+
+pub(super) fn source_pins(lowered: &Lowered) -> FxHashMap<String, Vec<CodePoint>> {
+    let mut result = FxHashMap::default();
+    let mut pending: Vec<_> = lowered.assertions.iter().collect();
+    while let Some(form) = pending.pop() {
+        match (form.head(), form.args()) {
+            (Some("and"), Some(args)) => pending.extend(args),
+            (Some("="), Some([Form::Sym(name), Form::Str(word)]))
+            | (Some("="), Some([Form::Str(word), Form::Sym(name)])) => {
+                result.entry(name.clone()).or_insert_with(|| word.clone());
+            }
+            _ => {}
+        }
+    }
+    result
+}
+
+fn pinned_term(
+    form: &Form,
+    pins: &FxHashMap<String, Vec<CodePoint>>,
+    used: &mut Vec<String>,
+    fuel: &mut usize,
+) -> Option<Form> {
+    *fuel = fuel.checked_sub(1)?;
+    match form {
+        Form::Sym(name) => {
+            let word = pins.get(name)?;
+            if !used.contains(name) {
+                used.push(name.clone());
+            }
+            Some(Form::Str(word.clone()))
+        }
+        Form::Str(_) => Some(form.clone()),
+        _ if form.head() == Some("str.++") => Some(list(
+            "str.++",
+            form.args()?
+                .iter()
+                .map(|arg| pinned_term(arg, pins, used, fuel))
+                .collect::<Option<_>>()?,
+        )),
+        _ => None,
+    }
 }
 
 impl Encoder<'_> {
@@ -623,6 +806,46 @@ impl Encoder<'_> {
         if self.concatenation(form) {
             return Ok(form.clone());
         }
+        if let (Some("str.at"), Some([subject, index])) = (form.head(), form.args()) {
+            if constant(index).is_some_and(|index| index.is_zero()) {
+                if let (Some("str.substr"), Some([base, start, count])) =
+                    (subject.head(), subject.args())
+                {
+                    let guard = list(
+                        "and",
+                        vec![
+                            list(">=", vec![start.clone(), numeral(0)]),
+                            list(">", vec![count.clone(), numeral(0)]),
+                        ],
+                    );
+                    let direct = list("str.at", vec![base.clone(), start.clone()]);
+                    return self.string_term(
+                        &list("ite", vec![guard, direct, Form::Str(Vec::new())]),
+                        depth + 1,
+                    );
+                }
+            }
+        }
+        if let (
+            Some(head @ ("str.replace" | "str.replace_all")),
+            Some([subject, pattern, replacement]),
+        ) = (form.head(), form.args())
+        {
+            let subject = self.string_term(subject, depth + 1)?;
+            let pattern = self.string_term(pattern, depth + 1)?;
+            let replacement = self.string_term(replacement, depth + 1)?;
+            if pattern == Form::Str(Vec::new()) && head == "str.replace_all" {
+                return Ok(subject);
+            }
+            if pattern == replacement {
+                return Ok(subject);
+            }
+            if let (Form::Str(word), Form::Str(needle)) = (&subject, &pattern) {
+                if find(word, needle, 0).is_none() {
+                    return Ok(subject);
+                }
+            }
+        }
         match (form.head(), form.args()) {
             (Some("str.++"), Some(args)) => {
                 let parts = args
@@ -631,12 +854,16 @@ impl Encoder<'_> {
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(list("str.++", parts))
             }
-            (Some("str.substr" | "str.at" | "str.replace" | "str.from_int" | "ite"), Some(_)) => {
-                match ground(form) {
-                    Some(value) => Ok(value.form()),
-                    None => self.purify(form, Sort::String, depth),
-                }
-            }
+            (
+                Some(
+                    "str.substr" | "str.at" | "str.replace" | "str.replace_all" | "str.replace_re"
+                    | "str.replace_re_all" | "str.from_int" | "ite",
+                ),
+                Some(_),
+            ) => match ground(form) {
+                Some(value) => Ok(value.form()),
+                None => self.purify(form, Sort::String, depth),
+            },
             (Some(other), _) => Err(format!(
                 "a string term the Boolean layer does not read: {other}"
             )),
@@ -714,6 +941,51 @@ impl Encoder<'_> {
             _ => (second, first),
         };
         let Some(word) = needle.str_chars() else {
+            if unary_subject(subject, &mut None, 0) {
+                return self.atom_of(
+                    &list("str.prefixof", vec![needle.clone(), subject.clone()]),
+                    None,
+                    false,
+                );
+            }
+            let mut used = Vec::new();
+            let mut fuel = super::super::script::MAX_EXPANDED_NODES;
+            let fixed = pinned_term(subject, &self.source_pins, &mut used, &mut fuel)
+                .zip(pinned_term(needle, &self.source_pins, &mut used, &mut fuel));
+            if let Some((fixed_subject, fixed_needle)) = fixed {
+                let args = if head == "str.contains" {
+                    vec![fixed_subject, fixed_needle]
+                } else {
+                    vec![fixed_needle, fixed_subject]
+                };
+                if let Some(Ground::Bool(truth)) = ground(&list(head, args)) {
+                    let result = self.atom_of(
+                        &list(
+                            head,
+                            args_for_predicate(head, subject.clone(), needle.clone()),
+                        ),
+                        None,
+                        false,
+                    )?;
+                    let mut fixing = Vec::new();
+                    for name in used {
+                        let word = self.source_pins[&name].clone();
+                        fixing.push(self.equation_atom(&sym(&name), &Form::Str(word))?);
+                    }
+                    let mut clause: Vec<_> = fixing.iter().map(|&literal| !literal).collect();
+                    clause.push(if truth { result } else { !result });
+                    self.skeleton
+                        .evidence
+                        .reductions
+                        .push(Reduction::GroundPredicate {
+                            result,
+                            fixing,
+                            truth,
+                        });
+                    self.skeleton.lemmas.push(clause);
+                    return Ok(result);
+                }
+            }
             let subject = self.string_term(subject, depth + 1)?;
             let found = self.string_term(needle, depth + 1)?;
             let rest = self.fresh_variable(Sort::String);
@@ -817,6 +1089,28 @@ impl Encoder<'_> {
             }
             ("str.at", [s, i]) => self.substring(&var, s, i, numeral(1), depth)?,
             ("str.replace", [x, y, z]) => self.replace(&var, x, y, z, depth)?,
+            ("str.replace_all", [x, y, z]) => {
+                self.string_term(x, depth + 1)?;
+                self.string_term(y, depth + 1)?;
+                self.string_term(z, depth + 1)?;
+            }
+            ("str.replace_re" | "str.replace_re_all", [x, regex, z]) => {
+                let subject = self.string_term(x, depth + 1)?;
+                super::read_expr(regex, 0)
+                    .map_err(|reason| format!("replacement regex: {reason}"))?;
+                self.string_term(z, depth + 1)?;
+                let language = list("re.++", vec![sym("re.all"), regex.clone(), sym("re.all")]);
+                let occurs = self.membership_of(&subject, language)?;
+                let unchanged = self.equation_atom(&var, &subject)?;
+                self.skeleton
+                    .evidence
+                    .reductions
+                    .push(Reduction::ReplacementAbsence {
+                        result: var.clone(),
+                        occurs,
+                    });
+                self.skeleton.lemmas.push(vec![occurs, unchanged]);
+            }
             ("str.indexof", [x, y, n]) => self.index_of(&var, x, y, n, depth)?,
             ("str.to_int", [s]) => self.read_int(&var, s, depth)?,
             ("str.from_int", [n]) => self.write_int(&var, n, depth)?,

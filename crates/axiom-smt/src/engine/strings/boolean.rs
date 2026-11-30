@@ -148,6 +148,7 @@ struct Encoder<'a> {
     fresh_names: u64,
     /// The clauses of the lazy reduction being built, if one is.
     lazy: Option<Vec<Vec<Lit>>>,
+    source_pins: FxHashMap<String, Vec<CodePoint>>,
 }
 
 /// The skeleton of `lowered`, or why the Boolean layer does not read it:
@@ -204,6 +205,7 @@ fn encode_skeleton(lowered: &Lowered, extended: bool) -> Result<Skeleton, String
         fresh_sorts: FxHashMap::default(),
         fresh_names: 0,
         lazy: None,
+        source_pins: boolean_terms::source_pins(lowered),
     };
     let top = encoder.top;
     encoder.skeleton.clauses.push(vec![top.pos()]);
@@ -480,6 +482,11 @@ impl<'a> Encoder<'a> {
     /// membership; any other is left to the original check.
     fn equation(&mut self, a: &Form, b: &Form, depth: usize) -> Result<Lit, String> {
         if self.extended {
+            if let Some(left) = boolean_terms::identity_term(a, depth + 1) {
+                if boolean_terms::identity_term(b, depth + 1).as_ref() == Some(&left) {
+                    return Ok(self.top.pos());
+                }
+            }
             let (a, b) = (
                 self.string_term(a, depth + 1)?,
                 self.string_term(b, depth + 1)?,
@@ -496,6 +503,12 @@ impl<'a> Encoder<'a> {
 
     /// The atom of the equation of two concatenations.
     fn equation_atom(&mut self, a: &Form, b: &Form) -> Result<Lit, String> {
+        if a == b {
+            return Ok(self.top.pos());
+        }
+        if matches!((a, b), (Form::Str(_), Form::Str(_))) {
+            return Ok(self.top.neg());
+        }
         let form = Form::List(vec![Form::Sym("=".into()), a.clone(), b.clone()]);
         let negative = match (a, b) {
             (Form::Sym(v), Form::Str(word)) | (Form::Str(word), Form::Sym(v)) => {
@@ -1109,7 +1122,10 @@ fn search_with_lengths(
             if let Some(form) = form {
                 if atom.integer {
                     integers.push((vec![literal], form.clone()));
-                } else {
+                } else if !matches!(
+                    form.head(),
+                    Some("str.contains" | "str.prefixof" | "str.suffixof")
+                ) {
                     query.assertions.push(form.clone());
                     queried.push(literal);
                 }
@@ -1425,6 +1441,9 @@ fn search_with_lengths(
                 OriginalVerdict::Stopped(reason) => return Ok(ScriptAnswer::Stopped(reason)),
                 OriginalVerdict::Vetoed(reason) => last = format!("a model was vetoed: {reason}"),
             }
+        }
+        if skeleton.extended && !integer_conflict {
+            integer_conflict = integer::parikh_justified(lowered, skeleton, &blocking, control);
         }
         seed_blocking(&mut solver.certificate, &blocking, integer_conflict);
         solver.add_clause(&blocking);

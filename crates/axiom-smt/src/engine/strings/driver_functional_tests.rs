@@ -250,3 +250,53 @@ fn unsupported_sorts_and_queries_without_replacements_decline() {
     lowered.declarations[0].sort = Form::Sym("Other".into());
     assert_eq!(recover(&lowered, &live()), None);
 }
+
+#[test]
+fn bounded_equation_candidates_are_independently_judged() {
+    let text = r#"(declare-const x String)(declare-const y String)
+        (assert (= (str.++ x "cbba" y) (str.++ y "abbc" x)))"#;
+    assert_eq!(
+        propose(&lowered_text(text).unwrap(), &live()),
+        Some(Recovery::Sat)
+    );
+    assert_eq!(decide_script(text, &live()).unwrap(), ScriptAnswer::Sat);
+    let text = r#"(declare-const x String)(declare-const y String)
+        (assert (= (str.++ x "a" y) (str.++ x "b" y)))"#;
+    assert_eq!(propose(&lowered_text(text).unwrap(), &live()), None);
+    PLANTED.with(|flag| flag.set(true));
+    let text = r#"(declare-const x String)(declare-const y String)
+        (assert (= (str.++ x "cbba" y) (str.++ y "abbc" x)))"#;
+    assert_eq!(propose(&lowered_text(text).unwrap(), &live()), None);
+    PLANTED.with(|flag| flag.set(false));
+}
+
+#[test]
+fn functional_candidates_propagate_required_boolean_guards() {
+    let text = r#"(declare-const x String)(declare-const y String)(declare-const b Bool)
+        (assert b)(assert (= b (and (= x "abcdefghijkl")
+            (= y (str.replace x "q" "r")))))
+        (assert (> (+ (str.len x) (str.len y)) 20))"#;
+    assert_eq!(
+        propose(&lowered_text(text).unwrap(), &live()),
+        Some(Recovery::Sat)
+    );
+    let previous = PLANTED.with(|flag| flag.replace(true));
+    assert_eq!(propose(&lowered_text(text).unwrap(), &live()), None);
+    PLANTED.with(|flag| flag.set(previous));
+}
+
+#[test]
+fn functional_candidates_split_around_fixed_middle_words() {
+    let text = r#"(declare-const target String)(declare-const prefix String)(declare-const suffix String)
+        (declare-const middle String)(declare-const b Bool)(assert b)
+        (assert (= target "livescript:livescript:"))
+        (assert (str.in_re middle (str.to_re "livescript:")))
+        (assert (= target (str.++ prefix middle suffix)))"#;
+    assert_eq!(
+        propose(&lowered_text(text).unwrap(), &live()),
+        Some(Recovery::Sat)
+    );
+    let previous = PLANTED.with(|flag| flag.replace(true));
+    assert_eq!(propose(&lowered_text(text).unwrap(), &live()), None);
+    PLANTED.with(|flag| flag.set(previous));
+}

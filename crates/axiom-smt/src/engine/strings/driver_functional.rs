@@ -3,11 +3,22 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::certify::strings::{self as words, Word, WordBudget};
 
+#[path = "driver_equation.rs"]
+mod equation;
 #[path = "driver_proposal.rs"]
 mod proposal;
 
 pub(super) fn propose(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
-    proposal::recover(lowered, control)
+    equation::propose(lowered, control)
+        .or_else(|| {
+            lowered
+                .declarations
+                .iter()
+                .any(|d| d.sort.sym_text() == Some("Bool"))
+                .then(|| recover(lowered, control))
+                .flatten()
+        })
+        .or_else(|| proposal::recover(lowered, control))
 }
 
 const VARIABLES: usize = 128;
@@ -99,6 +110,56 @@ fn value(
         ("=", [a, b]) => Some(ConstantValue::Bool(eval(a)? == eval(b)?)),
         ("distinct", [a, b]) => Some(ConstantValue::Bool(eval(a)? != eval(b)?)),
         ("-", [arg]) => Some(ConstantValue::Int(as_int(eval(arg)?)?.neg())),
+        ("ite", [condition, yes, no]) => match eval(condition)? {
+            ConstantValue::Bool(value) => eval(if value { yes } else { no }),
+            _ => None,
+        },
+        ("+" | "-" | "*", [first, rest @ ..]) => {
+            let mut number = as_int(eval(first)?)?;
+            if head == "-" && rest.is_empty() {
+                number = number.neg();
+            }
+            for arg in rest {
+                let next = as_int(eval(arg)?)?;
+                number = match head {
+                    "+" => number.add(&next),
+                    "-" => number.sub(&next),
+                    _ => number.mul(&next),
+                };
+            }
+            Some(ConstantValue::Int(number))
+        }
+        ("<" | "<=" | ">" | ">=", [a, b]) => {
+            let (a, b) = (as_int(eval(a)?)?, as_int(eval(b)?)?);
+            Some(ConstantValue::Bool(match head {
+                "<" => a < b,
+                "<=" => a <= b,
+                ">" => a > b,
+                _ => a >= b,
+            }))
+        }
+        ("str.substr", [subject, from, count]) => from_word(
+            words::substr(
+                &as_word(eval(subject)?)?,
+                &as_int(eval(from)?)?,
+                &as_int(eval(count)?)?,
+                &WORD,
+                control,
+            )
+            .ok()?,
+        ),
+        ("str.indexof", [subject, pattern, from]) => Some(ConstantValue::Int(
+            words::indexof(
+                &as_word(eval(subject)?)?,
+                &as_word(eval(pattern)?)?,
+                &as_int(eval(from)?)?,
+                control,
+            )
+            .ok()?,
+        )),
+        ("str.to_int", [subject]) => Some(ConstantValue::Int(
+            words::to_int(&as_word(eval(subject)?)?, control).ok()?,
+        )),
         ("str.len", [arg]) => Some(ConstantValue::Int(
             words::length(&as_word(eval(arg)?)?, control).ok()?,
         )),
@@ -108,8 +169,12 @@ fn value(
         ("str.at", [s, i]) => {
             from_word(words::at(&as_word(eval(s)?)?, &as_int(eval(i)?)?, &WORD, control).ok()?)
         }
-        ("str.replace_all", [s, pattern, replacement]) => from_word(
-            words::replace_all(
+        (head @ ("str.replace" | "str.replace_all"), [s, pattern, replacement]) => from_word(
+            (if head == "str.replace" {
+                words::replace
+            } else {
+                words::replace_all
+            })(
                 &as_word(eval(s)?)?,
                 &as_word(eval(pattern)?)?,
                 &as_word(eval(replacement)?)?,
@@ -129,6 +194,70 @@ fn value(
     }
 }
 
+fn split_word(
+    term: &Form,
+    target: &[CodePoint],
+    names: &FxHashMap<&str, usize>,
+    known: &[Option<ConstantValue>],
+    control: &CheckControl,
+) -> Option<Vec<(usize, Vec<CodePoint>)>> {
+    let mut parts = Vec::new();
+    let mut pending = vec![term];
+    while let Some(part) = pending.pop() {
+        control.poll().ok()?;
+        if part.head() == Some("str.++") {
+            pending.extend(part.args()?.iter().rev());
+        } else if let Some(ConstantValue::Word(word)) = value(part, names, known, control, 0) {
+            parts.push(Ok(word));
+        } else if let Form::Sym(name) = part {
+            parts.push(Err(*names.get(name.as_str())?));
+        } else {
+            return None;
+        }
+    }
+    let unknown: Vec<_> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, part)| part.as_ref().err().map(|&variable| (index, variable)))
+        .collect();
+    if unknown.is_empty() || unknown.len() > 2 {
+        return None;
+    }
+    let gather = |start: usize, end: usize| {
+        parts[start..end]
+            .iter()
+            .map(|part| part.as_ref().ok().cloned())
+            .collect::<Option<Vec<_>>>()
+            .map(|words| words.concat())
+    };
+    let prefix = gather(0, unknown[0].0)?;
+    let suffix = gather(unknown.last()?.0 + 1, parts.len())?;
+    if !target.starts_with(&prefix)
+        || !target.ends_with(&suffix)
+        || prefix.len() + suffix.len() > target.len()
+    {
+        return None;
+    }
+    let middle = &target[prefix.len()..target.len() - suffix.len()];
+    if unknown.len() == 1 {
+        return Some(vec![(unknown[0].1, middle.to_vec())]);
+    }
+    if unknown[0].1 == unknown[1].1 {
+        return None;
+    }
+    let separator = gather(unknown[0].0 + 1, unknown[1].0)?;
+    if separator.is_empty() {
+        return None;
+    }
+    let at = middle
+        .windows(separator.len())
+        .position(|word| word == separator)?;
+    Some(vec![
+        (unknown[0].1, middle[..at].to_vec()),
+        (unknown[1].1, middle[at + separator.len()..].to_vec()),
+    ])
+}
+
 fn assign(
     form: &Form,
     names: &FxHashMap<&str, usize>,
@@ -141,7 +270,45 @@ fn assign(
         return None;
     }
     let mut changed = false;
+    if let Form::Sym(name) = form {
+        if let Some(&index) = names.get(name.as_str()) {
+            if known[index].is_none() {
+                known[index] = Some(ConstantValue::Bool(true));
+                return Some(true);
+            }
+        }
+    }
     match (form.head(), form.args()) {
+        (Some("not"), Some([Form::Sym(name)])) => {
+            if let Some(&index) = names.get(name.as_str()) {
+                if known[index].is_none() {
+                    known[index] = Some(ConstantValue::Bool(false));
+                    changed = true;
+                }
+            }
+        }
+        (Some("ite"), Some([condition, yes, no])) => {
+            if let Some(ConstantValue::Bool(condition)) = value(condition, names, known, control, 0)
+            {
+                changed |= assign(
+                    if condition { yes } else { no },
+                    names,
+                    known,
+                    control,
+                    depth + 1,
+                )?;
+            }
+        }
+        (Some("str.in_re"), Some([Form::Sym(name), regex])) => {
+            if let (Some(index), Some("str.to_re"), Some([Form::Str(word)])) =
+                (names.get(name.as_str()), regex.head(), regex.args())
+            {
+                if known[*index].is_none() {
+                    known[*index] = Some(ConstantValue::Word(word.clone()));
+                    changed = true;
+                }
+            }
+        }
         (Some("and"), Some(args)) => {
             for arg in args {
                 changed |= assign(arg, names, known, control, depth + 1)?;
@@ -158,6 +325,23 @@ fn assign(
             }
         }
         (Some("="), Some([a, b])) => {
+            for (fixed, term) in [(a, b), (b, a)] {
+                if let Some(ConstantValue::Word(word)) = value(fixed, names, known, control, 0) {
+                    if let Some(values) = split_word(term, &word, names, known, control) {
+                        for (index, word) in values {
+                            if known[index].is_none() {
+                                known[index] = Some(ConstantValue::Word(word));
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+            for (condition, term) in [(a, b), (b, a)] {
+                if value(condition, names, known, control, 0) == Some(ConstantValue::Bool(true)) {
+                    changed |= assign(term, names, known, control, depth + 1)?;
+                }
+            }
             for (name, term) in [(a, b), (b, a)] {
                 let Some(index) = name.sym_text().and_then(|name| names.get(name)).copied() else {
                     continue;
@@ -221,13 +405,29 @@ fn attempt(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
     let mut pending: Vec<_> = lowered.assertions.iter().collect();
     let mut nodes = 0;
     let mut has_replacement = false;
+    let mut inputs = BTreeSet::new();
+    let guarded = lowered
+        .declarations
+        .iter()
+        .any(|d| d.sort.sym_text() == Some("Bool"));
     while let Some(form) = pending.pop() {
         control.poll().ok()?;
         nodes += 1;
         if nodes > NODES {
             return None;
         }
-        has_replacement |= form.head() == Some("str.replace_all");
+        if matches!(
+            form.head(),
+            Some("str.replace" | "str.replace_all" | "str.substr" | "str.at" | "str.indexof")
+        ) {
+            if let Some(Form::Sym(name)) = form.args().and_then(|args| args.first()) {
+                if let Some(&index) = names.get(name.as_str()) {
+                    inputs.insert(index);
+                }
+            }
+        }
+        has_replacement |= matches!(form.head(), Some("str.replace" | "str.replace_all"))
+            || (guarded && form.head() == Some("str.++"));
         if let Form::Str(word) = form {
             for &c in word {
                 control.poll().ok()?;
@@ -238,6 +438,9 @@ fn attempt(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
             }
             if word.len() <= SEED_LENGTH {
                 seeds.insert(word.clone());
+                if word.len().saturating_mul(2) <= WORD_LENGTH {
+                    seeds.insert(word.repeat(2));
+                }
             }
         } else if form.head() == Some("str.from_code") {
             if let Some(ConstantValue::Word(word)) =
@@ -278,9 +481,10 @@ fn attempt(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
     }
     let mut base = vec![None; names.len()];
     propagate(&lowered.assertions, &names, &mut base, control)?;
-    let roots: Vec<_> = (0..base.len())
+    let mut roots: Vec<_> = (0..base.len())
         .filter(|&i| !derived[i] && base[i].is_none())
         .collect();
+    roots.sort_by_key(|index| (!inputs.contains(index), *index));
     let seeds: Vec<_> = seeds.into_iter().collect();
     for model in 0..MODELS {
         control.poll().ok()?;
@@ -291,10 +495,14 @@ fn attempt(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
         }
         let mut known = base.clone();
         for (position, &index) in roots.iter().enumerate() {
+            if variant > 0 && variant != position + 1 {
+                continue;
+            }
             known[index] = Some(match &defaults[index] {
                 ConstantValue::Word(_) if variant == 0 || variant == position + 1 => {
                     ConstantValue::Word(seed.clone())
                 }
+                ConstantValue::Bool(_) => ConstantValue::Bool(variant == 0),
                 value => value.clone(),
             });
         }

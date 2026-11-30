@@ -325,7 +325,6 @@ fn qf_slia_and_qf_snia_are_answered_by_the_strings_driver() {
 fn integer_and_length_terms_are_unknown_never_an_error() {
     let cases = [
         format!("{SLIA}(assert (= (str.to_code x) 5))(check-sat)"),
-        format!("{SLIA}(assert (= (str.len (str.replace_all x \"a\" \"b\")) 2))(check-sat)"),
         "(set-logic QF_SNIA)(declare-const x String)(declare-const n Int)(assert (= (* n n) (str.len x)))(check-sat)".to_owned(),
     ];
     for script in cases {
@@ -366,6 +365,10 @@ fn lengths_and_integers_are_answered() {
             "sat",
         ),
         (format!("{SLIA}(assert (= (str.len x) 3))(check-sat)"), "sat"),
+        (
+            format!("{SLIA}(assert (= (str.len (str.replace_all x \"a\" \"b\")) 2))(check-sat)"),
+            "sat",
+        ),
         (
             format!(
                 "{SLIA}(assert (>= (str.len x) 3))(assert (str.in_re x (re.* (str.to_re \"a\"))))(check-sat)"

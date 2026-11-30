@@ -38,6 +38,8 @@ use crate::exact::{ExactInteger, ExactRational};
 
 #[path = "boolean_alignment.rs"]
 mod alignment;
+#[path = "boolean_parikh.rs"]
+mod parikh;
 
 /// The residual-language allocation bounds; work follows the caller's control.
 const LENGTH_BUDGET: NfaBudget = NfaBudget::new(200_000, 800_000, u64::MAX);
@@ -60,6 +62,7 @@ const FARKAS_WORK: usize = 1_000_000;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Unknown {
     Len(String),
+    Count(String, crate::regular_language::CodePoint),
     Int(String),
     Counter(u32),
 }
@@ -702,6 +705,17 @@ pub(super) fn check(
 
 /// Whether every clause is justified: its negated literals' facts refuted by
 /// a proof the check accepts.
+pub(super) fn parikh_justified(
+    lowered: &Lowered,
+    skeleton: &Skeleton,
+    clause: &[Lit],
+    control: &CheckControl,
+) -> bool {
+    let atoms = atoms_of(skeleton);
+    let literals: Vec<_> = clause.iter().map(|&literal| !literal).collect();
+    parikh::refuted(lowered, skeleton, &atoms, &literals, control)
+}
+
 pub(super) fn justified(
     lowered: &Lowered,
     skeleton: &Skeleton,
@@ -808,7 +822,7 @@ fn clause_justified(
     let support = support(lowered, skeleton, atoms, &negated, control);
     let mut nodes = NODES;
     let cases: Vec<&String> = support.lengths.keys().collect();
-    match search(
+    let accepted = match search(
         &support.facts,
         &support.lengths,
         &cases,
@@ -817,8 +831,12 @@ fn clause_justified(
         control,
     ) {
         Some(proof) => check(&proof, &support.facts, &support.lengths, 0, control),
-        None => alignment::refuted(lowered, skeleton, atoms, &negated, &support, control),
-    }
+        None => {
+            alignment::refuted(lowered, skeleton, atoms, &negated, &support, control)
+                || parikh::refuted(lowered, skeleton, atoms, &negated, control)
+        }
+    };
+    accepted
 }
 
 /// A proof for `facts`: an elimination, else cases of the next variable in
@@ -854,9 +872,10 @@ fn search(
             children,
         });
     }
-    let fact = facts
-        .iter()
-        .position(|f| f.relation == Relation::NonZero && !f.linear.terms.is_empty())?;
+    let fact = facts.iter().position(|f| {
+        f.relation == Relation::NonZero
+            && (!f.linear.terms.is_empty() || f.linear.constant.is_zero())
+    })?;
     let linear = &facts[fact].linear;
     let below = with(vec![Fact::new(linear.shifted(1), Relation::AtMost)]);
     let above = with(vec![Fact::new(

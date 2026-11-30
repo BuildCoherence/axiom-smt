@@ -745,7 +745,8 @@ poll the caller's stop control.
 
 ### Functional string candidates
 
-After ordinary recovery declines, the strings driver tries bounded source-derived words for replacement-chain inputs.
+Before ordinary search, the strings driver tries two-variable equations, guarded functional assignments, then numeric and index proposals.
+After ordinary recovery declines, the driver retries bounded source-derived words for replacement-chain inputs.
 The proposal propagates functional equalities through guards with one viable branch. Concrete word kernels construct the
 dependent values. The existing independent original evaluator checks every complete assignment before SAT publication.
 Failed proposals, cycles and exhausted private work supply no clause or refutation.
@@ -784,6 +785,13 @@ conflict also passes independent replay.
 The reduction checker authenticates positive atom meanings, fresh definitions and declaration sorts. The query checker
 binds each ordered position to its signed meaning or a checked string fold. Each query assertion contains exactly one
 conjunct.
+
+Replacement abstractions retain their source definitions. The checker validates replacement identities, regex-absence guards, pinned predicates and unary-alphabet reductions independently.
+Nested substring first-character reductions retain the offset and count guards.
+
+The integer checker can project positive word equations and memberships into necessary character-count constraints.
+The checker independently validates the resulting exact arithmetic refutation before admitting a clause.
+The terminal reverse unit propagation check remains mandatory.
 
 The pin checker replays positive equations over checked literal words. The checker preserves pin and alias premises,
 reads regexes independently, and evaluates membership with the position-relation evaluator. Cancellation-derived pins

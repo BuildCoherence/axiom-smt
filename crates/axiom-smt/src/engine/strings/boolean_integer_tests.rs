@@ -335,3 +335,48 @@ fn a_variable_equal_to_a_literal_is_its_singleton_membership() {
     assert!(!refuted(&format!("{letters}(assert (not (= x \"aa\")))")));
     assert!(refuted("(assert (= x \"abc\"))(assert (= (str.len x) 2))"));
 }
+
+#[test]
+fn constant_disequalities_use_the_checked_split_rule() {
+    let facts = vec![Fact::new(Linear::constant(0.into()), Relation::NonZero)];
+    let mut nodes = NODES;
+    let proof = search(&facts, &BTreeMap::new(), &[], 0, &mut nodes, &live()).unwrap();
+    assert!(check(&proof, &facts, &BTreeMap::new(), 0, &live()));
+    let changed = vec![Fact::new(Linear::constant(1.into()), Relation::NonZero)];
+    assert!(!check(&proof, &changed, &BTreeMap::new(), 0, &live()));
+    assert!(search(&changed, &BTreeMap::new(), &[], 0, &mut nodes, &live()).is_none());
+}
+
+#[test]
+fn checked_character_counts_follow_equations_and_positive_memberships() {
+    let source = r#"(assert (= x (str.++ y "a")))(assert (= x (str.++ "b" z)))
+        (assert (str.in_re y (re.* (str.to_re "a"))))
+        (assert (str.in_re z (re.* (str.to_re "a"))))"#;
+    let make = |assertions: &str| {
+        let text = format!(
+            "(declare-const x String)(declare-const y String)(declare-const z String){assertions}"
+        );
+        let lowered = lowered_text(&text).unwrap();
+        let skeleton = extended_skeleton(&lowered).unwrap();
+        let clause: Vec<_> = skeleton
+            .evidence
+            .roots
+            .iter()
+            .map(|&literal| !literal)
+            .collect();
+        parikh_justified(&lowered, &skeleton, &clause, &live())
+    };
+    assert!(make(source));
+    assert!(!make(
+        &source.replace("(assert (str.in_re y (re.* (str.to_re \"a\"))))", "")
+    ));
+    assert!(!make(&source.replace(
+        "(assert (str.in_re y (re.* (str.to_re \"a\"))))",
+        "(assert (not (str.in_re y (re.* (str.to_re \"a\")))))",
+    )));
+    assert!(make(
+        r#"(assert (= x (str.++ y "\u{3bb}")))(assert (= x (str.++ "\u{1f600}" z)))
+        (assert (str.in_re y (re.* (str.to_re "\u{3bb}"))))
+        (assert (str.in_re z (re.* (str.to_re "\u{3bb}"))))"#
+    ));
+}

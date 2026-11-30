@@ -69,6 +69,15 @@ impl CheckedMeanings {
 
 #[derive(Clone, Debug)]
 pub(super) enum Reduction {
+    GroundPredicate {
+        result: Lit,
+        fixing: Vec<Lit>,
+        truth: bool,
+    },
+    ReplacementAbsence {
+        result: Form,
+        occurs: Lit,
+    },
     Substring {
         result: Form,
         prefix: Form,
@@ -359,6 +368,91 @@ impl<'a> Checker<'a> {
         }
         for reduction in &self.skeleton.evidence.reductions {
             match reduction {
+                Reduction::ReplacementAbsence { result, occurs } => {
+                    let source = self.original_term(result)?;
+                    let (Some("str.replace_re" | "str.replace_re_all"), Some([subject, regex, _])) =
+                        (source.head(), source.args())
+                    else {
+                        return Err("regex replacement origin");
+                    };
+                    let occurrence = app(
+                        "str.in_re",
+                        [
+                            subject.clone(),
+                            app("re.++", [s("re.all"), regex.clone(), s("re.all")]),
+                        ],
+                    );
+                    if self.literal(*occurs, 0)? != self.normalized(occurrence)? {
+                        return Err("replacement occurrence mismatch");
+                    }
+                    expected.push(vec![
+                        Self::reference(*occurs),
+                        eq(result.clone(), subject.clone()),
+                    ]);
+                }
+                Reduction::GroundPredicate {
+                    result,
+                    fixing,
+                    truth,
+                } => {
+                    let mut known = FxHashMap::default();
+                    let mut clause = Vec::new();
+                    for &literal in fixing {
+                        if literal.is_negated() {
+                            return Err("negative ground premise");
+                        }
+                        let source = self.literal(literal, 0)?;
+                        let (Some("="), Some([a, b])) = (source.head(), source.args()) else {
+                            return Err("ground premise shape");
+                        };
+                        let (name, word) = match (a, b) {
+                            (Form::Sym(name), Form::Str(word))
+                            | (Form::Str(word), Form::Sym(name)) => (name, word),
+                            _ => return Err("ground premise value"),
+                        };
+                        if known.insert(name.clone(), word.clone()).is_some() {
+                            return Err("duplicate ground premise");
+                        }
+                        clause.push(neg(source));
+                    }
+                    let target = self.literal(*result, 0)?;
+                    if !matches!(
+                        target.head(),
+                        Some("str.contains" | "str.prefixof" | "str.suffixof")
+                    ) {
+                        return Err("ground predicate origin");
+                    }
+                    fn substitute(
+                        form: &Form,
+                        known: &FxHashMap<String, Vec<CodePoint>>,
+                        control: &CheckControl,
+                    ) -> Result<Form> {
+                        control.poll().map_err(|_| "ground check stopped")?;
+                        match form {
+                            Form::Sym(name) => known
+                                .get(name)
+                                .cloned()
+                                .map(Form::Str)
+                                .ok_or("unfixed ground symbol"),
+                            Form::Str(_) => Ok(form.clone()),
+                            Form::List(items) => {
+                                let mut parts =
+                                    vec![items.first().ok_or("empty ground application")?.clone()];
+                                for item in &items[1..] {
+                                    parts.push(substitute(item, known, control)?);
+                                }
+                                Ok(Form::List(parts))
+                            }
+                            _ => Err("unsupported ground term"),
+                        }
+                    }
+                    let fixed = substitute(&target, &known, self.control)?;
+                    if super::super::original::ground_truth(&fixed, self.control) != Some(*truth) {
+                        return Err("ground predicate truth");
+                    }
+                    clause.push(if *truth { target } else { neg(target) });
+                    expected.push(clause);
+                }
                 Reduction::Substring {
                     result,
                     prefix,

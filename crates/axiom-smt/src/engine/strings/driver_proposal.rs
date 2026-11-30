@@ -133,7 +133,7 @@ fn propose(
         control.poll().ok()?;
         visited += 1;
         if visited > PROPOSAL_NODES {
-            return None;
+            break;
         }
         numeric |= form.head() == Some("str.to_int");
         supported |= matches!(form.head(), Some("str.indexof" | "str.to_int"));
@@ -222,7 +222,8 @@ fn propose(
     }
     if numeric_only {
         #[allow(unused_mut, reason = "Only a planted-model build changes the values.")]
-        let mut candidate = numeric::model(lowered, &free, &base, control)?;
+        let mut candidate = numeric::model(lowered, &free, &base, control)
+            .or_else(|| numeric::punctuated(lowered, &free, &base, control))?;
         #[cfg(any(test, feature = "test-panic-injection"))]
         plant_values(&mut candidate);
         return (publish_sat(lowered, &candidate, control) == ScriptAnswer::Sat)
@@ -253,6 +254,13 @@ fn propose(
         publish_sat(lowered, values, control) == ScriptAnswer::Sat
     };
     if let Some(mut candidate) = views::model(&demanded, &string_names, &free, &model, control) {
+        if accept(&mut candidate) {
+            return Some(Recovery::Sat);
+        }
+    }
+    if let Some(mut candidate) =
+        views::aliased_model(&demanded, &string_names, &free, &model, control)
+    {
         if accept(&mut candidate) {
             return Some(Recovery::Sat);
         }
