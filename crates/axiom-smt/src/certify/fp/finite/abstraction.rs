@@ -653,6 +653,31 @@ impl<'a> Projection<'a> {
                 if mode.sort != Sort::Rounding {
                     return Err("abstract rounding argument".into());
                 }
+                if name == "to_fp" {
+                    if let Some(value @ Value::Real(_)) = &a.value {
+                        let mut rounded = Vec::new();
+                        for rounding in 0..5 {
+                            let value = constant_call(
+                                &self.source.env,
+                                head,
+                                vec![Value::Rounding(rounding), value.clone()],
+                                self.control,
+                            )?;
+                            rounded.push(self.literal(value)?.term()?);
+                        }
+                        let mut term = rounded[4];
+                        for rounding in (0..4).rev() {
+                            let tag = self.bits(rounding as u128, 3)?;
+                            let selected = self.op(Op::Equal, &[mode.term()?, tag])?;
+                            term = self.op(Op::Ite, &[selected, rounded[rounding], term])?;
+                        }
+                        return Ok(Typed {
+                            sort: Sort::Float(f),
+                            term: Some(term),
+                            value: None,
+                        });
+                    }
+                }
                 if matches!(a.sort, Sort::Bits(_)) {
                     if self.refined
                         && a.sort.width().unwrap() <= 64
@@ -906,6 +931,9 @@ impl<'a> Projection<'a> {
                 if name == "fp.sqrt" {
                     return self.bounded_arithmetic(name, mode, std::slice::from_ref(a));
                 }
+                if self.exact && matches!(a.sort, Sort::Float(f) if f.precision <= 53) {
+                    return self.exact_arithmetic(name, mode, std::slice::from_ref(a));
+                }
                 return self.fresh(a.sort);
             }
         }
@@ -916,6 +944,9 @@ impl<'a> Projection<'a> {
                 && a.sort == c.sort
                 && name == "fp.fma"
             {
+                if self.exact && matches!(a.sort, Sort::Float(f) if f.precision <= 53) {
+                    return self.exact_arithmetic(name, mode, &[a.clone(), b.clone(), c.clone()]);
+                }
                 return self.fresh(a.sort);
             }
         }

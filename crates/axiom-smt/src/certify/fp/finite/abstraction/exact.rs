@@ -15,12 +15,20 @@ impl Projection<'_> {
         let rm = blast.variable(0, Sort::Rounding);
         let x = blast.variable(1, args[0].sort);
         let mut bindings = vec![mode.term()?, args[0].term()?];
-        let id = if name == "fp.sqrt" {
-            blast.sqrt(f, rm, x)
-        } else {
-            let y = blast.variable(2, args[1].sort);
-            bindings.push(args[1].term()?);
-            blast.arithmetic(f, name, rm, x, y)
+        let id = match name {
+            "fp.sqrt" => blast.sqrt(f, rm, x),
+            "fp.roundToIntegral" => blast.round_integral(f, rm, x),
+            _ => {
+                let y = blast.variable(2, args[1].sort);
+                bindings.push(args[1].term()?);
+                if name == "fp.fma" {
+                    let z = blast.variable(3, args[2].sort);
+                    bindings.push(args[2].term()?);
+                    blast.fma(f, rm, x, y, z)
+                } else {
+                    blast.arithmetic(f, name, rm, x, y)
+                }
+            }
         };
         let term = self.bound_term(&blast, id, &bindings)?;
         Ok(Typed {

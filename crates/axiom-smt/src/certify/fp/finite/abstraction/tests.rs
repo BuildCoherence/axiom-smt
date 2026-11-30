@@ -241,6 +241,84 @@ fn abstract_fp_exact_conversions_exhaustively_match_independent_evaluator() {
 }
 
 #[test]
+fn abstract_fp_constant_reals_cover_every_symbolic_rounding_mode() {
+    for (e, p) in [(2, 2), (3, 3), (5, 11), (8, 24), (11, 53)] {
+        let f = Format::new(e, p).unwrap();
+        let underflow = rug::Rational::from((
+            Integer::from(1),
+            Integer::from(1) << (f.bias() + p as i32 - 1) as u32,
+        ));
+        let half_ulp_exponent = f.bias() - p as i32;
+        let half_ulp = if half_ulp_exponent >= 0 {
+            rug::Rational::from(Integer::from(1) << half_ulp_exponent as u32)
+        } else {
+            rug::Rational::from((
+                Integer::from(1),
+                Integer::from(1) << (-half_ulp_exponent) as u32,
+            ))
+        };
+        let overflow = rug::Rational::from(Integer::from(1) << (f.bias() + 1) as u32) - half_ulp;
+        let values = [
+            rug::Rational::from(0),
+            rug::Rational::from((1, 2)),
+            rug::Rational::from((9, 8)),
+            rug::Rational::from((-9, 8)),
+            rug::Rational::from((1, 3)),
+            underflow.clone(),
+            -underflow,
+            overflow,
+        ];
+        let head = parse(&format!("(_ to_fp {e} {p})")).unwrap().remove(0);
+        for (rounding, name) in ["RNE", "RNA", "RTP", "RTN", "RTZ"].iter().enumerate() {
+            let control = CheckControl::new(&CheckLimits::default());
+            let mut equalities = Vec::new();
+            for value in &values {
+                let value = Value::Real(value.clone());
+                let expected = constant_call(
+                    &Environment::default(),
+                    &head,
+                    vec![Value::Rounding(rounding as u8), value.clone()],
+                    &control,
+                )
+                .unwrap();
+                equalities.push(format!(
+                    "(= ((_ to_fp {e} {p}) rm {}) {})",
+                    value.text(),
+                    expected.text()
+                ));
+            }
+            let source = format!(
+                "(declare-const rm RoundingMode)(assert (= rm {name}))(assert (not (and {})))",
+                equalities.join(" ")
+            );
+            assert!(check(&source), "{source}");
+            EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+            assert!(!check(&source), "trusted: {source}");
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_constant_reals_keep_distinct_modes_and_refuse_unsigned_real() {
+    for source in [
+        "(declare-const rm RoundingMode)(assert (= rm RTP))(assert (not (= ((_ to_fp 3 3) rm (/ 9 8)) ((_ to_fp 3 3) RNE (/ 9 8)))))",
+        "(declare-const rm RoundingMode)(assert (= rm RTN))(assert (not (= ((_ to_fp 3 3) rm (- (/ 9 8))) ((_ to_fp 3 3) RNE (- (/ 9 8))))))",
+        "(declare-const rm RoundingMode)(assert (= rm RNA))(assert (not (= ((_ to_fp 3 3) rm (/ 9 8)) ((_ to_fp 3 3) RTZ (/ 9 8)))))",
+    ] {
+        assert!(!check(source), "satisfiable: {source}");
+    }
+    let control = CheckControl::new(&CheckLimits::default());
+    let commands = parse("(declare-const rm RoundingMode)").unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let source = Analysis::read(&refs, &control).unwrap();
+    let mut projection = Projection::new(&source, &control).unwrap();
+    let invalid = parse("((_ to_fp_unsigned 3 3) rm (/ 1 2))")
+        .unwrap()
+        .remove(0);
+    assert!(projection.term(&invalid, &HashMap::new(), 0).is_err());
+}
+
+#[test]
 fn abstract_fp_exact_conversions_cover_standard_rounding_and_range_boundaries() {
     for (e, p, te, tp) in [(11, 53, 8, 24), (8, 24, 5, 11)] {
         let from = Format::new(e, p).unwrap();
@@ -557,6 +635,79 @@ fn abstract_fp_exact_arithmetic_matches_tiny_exhaustion_and_standard_samples() {
         assert!(check(source), "{source}");
         EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
         assert!(!check(source), "trusted: {source}");
+    }
+}
+
+#[test]
+fn abstract_fp_exact_integral_rounding_exhaustively_matches_tiny_values() {
+    for (e, p) in [(2, 2), (3, 3)] {
+        let f = Format::new(e, p).unwrap();
+        for rm in 0..5 {
+            let control = CheckControl::new(&CheckLimits::default());
+            let source = Analysis::read(&[], &control).unwrap();
+            let mut projection = Projection::new(&source, &control).unwrap();
+            projection.exact = true;
+            let mode = projection.literal(Value::Rounding(rm)).unwrap();
+            for x in 0..1 << f.width() {
+                let input = projection.literal(Value::Float(f, x)).unwrap();
+                let actual = projection
+                    .apply("fp.roundToIntegral", &[mode.clone(), input])
+                    .unwrap();
+                let expected = crate::certify::fp::unary_value(f, "fp.roundToIntegral", rm, x);
+                agrees(&mut projection, &actual, Value::Float(f, expected));
+            }
+            satisfiable(&mut projection);
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_exact_fma_exhaustively_matches_tiny_triples() {
+    let f = Format::new(2, 2).unwrap();
+    for rm in 0..5 {
+        let control = CheckControl::new(&CheckLimits::default());
+        let source = Analysis::read(&[], &control).unwrap();
+        for x in 0..16 {
+            let mut projection = Projection::new(&source, &control).unwrap();
+            projection.exact = true;
+            let mode = projection.literal(Value::Rounding(rm)).unwrap();
+            let a = projection.literal(Value::Float(f, x)).unwrap();
+            for y in 0..16 {
+                let b = projection.literal(Value::Float(f, y)).unwrap();
+                for z in 0..16 {
+                    let c = projection.literal(Value::Float(f, z)).unwrap();
+                    let actual = projection
+                        .apply("fp.fma", &[mode.clone(), a.clone(), b.clone(), c])
+                        .unwrap();
+                    let expected = crate::certify::fp::fma_value(f, rm, x, y, z);
+                    agrees(&mut projection, &actual, Value::Float(f, expected));
+                }
+            }
+            satisfiable(&mut projection);
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_integral_rounding_and_fma_require_checked_refutations() {
+    for source in [
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x3fc00000)))(assert (not (= (fp.roundToIntegral RNE x) ((_ to_fp 8 24) #x40000000))))",
+        "(declare-const x Float32)(assert (= x (_ -zero 8 24)))(assert (not (= (fp.roundToIntegral RTP x) (_ -zero 8 24))))",
+        "(declare-const x Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.roundToIntegral RTZ x))))",
+        "(declare-const x Float32)(assert (= x (_ +oo 8 24)))(assert (not (= (fp.roundToIntegral RNA x) x)))",
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x3f800001)))(assert (not (= (fp.fma RNE x ((_ to_fp 8 24) #x3f7ffffe) ((_ to_fp 8 24) #xbf800000)) ((_ to_fp 8 24) #xa8800000))))",
+        "(declare-const x (_ FloatingPoint 2 2))(assert (= x (_ +oo 2 2)))(assert (not (fp.isNaN (fp.fma RTN x (_ +zero 2 2) (_ +zero 2 2)))))",
+    ] {
+        assert!(check(source), "{source}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(source), "trusted: {source}");
+    }
+    for source in [
+        "(declare-const x Float32)(assert (not (= (fp.roundToIntegral RNE x) (fp.roundToIntegral RTP x))))",
+        "(declare-const x (_ FloatingPoint 2 2))(assert (not (= (fp.fma RNE x x x) (fp.fma RTZ x x x))))",
+        "(declare-const x Float32)(assert (= x (_ -zero 8 24)))(assert (not (= (fp.roundToIntegral RNE x) (_ +zero 8 24))))",
+    ] {
+        assert!(!check(source), "satisfiable: {source}");
     }
 }
 
