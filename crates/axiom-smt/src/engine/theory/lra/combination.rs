@@ -184,7 +184,9 @@ fn run_prepared(
     let integer_sort = context.fresh_sort("Integer").map_err(bad)?;
     let mut hub = super::runtime::controlled_hub(input.clone(), control.clone(), usize::MAX)
         .map_err(|e| format!("{e:?}"))?;
-    hub.arithmetic_mut(super::ARITHMETIC).dynamic_atoms = true;
+    let plugin = hub.arithmetic_mut(super::ARITHMETIC);
+    plugin.dynamic_atoms = true;
+    plugin.propagation = None;
     let mut nodes = Vec::new();
     for interface in interfaces {
         control.poll().map_err(|e| format!("{e:?}"))?;

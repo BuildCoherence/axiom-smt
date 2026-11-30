@@ -139,13 +139,13 @@ fn propagation_recheck_rejects_a_bad_premise() {
     );
 }
 
-fn empty_evidence(target: Lit, premise: Lit) -> RealArithmeticEvidence {
-    RealArithmeticEvidence::Conflict {
+fn empty_evidence(target: Lit, premise: Lit) -> Option<RealArithmeticEvidence> {
+    Some(RealArithmeticEvidence::Conflict {
         clause: checked::clause(&[target, !premise]),
         rows: Box::new([]),
         bounds: Box::new([]),
         premises: Box::new([]),
-    }
+    })
 }
 
 #[test]
@@ -213,6 +213,26 @@ fn propagation_lookup_rejects_changed_keys_targets_and_clauses() {
     };
     *target = !*target;
     assert!(!changed.is_bound_to(owner, &reversed));
+}
+
+#[test]
+fn native_implication_reasons_cannot_supply_checked_witnesses() {
+    let mut state = BoundPropagation::new();
+    let target = Var(1).pos();
+    let premise = Var(0).pos();
+    let key = state.insert(target, vec![premise], None);
+    let mut out = Vec::new();
+    state.explain(key, &mut out);
+    assert_eq!(out, vec![premise]);
+    let owner = PluginId::new(1);
+    let clause = vec![target, !premise];
+    assert!(state
+        .witness(
+            owner,
+            causal::Binding::new(owner, key, clause.clone()),
+            &clause
+        )
+        .is_none());
 }
 
 #[test]

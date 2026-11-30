@@ -22,7 +22,7 @@ struct Reason {
     key: ExplanationKey,
     target: Lit,
     antecedents: Vec<Lit>,
-    evidence: RealArithmeticEvidence,
+    evidence: Option<RealArithmeticEvidence>,
 }
 
 pub(super) struct Proposal {
@@ -180,7 +180,7 @@ impl BoundPropagation {
         &mut self,
         target: Lit,
         antecedents: Vec<Lit>,
-        evidence: RealArithmeticEvidence,
+        evidence: Option<RealArithmeticEvidence>,
     ) -> ExplanationKey {
         assert!(self.issued < u32::try_from(MAX_REASONS).unwrap());
         let key = ExplanationKey(REASON_TAG | self.issued);
@@ -223,7 +223,7 @@ impl BoundPropagation {
             clause: emitted,
             permutation: (0..reason.antecedents.len() + 1).collect(),
             evidence: TheoryWitnessEvidence::ArithmeticPropagation {
-                evidence: Box::new(reason.evidence.clone()),
+                evidence: Box::new(reason.evidence.as_ref()?.clone()),
                 binding,
                 target: reason.target,
             },
@@ -251,13 +251,15 @@ impl BoundPropagation {
 impl LraPlugin {
     pub(super) fn enable_checked_bound_propagation(&mut self) {
         assert!(self.checked.is_some());
-        assert!(
-            self.solver.uses_difference()
-                || (self.input.integer_vars.is_empty() && !self.integer_mode)
-        );
         assert_eq!(self.solver.levels(), 0);
-        assert!(self.propagation.is_none());
-        self.propagation = Some(Box::new(BoundPropagation::new()));
+        self.enable_bound_propagation();
+    }
+
+    pub(super) fn enable_bound_propagation(&mut self) {
+        assert_eq!(self.solver.levels(), 0);
+        if self.propagation.is_none() {
+            self.propagation = Some(Box::new(BoundPropagation::new()));
+        }
     }
 
     pub(super) fn propagate_registered_bounds(
@@ -265,7 +267,6 @@ impl LraPlugin {
         cx: &mut PluginCtx<'_, '_>,
     ) -> Option<PluginCheck> {
         let mut state = self.propagation.take()?;
-        assert!(self.checked.is_some());
         let result = self.propagate_registered_bounds_active(&mut state, cx);
         self.propagation = Some(state);
         result
@@ -342,13 +343,16 @@ impl LraPlugin {
             let physical: Vec<_> = std::iter::once(target)
                 .chain(antecedents.iter().map(|&lit| !lit))
                 .collect();
-            let mut checked = self.checked.take().expect("checked bound propagation");
-            let evidence =
-                checked.propagation(self, proposal.target, &proposal.premises, &physical);
-            self.checked = Some(checked);
-            let evidence = match evidence {
-                Ok(evidence) => evidence,
-                Err(reason) => return Some(self.certificate_stop(reason)),
+            let evidence = if let Some(mut checked) = self.checked.take() {
+                let evidence =
+                    checked.propagation(self, proposal.target, &proposal.premises, &physical);
+                self.checked = Some(checked);
+                match evidence {
+                    Ok(evidence) => Some(evidence),
+                    Err(reason) => return Some(self.certificate_stop(reason)),
+                }
+            } else {
+                None
             };
             #[cfg(test)]
             if crate::engine::recompute_switch::gate_farkas_recheck() {

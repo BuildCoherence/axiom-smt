@@ -66,7 +66,16 @@ fn evidence(
     sources: &[usize],
     target_index: usize,
 ) -> (Prepared<Lemma>, RealArithmeticEvidence, Vec<Lit>) {
-    let (_, mut prepared, _) = fixture(line, false);
+    evidence_with_integer(line, sources, target_index, false)
+}
+
+fn evidence_with_integer(
+    line: &str,
+    sources: &[usize],
+    target_index: usize,
+    integer: bool,
+) -> (Prepared<Lemma>, RealArithmeticEvidence, Vec<Lit>) {
+    let (_, mut prepared, _) = fixture_with_integer(line, false, integer);
     let plugin = prepared
         .solver
         .theory_mut()
@@ -238,7 +247,7 @@ fn false_bound_target_keeps_its_checked_propagation_reason() {
 }
 
 #[test]
-fn unchecked_and_integer_constructors_leave_bound_propagation_disabled() {
+fn unchecked_real_constructors_leave_bound_propagation_disabled() {
     let problem = crate::engine::lra::atoms::loop_tests::parse_problem(PROPAGATING);
     let input = super::super::tests::node_input(&problem);
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));
@@ -278,15 +287,59 @@ fn checked_bound_propagation_keeps_root_reason_across_repeated_solves() {
 }
 
 #[test]
-#[should_panic(expected = "self.input.integer_vars.is_empty() && !self.integer_mode")]
-fn checked_bound_propagation_cannot_opt_in_integer_input() {
-    let (_, mut prepared, _) = fixture_with_integer(PROPAGATING, false, true);
+fn checked_bound_propagation_accepts_integer_rounding() {
+    let (problem, mut prepared, control) = fixture_with_integer(PROPAGATING, false, true);
     let plugin = prepared
         .solver
         .theory_mut()
         .arithmetic_mut(super::super::ARITHMETIC);
-    assert!(plugin.propagation.is_none());
-    plugin.enable_checked_bound_propagation();
+    assert!(plugin.propagation.is_some());
+    let raw = prepared.solver.solve(&[], &mut || false);
+    assert_eq!(raw, SolveResult::Sat);
+    assert!(prepared.solver.stats().theory_propagations > 0);
+    let run = read_result(
+        &mut prepared,
+        Encoding::Problem(&problem),
+        control,
+        &[],
+        raw,
+        None,
+        None,
+        Phase::Solve,
+        false,
+    )
+    .unwrap();
+    assert_eq!(run.answer.logical_status(), Some(SolveResult::Sat));
+}
+
+#[test]
+fn integer_bound_implication_rejects_forged_certificates() {
+    let (mut prepared, evidence, clause) = evidence_with_integer(
+        "integer\tbound\t2\tl:2,0:0:0,0:7;L:1,0:0:0,0:4\ta,0;a,1\t0,1\tsat",
+        &[0],
+        1,
+        true,
+    );
+    assert_eq!(check(&mut prepared, &evidence, &clause), Ok(()));
+    for mutation in 0..4 {
+        let mut forged = evidence.clone();
+        let RealArithmeticEvidence::Conflict {
+            premises, bounds, ..
+        } = &mut forged
+        else {
+            unreachable!()
+        };
+        match mutation {
+            0 => premises[0].multiplier = rational(2),
+            1 => *premises = premises[1..].into(),
+            2 => bounds[0].value = rational(2),
+            _ => bounds[0].literal = bounds[1].literal,
+        }
+        assert!(check(&mut prepared, &forged, &clause).is_err());
+    }
+    let mut wrong_clause = clause.clone();
+    wrong_clause[0] = !wrong_clause[0];
+    assert!(check(&mut prepared, &evidence, &wrong_clause).is_err());
 }
 
 #[test]
