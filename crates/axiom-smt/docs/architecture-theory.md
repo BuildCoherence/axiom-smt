@@ -171,18 +171,20 @@ Predicate combination queries prepare fresh input and declarations.
 
 Before an ordinary SAT decision, an enabled arithmetic plugin may supply a phase through the selected variable’s
 existing alias bindings. The query reads one inequality’s maintained symbolic value and translates its physical
-polarity. The first exact QF_LRA attempt opts in through `SearchPolicy`; other callers and fresh first-eligible retries
-retain their existing phase behavior. It copies no model and requests no logical progress. Other theories and difference
-graphs provide no preference.
+polarity. The first exact QF_LRA attempt opts in through `SearchPolicy`.
+Controlled all-integer plugins also enable model phases; numeric combination and first-eligible retries disable those phases.
+The query copies no model and requests no logical progress. Other theories and difference graphs provide no preference.
 
 Original `QF_LRA` routes and pure-real quantified arithmetic producers in CERTIFY enable same-form bound propagation
 after installing the checking sink and arithmetic witnesses. Quantified producers also bound their first attempt before
-a fresh retry. The final quantified checker retains its original policy. Core-enabled drivers and other constructors
-leave propagation disabled, including DEFAULT joins, other refinements, nonlinear abstractions, and numeric combination.
-The producer accepts no integer input and never runs beside DEFAULT difference propagation. Bound scans preserve exact
+a fresh retry. The final quantified checker retains its original policy.
+Controlled all-integer plugins enable same-form propagation in both builds, except numeric combination and DEFAULT difference searches.
+Other constructors retain their selected propagation policy. Same-form propagation never runs beside DEFAULT difference propagation. Bound scans preserve exact
 endpoint strictness and infer only targets whose registered negation has bounds. The producer never asserts an equality
 target or uses a disequality antecedent. One optional allowance bounds scans and owned reasons across callbacks and
-backtracking. SAT ignores already-true targets; changed targets retain earlier delivered antecedents under tagged keys.
+backtracking. Proposal construction skips already-asserted true targets; changed targets retain earlier delivered antecedents under tagged keys.
+`MAX_LIVE_REASONS` bounds live records; backtracking releases payload capacity without reusing issued keys or refunding optional work.
+Namespace exhaustion stops issuance before any key can alias discarded evidence.
 The explanation binding authenticates propagation witnesses separately from actual conflicts, with direct key lookup and
 per-level record cleanup. Consumed implication clauses use the existing independent Farkas check.
 

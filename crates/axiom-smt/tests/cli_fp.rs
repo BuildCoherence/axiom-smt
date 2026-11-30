@@ -13,7 +13,7 @@ fn fp_integer_conversions_round_before_range_and_restore_scopes() {
 }
 
 #[test]
-fn fp_fma_route_models_values_and_unsat_stays_unknown() {
+fn fp_fma_route_models_values_and_checked_unsat() {
     for mode in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
         let script = format!("(set-option :produce-models true)(set-logic QF_FP)(declare-const r Float32)(declare-const mode RoundingMode)(assert (= mode {mode}))(assert (= r (fp.fma mode ((_ to_fp 8 24) #x3f800001) ((_ to_fp 8 24) #x3f7ffffe) ((_ to_fp 8 24) #xbf800000))))(check-sat)(get-model)(get-value (r (fp.fma mode ((_ to_fp 8 24) #x3f800001) ((_ to_fp 8 24) #x3f7ffffe) ((_ to_fp 8 24) #xbf800000))))(push 1)(assert (fp.isZero r))(check-sat)");
         let out = run(&script, &[]);
@@ -25,7 +25,7 @@ fn fp_fma_route_models_values_and_unsat_stays_unknown() {
             text.contains("(fp #b1 #b01010001 #b00000000000000000000000)"),
             "{text}"
         );
-        assert!(text.ends_with("unknown\n"), "{text}");
+        assert!(text.ends_with("unsat\n"), "{text}");
     }
     let out = run(
         "(set-logic QF_FP)(declare-fun x () Float32)(assert (= x (fp.fma RNE x x x)))(check-sat)",
@@ -49,7 +49,7 @@ fn quantified_fp_witnesses_models_values_and_scopes() {
         );
         assert!(!text.contains("|@fp-witness1|"), "{text}");
         assert!(text.contains("(|@fp-witness0| false)"), "{text}");
-        assert!(text.ends_with("unknown\nsat\n"), "{text}");
+        assert!(text.ends_with("unsat\nsat\n"), "{text}");
     }
     let out = run("(set-logic BVFPLRA)(assert (exists ((r Real) (f (_ FloatingPoint 3 3)) (m RoundingMode)) (and (= r 1.5) (= m RNA) (= f ((_ to_fp 3 3) m r)) (fp.isNormal f))))(check-sat)", &[]);
     assert_eq!(out.stdout, b"sat\n", "{out:?}");
@@ -293,20 +293,23 @@ fn fp_route_models_rounding_values_and_ground_fp_logic() {
 
 #[test]
 fn fp_route_refusals_stay_unknown_and_retire_models() {
-    for term in ["(fp.sqrt #b000 x)", "((_ to_fp 8 24) RNE 1.0)"] {
+    for (term, expected) in [
+        ("(fp.sqrt #b000 x)", "unknown\n"),
+        ("((_ to_fp 8 24) RNE 1.0)", "sat\n"),
+    ] {
         let out = run(
             &format!("(set-option :print-success false)(set-logic QF_FP)(declare-fun x () Float32)(assert (= x {term}))(check-sat)"),
             &["--competition=single-query"],
         );
         assert!(out.status.success());
-        assert_eq!(out.stdout, b"unknown\n");
+        assert_eq!(out.stdout, expected.as_bytes());
         assert!(out.stderr.is_empty());
     }
     let out = run(
         "(set-logic FP)(assert (forall ((x Float32)) (fp.eq x x)))(check-sat)",
         &[],
     );
-    assert_eq!(out.stdout, b"unknown\n");
+    assert_eq!(out.stdout, b"unsat\n");
     let out = run(
         "(set-option :produce-models true)(set-logic QF_FP)(check-sat)(push 1)(get-model)",
         &[],

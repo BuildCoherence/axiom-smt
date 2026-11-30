@@ -478,6 +478,10 @@ Source binding, operation checking, original evaluation, and caller bounds apply
 Nested arrays, FP indices, unbounded Reals, and unsupported function combinations remain refused by projection.
 Abstract SAT, restricted candidate exhaustion, Trusted evidence, and unchecked word-blast refutations confer no UNSAT authority.
 The route makes no Full LRAT claim; unsuccessful checked refutation leaves unknown.
+Quantified FP projection preserves binder sorts, Boolean polarity, fresh names, and definition-time scopes through bounded witnesses and instances.
+Only a fresh checked ground refutation authorizes quantified UNSAT.
+Quantified model validation requires concrete witnesses, complete finite-domain evaluation, or a checked residual refutation with fixed globals.
+Residual refutations exclude other original assertions; sampled candidates retain independent original-assertion evaluation before SAT publication.
 
 1. String syntax commit interns validated semantic forms and appends separate source occurrences after session
    preflight, outside query capture and public admission.
