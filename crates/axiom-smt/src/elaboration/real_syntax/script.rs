@@ -913,7 +913,18 @@ impl ArithmeticScript {
         source: &str,
         control: &Rc<CheckControl>,
     ) -> Option<ScriptCoreAnswer> {
-        let child = Rc::new(control.within_work(CLOSED_QUANTIFIED_WORK));
+        let assertions = self
+            .levels
+            .iter()
+            .flatten()
+            .filter(|command| command.assertion)
+            .count()
+            .max(1);
+        if assertions > super::quantified::INSTANCE_LIMIT {
+            return None;
+        }
+        let work = CLOSED_QUANTIFIED_WORK.checked_mul(assertions)?;
+        let child = Rc::new(control.within_work(work));
         let eliminated =
             super::quantified::checker::elimination::check(source, &self.logic, Rc::clone(&child));
         control
@@ -921,6 +932,11 @@ impl ArithmeticScript {
             .and_then(|()| control.poll())
             .ok()?;
         let (answer, model) = eliminated?;
+        let model = if answer == ScriptAnswer::Sat {
+            Some(model?.complete(&self.declared_constants()).ok()?)
+        } else {
+            None
+        };
         Some(ScriptCoreAnswer {
             checked_unsat: answer == ScriptAnswer::Unsat,
             answer,
@@ -969,7 +985,15 @@ impl ArithmeticScript {
                 },
             };
         }
-        let integer = matches!(self.lane, Lane::Integer(_));
+        if self.logic == "QF_NIA" {
+            if let Some(answer) = self.eliminate_quantified(source, &control) {
+                return answer;
+            }
+        }
+        let integer = matches!(
+            self.lane,
+            Lane::Integer(_) | Lane::Nonlinear(RealSyntaxLogic::QfNia)
+        );
         let (accepted, candidate) =
             super::quantified::check_with_model(source, integer, Rc::clone(&control))
                 .unwrap_or_default();

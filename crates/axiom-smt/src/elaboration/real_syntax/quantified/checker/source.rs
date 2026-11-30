@@ -354,7 +354,7 @@ pub(super) fn read(
         names,
         control,
         remaining: NODE_BUDGET,
-        divisions: false,
+        divisions: environment.logic == RealSyntaxLogic::QfNia,
         calls: HashMap::new(),
     }
     .read(form, &Vec::new(), 0, environment.definitions.len(), 0)

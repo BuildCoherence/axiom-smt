@@ -16,7 +16,7 @@ use crate::term::quantified::QuantifiedOperator;
 use crate::term::{Declaration, Operator, Sort, Term};
 
 const NODE_BUDGET: usize = 1_000_000;
-const INSTANCE_LIMIT: usize = 4096;
+pub(super) const INSTANCE_LIMIT: usize = 4096;
 
 pub(crate) mod checker;
 pub(crate) mod existential;
@@ -54,7 +54,7 @@ impl Transport {
         control: &CheckControl,
     ) -> Result<Self, String> {
         let logic = if integer {
-            RealSyntaxLogic::QfLia
+            RealSyntaxLogic::QfNia
         } else {
             RealSyntaxLogic::QfLra
         };
@@ -65,6 +65,7 @@ impl Transport {
             || !matches!(
                 dialect,
                 RealSyntaxLogic::QfLia
+                    | RealSyntaxLogic::QfNia
                     | RealSyntaxLogic::QfLra
                     | RealSyntaxLogic::QfUflia
                     | RealSyntaxLogic::QfUflra
@@ -279,7 +280,10 @@ impl Transport {
                 sort,
                 ..
             } => {
-                if matches!(operator, Op::IntegerDiv | Op::Mod | Op::Divisible) {
+                if *operator == Op::Divisible
+                    || (matches!(operator, Op::IntegerDiv | Op::Mod)
+                        && self.parsed.environment().logic != RealSyntaxLogic::QfNia)
+                {
                     return Err("quantified integer division".into());
                 }
                 let args = children

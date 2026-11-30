@@ -46,10 +46,14 @@ fn euclidean_quotients_and_remainders_have_both_divisor_signs() {
 #[test]
 fn bounded_integer_projection_keeps_rounding_and_large_moduli() {
     for body in [
-        "(assert (forall ((x Int)) (and (>= (mod x 4294967296) 0) (< (mod x 4294967296) 4294967296))))",
+        "(assert (exists ((x Int)) (and (= x 0) (= (mod x 4294967296) 0))))",
         "(assert (forall ((x Int)) (= (+ (* (- 5) (div x (- 5))) (mod x (- 5))) x)))",
         "(assert (exists ((x Int)) (and (> (* 2 x) 3) (< (* 3 x) 7))))",
-    ] { assert_eq!(answer("QF_NIA", body), Some(ScriptAnswer::Sat), "{body}"); }
+        "(assert (exists ((x Int)) (and (= x (- 13)) (= (div (+ (* 5 (div x 5)) 3) 5) (div x 5)))))",
+        "(assert (exists ((x Int)) (and (= x (- 13)) (= (div (+ (* (- 5) (div x 5)) (- 3)) (- 5)) (+ (div x 5) 1)))))",
+    ] {
+        assert_eq!(answer("QF_NIA", body), Some(ScriptAnswer::Sat), "{body}");
+    }
     for body in [
         "(assert (exists ((x Int)) (and (> (* 2 x) 3) (< (* 3 x) 6))))",
         "(assert (exists ((x Int)) (= (mod x 299993) 299993)))",
@@ -90,14 +94,14 @@ fn unsupported_terms_and_zero_divisors_cannot_authorize_elimination() {
 #[test]
 fn original_assertions_reject_a_planted_invalid_model() {
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));
-    let source = "(set-logic QF_NIA)(declare-const c Int)(assert (= c 7))(assert (forall ((x Int)) (>= (+ x c) x)))";
+    let source = "(set-logic QF_NIA)(declare-const c Int)(assert (forall ((x Int)) (=> (= x (- 13)) (= (mod x (- 5)) c))))";
     let parsed =
         pipe::read_integer(&mut source.as_bytes(), &control, RealSyntaxLogic::QfNia).unwrap();
     let originals = parsed
         .forms()
         .iter()
         .map(|form| {
-            source::read(
+            source::read_elimination(
                 form,
                 parsed.environment(),
                 &|id| Ok(format!("v{id}")),
@@ -107,7 +111,7 @@ fn original_assertions_reject_a_planted_invalid_model() {
         })
         .collect::<Vec<_>>();
     let mut elimination = Elimination {
-        control: &control,
+        control: Rc::clone(&control),
         integer: true,
         divisions: true,
         fresh: 0,
@@ -116,14 +120,23 @@ fn original_assertions_reject_a_planted_invalid_model() {
         quotients: HashMap::new(),
         auxiliary: Vec::new(),
         definitions: Vec::new(),
+        division_recipes: HashMap::new(),
     };
-    for (value, accepted) in [("7", true), ("8", false), ("(- 1)", false)] {
+    for (value, accepted) in [("2", true), ("3", false), ("(- 1)", false)] {
         let model = ScriptModel::from_constants(vec![("v0".into(), "Int", value.into())]);
         assert_eq!(
             check_model(&originals, &model, &mut elimination, Rc::clone(&control)),
             accepted
         );
     }
+    let _guard = faults::Guard::new(faults::Fault::Missing);
+    let model = ScriptModel::from_constants(vec![("v0".into(), "Int", "2".into())]);
+    assert!(!check_model(
+        &originals,
+        &model,
+        &mut elimination,
+        Rc::clone(&control)
+    ));
 }
 
 #[test]
@@ -168,4 +181,185 @@ fn a_local_work_stop_cannot_authorize_elimination() {
     )
     .is_none());
     assert!(parent.poll().is_ok());
+}
+
+#[test]
+fn independently_checked_projection_rejects_widened_and_narrowed_bounds() {
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let mut elimination = Elimination {
+        control,
+        integer: true,
+        divisions: true,
+        fresh: 0,
+        remaining: NODE_BUDGET,
+        terms: BTreeMap::new(),
+        quotients: HashMap::new(),
+        auxiliary: Vec::new(),
+        definitions: Vec::new(),
+        division_recipes: HashMap::new(),
+    };
+    let x = elimination
+        .atom(Expression::Variable("x".into(), Ty::Integer))
+        .unwrap();
+    let c = elimination
+        .atom(Expression::Variable("c".into(), Ty::Integer))
+        .unwrap();
+    let mut upper = x.clone();
+    upper.add(&c, &Rational::from(-1));
+    let before = Clause {
+        bounds: vec![
+            Bound {
+                value: x.scaled(&Rational::from(-1)),
+                strict: false,
+            },
+            Bound {
+                value: upper,
+                strict: false,
+            },
+        ],
+        ..Clause::default()
+    };
+    let mut correct = c.scaled(&Rational::from(-1));
+    let after = Clause {
+        bounds: vec![Bound {
+            value: correct.clone(),
+            strict: false,
+        }],
+        ..Clause::default()
+    };
+    assert!(elimination
+        .verify_projection(&before, Some(&after), "x")
+        .is_ok());
+    assert!(elimination
+        .verify_projection(&before, Some(&Clause::default()), "x")
+        .is_err());
+    correct.constant += 1;
+    let narrowed = Clause {
+        bounds: vec![Bound {
+            value: correct,
+            strict: false,
+        }],
+        ..Clause::default()
+    };
+    assert!(elimination
+        .verify_projection(&before, Some(&narrowed), "x")
+        .is_err());
+    assert!(elimination
+        .verify_projection(&before, Some(&before), "x")
+        .is_err());
+}
+
+#[test]
+fn large_distinct_arguments_obey_the_local_work_budget() {
+    let parent = CheckControl::new(&CheckLimits::default());
+    let control = Rc::new(parent.within_work(512));
+    let source = format!(
+        "(set-logic QF_NIA)(assert (forall ((x Int)) (distinct {})))",
+        vec!["x"; 30_000].join(" ")
+    );
+    assert!(check(&source, "QF_NIA", control).is_none());
+    assert!(parent.poll().is_ok());
+    let control = Rc::new(parent.within_work(512));
+    let mut elimination = Elimination {
+        control,
+        integer: true,
+        divisions: true,
+        fresh: 0,
+        remaining: NODE_BUDGET,
+        terms: BTreeMap::new(),
+        quotients: HashMap::new(),
+        auxiliary: Vec::new(),
+        definitions: Vec::new(),
+        division_recipes: HashMap::new(),
+    };
+    let expression = application(
+        Op::Distinct,
+        Ty::Boolean,
+        vec![Expression::Variable("x".into(), Ty::Integer); 30_000],
+    )
+    .unwrap();
+    assert!(elimination.dnf(&expression, true, 0).is_err());
+    assert!(parent.poll().is_ok());
+}
+
+#[test]
+fn constant_quotient_projection_keeps_a_symbolic_upper_bound() {
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()).within_work(NODE_BUDGET));
+    let source = "(set-logic QF_NIA)(declare-const c Int)(assert (exists ((x Int)) (and (> x 218) (>= x 0) (<= (+ (div x 5) 449582) c))))";
+    let parsed =
+        pipe::read_integer(&mut source.as_bytes(), &control, RealSyntaxLogic::QfNia).unwrap();
+    let original = source::read_elimination(
+        &parsed.forms()[0],
+        parsed.environment(),
+        &|id| Ok(format!("v{id}")),
+        &control,
+    )
+    .unwrap();
+    let mut elimination = Elimination {
+        control: Rc::clone(&control),
+        integer: true,
+        divisions: true,
+        fresh: 0,
+        remaining: NODE_BUDGET,
+        terms: BTreeMap::new(),
+        quotients: HashMap::new(),
+        auxiliary: Vec::new(),
+        definitions: Vec::new(),
+        division_recipes: HashMap::new(),
+    };
+    elimination
+        .eliminate(&original, &mut Vec::new(), 0)
+        .unwrap();
+}
+
+#[test]
+fn euclidean_definition_checker_rejects_changed_divisors_and_remainders() {
+    for fault in [0, 1, 2] {
+        let control = Rc::new(CheckControl::new(&CheckLimits::default()).within_work(NODE_BUDGET));
+        let mut elimination = Elimination {
+            control,
+            integer: true,
+            divisions: true,
+            fresh: 0,
+            remaining: NODE_BUDGET,
+            terms: BTreeMap::new(),
+            quotients: HashMap::new(),
+            auxiliary: Vec::new(),
+            definitions: Vec::new(),
+            division_recipes: HashMap::new(),
+        };
+        let term = application(
+            Op::Mod,
+            Ty::Integer,
+            vec![
+                Expression::Variable("x".into(), Ty::Integer),
+                number(Rational::from(-5), Ty::Integer).unwrap(),
+            ],
+        )
+        .unwrap();
+        let original = application(
+            Op::Equal,
+            Ty::Boolean,
+            vec![
+                term.clone(),
+                number(Rational::from(2), Ty::Integer).unwrap(),
+            ],
+        )
+        .unwrap();
+        let mut clauses = elimination.dnf(&original, true, 0).unwrap();
+        for clause in &mut clauses {
+            clause.bounds.extend(elimination.definitions.clone());
+        }
+        let recipe = elimination.division_recipes.get_mut(&term).unwrap();
+        if fault == 1 {
+            recipe.divisor = Rational::from(5);
+        }
+        if fault == 2 {
+            recipe.remainder = number(Rational::from(-1), Ty::Integer).unwrap();
+        }
+        assert_eq!(
+            elimination.verify_expansion(&original, &clauses).is_ok(),
+            fault == 0
+        );
+    }
 }

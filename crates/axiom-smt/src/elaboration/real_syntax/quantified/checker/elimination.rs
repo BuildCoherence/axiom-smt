@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 
 use super::*;
 
+mod verification;
+
 pub(super) fn application(op: Op, ty: Ty, args: Vec<Expression>) -> Result<Expression, String> {
     if matches!(op, Op::IntegerDiv | Op::Mod) {
         if ty != Ty::Integer
@@ -64,8 +66,16 @@ struct Clause {
 
 type Dnf = Vec<Clause>;
 
-struct Elimination<'a> {
-    control: &'a CheckControl,
+#[derive(Clone)]
+struct DivisionRecipe {
+    divisor: Rational,
+    quotient: Expression,
+    remainder: Expression,
+    fresh: Option<String>,
+}
+
+struct Elimination {
+    control: Rc<CheckControl>,
     integer: bool,
     divisions: bool,
     fresh: usize,
@@ -74,11 +84,12 @@ struct Elimination<'a> {
     quotients: HashMap<Expression, String>,
     auxiliary: Vec<String>,
     definitions: Vec<Bound>,
+    division_recipes: HashMap<Expression, DivisionRecipe>,
 }
 
-impl Elimination<'_> {
+impl Elimination {
     fn charge(&mut self, depth: usize) -> Result<(), String> {
-        tick(self.control, depth)?;
+        tick(&self.control, depth)?;
         self.remaining = self
             .remaining
             .checked_sub(1)
@@ -181,18 +192,33 @@ impl Elimination<'_> {
                         return Err("elimination integer divisor".into());
                     }
                     let divisor = denominator.constant;
-                    if numerator.terms.is_empty() {
-                        let modulus = divisor.numer().clone().abs();
-                        let mut remainder = numerator.constant.numer().clone() % &modulus;
-                        if remainder < 0 {
-                            remainder += &modulus;
-                        }
+                    if numerator
+                        .terms
+                        .values()
+                        .all(|coefficient| *(coefficient.clone() / &divisor).denom() == 1)
+                    {
+                        let (quotient, remainder) = numerator
+                            .constant
+                            .numer()
+                            .clone()
+                            .div_rem_euc(divisor.numer().clone());
                         let remainder = Rational::from(remainder);
-                        return Ok(Linear::constant(if *op == Op::Mod {
-                            remainder
+                        let mut value = numerator.scaled(&(Rational::from(1) / &divisor));
+                        value.constant = Rational::from(quotient);
+                        self.division_recipes.insert(
+                            expression.clone(),
+                            DivisionRecipe {
+                                divisor,
+                                quotient: self.expression(&value)?,
+                                remainder: number(remainder.clone(), Ty::Integer)?,
+                                fresh: None,
+                            },
+                        );
+                        return Ok(if *op == Op::Mod {
+                            Linear::constant(remainder)
                         } else {
-                            (numerator.constant - remainder) / divisor
-                        }));
+                            value
+                        });
                     }
                     let key = application(
                         Op::IntegerDiv,
@@ -226,13 +252,22 @@ impl Elimination<'_> {
                         });
                         value
                     };
-                    if *op == Op::IntegerDiv {
-                        Ok(quotient)
+                    let mut remainder = numerator;
+                    remainder.add(&quotient, &(-divisor.clone()));
+                    self.division_recipes.insert(
+                        expression.clone(),
+                        DivisionRecipe {
+                            divisor,
+                            quotient: self.expression(&quotient)?,
+                            remainder: self.expression(&remainder)?,
+                            fresh: quotient.terms.keys().next().cloned(),
+                        },
+                    );
+                    Ok(if *op == Op::IntegerDiv {
+                        quotient
                     } else {
-                        let mut remainder = numerator;
-                        remainder.add(&quotient, &(-divisor));
-                        Ok(remainder)
-                    }
+                        remainder
+                    })
                 }
                 _ => Err("unsupported elimination numeric term".into()),
             },
@@ -378,17 +413,19 @@ impl Elimination<'_> {
                 if args.iter().all(|arg| numeric(arg.sort())) =>
             {
                 let mut result = vec![Clause::default()];
-                let pairs = if *op == Op::Distinct {
-                    (0..args.len())
-                        .flat_map(|i| (i + 1..args.len()).map(move |j| (i, j)))
-                        .collect::<Vec<_>>()
-                } else {
-                    (1..args.len()).map(|i| (i - 1, i)).collect()
-                };
+                let pairs = (0..args.len()).flat_map(|i| {
+                    let end = if *op == Op::Distinct {
+                        args.len()
+                    } else {
+                        (i + 2).min(args.len())
+                    };
+                    (i + 1..end).map(move |j| (i, j))
+                });
                 if !positive {
                     result.clear();
                 }
                 for (a, b) in pairs {
+                    self.charge(depth)?;
                     let mut value = self.numeric(&args[a], depth + 1)?;
                     value.add(&self.numeric(&args[b], depth + 1)?, &Rational::from(-1));
                     let reverse = value.clone().scaled(&Rational::from(-1));
@@ -432,6 +469,9 @@ impl Elimination<'_> {
                     if positive {
                         result = self.join(result, next)?;
                     } else {
+                        if result.len() + next.len() > super::super::INSTANCE_LIMIT {
+                            return Err("elimination clause budget".into());
+                        }
                         result.extend(next);
                     }
                 }
@@ -616,21 +656,33 @@ impl Elimination<'_> {
                 self.quotients.clear();
                 self.auxiliary.clear();
                 self.definitions.clear();
+                self.division_recipes.clear();
                 let mut clauses = self.dnf(&body, !*universal, depth + 1)?;
                 for clause in &mut clauses {
                     clause.bounds.extend(self.definitions.clone());
                 }
+                let original = if *universal {
+                    application(Op::Not, Ty::Boolean, vec![body])?
+                } else {
+                    body
+                };
+                self.verify_expansion(&original, &clauses)
+                    .map_err(|error| format!("Boolean expansion: {error}"))?;
                 let variables = std::iter::once(name)
                     .chain(std::mem::take(&mut self.auxiliary))
                     .collect::<Vec<_>>();
                 for variable in variables {
-                    clauses = clauses
-                        .into_iter()
-                        .map(|clause| self.project(clause, &variable))
-                        .collect::<Result<Vec<_>, _>>()?
-                        .into_iter()
-                        .flatten()
-                        .collect();
+                    let mut projected = Vec::new();
+                    for clause in clauses {
+                        let before = clause.clone();
+                        let after = self.project(clause, &variable)?;
+                        self.verify_projection(&before, after.as_ref(), &variable)
+                            .map_err(|error| format!("projection {variable}: {error}"))?;
+                        if let Some(after) = after {
+                            projected.push(after);
+                        }
+                    }
+                    clauses = projected;
                 }
                 let result = self.render(clauses)?;
                 if *universal {
@@ -677,6 +729,19 @@ pub(crate) fn check(
         _ => return None,
     };
     let parsed = pipe::read_integer(&mut source.as_bytes(), &control, dialect).ok()?;
+    if !control.has_work_slice() {
+        let assertions = parsed.forms().len().max(1);
+        if assertions > super::super::INSTANCE_LIMIT {
+            return None;
+        }
+        let child = Rc::new(control.within_work(NODE_BUDGET.checked_mul(assertions)?));
+        let result = check(source, logic, Rc::clone(&child));
+        control
+            .propagate_stop(&child)
+            .and_then(|()| control.poll())
+            .ok()?;
+        return result;
+    }
     let environment = parsed.environment();
     if environment.logic != dialect
         || environment
@@ -687,7 +752,7 @@ pub(crate) fn check(
         return None;
     }
     let mut elimination = Elimination {
-        control: &control,
+        control: Rc::clone(&control),
         integer: dialect.is_integer(),
         divisions: dialect == RealSyntaxLogic::QfNia,
         fresh: 0,
@@ -696,6 +761,7 @@ pub(crate) fn check(
         quotients: HashMap::new(),
         auxiliary: Vec::new(),
         definitions: Vec::new(),
+        division_recipes: HashMap::new(),
     };
     let mut assertions = Vec::new();
     let mut originals = Vec::new();
@@ -778,7 +844,7 @@ pub(crate) fn check(
 fn check_model(
     originals: &[Expression],
     model: &ScriptModel,
-    elimination: &mut Elimination<'_>,
+    elimination: &mut Elimination,
     control: Rc<CheckControl>,
 ) -> bool {
     fn pin(

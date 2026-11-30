@@ -79,6 +79,18 @@ fn quantified_real_elimination_preserves_alternating_interval_endpoints() {
 }
 
 #[test]
+fn eliminated_quantified_models_complete_unused_live_declarations() {
+    let mut script = ArithmeticScript::new("NIA").unwrap();
+    keep_commands(&mut script, "(declare-const unused Int)(declare-const flag Bool)(assert (forall ((x Int)) (= (mod x 1) 0)))");
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let (answer, model) = script.check_model(control);
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let model = model.unwrap();
+    assert_eq!(model.value("unused"), Some("0"));
+    assert_eq!(model.value("flag"), Some("false"));
+}
+
+#[test]
 fn only_owned_quantifier_free_integer_status_scripts_enable_rewriting() {
     for logic in [
         "QF_LIA", "QF_IDL", "LIA", "QF_LRA", "QF_NIA", "UFLIA", "UFIDL",

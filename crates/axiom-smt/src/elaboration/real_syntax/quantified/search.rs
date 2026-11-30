@@ -1027,7 +1027,13 @@ fn ground(
     }
     let mut source = format!(
         "(set-logic {})\n",
-        if integer { "QF_LIA" } else { "QF_LRA" }
+        if integer && transport.parsed.environment().logic == RealSyntaxLogic::QfNia {
+            "QF_NIA"
+        } else if integer {
+            "QF_LIA"
+        } else {
+            "QF_LRA"
+        }
     );
     for (i, symbol) in transport.parsed.environment().symbols.iter().enumerate() {
         control.poll().map_err(|e| format!("{e:?}"))?;

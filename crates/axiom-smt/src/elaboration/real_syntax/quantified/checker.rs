@@ -422,7 +422,11 @@ fn interpreted(
             {
                 return Err("arithmetic transport signature".into());
             }
-            application(*op, ty, args)
+            if transport.parsed.environment().logic == RealSyntaxLogic::QfNia {
+                elimination::application(*op, ty, args)
+            } else {
+                application(*op, ty, args)
+            }
         }
     }
 }
@@ -751,7 +755,7 @@ fn bind_ground(
         return Err("ground binding root count".into());
     }
     for (form, expected) in parsed.forms().iter().zip(expected) {
-        let actual = source::read(
+        let actual = source::read_elimination(
             form,
             parsed.environment(),
             &|index| {
