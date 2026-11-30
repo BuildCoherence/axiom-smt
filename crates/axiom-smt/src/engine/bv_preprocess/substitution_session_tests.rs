@@ -274,3 +274,55 @@ fn private_integer_proposal_lifts_the_original_bit_vector_values() {
     );
     assert_eq!(value(&mut session, "x"), "#b0110");
 }
+
+#[test]
+fn product_free_definitions_restore_wide_add_shift_and_concat_models() {
+    for width in [4, 65] {
+        let mut session = session();
+        let script = format!(
+            "(declare-const a (_ BitVec {width}))
+            (declare-const x (_ BitVec {width}))
+            (declare-const y (_ BitVec {width}))
+            (declare-const z (_ BitVec {width}))
+            (assert (= (_ bv3 {width}) a))
+            (assert (= x (bvadd a (_ bv1 {width}))))
+            (assert (= (bvshl x (_ bv1 {width})) y))
+            (assert (= z ((_ extract {high} 0) (concat y x))))
+            (check-sat)",
+            high = width - 1
+        );
+        assert_eq!(run(&mut session, &script), [CheckStatus::Sat]);
+        for (name, expected) in [("a", 3), ("x", 4), ("y", 8), ("z", 4)] {
+            assert_eq!(
+                value(&mut session, name),
+                format!("#b{expected:0width$b}", width = width as usize)
+            );
+        }
+        assert_eq!(
+            run(
+                &mut session,
+                &format!("(assert (= z (_ bv5 {width}))) (check-sat)")
+            ),
+            [CheckStatus::Unsat]
+        );
+    }
+}
+
+#[test]
+fn thousands_of_product_free_definitions_preserve_the_public_answer() {
+    let count = 10_000;
+    let mut script = String::from("(declare-const x0 (_ BitVec 32)) (assert (= x0 #x00000003))");
+    for index in 1..=count {
+        script.push_str(&format!(
+            "(declare-const x{index} (_ BitVec 32)) (assert (= x{index} (bvadd x{} #x00000001)))",
+            index - 1
+        ));
+    }
+    script.push_str("(check-sat)");
+    let mut session = session();
+    assert_eq!(run(&mut session, &script), [CheckStatus::Sat]);
+    assert_eq!(
+        value(&mut session, "x10000"),
+        "#b00000000000000000010011100010011"
+    );
+}

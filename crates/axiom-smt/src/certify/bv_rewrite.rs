@@ -64,7 +64,7 @@ pub(crate) struct SubstitutionGroup<'a, Id> {
     pub(crate) image: &'a [usize],
 }
 
-const SUBSTITUTION_WORK_LIMIT: usize = 1_000_000;
+const SUBSTITUTION_WORK_LIMIT: usize = 16_000_000;
 
 struct Work<'a> {
     control: &'a CheckControl,

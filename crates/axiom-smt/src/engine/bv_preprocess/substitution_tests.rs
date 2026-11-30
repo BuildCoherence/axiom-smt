@@ -103,19 +103,40 @@ fn acyclic_definitions_in_both_orientations_restore_the_original_model() {
 }
 
 #[test]
-fn product_free_inputs_skip_all_substitution_allocations() {
+fn product_free_definitions_are_checked_and_restore_original_models() {
     for text in ["(assert (= x y))", "(assert (= x (bvadd a b)))"] {
         let source = problem(text);
         let control = control();
-        let allocations = crate::engine::sat::tests::measured_allocations(|| {
-            assert!(prepare(&source, &control, MAX_WORK).unwrap().is_none());
-        });
-        assert_eq!(allocations, 0);
+        let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+        assert_eq!(checked.definitions, 1);
+        assert!(checked.problem().roots().is_empty());
+        let folded = algebra::fold(checked.problem(), &control, MAX_WORK).unwrap();
+        let lifted = checked
+            .finish(&folded, Some(model(folded.problem())), &control, MAX_WORK)
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            crate::engine::bv_preprocess::guard(&source, &lifted, &control),
+            crate::engine::bv_preprocess::GuardOutcome::Accepted
+        ));
     }
 }
 
 #[test]
-fn product_inputs_without_a_definition_keep_the_source_path() {
+fn one_bit_aliases_retain_the_native_elimination_path() {
+    let source = lower(&mut session(
+        "(declare-const a (_ BitVec 1)) (declare-const b (_ BitVec 1)) (assert (= a b))",
+    ));
+    assert!(prepare(&source, &control(), MAX_WORK).unwrap().is_none());
+    crate::engine::bv_preprocess::with_checked_roots(&source, &control(), MAX_WORK, |input| {
+        assert_eq!(input, &source);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn definitions_without_product_folds_still_reach_the_terminal() {
     let source = problem("(assert (= (bvmul a b) (bvmul b a)))");
     assert!(prepare(&source, &control(), MAX_WORK).unwrap().is_none());
     let source = problem("(assert (= x (bvmul a b))) (assert (not (= a b)))");
@@ -133,14 +154,15 @@ fn product_inputs_without_a_definition_keep_the_source_path() {
         ));
     assert!(!checked.useful_fold(&folded, &control, MAX_WORK).unwrap());
     crate::engine::bv_preprocess::with_checked_roots(&source, &control, MAX_WORK, |input| {
-        assert_eq!(input, &source);
+        assert_eq!(input.roots().len(), 1);
+        assert!(input.nodes().len() < source.nodes().len());
         Ok(())
     })
     .unwrap();
 }
 
 #[test]
-fn a_surviving_reflexive_definition_does_not_enable_substitution() {
+fn a_surviving_reflexive_definition_does_not_block_substitution() {
     let source = problem(
         "(declare-const p Bool)
         (assert (= x (bvmul a b)))
@@ -151,7 +173,8 @@ fn a_surviving_reflexive_definition_does_not_enable_substitution() {
     let folded = algebra::fold(checked.problem(), &control, MAX_WORK).unwrap();
     assert!(!checked.useful_fold(&folded, &control, MAX_WORK).unwrap());
     crate::engine::bv_preprocess::with_checked_roots(&source, &control, MAX_WORK, |input| {
-        assert_eq!(input, &source);
+        assert_eq!(input.roots().len(), 1);
+        assert!(input.nodes().len() < source.nodes().len());
         Ok(())
     })
     .unwrap();
@@ -330,7 +353,7 @@ fn the_fold_scan_and_model_lift_use_their_reserved_allowances() {
 }
 
 #[test]
-fn a_product_limit_keeps_the_bound_source_problem() {
+fn a_product_limit_keeps_the_checked_substitution_target() {
     let mut text = String::from("(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4))");
     for depth in 0..=64 {
         text.push_str(&format!(
@@ -352,7 +375,7 @@ fn a_product_limit_keeps_the_bound_source_problem() {
         Err(Error::Limit)
     ));
     crate::engine::bv_preprocess::with_checked_roots(&source, &control, MAX_WORK, |input| {
-        assert_eq!(input, &source);
+        assert_eq!(input, checked.problem());
         Ok(())
     })
     .unwrap();

@@ -606,22 +606,13 @@ fn with_checked_roots<T: substitution::Output>(
     {
         let folded =
             algebra::fold(substituted.problem(), control, bound).map_err(ComposeError::Stopped)?;
-        let useful = match substituted.useful_fold(&folded, control, bound) {
-            Ok(useful) => useful,
-            Err(crate::certify::bv_algebra::Error::Stopped(reason)) => {
-                return Err(ComposeError::Stopped(reason));
-            }
-            Err(_) => false,
-        };
-        if useful {
-            control.poll().map_err(ComposeError::Stopped)?;
-            #[allow(clippy::disallowed_methods, reason = "R B129")]
-            let root_check_ns = started.elapsed().as_nanos();
-            let outcome = decide(folded.problem())?;
-            return substituted
-                .finish(&folded, outcome, control, bound)
-                .map(|outcome| (outcome, root_check_ns));
-        }
+        control.poll().map_err(ComposeError::Stopped)?;
+        #[allow(clippy::disallowed_methods, reason = "R B129")]
+        let root_check_ns = started.elapsed().as_nanos();
+        let outcome = decide(folded.problem())?;
+        return substituted
+            .finish(&folded, outcome, control, bound)
+            .map(|outcome| (outcome, root_check_ns));
     }
     let input = algebra::fold(input.0, control, bound).map_err(ComposeError::Stopped)?;
     control.poll().map_err(ComposeError::Stopped)?;

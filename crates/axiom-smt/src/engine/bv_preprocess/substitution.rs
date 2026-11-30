@@ -6,15 +6,16 @@ use crate::check_control::CheckControl;
 use crate::engine::bv_compose::{BvOutcome, Candidate, ComposeError, DecodedNode, Metrics};
 use crate::engine::encode::bv_terminal::{BveRemains, Reason};
 use crate::engine::hash::{FxHashMap, FxHashSet};
-use crate::engine::ir::{BvKind, BvProblem, IrId, IrKind};
+use crate::engine::ir::{BvProblem, IrId, IrKind};
 use crate::term::Operator;
 
-const MAX_WORK: usize = 1_000_000;
+const MAX_WORK: usize = 16_000_000;
 
 pub(super) struct Checked<'a> {
     source: &'a BvProblem,
     target: BvProblem,
     image: Vec<usize>,
+    #[cfg(test)]
     remaining_work: usize,
     lift_limit: usize,
     #[cfg(test)]
@@ -71,20 +72,6 @@ fn attempt<'a>(
 ) -> Result<Option<Checked<'a>>, Error> {
     let mut work = Work::new(control, limit);
     work.charge(0)?;
-    let mut has_product = false;
-    for node in source.nodes() {
-        work.charge(1)?;
-        if matches!(
-            node.kind,
-            IrKind::BitVector(BvKind::Multiply | BvKind::Negate | BvKind::Shl)
-        ) {
-            has_product = true;
-            break;
-        }
-    }
-    if !has_product {
-        return Ok(None);
-    }
     let positions = positions(source, &mut work)?;
     let mut definitions = Vec::new();
     let mut roots = Vec::new();
@@ -131,6 +118,9 @@ fn attempt<'a>(
                 || x.width.is_none()
                 || x.width != t.width
                 || x.sort != t.sort
+                || (x.width.is_some_and(|width| width.get() == 1)
+                    && matches!(t.kind, IrKind::Ground(Operator::Apply(_)))
+                    && t.arguments.is_empty())
             {
                 continue;
             }
@@ -168,6 +158,7 @@ fn attempt<'a>(
         source,
         target,
         image,
+        #[cfg(test)]
         remaining_work: work.remaining(),
         lift_limit,
         #[cfg(test)]
@@ -198,6 +189,7 @@ impl Checked<'_> {
         &self.target
     }
 
+    #[cfg(test)]
     pub(super) fn useful_fold(
         &self,
         folded: &algebra::Target<'_>,
@@ -208,6 +200,7 @@ impl Checked<'_> {
             .map(|(useful, _)| useful)
     }
 
+    #[cfg(test)]
     fn fold_work(
         &self,
         folded: &algebra::Target<'_>,
@@ -304,6 +297,7 @@ impl Checked<'_> {
     }
 }
 
+#[cfg(test)]
 fn reachable_folds(
     source: &BvProblem,
     target: &BvProblem,

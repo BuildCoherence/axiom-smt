@@ -282,6 +282,37 @@ fn grouped_substitution_accepts_both_orientations_and_registered_word_widths() {
 }
 
 #[test]
+fn product_free_word_definitions_reject_forged_rewrite_payloads() {
+    for width in [4, 65] {
+        for reverse in [false, true] {
+            for fault in 0..6 {
+                let mut fixture = constant(width, reverse);
+                fixture.source.nodes[2].kind = Kind::Add;
+                fixture.source.nodes[2].arguments = vec![1, 1];
+                fixture.source.nodes[2].constant = None;
+                fixture.target.nodes[1].kind = Kind::Add;
+                fixture.target.nodes[1].arguments = vec![0, 0];
+                fixture.target.nodes[1].constant = None;
+                assert_eq!(fixture.check(), Ok(()));
+                match fault {
+                    0 => fixture.target.nodes[1].kind = Kind::Subtract,
+                    1 => fixture.definitions[0].premise = fixture.source.roots[1],
+                    2 => fixture.image[0] = 0,
+                    3 => fixture.target.nodes[1].width = Some(width + 1),
+                    4 => fixture.target.roots.clear(),
+                    5 => fixture.definitions[0].rhs = 1,
+                    _ => unreachable!(),
+                }
+                assert!(
+                    fixture.check().is_err(),
+                    "width {width}, reverse {reverse}, fault {fault}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn shared_rhs_nodes_and_repeated_premise_nodes_preserve_their_images() {
     let mut source = Problem::new(4);
     source.node(Kind::Variable(0), &[], Some(4));
@@ -773,7 +804,12 @@ fn limits_allocation_refusal_and_cancellation_supply_no_acceptance() {
             usize::MAX,
         )
     });
-    assert_eq!(capped, Err(Error::WorkLimit { limit: 1_000_000 }));
+    assert_eq!(
+        capped,
+        Err(Error::WorkLimit {
+            limit: SUBSTITUTION_WORK_LIMIT
+        })
+    );
     assert_eq!(control.poll(), Ok(()));
     let token = CancellationToken::new();
     let stopped = CheckControl::new(&CheckLimits {
