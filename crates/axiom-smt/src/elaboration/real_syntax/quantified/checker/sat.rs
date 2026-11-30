@@ -65,13 +65,18 @@ fn counterquery(
     control: &CheckControl,
 ) -> Option<Counterquery> {
     let logic = if integer {
-        RealSyntaxLogic::QfLia
+        RealSyntaxLogic::QfNia
     } else {
         RealSyntaxLogic::QfLra
     };
     let parsed = pipe::read_integer(&mut original.as_bytes(), control, logic).ok()?;
     let env = parsed.environment();
-    if env.logic != logic || !model.exceptional().is_empty() {
+    let supported = if integer {
+        matches!(env.logic, RealSyntaxLogic::QfLia | RealSyntaxLogic::QfNia)
+    } else {
+        env.logic == RealSyntaxLogic::QfLra
+    };
+    if !supported || !model.exceptional().is_empty() {
         return None;
     }
     let constants = model.constants().collect::<Vec<_>>();
@@ -82,7 +87,13 @@ fn counterquery(
     let mut values = Vec::new();
     let mut query = format!(
         "(set-logic {})\n",
-        if integer { "QF_LIA" } else { "QF_LRA" }
+        if env.logic == RealSyntaxLogic::QfNia {
+            "QF_NIA"
+        } else if integer {
+            "QF_LIA"
+        } else {
+            "QF_LRA"
+        }
     );
     for (id, symbol) in env.symbols.iter().enumerate() {
         tick(control, 0).ok()?;

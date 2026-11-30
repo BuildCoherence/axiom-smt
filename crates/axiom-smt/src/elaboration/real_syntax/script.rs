@@ -908,7 +908,57 @@ impl ArithmeticScript {
         })
     }
 
+    fn eliminate_quantified(
+        &self,
+        source: &str,
+        control: &Rc<CheckControl>,
+    ) -> Option<ScriptCoreAnswer> {
+        let assertions = self
+            .levels
+            .iter()
+            .flatten()
+            .filter(|command| command.assertion)
+            .count()
+            .max(1);
+        if assertions > super::quantified::INSTANCE_LIMIT {
+            return None;
+        }
+        let work = CLOSED_QUANTIFIED_WORK.checked_mul(assertions)?;
+        let child = Rc::new(control.within_work(work));
+        let eliminated =
+            super::quantified::checker::elimination::check(source, &self.logic, Rc::clone(&child));
+        control
+            .propagate_stop(&child)
+            .and_then(|()| control.poll())
+            .ok()?;
+        let (answer, model) = eliminated?;
+        let model = if answer == ScriptAnswer::Sat {
+            Some(model?.complete(&self.declared_constants()).ok()?)
+        } else {
+            None
+        };
+        Some(ScriptCoreAnswer {
+            checked_unsat: answer == ScriptAnswer::Unsat,
+            answer,
+            model,
+            seed: None,
+        })
+    }
+
     fn check_quantified(&self, source: &str, control: Rc<CheckControl>) -> ScriptCoreAnswer {
+        if self.lane == Lane::Real && !self.uf && source.len() <= CLOSED_QUANTIFIED_SOURCE_BYTES {
+            let closed = super::lowering::pipe::read_integer(
+                &mut source.as_bytes(),
+                &control,
+                RealSyntaxLogic::QfLra,
+            )
+            .is_ok_and(|parsed| parsed.environment().symbols.is_empty());
+            if closed {
+                if let Some(answer) = self.eliminate_quantified(source, &control) {
+                    return answer;
+                }
+            }
+        }
         if self.uf && !super::quantified::has_quantifiers(source) {
             return ScriptCoreAnswer {
                 answer: ScriptAnswer::Unknown("ground UF requires its model evaluator".into()),
@@ -935,16 +985,30 @@ impl ArithmeticScript {
                 },
             };
         }
-        let integer = matches!(self.lane, Lane::Integer(_));
+        if self.logic == "QF_NIA" {
+            if let Some(answer) = self.eliminate_quantified(source, &control) {
+                return answer;
+            }
+        }
+        let integer = matches!(
+            self.lane,
+            Lane::Integer(_) | Lane::Nonlinear(RealSyntaxLogic::QfNia)
+        );
         let (accepted, candidate) =
             super::quantified::check_with_model(source, integer, Rc::clone(&control))
                 .unwrap_or_default();
         let accepted = accepted.filter(|receipt| receipt.matches(source));
         let checked_unsat = accepted.is_some();
+        let no_candidate = candidate.is_none();
         if !checked_unsat && !self.uf {
             if let Some(model) = candidate
                 .and_then(|model| {
-                    super::quantified::checker::sat::check(source, integer, model, control)
+                    super::quantified::checker::sat::check(
+                        source,
+                        integer,
+                        model,
+                        Rc::clone(&control),
+                    )
                 })
                 .filter(|receipt| receipt.matches(source))
                 .and_then(|receipt| {
@@ -960,6 +1024,11 @@ impl ArithmeticScript {
                     seed: None,
                     checked_unsat: false,
                 };
+            }
+        }
+        if !checked_unsat && no_candidate && !self.uf {
+            if let Some(answer) = self.eliminate_quantified(source, &control) {
+                return answer;
             }
         }
         ScriptCoreAnswer {

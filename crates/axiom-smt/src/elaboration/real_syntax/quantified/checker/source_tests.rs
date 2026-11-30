@@ -1,5 +1,43 @@
 use super::*;
 
+#[test]
+fn shared_alias_and_definition_expansion_obey_the_source_budget() {
+    let mut body = "(<= v29 0)".to_owned();
+    for index in (0..30).rev() {
+        let previous = if index == 0 {
+            "x".to_owned()
+        } else {
+            format!("v{}", index - 1)
+        };
+        body = format!("(let ((v{index} (+ {previous} {previous}))) {body})");
+    }
+    let aliases = format!("(set-logic QF_NIA)(assert (forall ((x Int)) {body}))");
+    let mut definitions = "(set-logic QF_NIA)".to_owned();
+    for index in 0..30 {
+        let body = if index == 0 {
+            "(+ x x)".to_owned()
+        } else {
+            format!("(+ (f{} x) (f{} x))", index - 1, index - 1)
+        };
+        definitions.push_str(&format!("(define-fun f{index} ((x Int)) Int {body})"));
+    }
+    definitions.push_str("(assert (forall ((x Int)) (<= (f29 x) 0)))");
+    for source in [aliases, definitions] {
+        let parent = control();
+        let child = parent.within_work(NODE_BUDGET);
+        let parsed =
+            pipe::read_integer(&mut source.as_bytes(), &child, RealSyntaxLogic::QfNia).unwrap();
+        assert!(source::read_elimination(
+            &parsed.forms()[0],
+            parsed.environment(),
+            &|id| Ok(format!("v{id}")),
+            &child
+        )
+        .is_err());
+        assert!(parent.poll().is_ok());
+    }
+}
+
 fn control() -> CheckControl {
     CheckControl::new(&crate::query::CheckLimits::default())
 }

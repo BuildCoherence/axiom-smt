@@ -22,6 +22,7 @@ use crate::term::quantified::{OriginalFormulaRef, OriginalKind, OriginalNodeId};
 use crate::term::{Declaration, Operator, Term};
 
 mod adapter;
+pub(crate) mod elimination;
 pub(super) mod existential;
 pub(crate) mod sat;
 mod source;
@@ -79,29 +80,59 @@ impl Expression {
         }
     }
 
-    fn shifted(&self, amount: usize, cutoff: usize) -> Result<Self, String> {
+    fn shifted(
+        &self,
+        amount: usize,
+        cutoff: usize,
+        control: &CheckControl,
+        remaining: &mut usize,
+        depth: usize,
+    ) -> Result<Self, String> {
+        tick(control, depth)?;
+        let words = match self {
+            Self::Number(value, _) => (value.numer().significant_bits() as usize
+                + value.denom().significant_bits() as usize)
+                .div_ceil(usize::BITS as usize)
+                .max(1),
+            Self::Variable(name, _) => name.len().div_ceil(std::mem::size_of::<usize>()).max(1),
+            _ => 0,
+        };
+        let cost = words.checked_add(1).ok_or("source copy size")?;
+        *remaining = remaining
+            .checked_sub(cost)
+            .ok_or("source expansion budget")?;
+        control.account_work(cost);
+        tick(control, depth)?;
         Ok(match self {
             Self::Bound(index, ty) if *index >= cutoff => Self::Bound(
                 index.checked_add(amount).ok_or("bound index overflow")?,
                 *ty,
             ),
-            Self::Application(op, ty, args) => Self::Application(
-                *op,
-                *ty,
-                args.iter()
-                    .map(|arg| arg.shifted(amount, cutoff))
-                    .collect::<Result<_, _>>()?,
-            ),
-            Self::Function(id, ty, args) => Self::Function(
-                *id,
-                *ty,
-                args.iter()
-                    .map(|arg| arg.shifted(amount, cutoff))
-                    .collect::<Result<_, _>>()?,
-            ),
-            Self::Quantifier(universal, ty, body) => {
-                Self::Quantifier(*universal, *ty, Box::new(body.shifted(amount, cutoff + 1)?))
+            Self::Application(_, ty, args) | Self::Function(_, ty, args) => {
+                let mut copied = Vec::new();
+                copied
+                    .try_reserve(args.len())
+                    .map_err(|_| "source copy allocation")?;
+                for arg in args {
+                    copied.push(arg.shifted(amount, cutoff, control, remaining, depth + 1)?);
+                }
+                match self {
+                    Self::Application(op, ..) => Self::Application(*op, *ty, copied),
+                    Self::Function(id, ..) => Self::Function(*id, *ty, copied),
+                    _ => unreachable!(),
+                }
             }
+            Self::Quantifier(universal, ty, body) => Self::Quantifier(
+                *universal,
+                *ty,
+                Box::new(body.shifted(
+                    amount,
+                    cutoff.checked_add(1).ok_or("bound cutoff overflow")?,
+                    control,
+                    remaining,
+                    depth + 1,
+                )?),
+            ),
             other => other.clone(),
         })
     }
@@ -247,7 +278,13 @@ fn prepared(
             if parameter.sort() != *sort {
                 return Err("arithmetic definition parameter sort".into());
             }
-            parameter.shifted(binder_depth, 0)
+            parameter.shifted(
+                binder_depth,
+                0,
+                control,
+                &mut NODE_BUDGET.clone(),
+                depth + 1,
+            )
         }
         Node::Quantifier {
             universal,
@@ -333,7 +370,7 @@ fn prepared(
                     }
                     Ok(result)
                 }
-                op => application(op, *sort, args),
+                op => elimination::application(op, *sort, args),
             }
         }
     }
@@ -421,7 +458,11 @@ fn interpreted(
             {
                 return Err("arithmetic transport signature".into());
             }
-            application(*op, ty, args)
+            if transport.parsed.environment().logic == RealSyntaxLogic::QfNia {
+                elimination::application(*op, ty, args)
+            } else {
+                application(*op, ty, args)
+            }
         }
     }
 }
@@ -692,12 +733,14 @@ fn spelling(op: Op) -> Result<&'static str, String> {
         Op::Sub => "-",
         Op::Mul => "*",
         Op::Div => "/",
+        Op::IntegerDiv => "div",
+        Op::Mod => "mod",
         Op::Abs => "abs",
         Op::Lt => "<",
         Op::Leq => "<=",
         Op::Gt => ">",
         Op::Geq => ">=",
-        Op::IntegerDiv | Op::Mod | Op::Divisible | Op::Symbol(_) | Op::DefinedFunction(_) => {
+        Op::Divisible | Op::Symbol(_) | Op::DefinedFunction(_) => {
             return Err("unsupported arithmetic printer operator".into())
         }
     })
@@ -748,7 +791,7 @@ fn bind_ground(
         return Err("ground binding root count".into());
     }
     for (form, expected) in parsed.forms().iter().zip(expected) {
-        let actual = source::read(
+        let actual = source::read_elimination(
             form,
             parsed.environment(),
             &|index| {

@@ -91,7 +91,10 @@ fn numeric_operation(
         return None;
     };
     let op = operation(transport, formula)?;
-    if !matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Abs) {
+    if !matches!(
+        op,
+        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::IntegerDiv | Op::Mod | Op::Abs
+    ) {
         return None;
     }
     let mut values = Vec::new();
@@ -125,6 +128,17 @@ fn numeric_operation(
             first / denominator
         }
         Op::Abs => first.abs(),
+        Op::IntegerDiv | Op::Mod if arguments.len() == 2 => {
+            let denominator = values.next()?;
+            if *first.denom() != 1 || *denominator.denom() != 1 || denominator == 0 {
+                return None;
+            }
+            let (quotient, remainder) = first
+                .numer()
+                .clone()
+                .div_rem_euc(denominator.numer().clone());
+            Rational::from(if op == Op::Mod { remainder } else { quotient })
+        }
         _ => return None,
     })
 }

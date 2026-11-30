@@ -477,7 +477,7 @@ fn nonlinear_ground_checks_resume_after_quantified_assertions_are_popped() {
             "(set-logic {logic})(assert false)(push 1)
             (assert (forall ((x {sort})) (= x x)))(check-sat)(pop 1)(check-sat)"
         );
-        assert_eq!(run(&source, "--competition"), "unknown\nunsat\n", "{logic}");
+        assert_eq!(run(&source, "--competition"), "unsat\nunsat\n", "{logic}");
         let source = format!(
             "(set-logic {logic})
             (define-fun p () Bool (forall ((x {sort})) (= x x)))
@@ -485,7 +485,7 @@ fn nonlinear_ground_checks_resume_after_quantified_assertions_are_popped() {
         );
         assert_eq!(
             run(&source, "--competition"),
-            "unsat\nunknown\nunsat\n",
+            "unsat\nunsat\nunsat\n",
             "{logic}"
         );
     }
@@ -526,11 +526,7 @@ fn existential_arithmetic_polarity_definitions_and_nonlinear_witnesses() {
             format!("(assert (exists ((x {sort})) (forall ((y {sort})) (= x x))))"),
             format!("(assert (not (exists ((x {sort})) false)))"),
         ] {
-            let expected = if matches!(logic, "LIA" | "LRA") {
-                "sat\n"
-            } else {
-                "unknown\n"
-            };
+            let expected = "sat\n";
             assert_eq!(answer(logic, &body), expected, "{logic}: {body}");
         }
     }

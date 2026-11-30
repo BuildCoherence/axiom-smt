@@ -198,14 +198,20 @@ fn receipts_rebuild_the_exact_counterquery_for_the_live_scope() {
 }
 
 #[test]
-fn unsupported_dialects_functions_and_model_tables_are_refused() {
+fn unsupported_functions_and_invalid_nonlinear_models_are_refused() {
     for source in [
         "(set-logic QF_UFLIA)(declare-const x Int)(assert (= x x))",
         "(set-logic QF_UFLRA)(declare-fun f (Real) Real)(assert (= (f 0.0) 0.0))",
-        "(set-logic QF_NIA)(declare-const x Int)(assert (= (* x x) 1))",
     ] {
         assert!(counterquery(source, true, &model(&[("v0", "Int", "1")]), &control()).is_none());
     }
+    assert!(check(
+        "(set-logic QF_NIA)(declare-const x Int)(assert (= (* x x) 1))",
+        true,
+        model(&[("v0", "Int", "0")]),
+        control()
+    )
+    .is_none());
     assert!(counterquery(
         "(set-logic QF_LIA)(declare-fun f (Int) Int)(assert true)",
         true,
@@ -213,6 +219,13 @@ fn unsupported_dialects_functions_and_model_tables_are_refused() {
         &control()
     )
     .is_none());
+}
+
+#[test]
+fn nia_original_model_checks_keep_signed_euclidean_semantics() {
+    let source = "(set-logic QF_NIA)(declare-const c Int)(assert (forall ((x Int)) (=> (= x (- 13)) (= (mod x (- 5)) c))))";
+    assert!(accepts(source, true, &[("v0", "Int", "2")]));
+    assert!(!accepts(source, true, &[("v0", "Int", "3")]));
 }
 
 #[test]

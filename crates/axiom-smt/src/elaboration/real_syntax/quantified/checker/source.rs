@@ -1,8 +1,9 @@
 use super::*;
 use crate::elaboration::real_syntax::RealSyntaxEnvironment;
 use crate::reader::{SExpr, SExprKind, TokenKind};
+use std::sync::Arc;
 
-type Scope = Vec<(String, Expression, usize)>;
+type Scope = Vec<(Arc<str>, Rc<Expression>, usize)>;
 
 fn atom(form: &SExpr) -> Result<&str, String> {
     match &form.kind {
@@ -37,10 +38,35 @@ struct Reader<'a> {
     names: &'a dyn Fn(usize) -> Result<String, String>,
     control: &'a CheckControl,
     remaining: usize,
-    calls: HashMap<(usize, Vec<Expression>), Expression>,
+    divisions: bool,
+    calls: HashMap<(usize, Vec<Rc<Expression>>), Rc<Expression>>,
 }
 
 impl Reader<'_> {
+    fn charge_scope(&mut self, count: usize, depth: usize) -> Result<(), String> {
+        tick(self.control, depth)?;
+        self.remaining = self
+            .remaining
+            .checked_sub(count)
+            .ok_or("source scope budget")?;
+        self.control.account_work(count);
+        tick(self.control, depth)
+    }
+
+    fn copy_scope(&mut self, scope: &Scope, depth: usize) -> Result<Scope, String> {
+        self.charge_scope(scope.len(), depth)?;
+        let mut copied = Vec::new();
+        copied
+            .try_reserve(scope.len())
+            .map_err(|_| "source scope allocation")?;
+        copied.extend(
+            scope
+                .iter()
+                .map(|(name, value, level)| (Arc::clone(name), Rc::clone(value), *level)),
+        );
+        Ok(copied)
+    }
+
     fn numeric_sort(&self) -> Result<Ty, String> {
         match self.environment.logic {
             RealSyntaxLogic::QfLia
@@ -85,8 +111,16 @@ impl Reader<'_> {
                 token.kind,
                 TokenKind::SimpleSymbol | TokenKind::QuotedSymbol
             ) {
-                if let Some((_, value, level)) = scope.iter().rev().find(|(n, _, _)| n == name) {
-                    return value.shifted(binders.checked_sub(*level).ok_or("source scope")?, 0);
+                if let Some((_, value, level)) =
+                    scope.iter().rev().find(|(n, _, _)| n.as_ref() == name)
+                {
+                    return value.shifted(
+                        binders.checked_sub(*level).ok_or("source scope")?,
+                        0,
+                        self.control,
+                        &mut self.remaining,
+                        depth + 1,
+                    );
                 }
             }
             if matches!(token.kind, TokenKind::Numeral | TokenKind::Decimal) {
@@ -140,7 +174,7 @@ impl Reader<'_> {
                 return Err("source unsupported qualified head".into());
             }
             let name = symbol(name)?;
-            if scope.iter().any(|(bound, _, _)| bound == name) {
+            if scope.iter().any(|(bound, _, _)| bound.as_ref() == name) {
                 return Err("source qualified bound name applied".into());
             }
             let arguments = children[1..]
@@ -183,9 +217,10 @@ impl Reader<'_> {
                 let [_, declarations, body] = children else {
                     return Err("source let arity".into());
                 };
-                let mut inner = scope.clone();
+                let mut inner = self.copy_scope(scope, depth + 1)?;
                 let mut names = std::collections::HashSet::new();
                 for declaration in list(declarations)? {
+                    self.charge_scope(1, depth + 1)?;
                     let [name, value] = list(declaration)? else {
                         return Err("source let pair".into());
                     };
@@ -194,7 +229,7 @@ impl Reader<'_> {
                         return Err("source duplicate let name".into());
                     }
                     let value = self.read(value, scope, binders, definitions, depth + 1)?;
-                    inner.push((name.to_string(), value, binders));
+                    inner.push((Arc::from(name), Rc::new(value), binders));
                 }
                 self.read(body, &inner, binders, definitions, depth + 1)
             }
@@ -202,10 +237,11 @@ impl Reader<'_> {
                 let [_, declarations, body] = children else {
                     return Err("source quantifier arity".into());
                 };
-                let mut inner = scope.clone();
+                let mut inner = self.copy_scope(scope, depth + 1)?;
                 let mut sorts = Vec::new();
                 let mut names = std::collections::HashSet::new();
                 for declaration in list(declarations)? {
+                    self.charge_scope(1, depth + 1)?;
                     let [name, sort] = list(declaration)? else {
                         return Err("source binder pair".into());
                     };
@@ -216,8 +252,8 @@ impl Reader<'_> {
                     let sort = self.sort(sort)?;
                     sorts.push(sort);
                     inner.push((
-                        name.to_string(),
-                        Expression::Bound(0, sort),
+                        Arc::from(name),
+                        Rc::new(Expression::Bound(0, sort)),
                         binders + sorts.len(),
                     ));
                 }
@@ -235,7 +271,7 @@ impl Reader<'_> {
                 Ok(body)
             }
             _ => {
-                if scope.iter().any(|(name, _, _)| name == head) {
+                if scope.iter().any(|(name, _, _)| name.as_ref() == head) {
                     return Err("source bound name applied".into());
                 }
                 let arguments = children[1..]
@@ -269,21 +305,23 @@ impl Reader<'_> {
             {
                 return Err("source definition arguments".into());
             }
-            let key = (id, arguments);
+            let key = (id, arguments.into_iter().map(Rc::new).collect::<Vec<_>>());
             if let Some(value) = self.calls.get(&key) {
-                return Ok(value.clone());
+                return value.shifted(0, 0, self.control, &mut self.remaining, depth + 1);
             }
+            self.charge_scope(key.1.len(), depth + 1)?;
             let scope = definition
                 .params
                 .iter()
                 .zip(&key.1)
-                .map(|((name, _), value)| (name.to_string(), value.clone(), 0))
+                .map(|((name, _), value)| (Arc::clone(name), Rc::clone(value), 0))
                 .collect();
             let value = self.read(&definition.body, &scope, 0, id, depth + 1)?;
             if value.sort() != definition.result_sort {
                 return Err("source definition result".into());
             }
-            self.calls.insert(key, value.clone());
+            let cached = value.shifted(0, 0, self.control, &mut self.remaining, depth + 1)?;
+            self.calls.insert(key, Rc::new(cached));
             return Ok(value);
         }
         if let Some(&id) = self.environment.symbol_by_name.get(name) {
@@ -318,6 +356,8 @@ impl Reader<'_> {
             "-" => Op::Sub,
             "*" => Op::Mul,
             "/" => Op::Div,
+            "div" if self.divisions => Op::IntegerDiv,
+            "mod" if self.divisions => Op::Mod,
             "abs" => Op::Abs,
             "<" => Op::Lt,
             "<=" => Op::Leq,
@@ -326,11 +366,17 @@ impl Reader<'_> {
             _ => return Err("source unsupported operator".into()),
         };
         let sort = match operator {
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Abs => self.numeric_sort()?,
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::IntegerDiv | Op::Mod | Op::Abs => {
+                self.numeric_sort()?
+            }
             Op::Ite => arguments.get(1).ok_or("source ite arity")?.sort(),
             _ => Ty::Boolean,
         };
-        application(operator, sort, arguments)
+        if self.divisions {
+            elimination::application(operator, sort, arguments)
+        } else {
+            application(operator, sort, arguments)
+        }
     }
 }
 
@@ -345,6 +391,24 @@ pub(super) fn read(
         names,
         control,
         remaining: NODE_BUDGET,
+        divisions: environment.logic == RealSyntaxLogic::QfNia,
+        calls: HashMap::new(),
+    }
+    .read(form, &Vec::new(), 0, environment.definitions.len(), 0)
+}
+
+pub(super) fn read_elimination(
+    form: &SExpr,
+    environment: &RealSyntaxEnvironment,
+    names: &dyn Fn(usize) -> Result<String, String>,
+    control: &CheckControl,
+) -> Result<Expression, String> {
+    Reader {
+        environment,
+        names,
+        control,
+        remaining: NODE_BUDGET,
+        divisions: true,
         calls: HashMap::new(),
     }
     .read(form, &Vec::new(), 0, environment.definitions.len(), 0)
