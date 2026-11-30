@@ -109,10 +109,9 @@ fn quantified_residual_sat_checks_witnesses_outside_sampled_values() {
 
 #[test]
 fn quantified_residual_sat_refuses_a_spurious_abstract_arithmetic_witness() {
-    let ground = parse(
-        "(declare-const x Float32)(assert (= (fp.mul RNE x x) ((_ to_fp 8 24) #xbf800000)))",
-    )
-    .unwrap();
+    let ground =
+        parse("(declare-const x Float32)(assert (= (fp.mul RNE x x) ((_ to_fp 8 24) #xbf800000)))")
+            .unwrap();
     let refs = ground.iter().collect::<Vec<_>>();
     let control = CheckControl::new(&CheckLimits::default());
     let proposals = finite::abstraction::propose(&refs, &control).unwrap();

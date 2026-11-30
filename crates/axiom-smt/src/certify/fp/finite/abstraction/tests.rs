@@ -43,7 +43,10 @@ fn abstract_fp_candidate_repairs_follow_boolean_definitions_and_large_dependenci
     source.push_str("(assert p35)");
     let commands = parse(&source).unwrap();
     let refs = commands.iter().collect::<Vec<_>>();
-    let control = CheckControl::new(&CheckLimits::default());
+    let control = CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(10)),
+        cancellation: None,
+    });
     let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
         panic!("missing Boolean-definition repair");
     };
