@@ -73,6 +73,7 @@ impl LraPlugin {
         plugin.integer_patching = true;
         if !plugin.input.integer_vars.is_empty()
             && plugin.input.integer_vars.len() == plugin.input.variables.len()
+            && plugin.input.integer_branching == super::integer_join::Branching::Combinations
         {
             plugin.enable_bound_propagation();
             plugin.model_phases = true;

@@ -145,7 +145,7 @@ checked solves before releasing cores.
 | ------------------------------------------------------ | ----------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `lra::integer_join::check_integer_full`                | `crates/axiom-smt/src/elaboration/real_syntax/int_lowering/pipe.rs`                 | unowned     | Runs integer arithmetic with complete Boolean checking in every build. `FullUnsat` carries the accepted empty-clause receipt bound to the caller's query and round.            |
 | `lra::integer_join::Branching`                         | `crates/axiom-smt/src/elaboration/real_syntax/int_lowering/nonlinear_refutation.rs` | unowned     | Selects integer split candidates for one check. `Combinations` permits equality-row combinations. `Variables` uses original integer coordinates.                               |
-| `lra::integer_join::check_integer_full_with_branching` | `crates/axiom-smt/src/elaboration/real_syntax/int_lowering/nonlinear_refutation.rs` | unowned     | Runs Full integer arithmetic with the caller's typed split policy. `Variables` omits combination preparation and selection. `FullUnsat` retains the existing receipt contract. |
+| `lra::integer_join::check_integer_full_with_branching` | `crates/axiom-smt/src/elaboration/real_syntax/int_lowering/nonlinear_refutation.rs` | unowned     | Runs Full integer arithmetic with the caller's typed split policy and unchanged receipt contract. `Variables` omits combination preparation and selection, bound propagation, and model phases. |
 
 ## 3. Operational shape
 
@@ -172,13 +172,14 @@ Predicate combination queries prepare fresh input and declarations.
 Before an ordinary SAT decision, an enabled arithmetic plugin may supply a phase through the selected variable’s
 existing alias bindings. The query reads one inequality’s maintained symbolic value and translates its physical
 polarity. The first exact QF_LRA attempt opts in through `SearchPolicy`.
-Controlled all-integer plugins also enable model phases; numeric combination and first-eligible retries disable those phases.
+Controlled all-integer plugins with combination branching also enable model phases; numeric combination and first-eligible retries disable those phases.
 The query copies no model and requests no logical progress. Other theories and difference graphs provide no preference.
 
 Original `QF_LRA` routes and pure-real quantified arithmetic producers in CERTIFY enable same-form bound propagation
 after installing the checking sink and arithmetic witnesses. Quantified producers also bound their first attempt before
 a fresh retry. The final quantified checker retains its original policy.
-Controlled all-integer plugins enable same-form propagation in both builds, except numeric combination and DEFAULT difference searches.
+Controlled all-integer plugins with combination branching enable same-form propagation in both builds, except numeric combination and DEFAULT difference searches.
+Nonlinear variable-branching Full searches retain disabled propagation and model phases.
 Other constructors retain their selected propagation policy. Same-form propagation never runs beside DEFAULT difference propagation. Bound scans preserve exact
 endpoint strictness and infer only targets whose registered negation has bounds. The producer never asserts an equality
 target or uses a disequality antecedent. One optional allowance bounds scans and owned reasons across callbacks and
