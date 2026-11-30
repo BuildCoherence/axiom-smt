@@ -822,7 +822,7 @@ fn clause_justified(
     let support = support(lowered, skeleton, atoms, &negated, control);
     let mut nodes = NODES;
     let cases: Vec<&String> = support.lengths.keys().collect();
-    let accepted = match search(
+    match search(
         &support.facts,
         &support.lengths,
         &cases,
@@ -835,8 +835,7 @@ fn clause_justified(
             alignment::refuted(lowered, skeleton, atoms, &negated, &support, control)
                 || parikh::refuted(lowered, skeleton, atoms, &negated, control)
         }
-    };
-    accepted
+    }
 }
 
 /// A proof for `facts`: an elimination, else cases of the next variable in

@@ -1,60 +1,6 @@
 use super::*;
 use std::collections::BTreeSet;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::query::CheckLimits;
-
-    fn bounds(work: usize) -> (Elimination, Clause) {
-        let control = Rc::new(CheckControl::new(&CheckLimits::default()).within_work(work));
-        let elimination = Elimination {
-            control,
-            integer: false,
-            divisions: false,
-            fresh: 0,
-            remaining: NODE_BUDGET,
-            terms: BTreeMap::new(),
-            quotients: HashMap::new(),
-            auxiliary: Vec::new(),
-            definitions: Vec::new(),
-            division_recipes: HashMap::new(),
-        };
-        let clause = Clause {
-            bounds: (0..30)
-                .map(|value| Bound {
-                    value: Linear {
-                        constant: Rational::from(value),
-                        terms: BTreeMap::from([("x".into(), Rational::from(-1))]),
-                    },
-                    strict: false,
-                })
-                .collect(),
-            ..Clause::default()
-        };
-        (elimination, clause)
-    }
-
-    #[test]
-    fn a_many_endpoint_witness_is_checked_against_its_largest_bound() {
-        let (mut elimination, clause) = bounds(NODE_BUDGET);
-        let witness = elimination.witness(&clause, "x").unwrap();
-        let violation = application(
-            Op::Leq,
-            Ty::Boolean,
-            vec![witness, number(Rational::from(29), Ty::Real).unwrap()],
-        )
-        .unwrap();
-        elimination.refute(violation).unwrap();
-    }
-
-    #[test]
-    fn a_many_endpoint_witness_stops_before_exceeding_its_copy_budget() {
-        let (mut elimination, clause) = bounds(2048);
-        assert!(elimination.witness(&clause, "x").is_err());
-    }
-}
-
 struct DivisionState {
     original: BTreeSet<String>,
     auxiliary: BTreeSet<String>,
@@ -489,5 +435,59 @@ impl Elimination {
         let not_input = application(Op::Not, Ty::Boolean, vec![instantiated])?;
         self.refute(connect(Op::And, vec![output, not_input])?)
             .map_err(|error| format!("witness implication: {error}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::query::CheckLimits;
+
+    fn bounds(work: usize) -> (Elimination, Clause) {
+        let control = Rc::new(CheckControl::new(&CheckLimits::default()).within_work(work));
+        let elimination = Elimination {
+            control,
+            integer: false,
+            divisions: false,
+            fresh: 0,
+            remaining: NODE_BUDGET,
+            terms: BTreeMap::new(),
+            quotients: HashMap::new(),
+            auxiliary: Vec::new(),
+            definitions: Vec::new(),
+            division_recipes: HashMap::new(),
+        };
+        let clause = Clause {
+            bounds: (0..30)
+                .map(|value| Bound {
+                    value: Linear {
+                        constant: Rational::from(value),
+                        terms: BTreeMap::from([("x".into(), Rational::from(-1))]),
+                    },
+                    strict: false,
+                })
+                .collect(),
+            ..Clause::default()
+        };
+        (elimination, clause)
+    }
+
+    #[test]
+    fn a_many_endpoint_witness_is_checked_against_its_largest_bound() {
+        let (mut elimination, clause) = bounds(NODE_BUDGET);
+        let witness = elimination.witness(&clause, "x").unwrap();
+        let violation = application(
+            Op::Leq,
+            Ty::Boolean,
+            vec![witness, number(Rational::from(29), Ty::Real).unwrap()],
+        )
+        .unwrap();
+        elimination.refute(violation).unwrap();
+    }
+
+    #[test]
+    fn a_many_endpoint_witness_stops_before_exceeding_its_copy_budget() {
+        let (mut elimination, clause) = bounds(2048);
+        assert!(elimination.witness(&clause, "x").is_err());
     }
 }
