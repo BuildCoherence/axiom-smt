@@ -15,6 +15,7 @@ use crate::reader::{FormReader, ReadOutcome, SExpr, SExprKind, TokenKind};
 
 mod bit_vector;
 mod datatype;
+mod function_table;
 
 #[cfg(test)]
 mod datatype_tests;
@@ -77,11 +78,15 @@ fn load(commands: &[&SExpr], printed: &str) -> Result<Judge, String> {
     let SExprKind::List(definitions) = &model.kind else {
         return Err("model text is not a list".into());
     };
+    let declarations = datatype::Declarations::read(commands)?;
+    let tables_unshadowed = declarations.builtin_sorts_only();
     let mut judge = Judge {
         globals: HashMap::new(),
         macros: Rc::new(HashMap::new()),
         exceptional: Rc::new(HashMap::new()),
-        declarations: datatype::Declarations::read(commands)?,
+        declarations,
+        tables: HashMap::new(),
+        tables_unshadowed,
     };
     for (position, command) in definitions
         .iter()
@@ -113,6 +118,13 @@ fn load(commands: &[&SExpr], printed: &str) -> Result<Judge, String> {
                     })
                     .collect::<Option<Vec<_>>>()
                     .ok_or("a malformed parameter")?;
+                judge.tables.remove(name);
+                judge.tables_unshadowed &= !function_table::operator_name(name);
+                if position < definitions.len() && !exceptional {
+                    if let Some(table) = function_table::Table::read(&names, &items[3], body) {
+                        judge.tables.insert(name.to_owned(), table);
+                    }
+                }
                 if exceptional {
                     let sort = if name == "/" { "Real" } else { "Int" };
                     if names.len() != 2
@@ -182,6 +194,8 @@ struct Judge {
     macros: Rc<HashMap<String, Macro>>,
     exceptional: Rc<HashMap<String, Macro>>,
     declarations: datatype::Declarations,
+    tables: HashMap<String, function_table::Table>,
+    tables_unshadowed: bool,
 }
 
 fn symbol(e: &SExpr) -> Option<&str> {
@@ -209,6 +223,7 @@ fn exceptional_operator(form: &SExpr) -> Option<&str> {
 
 enum Task<'e> {
     Eval(&'e SExpr),
+    StoreExists(&'e SExpr),
     Apply(&'e SExpr, usize),
     Bind(&'e SExpr),
     Leave,
@@ -314,6 +329,11 @@ impl Judge {
                             }
                         }
                         match reserved(head) {
+                            Some("exists") => {
+                                let (sort, array, base, index) = store_exists(e)?;
+                                tasks.push(Task::StoreExists(sort));
+                                tasks.extend([index, base, array].map(Task::Eval));
+                            }
                             Some("let") => {
                                 let [_, bindings, _] = items.as_slice() else {
                                     return Err("a malformed let".into());
@@ -353,6 +373,15 @@ impl Judge {
                         }
                     }
                 },
+                Task::StoreExists(sort) => {
+                    let index = values.pop().ok_or("existential index")?;
+                    let base = values.pop().ok_or("existential base")?;
+                    let array = values.pop().ok_or("existential array")?;
+                    let value = self.apply("select", &[array.clone(), index.clone()])?;
+                    self.declarations.check_bound_type(&value, sort)?;
+                    let update = self.apply("store", &[base, index, value])?;
+                    values.push(Value::Bool(equal(&array, &update)));
+                }
                 Task::Bind(e) => {
                     let SExprKind::List(items) = &e.kind else {
                         unreachable!("a let")
@@ -462,6 +491,23 @@ impl Judge {
                         }
                         for ((_, sort), value) in params.iter().zip(&args) {
                             self.declarations.check_type(value, sort)?;
+                        }
+                        if !uses_exceptional
+                            && self.tables_unshadowed
+                            && !self.globals.contains_key("true")
+                            && !self.globals.contains_key("false")
+                        {
+                            if let Some(value) = self
+                                .tables
+                                .get(name)
+                                .and_then(|table| table.evaluate(&args))
+                            {
+                                for sort in results {
+                                    self.declarations.check_type(&value, sort)?;
+                                }
+                                values.push(value);
+                                continue;
+                            }
                         }
                         frames.push(Frame {
                             names: params
@@ -608,6 +654,70 @@ impl Judge {
             other => return Err(format!("no interpretation for {other}")),
         })
     }
+}
+
+fn store_exists(term: &SExpr) -> Result<(&SExpr, &SExpr, &SExpr, &SExpr), String> {
+    let SExprKind::List(quantified) = &term.kind else {
+        return Err("unsupported existential".into());
+    };
+    let [exists, bindings, body] = quantified.as_slice() else {
+        return Err("existential arity".into());
+    };
+    if reserved(exists) != Some("exists") {
+        return Err("existential head".into());
+    }
+    let SExprKind::List(bindings) = &bindings.kind else {
+        return Err("existential bindings".into());
+    };
+    let [binding] = bindings.as_slice() else {
+        return Err("existential bindings".into());
+    };
+    let SExprKind::List(binding) = &binding.kind else {
+        return Err("existential binding".into());
+    };
+    let [name, sort] = binding.as_slice() else {
+        return Err("existential binding".into());
+    };
+    let name = symbol(name).ok_or("existential name")?;
+    let SExprKind::List(equality) = &body.kind else {
+        return Err("existential body".into());
+    };
+    let [head, left, right] = equality.as_slice() else {
+        return Err("existential equality".into());
+    };
+    if !matches!(&head.kind, SExprKind::Atom(t) if t.kind == TokenKind::SimpleSymbol && t.text == "=")
+    {
+        return Err("existential equality".into());
+    }
+    for (array, update) in [(left, right), (right, left)] {
+        let SExprKind::List(store) = &update.kind else {
+            continue;
+        };
+        let [head, base, index, value] = store.as_slice() else {
+            continue;
+        };
+        if !matches!(&head.kind, SExprKind::Atom(t) if t.kind == TokenKind::SimpleSymbol && t.text == "store")
+            || symbol(value) != Some(name)
+        {
+            continue;
+        }
+        let mut pending = vec![array, base, index];
+        let mut independent = true;
+        while let Some(term) = pending.pop() {
+            match &term.kind {
+                SExprKind::Atom(t) if t.text == name => {
+                    independent = false;
+                    break;
+                }
+                SExprKind::List(items) => pending.extend(items),
+                _ => {}
+            }
+        }
+        if independent {
+            return Ok((sort, array, base, index));
+        }
+    }
+    Err("existential store dependency".into())
 }
 
 /// Whether `head` is `(as const <sort>)`.

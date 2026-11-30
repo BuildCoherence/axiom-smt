@@ -177,6 +177,110 @@ fn linear_routes_do_not_enter_the_nonlinear_witness_search() {
     }
 }
 
+#[test]
+fn existential_store_values_are_eliminated_under_both_polarities() {
+    let declarations = "(declare-const a (Array Int Int))(declare-const b (Array Int Int))";
+    for (body, answer) in [
+        ("(exists ((v Int)) (= b (store a 0 v)))", Decision::Sat),
+        (
+            "(not (exists ((v Int)) (= (store a 0 v) b)))",
+            Decision::Sat,
+        ),
+        (
+            "(and (= b a) (not (exists ((v Int)) (= b (store a 0 v)))))",
+            Decision::Unsat,
+        ),
+        (
+            "(and (= (select a 1) 0) (= (select b 1) 1) (exists ((v Int)) (= b (store a 0 v))))",
+            Decision::Unsat,
+        ),
+        (
+            "(xor (exists ((v Int)) (= b (store a 0 v))) (exists ((w Int)) (= b (store a 0 w))))",
+            Decision::Unsat,
+        ),
+        (
+            "(let ((v 1)) (exists ((v Int)) (= b (store a 0 v))))",
+            Decision::Sat,
+        ),
+    ] {
+        let mut driver = driver("ALIA", &format!("{declarations}(assert {body})"));
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            answer,
+            "{body}: {:?}",
+            driver.reason()
+        );
+        if answer == Decision::Sat {
+            let commands: Vec<_> = driver.levels.iter().flatten().collect();
+            judge::judge(&commands, &driver.model(&control()).unwrap()).unwrap();
+        } else {
+            assert!(driver
+                .unsat_level()
+                .unwrap()
+                .satisfies(super::super::REQUIRED_UNSAT_LEVEL));
+        }
+    }
+}
+
+#[test]
+fn array_valued_existential_stores_preserve_nested_array_models() {
+    let source = "(declare-const a (Array Int (Array Int Int)))\
+        (declare-const b (Array Int (Array Int Int)))\
+        (assert (exists ((v (Array Int Int))) (= b (store a 0 v))))\
+        (assert (= (select (select b 0) 1) 3))";
+    let mut driver = driver("ALIA", source);
+    assert_eq!(
+        driver.check(control()).unwrap(),
+        Decision::Sat,
+        "{:?}",
+        driver.reason()
+    );
+    let commands: Vec<_> = driver.levels.iter().flatten().collect();
+    judge::judge(&commands, &driver.model(&control()).unwrap()).unwrap();
+}
+
+#[test]
+fn existential_store_dependencies_and_malformed_sorts_are_refused() {
+    let declarations = "(declare-const a (Array Int Int))(declare-const b (Array Int Int))";
+    for body in [
+        "(exists ((v Int)) (= b (store a v v)))",
+        "(exists ((v Int)) (= b (store (store a 1 v) 0 v)))",
+        "(exists ((v (Array Int Int))) (= b (store a 0 v)))",
+        "(exists ((v Int) (v Int)) (= b (store a 0 v)))",
+        "(exists ((v Int)) (distinct b (store a 0 v)))",
+        "(exists ((v Int)) (= b (|store| a 0 v)))",
+    ] {
+        let mut driver = driver("ALIA", &format!("{declarations}(assert {body})"));
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            Decision::Unknown,
+            "{body}"
+        );
+        assert!(!driver.has_model());
+    }
+}
+
+#[test]
+fn original_existential_judge_rejects_a_false_claim_and_bad_binder_type() {
+    let printed = "((define-fun a () (Array Int Int) ((as const (Array Int Int)) 0))\
+        (define-fun b () (Array Int Int) (store ((as const (Array Int Int)) 0) 1 1)))";
+    let source = forms(
+        "(declare-const a (Array Int Int))\
+        (declare-const b (Array Int Int))\
+        (assert (exists ((v Int)) (= b (store a 0 v))))",
+    );
+    assert!(judge::judge(&source.iter().collect::<Vec<_>>(), printed).is_err());
+    let printed = "((define-fun a () (Array Int Int) ((as const (Array Int Int)) 0))\
+        (define-fun b () (Array Int Int) ((as const (Array Int Int)) 0)))";
+    assert!(judge::judge(&source.iter().collect::<Vec<_>>(), printed).is_ok());
+    let bad_sort = forms(
+        "(declare-const a (Array Int Int))\
+        (declare-const b (Array Int Int))\
+        (assert (exists ((v (Array Int Int))) (= b (store a 0 v))))",
+    );
+    assert!(judge::judge(&bad_sort.iter().collect::<Vec<_>>(), printed).is_err());
+}
+
 #[cfg(feature = "certify")]
 #[test]
 fn witness_search_never_enters_the_equality_refutation_fallback() {

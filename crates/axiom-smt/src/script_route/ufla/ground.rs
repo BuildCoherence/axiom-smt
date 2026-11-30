@@ -209,6 +209,10 @@ fn quantified(term: &SExpr) -> bool {
     let mut todo = vec![term];
     while let Some(term) = todo.pop() {
         if let SExprKind::List(items) = &term.kind {
+            if let Some(witness) = store_exists(term) {
+                todo.extend([witness.array, witness.base, witness.index]);
+                continue;
+            }
             if matches!(items.first().map(|head| &head.kind), Some(SExprKind::Atom(token))
                 if token.kind == TokenKind::Reserved && matches!(token.text.as_str(), "forall" | "exists"))
             {
@@ -218,6 +222,72 @@ fn quantified(term: &SExpr) -> bool {
         }
     }
     false
+}
+
+pub(super) struct StoreExists<'a> {
+    pub(super) sort: &'a SExpr,
+    pub(super) array: &'a SExpr,
+    pub(super) base: &'a SExpr,
+    pub(super) index: &'a SExpr,
+}
+
+pub(super) fn store_exists(term: &SExpr) -> Option<StoreExists<'_>> {
+    let [quantifier, bindings, body] = list(term)? else {
+        return None;
+    };
+    if super::term::reserved(quantifier) != Some("exists") {
+        return None;
+    }
+    let [binding] = list(bindings)? else {
+        return None;
+    };
+    let [name, sort] = list(binding)? else {
+        return None;
+    };
+    let SExprKind::Atom(name) = &name.kind else {
+        return None;
+    };
+    if !matches!(name.kind, TokenKind::SimpleSymbol | TokenKind::QuotedSymbol) {
+        return None;
+    }
+    let [equal, left, right] = list(body)? else {
+        return None;
+    };
+    if !matches!(&equal.kind, SExprKind::Atom(t) if t.kind == TokenKind::SimpleSymbol && t.text == "=")
+    {
+        return None;
+    }
+    for (array, update) in [(left, right), (right, left)] {
+        let Some([store, base, index, value]) = list(update) else {
+            continue;
+        };
+        if !matches!(&store.kind, SExprKind::Atom(t) if t.kind == TokenKind::SimpleSymbol && t.text == "store")
+            || !matches!(&value.kind, SExprKind::Atom(t) if matches!(t.kind, TokenKind::SimpleSymbol | TokenKind::QuotedSymbol) && t.text == name.text)
+        {
+            continue;
+        }
+        let mut pending = vec![array, base, index];
+        let mut occurs = false;
+        while let Some(term) = pending.pop() {
+            match &term.kind {
+                SExprKind::Atom(t) if t.text == name.text => {
+                    occurs = true;
+                    break;
+                }
+                SExprKind::List(items) => pending.extend(items),
+                _ => {}
+            }
+        }
+        if !occurs {
+            return Some(StoreExists {
+                sort,
+                array,
+                base,
+                index,
+            });
+        }
+    }
+    None
 }
 
 #[cfg(test)]

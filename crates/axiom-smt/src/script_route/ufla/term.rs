@@ -250,6 +250,7 @@ pub(super) fn reserved(form: &SExpr) -> Option<&str> {
 
 enum Task<'a> {
     Visit(&'a SExpr),
+    StoreExists(&'a SExpr),
     CheckSort(&'a SExpr),
     /// Apply the head of this list to the last `n` built values.
     Apply(&'a SExpr, usize),
@@ -340,6 +341,7 @@ impl ReadState {
             real,
             mixed: false,
             boolean_arguments: false,
+            conditional_work: 0,
             constants: Vec::new(),
             constant_sorts: HashMap::new(),
             functions: HashMap::new(),
@@ -425,6 +427,8 @@ struct Reader {
     real: bool,
     mixed: bool,
     boolean_arguments: bool,
+    /// One allowance per source term, shared with its macro instantiations.
+    conditional_work: usize,
     constants: Vec<(String, Sort)>,
     constant_sorts: HashMap<String, Sort>,
     functions: HashMap<String, Signature>,
@@ -481,6 +485,65 @@ pub(super) fn sort_of(e: &SExpr, real: bool) -> Result<Sort, Refusal> {
 }
 
 impl Reader {
+    fn lift(&mut self, head: Head, arguments: Vec<Id>, sort: Sort) -> Result<Id, Refusal> {
+        if self.mixed
+            || head == "ite"
+            || !arguments.iter().any(|&id| {
+                self.arena.sort(id).is_array()
+                    && matches!(self.arena.node(id), Node::App(name, _) if name == "ite")
+            })
+        {
+            return Ok(self.arena.intern(Node::App(head, arguments), sort));
+        }
+        let mut pending = vec![(arguments.clone(), false)];
+        let mut built = HashMap::new();
+        while let Some((args, ready)) = pending.pop() {
+            self.conditional_work = self
+                .conditional_work
+                .checked_sub(args.len().max(1))
+                .ok_or("array conditional expansion budget")?;
+            if built.contains_key(&args) {
+                continue;
+            }
+            let split = args.iter().enumerate().find_map(|(at, &id)| {
+                if !self.arena.sort(id).is_array() {
+                    return None;
+                }
+                match self.arena.node(id) {
+                    Node::App(name, branches) if name == "ite" && branches.len() == 3 => {
+                        Some((at, branches.clone()))
+                    }
+                    _ => None,
+                }
+            });
+            let Some((at, branches)) = split else {
+                let id = if head == "=" && args.windows(2).all(|pair| pair[0] == pair[1]) {
+                    self.arena.intern(Node::Bool(true), Sort::Bool)
+                } else {
+                    self.arena
+                        .intern(Node::App(head.clone(), args.clone()), sort.clone())
+                };
+                built.insert(args, id);
+                continue;
+            };
+            let mut yes = args.clone();
+            yes[at] = branches[1];
+            let mut no = args.clone();
+            no[at] = branches[2];
+            if ready {
+                let id = self.arena.app(
+                    "ite",
+                    vec![branches[0], built[&yes], built[&no]],
+                    sort.clone(),
+                );
+                built.insert(args, id);
+            } else {
+                pending.extend([(args, true), (no, false), (yes, false)]);
+            }
+        }
+        Ok(built[&arguments])
+    }
+
     fn sort(&self, expression: &SExpr) -> Result<Sort, Refusal> {
         if self.mixed {
             super::mixed::sort(expression, &self.aliases, self.real)
@@ -586,6 +649,7 @@ impl Reader {
 
     /// Builds `e` without recursion: the nesting depth of a script is not bounded by the stack.
     fn term(&mut self, e: &SExpr) -> Result<Id, Refusal> {
+        self.conditional_work = e.span.end.saturating_sub(e.span.start);
         let mut tasks = vec![Task::Visit(e)];
         let mut values: Vec<Id> = Vec::new();
         let mut undo: Vec<Vec<String>> = Vec::new();
@@ -621,6 +685,14 @@ impl Reader {
                             }
                         }
                         match reserved(head) {
+                            Some("exists") => {
+                                let witness = super::ground::store_exists(e)
+                                    .ok_or("an unsupported existential")?;
+                                tasks.push(Task::StoreExists(witness.sort));
+                                tasks.extend(
+                                    [witness.index, witness.base, witness.array].map(Task::Visit),
+                                );
+                            }
                             Some("as") => {
                                 let [_, value, sort] = items.as_slice() else {
                                     return Err("a malformed qualification".into());
@@ -666,6 +738,27 @@ impl Reader {
                         }
                     }
                 },
+                Task::StoreExists(sort) => {
+                    let index = values.pop().ok_or("existential index")?;
+                    let base = values.pop().ok_or("existential base")?;
+                    let array = values.pop().ok_or("existential array")?;
+                    let Sort::Array(key, element) = self.arena.sort(array).clone() else {
+                        return Err("existential equality of a non-array".into());
+                    };
+                    if self.arena.sort(base) != self.arena.sort(array)
+                        || self.arena.sort(index) != key.as_ref()
+                        || self.sort(sort)? != *element
+                    {
+                        return Err("existential store sorts".into());
+                    }
+                    let value = self.lift("select".into(), vec![array, index], *element)?;
+                    let update = self.lift(
+                        "store".into(),
+                        vec![base, index, value],
+                        self.arena.sort(array).clone(),
+                    )?;
+                    values.push(self.lift("=".into(), vec![array, update], Sort::Bool)?);
+                }
                 Task::CheckSort(sort) => {
                     let id = *values.last().ok_or("a qualification without a value")?;
                     if self.arena.sort(id) != &self.sort(sort)? {
@@ -793,9 +886,6 @@ impl Reader {
             "div" | "mod" if !self.real && sorts.len() == 2 && all(&number) => number,
             "abs" if !self.real && sorts.len() == 1 && all(&number) => number,
             "ite" if sorts.len() == 3 && sorts[0] == Sort::Bool && sorts[1] == sorts[2] => {
-                if sorts[1].is_array() && !self.mixed {
-                    return Err("an array-valued ite".into());
-                }
                 sorts[1].clone()
             }
             "select"
@@ -822,17 +912,17 @@ impl Reader {
                         return Err(format!("{name} applied to other sorts"));
                     }
                     let body = m.body;
-                    return Ok(self.instantiate(body, &args));
+                    return self.instantiate(body, &args);
                 } else {
                     return Err(format!("operator {name} on these sorts"));
                 }
             }
         };
-        Ok(self.arena.app(name, args, sort))
+        self.lift(Head::from(name), args, sort)
     }
 
     /// The macro body `body` with each parameter replaced by its argument.
-    fn instantiate(&mut self, body: Id, args: &[Id]) -> Id {
+    fn instantiate(&mut self, body: Id, args: &[Id]) -> Result<Id, Refusal> {
         let mut done: HashMap<Id, Id> = HashMap::new();
         let mut stack = vec![(body, false)];
         while let Some((id, ready)) = stack.pop() {
@@ -847,7 +937,7 @@ impl Reader {
                     if ready {
                         let mapped = children.iter().map(|c| done[c]).collect();
                         let sort = self.arena.sort(id).clone();
-                        let new = self.arena.intern(Node::App(head, mapped), sort);
+                        let new = self.lift(head, mapped, sort)?;
                         done.insert(id, new);
                     } else {
                         stack.push((id, true));
@@ -863,7 +953,7 @@ impl Reader {
                 }
             }
         }
-        done[&body]
+        Ok(done[&body])
     }
 }
 
