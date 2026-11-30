@@ -588,7 +588,7 @@ fn prepare_with_mode<M: Mode>(
     let mut hub = super::runtime::controlled_hub(input.clone(), control.clone(), pivot_budget)
         .map_err(RealArithmeticRefusal::Stopped)?;
     #[cfg(feature = "certify")]
-    if matches!(search, runtime::Search::LeastFill(_)) {
+    if !M::ENABLED && matches!(search, runtime::Search::LeastFill(_)) {
         hub.arithmetic_mut(super::ARITHMETIC)
             .select_checked_difference(&control)
             .map_err(RealArithmeticRefusal::Stopped)?;
