@@ -238,7 +238,9 @@ mod integer_patch {
             if !self.patch_value_fits(variable, &target, originals) {
                 return Ok(false);
             }
-            for &basic in &self.columns[index(variable)] {
+            let mut basics: Vec<_> = self.columns[index(variable)].iter().copied().collect();
+            basics.sort_unstable();
+            for basic in basics {
                 if !work.tick()? {
                     return Ok(false);
                 }
@@ -589,7 +591,7 @@ pub(crate) struct Simplex {
     variables: Vec<Variable>,
     rows: Vec<Option<Row>>,
     /// For each variable, the basic variables whose rows hold it.
-    columns: Vec<BTreeSet<u32>>,
+    columns: Vec<FxHashSet<u32>>,
     trail: Vec<TrailEntry>,
     used_tags: FxHashSet<u32>,
     next_boundary: u64,
@@ -621,7 +623,7 @@ fn index(variable: u32) -> usize {
 /// Adds `coefficient` to `variable`'s entry in the row of `basic`, keeping `columns` in step.
 fn accumulate_entry(
     row: &mut Row,
-    columns: &mut [BTreeSet<u32>],
+    columns: &mut [FxHashSet<u32>],
     basic: u32,
     variable: u32,
     coefficient: ExactRational,
@@ -679,7 +681,7 @@ impl Simplex {
             value,
             bounds: Bounds::default(),
         });
-        self.columns.push(BTreeSet::new());
+        self.columns.push(FxHashSet::default());
         self.rows.push(None);
         self.feasible = false;
         Ok(variable)
@@ -1228,7 +1230,7 @@ impl Simplex {
     #[cfg(test)]
     pub(super) fn assert_invariants(&self) {
         assert_eq!(self.rows.len(), self.variables.len());
-        let mut holders = vec![BTreeSet::new(); self.variables.len()];
+        let mut holders = vec![FxHashSet::default(); self.variables.len()];
         for (position, row) in self.rows.iter().enumerate() {
             let Some(row) = row else { continue };
             let basic = u32::try_from(position).unwrap();
@@ -1372,7 +1374,7 @@ mod tests {
     #[test]
     fn sparse_row_additions_preserve_other_column_memberships() {
         let mut row = Row::from_iter([(1, rational(3))]);
-        let mut columns = vec![BTreeSet::from([8]), BTreeSet::from([7])];
+        let mut columns = vec![FxHashSet::from_iter([8]), FxHashSet::from_iter([7])];
         let large = ExactRational::parse("18446744073709551617/3").unwrap();
         for (variable, coefficient) in [
             (0, rational(0)),
@@ -1386,7 +1388,10 @@ mod tests {
             accumulate_entry(&mut row, &mut columns, 7, variable, coefficient);
         }
         assert_eq!(row, Row::from_iter([(0, rational(1))]));
-        assert_eq!(columns, vec![BTreeSet::from([7, 8]), BTreeSet::new()]);
+        assert_eq!(
+            columns,
+            vec![FxHashSet::from_iter([7, 8]), FxHashSet::default()]
+        );
     }
 
     #[test]

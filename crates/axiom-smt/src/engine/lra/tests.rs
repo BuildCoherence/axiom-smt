@@ -329,6 +329,52 @@ fn sparse_pivot_substitution_preserves_models_conflicts_and_backtracking() {
 }
 
 #[test]
+fn shared_wide_columns_preserve_models_and_reject_forged_conflicts() {
+    for coefficient in ["2/3", "-7/11", "184467440737095516170000000000000000001/3"] {
+        for strict in [false, true] {
+            let coefficient = q(coefficient);
+            let mut system = System {
+                variables: 2,
+                rows: (1..=128)
+                    .map(|n| vec![coefficient.mul(&q(&n.to_string())), q("1")])
+                    .collect(),
+                bounds: vec![
+                    premise(1, Side::Lower, "0", false, 0),
+                    premise(1, Side::Upper, "0", false, 1),
+                    premise(129, Side::Lower, "1", strict, 2),
+                ],
+            };
+            let mut kernel = build(&system);
+            assert!(verify(&system, &mut kernel));
+            let mark = kernel.mark();
+            let side = if coefficient < q("0") {
+                Side::Lower
+            } else {
+                Side::Upper
+            };
+            let impossible = premise(0, side, "0", false, 3);
+            apply(&mut kernel, &impossible);
+            system.bounds.push(impossible);
+            let CheckResult::Infeasible(conflict) = kernel.check(&control(), 100) else {
+                panic!("the shared column must conflict");
+            };
+            assert!(accepts_conflict(&system, &conflict));
+            for position in 0..conflict.premises.len() {
+                let mut forged = conflict.clone();
+                forged.premises[position].1 = forged.premises[position].1.neg();
+                assert!(!accepts_conflict(&system, &forged));
+                let mut missing = conflict.clone();
+                missing.premises.remove(position);
+                assert!(!accepts_conflict(&system, &missing));
+            }
+            kernel.backtrack_to(mark).unwrap();
+            system.bounds.pop();
+            assert!(verify(&system, &mut kernel));
+        }
+    }
+}
+
+#[test]
 fn sparse_row_accumulation_cancels_large_and_zero_coefficients_exactly() {
     let mut kernel = Simplex::new();
     let x = kernel.new_variable().unwrap();
