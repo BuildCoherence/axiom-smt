@@ -15,7 +15,8 @@ fn control() -> CheckControl {
 }
 
 fn capture(script: &str, logic: RealSyntaxLogic) -> Originals {
-    nonlinear_bounded::read_originals(script, logic, &control()).unwrap()
+    nonlinear_bounded::read_originals(script, logic, &control())
+        .unwrap_or_else(|| panic!("{script}"))
 }
 
 fn script(integer: bool, body: &str) -> (String, RealSyntaxLogic) {
@@ -327,6 +328,11 @@ fn nonlinear_interval_modular_refutations_preserve_integer_and_real_models() {
         assert!(interval_proposal::propose(&capture(&text, logic), &control()).is_none());
     }
     for constant in [-3, -2, -1, 0, 1, 2, 3] {
+        let constant = if constant < 0 {
+            format!("(- {})", -constant)
+        } else {
+            constant.to_string()
+        };
         let (text, logic) = script(
             true,
             &format!("(assert (= (+ (* x x x) (* y y y) (* z z z)) {constant}))"),
