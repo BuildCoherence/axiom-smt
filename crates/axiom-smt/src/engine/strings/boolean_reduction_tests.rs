@@ -5,12 +5,54 @@ use crate::query::CheckLimits;
 fn live() -> CheckControl {
     CheckControl::new(&CheckLimits::default())
 }
+
 fn encoded(assertions: &str) -> (Lowered, Skeleton) {
     let lowered = lowered_text(&format!("(declare-const b Bool)(declare-const x String)(declare-const y String)(declare-const n Int)(declare-const m Int){assertions}(check-sat)")).unwrap();
     let skeleton = super::super::extended_skeleton(&lowered).unwrap();
     assert_eq!(check(&lowered, &skeleton, &live()), Ok(()), "{assertions}");
     (lowered, skeleton)
 }
+
+#[test]
+fn equivalent_integer_indices_share_one_checked_definition() {
+    let (_, skeleton) = encoded(
+        "(assert (= (str.at x (+ 1 n)) (str.at x (- (+ n 2) 1))))\
+         (assert (= (str.substr x (+ n 1) (- (+ m 2) 1))\
+                    (str.substr x (+ 1 n) (+ 1 m))))",
+    );
+    for head in ["str.at", "str.substr"] {
+        assert_eq!(
+            skeleton
+                .evidence
+                .definitions
+                .iter()
+                .filter(|definition| definition.term.head() == Some(head))
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn unequal_indices_cannot_reuse_a_checked_definition() {
+    let (mut lowered, skeleton) = encoded("(assert (= (str.at x (+ 1 n)) (str.at x (+ n 1))))");
+    lowered.assertions[0] = eq(
+        app("str.at", [s("x"), app("+", [s("n"), n(2)])]),
+        app("str.at", [s("x"), app("+", [n(1), s("n")])]),
+    );
+    refused(&lowered, &skeleton);
+    let (_, distinct) = encoded("(assert (= (str.at x (+ 1 n)) (str.at x (+ n 2))))");
+    assert_eq!(
+        distinct
+            .evidence
+            .definitions
+            .iter()
+            .filter(|definition| definition.term.head() == Some("str.at"))
+            .count(),
+        2
+    );
+}
+
 fn refused(lowered: &Lowered, skeleton: &Skeleton) {
     assert!(check(lowered, skeleton, &live()).is_err());
 }

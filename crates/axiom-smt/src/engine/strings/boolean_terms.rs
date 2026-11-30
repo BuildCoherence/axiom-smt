@@ -261,6 +261,30 @@ pub(super) struct Linear {
 }
 
 impl Linear {
+    fn form(self) -> Form {
+        let one = ExactInteger::from(1);
+        let mut terms: Vec<Form> = self
+            .terms
+            .into_iter()
+            .filter(|(_, coefficient)| !coefficient.is_zero())
+            .map(|(term, coefficient)| {
+                if coefficient == one {
+                    term
+                } else {
+                    list("*", vec![integer(&coefficient), term])
+                }
+            })
+            .collect();
+        terms.sort_by_cached_key(|term| format!("{term:?}"));
+        if !self.constant.is_zero() || terms.is_empty() {
+            terms.push(integer(&self.constant));
+        }
+        match terms.len() {
+            1 => terms.remove(0),
+            _ => list("+", terms),
+        }
+    }
+
     fn zero() -> Self {
         Linear {
             terms: Vec::new(),
@@ -316,7 +340,7 @@ pub(super) fn linear(form: &Form) -> Option<Linear> {
         Form::List(_) => {
             let (head, args) = (form.head()?, form.args()?);
             let parts: Vec<Linear> = match head {
-                "str.len" => return Some(unknown()),
+                "str.len" | "str.indexof" | "str.to_int" | "ite" => return Some(unknown()),
                 "+" | "-" | "*" => args.iter().map(linear).collect::<Option<_>>()?,
                 _ => return None,
             };
@@ -389,6 +413,32 @@ fn pattern<'f>(form: &'f Form, head: &str) -> Result<&'f [CodePoint], String> {
 }
 
 impl Encoder<'_> {
+    fn term_key(&mut self, form: &Form, depth: usize) -> Result<Form, String> {
+        if depth > super::SKELETON_DEPTH {
+            return Err("a term past the nesting bound".into());
+        }
+        if let Some(key) = self.term_keys.get(form) {
+            return Ok(key.clone());
+        }
+        let key = match form {
+            Form::List(items) => {
+                let mut parts = Vec::with_capacity(items.len());
+                for part in items {
+                    parts.push(self.term_key(part, depth + 1)?);
+                }
+                let rebuilt = Form::List(parts);
+                if matches!(rebuilt.head(), Some("+" | "-" | "*")) {
+                    linear(&rebuilt).map_or(rebuilt, Linear::form)
+                } else {
+                    rebuilt
+                }
+            }
+            _ => form.clone(),
+        };
+        self.term_keys.insert(form.clone(), key.clone());
+        Ok(key)
+    }
+
     /// A fresh variable of `sort`, by a name no declaration can spell: a
     /// symbol never holds a bar inside it.
     fn fresh_variable(&mut self, sort: Sort) -> Form {
@@ -712,7 +762,8 @@ impl Encoder<'_> {
     /// The fresh variable of an extended term, made and reduced on its
     /// first occurrence.
     fn purify(&mut self, form: &Form, sort: Sort, depth: usize) -> Result<Form, String> {
-        if let Some(var) = self.purified.get(form) {
+        let key = self.term_key(form, depth)?;
+        if let Some(var) = self.purified.get(&key) {
             return Ok(var.clone());
         }
         let (Some(head), Some(args)) = (form.head(), form.args()) else {
@@ -739,7 +790,7 @@ impl Encoder<'_> {
             ("ite", [c, a, b]) => self.choice(&var, sort, c, a, b, depth)?,
             _ => return Err(format!("a {head} with the wrong arguments")),
         }
-        self.purified.insert(form.clone(), var.clone());
+        self.purified.insert(key, var.clone());
         Ok(var)
     }
 

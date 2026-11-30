@@ -143,6 +143,7 @@ struct Encoder<'a> {
     extended: bool,
     /// The fresh variable of each purified term or defined concatenation.
     purified: FxHashMap<Form, Form>,
+    term_keys: FxHashMap<Form, Form>,
     fresh_sorts: FxHashMap<String, Sort>,
     fresh_names: u64,
     /// The clauses of the lazy reduction being built, if one is.
@@ -199,6 +200,7 @@ fn encode_skeleton(lowered: &Lowered, extended: bool) -> Result<Skeleton, String
         top: Var(0),
         extended,
         purified: FxHashMap::default(),
+        term_keys: FxHashMap::default(),
         fresh_sorts: FxHashMap::default(),
         fresh_names: 0,
         lazy: None,
