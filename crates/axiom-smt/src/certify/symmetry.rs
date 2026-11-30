@@ -228,7 +228,7 @@ fn check_tagged_invariance<I: Clone + DoubleEndedIterator<Item = TermRef> + Exac
     term: &impl Fn(TermRef) -> Option<OrbitTerm<I>>,
 ) -> Result<(), CertificateError> {
     let mut arena = QfUfOrbitCanonicalArenaV1::default();
-    let mut original = HashMap::default();
+    let mut original = QfUfOrbitDenseMemoV1::default();
     let mut scratch = QfUfOrbitCanonicalScratchV1::default();
     let original_assertions = canonical_term_set(
         assertions,
@@ -257,7 +257,7 @@ fn check_tagged_invariance<I: Clone + DoubleEndedIterator<Item = TermRef> + Exac
         &mut original,
         &mut scratch,
     )?;
-    let mut permuted = HashMap::default();
+    let mut permuted = QfUfOrbitDenseMemoV1::default();
     for (index, &image) in images.iter().enumerate() {
         if images[..index].contains(&image) {
             continue;
@@ -529,13 +529,172 @@ fn check_term_invariant<I: Clone + DoubleEndedIterator<Item = TermRef> + ExactSi
     Ok(())
 }
 
+trait QfUfOrbitMemoV1 {
+    fn get(&self, term: &TermRef) -> Option<&usize>;
+    fn insert(&mut self, term: TermRef, value: usize) -> Option<usize>;
+    fn contains_key(&self, term: &TermRef) -> bool {
+        self.get(term).is_some()
+    }
+    #[cfg(test)]
+    fn snapshot(&self) -> HashMap<TermRef, usize>;
+}
+
+impl QfUfOrbitMemoV1 for HashMap<TermRef, usize> {
+    fn get(&self, term: &TermRef) -> Option<&usize> {
+        self.get(term)
+    }
+    fn insert(&mut self, term: TermRef, value: usize) -> Option<usize> {
+        self.insert(term, value)
+    }
+    #[cfg(test)]
+    fn snapshot(&self) -> HashMap<TermRef, usize> {
+        self.clone()
+    }
+}
+
+#[derive(Default)]
+struct QfUfOrbitDenseMemoV1 {
+    dense: Vec<Option<(u64, usize)>>,
+    original_owner: Option<(u64, u64)>,
+    dense_count: usize,
+    sparse: HashMap<TermRef, usize>,
+    #[cfg(test)]
+    reference: HashMap<TermRef, usize>,
+}
+
+impl QfUfOrbitDenseMemoV1 {
+    const INITIAL_SLOTS: usize = 1024;
+    const SLOTS_PER_TERM: usize = 8;
+
+    #[inline]
+    fn slot(index: u32, fresh: bool) -> Option<usize> {
+        (index as usize)
+            .checked_mul(2)
+            .and_then(|slot| slot.checked_add(usize::from(fresh)))
+    }
+
+    fn len(&self) -> usize {
+        self.dense_count + self.sparse.len()
+    }
+
+    fn clear(&mut self) {
+        self.dense.clear();
+        self.dense_count = 0;
+        self.original_owner = None;
+        self.sparse.clear();
+        #[cfg(test)]
+        self.reference.clear();
+    }
+
+    fn insert_current(&mut self, term: TermRef, value: usize) -> Option<usize> {
+        let (index, fresh, incarnation) = match term {
+            TermRef::Original(original) => {
+                let (context, generation, incarnation, index) = original.identity_key();
+                if *self.original_owner.get_or_insert((context, generation))
+                    != (context, generation)
+                {
+                    return self.sparse.insert(term, value);
+                }
+                (index, false, incarnation)
+            }
+            TermRef::Fresh(term) => (term.index(), true, 0),
+        };
+        let limit = self
+            .len()
+            .saturating_mul(Self::SLOTS_PER_TERM)
+            .saturating_add(Self::INITIAL_SLOTS);
+        if let Some(slot) = Self::slot(index, fresh).filter(|&slot| slot < limit) {
+            if self.dense.len() <= slot {
+                self.dense.resize(slot + 1, None);
+            }
+            match &mut self.dense[slot] {
+                Some((known, previous)) if *known == incarnation => {
+                    return Some(std::mem::replace(previous, value));
+                }
+                entry @ None => {
+                    *entry = Some((incarnation, value));
+                    self.dense_count += 1;
+                    return self.sparse.remove(&term);
+                }
+                Some(_) => {}
+            }
+        }
+        self.sparse.insert(term, value)
+    }
+}
+
+impl QfUfOrbitMemoV1 for QfUfOrbitDenseMemoV1 {
+    #[inline]
+    fn get(&self, term: &TermRef) -> Option<&usize> {
+        let location = match *term {
+            TermRef::Original(original) => {
+                let (context, generation, incarnation, index) = original.identity_key();
+                (self.original_owner == Some((context, generation)))
+                    .then(|| Self::slot(index, false).map(|slot| (slot, incarnation)))
+                    .flatten()
+            }
+            TermRef::Fresh(term) => Self::slot(term.index(), true).map(|slot| (slot, 0)),
+        };
+        let result = location
+            .and_then(|(slot, incarnation)| {
+                self.dense
+                    .get(slot)
+                    .and_then(Option::as_ref)
+                    .filter(|(known, _)| *known == incarnation)
+            })
+            .map(|(_, value)| value)
+            .or_else(|| self.sparse.get(term));
+        #[cfg(test)]
+        assert_eq!(result, self.reference.get(term));
+        result
+    }
+
+    fn insert(&mut self, term: TermRef, value: usize) -> Option<usize> {
+        #[cfg(test)]
+        let expected = self.reference.insert(term, value);
+        let result = self.insert_current(term, value);
+        #[cfg(test)]
+        {
+            assert_eq!(result, expected);
+            assert_eq!(self.len(), self.reference.len());
+        }
+        result
+    }
+
+    #[cfg(test)]
+    fn snapshot(&self) -> HashMap<TermRef, usize> {
+        let mut snapshot = self.sparse.clone();
+        for (slot, entry) in self.dense.iter().enumerate() {
+            let Some(&(incarnation, value)) = entry.as_ref() else {
+                continue;
+            };
+            let index = u32::try_from(slot / 2).expect("dense slot comes from a term index");
+            let term = if slot % 2 == 0 {
+                let (context, generation) =
+                    self.original_owner.expect("original slot has an owner");
+                TermRef::Original(crate::term::Term::from_identity_key((
+                    context,
+                    generation,
+                    incarnation,
+                    index,
+                )))
+            } else {
+                TermRef::Fresh(super::schema::FreshTermId::new(index))
+            };
+            snapshot.insert(term, value);
+        }
+        assert_eq!(snapshot, self.reference);
+        snapshot
+    }
+}
+
 fn canonical_term_set<I: Clone + DoubleEndedIterator<Item = TermRef> + ExactSizeIterator>(
     terms: &[TermRef],
     members: &[TermRef],
     images: &[TermRef],
     term: &impl Fn(TermRef) -> Option<OrbitTerm<I>>,
     arena: &mut QfUfOrbitCanonicalArenaV1,
-    memo: &mut HashMap<TermRef, usize>,
+    memo: &mut impl QfUfOrbitMemoV1,
     scratch: &mut QfUfOrbitCanonicalScratchV1<I>,
 ) -> Result<HashSet<usize>, CertificateError> {
     let mut canonical = HashSet::default();
@@ -560,7 +719,7 @@ fn canonical_clause_multiset<I: Clone + DoubleEndedIterator<Item = TermRef> + Ex
     images: &[TermRef],
     term: &impl Fn(TermRef) -> Option<OrbitTerm<I>>,
     arena: &mut QfUfOrbitCanonicalArenaV1,
-    memo: &mut HashMap<TermRef, usize>,
+    memo: &mut impl QfUfOrbitMemoV1,
     scratch: &mut QfUfOrbitCanonicalScratchV1<I>,
 ) -> Result<HashMap<usize, usize>, CertificateError> {
     let mut multiset = HashMap::default();
@@ -678,25 +837,30 @@ fn canonicalize<I: Clone + DoubleEndedIterator<Item = TermRef> + ExactSizeIterat
     images: &[TermRef],
     term: &impl Fn(TermRef) -> Option<OrbitTerm<I>>,
     arena: &mut QfUfOrbitCanonicalArenaV1,
-    memo: &mut HashMap<TermRef, usize>,
+    memo: &mut impl QfUfOrbitMemoV1,
     scratch: &mut QfUfOrbitCanonicalScratchV1<I>,
 ) -> Result<usize, CertificateError> {
     #[cfg(test)]
     if symmetry_memo_tests::using_previous() {
-        return symmetry_canonical_reference::canonicalize(
+        let mut previous_memo = memo.snapshot();
+        let result = symmetry_canonical_reference::canonicalize(
             root,
             members,
             images,
             term,
             arena,
-            memo,
+            &mut previous_memo,
             &mut symmetry_canonical_reference::QfUfOrbitCanonicalScratchV1::default(),
         );
+        for (term, id) in previous_memo {
+            memo.insert(term, id);
+        }
+        return result;
     }
     #[cfg(test)]
     if reference_gate::gate() {
         let mut previous_arena = arena.clone();
-        let mut previous_memo = memo.clone();
+        let mut previous_memo = memo.snapshot();
         reference_gate::note_run();
         let expected = symmetry_canonical_reference::canonicalize(
             root,
@@ -714,7 +878,7 @@ fn canonicalize<I: Clone + DoubleEndedIterator<Item = TermRef> + ExactSizeIterat
                 *expected_value,
                 arena,
                 &previous_arena,
-                memo,
+                &memo.snapshot(),
                 &previous_memo,
             ),
             (Err(_), Err(_)) => {}
@@ -731,7 +895,7 @@ fn canonicalize_current<I: Clone + DoubleEndedIterator<Item = TermRef> + ExactSi
     images: &[TermRef],
     term: &impl Fn(TermRef) -> Option<OrbitTerm<I>>,
     arena: &mut QfUfOrbitCanonicalArenaV1,
-    memo: &mut HashMap<TermRef, usize>,
+    memo: &mut impl QfUfOrbitMemoV1,
     scratch: &mut QfUfOrbitCanonicalScratchV1<I>,
 ) -> Result<usize, CertificateError> {
     if let Some(&id) = memo.get(&root) {
