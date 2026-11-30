@@ -124,7 +124,6 @@ fn private_declarations(
 /// assumption true.
 #[cold]
 #[inline(never)]
-#[allow(clippy::disallowed_methods, reason = "R B433")]
 pub(super) fn propose_arrays(
     snapshot: QuerySnapshot,
     roles: Vec<CapturedArray>,
@@ -152,6 +151,7 @@ pub(super) fn propose_fp_arrays(
     )
 }
 
+#[allow(clippy::disallowed_methods, reason = "R B433")]
 fn propose_arrays_with_limits(
     snapshot: QuerySnapshot,
     roles: Vec<CapturedArray>,
