@@ -14,6 +14,58 @@ fn encoded(assertions: &str) -> (Lowered, Skeleton) {
 }
 
 #[test]
+fn empty_length_bounds_are_checked_once_without_splitting_other_lengths() {
+    let (_, skeleton) = encoded(
+        "(assert (<= (str.len x) 0))(assert (<= (str.len x) 0))\
+         (assert (= (str.len x) (str.len y)))",
+    );
+    assert_eq!(skeleton.evidence.empty_bounds.len(), 1);
+    assert_eq!(skeleton.evidence.empty_bounds[0].0, "x");
+    for assertions in [
+        "(assert (= (str.len x) 0))",
+        "(assert (= (str.len x) (str.len y)))",
+        "(assert (> (str.len x) (- (str.len x) 1)))",
+        "(assert (= (str.len x) 2))",
+    ] {
+        let (_, skeleton) = encoded(assertions);
+        assert!(skeleton.evidence.empty_bounds.is_empty());
+    }
+    encoded("(assert (>= 0 (str.len x)))");
+}
+
+#[test]
+fn empty_length_schemas_reject_missing_wrong_and_duplicate_evidence() {
+    let (source, skeleton) = encoded("(assert (<= (str.len x) 0))");
+    let mut missing = skeleton.clone();
+    missing.evidence.empty_bounds.clear();
+    refused(&source, &missing);
+    for name in ["y", "n", "b", "undeclared"] {
+        let mut wrong = skeleton.clone();
+        wrong.evidence.empty_bounds[0].0 = name.into();
+        refused(&source, &wrong);
+    }
+    let mut duplicate = skeleton.clone();
+    duplicate
+        .evidence
+        .empty_bounds
+        .push(duplicate.evidence.empty_bounds[0].clone());
+    refused(&source, &duplicate);
+    let mut flipped = skeleton.clone();
+    flipped.evidence.empty_bounds[0].1 = !flipped.evidence.empty_bounds[0].1;
+    refused(&source, &flipped);
+    let empty = skeleton
+        .atoms
+        .iter()
+        .find(|atom| atom.positive == eq(s("x"), Form::Str(Vec::new())))
+        .unwrap()
+        .var
+        .pos();
+    let mut unguarded = skeleton;
+    unguarded.lemmas.push(vec![empty]);
+    refused(&source, &unguarded);
+}
+
+#[test]
 fn equivalent_integer_indices_share_one_checked_definition() {
     let (_, skeleton) = encoded(
         "(assert (= (str.at x (+ 1 n)) (str.at x (- (+ n 2) 1))))\

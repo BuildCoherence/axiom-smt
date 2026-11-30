@@ -17,8 +17,8 @@
 //! tried, the alignments that carry two different letters into one class
 //! of positions explain it; if no retry finds words, the round returns
 //! them as length conditions, which the caller learns as a clause over the
-//! equations' literals and those conditions. Every clause this step blocks
-//! with is unjustified: no integer or length step here is checked.
+//! equations' literals and those conditions. Conflict clauses require
+//! independent checking before they can justify a refutation.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

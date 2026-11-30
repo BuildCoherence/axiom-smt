@@ -36,6 +36,9 @@ use crate::engine::lit::{Lit, Var};
 use crate::engine::nfa::NfaBudget;
 use crate::exact::{ExactInteger, ExactRational};
 
+#[path = "boolean_alignment.rs"]
+mod alignment;
+
 /// The residual-language allocation bounds; work follows the caller's control.
 const LENGTH_BUDGET: NfaBudget = NfaBudget::new(200_000, 800_000, u64::MAX);
 
@@ -711,6 +714,89 @@ pub(super) fn justified(
         .all(|clause| clause_justified(lowered, skeleton, &atoms, clause, control))
 }
 
+pub(super) fn justified_extension(
+    lowered: &Lowered,
+    initial: &Skeleton,
+    grown: &Skeleton,
+    clauses: &[Vec<Lit>],
+    control: &CheckControl,
+) -> bool {
+    if grown.atoms.len() < initial.atoms.len()
+        || grown.fresh_strings != initial.fresh_strings
+        || grown.fresh_ints != initial.fresh_ints
+        || grown
+            .variables
+            .checked_sub(initial.variables)
+            .map(|n| n as usize)
+            != Some(grown.atoms.len() - initial.atoms.len())
+        || initial.atoms.iter().zip(&grown.atoms).any(|(a, b)| {
+            a.var != b.var
+                || a.positive != b.positive
+                || a.negative != b.negative
+                || a.integer != b.integer
+        })
+    {
+        return false;
+    }
+    let mut names = Names {
+        strings: initial.fresh_strings.iter().map(String::as_str).collect(),
+        ints: initial.fresh_ints.iter().map(String::as_str).collect(),
+    };
+    for declaration in &lowered.declarations {
+        match declaration.sort.sym_text() {
+            Some("String") => names.strings.insert(declaration.name.as_str()),
+            Some("Int") => names.ints.insert(declaration.name.as_str()),
+            _ => false,
+        };
+    }
+    for (index, atom) in grown.atoms[initial.atoms.len()..].iter().enumerate() {
+        if control.poll().is_err()
+            || !atom.integer
+            || u32::try_from(index)
+                .ok()
+                .and_then(|index| initial.variables.checked_add(index))
+                != Some(atom.var.0)
+        {
+            return false;
+        }
+        let Some(negative) = &atom.negative else {
+            return false;
+        };
+        let (mut positive_facts, mut complement, mut negative_facts) =
+            (Vec::new(), Vec::new(), Vec::new());
+        let mut memberships = Vec::new();
+        names.facts(
+            &atom.positive,
+            true,
+            &mut positive_facts,
+            &mut memberships,
+            control,
+        );
+        names.facts(
+            &atom.positive,
+            false,
+            &mut complement,
+            &mut memberships,
+            control,
+        );
+        names.facts(
+            negative,
+            true,
+            &mut negative_facts,
+            &mut memberships,
+            control,
+        );
+        if !memberships.is_empty()
+            || positive_facts.len() != 1
+            || complement.len() != 1
+            || complement != negative_facts
+        {
+            return false;
+        }
+    }
+    justified(lowered, grown, clauses, control)
+}
+
 fn clause_justified(
     lowered: &Lowered,
     skeleton: &Skeleton,
@@ -731,7 +817,7 @@ fn clause_justified(
         control,
     ) {
         Some(proof) => check(&proof, &support.facts, &support.lengths, 0, control),
-        None => false,
+        None => alignment::refuted(lowered, skeleton, atoms, &negated, &support, control),
     }
 }
 

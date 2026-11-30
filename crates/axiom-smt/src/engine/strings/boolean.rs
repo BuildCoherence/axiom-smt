@@ -28,7 +28,7 @@
 //! independent check refutes its negated literals (`boolean_integer`).
 //! The lazy groups are admitted with the initial clauses. Folded closures
 //! require independently bound query positions and fixing premises.
-//! Alignment exclusions remain unjustified.
+//! Alignment exclusions require independently checked character positions.
 //! An assignment with integer literals is decided by lengths and then words
 //! (`boolean_lengths`); its query keeps only the atoms the clauses need.
 //! A word conflict is learned as a clause over the clashing equations and
@@ -213,6 +213,7 @@ fn encode_skeleton(lowered: &Lowered, extended: bool) -> Result<Skeleton, String
         encoder.skeleton.evidence.roots.push(literal);
     }
     if extended {
+        encoder.conversion_range_lemmas(lowered)?;
         encoder.value_lemmas();
         link_shared_memberships(&mut encoder.skeleton);
     }
@@ -991,7 +992,9 @@ fn search_with_lengths(
                 let pending = receipt.borrow().pending.clone();
                 let admitted = || {
                     reductions::check(lowered, initial, control).is_ok()
-                        && integer::justified(lowered, initial, &pending, control)
+                        && integer::justified_extension(
+                            lowered, initial, skeleton, &pending, control,
+                        )
                 };
                 if let Some(answer) =
                     checked_refutation(&receipt.borrow(), skeleton.extended, control, admitted)
@@ -1367,6 +1370,7 @@ fn search_with_lengths(
                 } => {
                     last =
                         "the equations have no words under the chosen lengths' alignments".into();
+                    integer_conflict = skeleton.extended;
                     blocking = literals.into_iter().map(|l| !l).collect();
                     for condition in excluded {
                         let var = match conditions.get(&condition) {

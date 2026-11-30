@@ -26,6 +26,43 @@ fn extended(assertions: &str) -> Result<Skeleton, String> {
 }
 
 #[test]
+fn zero_lengths_pin_words_before_membership_refutations() {
+    for assertions in [
+        "(assert (str.in_re x (re.* (re.range \"a\" \"u\"))))\
+         (assert (<= (str.len x) 0))\
+         (assert (not (str.in_re (str.++ x \"z\" x \"a\")\
+                     (re.++ (re.* (str.to_re \"z\")) (str.to_re \"a\")))))",
+        "(assert (str.in_re x (re.* (re.range \"a\" \"u\"))))\
+         (assert (>= 0 (str.len x)))\
+         (assert (not (str.in_re (str.++ \"b\" x \"z\" \"a\" x)\
+                     (re.++ (str.to_re \"bz\") (str.to_re \"a\")))))",
+    ] {
+        assert_eq!(
+            answer(&script(assertions)),
+            ScriptAnswer::Unsat,
+            "{assertions}"
+        );
+    }
+}
+
+#[test]
+fn conditional_and_negated_zero_lengths_do_not_pin_nonempty_words() {
+    for assertions in [
+        "(assert (= x \"a\"))(assert (or b (<= (str.len x) 0)))",
+        "(assert (= x \"a\"))(assert (not (= (str.len x) 0)))",
+        "(assert (= x \"\\u{1f600}\"))(assert (<= (str.len x) 1))",
+        "(assert (= x \"a\"))(assert (not (str.in_re (str.++ x \"z\" x \"a\")\
+               (re.++ (re.* (str.to_re \"z\")) (str.to_re \"a\")))))",
+    ] {
+        assert_eq!(
+            answer(&script(assertions)),
+            ScriptAnswer::Sat,
+            "{assertions}"
+        );
+    }
+}
+
+#[test]
 fn only_the_extended_skeleton_takes_integer_atoms_and_extended_terms() {
     let assertions = "(assert (or b (> (str.len x) n)))\
                       (assert (= (str.substr x 1 2) (str.at y 0)))\
@@ -92,24 +129,13 @@ fn boolean_structure_over_lengths_and_extended_terms_is_decided_sat() {
     }
 }
 
-/// A refutation through unsupported seeds remains undecided.
-fn never_sat_nor_unsat(assertions: &str) -> String {
-    match answer(&script(assertions)) {
-        ScriptAnswer::Unknown(UnknownWhy::Boolean(reason)) => reason,
-        other => panic!("{assertions}: {other:?}"),
-    }
-}
-
 #[test]
-fn a_refutation_through_an_unadmitted_reduction_is_unknown() {
-    // A reduction: the first letter is both "a" and "b".
+fn a_refutation_through_checked_alignment_is_unsat() {
     let assertions = "(assert (or (< n 0) (= (str.substr x 0 1) \"a\")))(assert (>= n 0))\
                       (assert (= (str.at x 0) \"b\"))";
-    let reason = never_sat_nor_unsat(assertions);
-    assert!(
-        reason.starts_with("a refutation of the extended skeleton"),
-        "{assertions}: {reason}"
-    );
+    assert_eq!(answer(&script(assertions)), ScriptAnswer::Unsat);
+    let satisfiable = assertions.replace("\"b\"", "\"a\"");
+    assert_eq!(answer(&script(&satisfiable)), ScriptAnswer::Sat);
 }
 
 #[test]
