@@ -1,7 +1,7 @@
 use super::*;
 use crate::certify::lra_farkas::LraFarkasRefusal;
 use crate::engine::lit::LBool;
-use crate::engine::theory::{Theory, TheoryCtx, TheoryRequests};
+use crate::engine::theory::{Theory, TheoryCtx, TheoryRequests, TheoryWitnessEvidence};
 use crate::query::CheckLimits;
 
 type Problem = crate::engine::lra::atoms::loop_tests::Problem;
@@ -283,6 +283,66 @@ fn checked_bound_propagation_keeps_root_reason_across_repeated_solves() {
             &mut reason,
         );
         assert_eq!(reason, vec![premise]);
+    }
+}
+
+#[test]
+fn checked_bound_propagation_survives_the_old_lifetime_cap_without_stale_witnesses() {
+    let (_, mut prepared, _) = fixture(PROPAGATING, true);
+    let plugin = prepared
+        .solver
+        .theory()
+        .arithmetic(super::super::ARITHMETIC);
+    let source = plugin.physical(plugin.prepared[&plugin.input.atoms[0].0]);
+    let target = plugin.physical(plugin.prepared[&plugin.input.atoms[1].0]);
+    let mut values = vec![LBool::Undef; 64];
+    values[source.index()] = LBool::True;
+    values[(!source).index()] = LBool::False;
+    let clause = [target, !source];
+    let mut first_binding: Option<Rc<crate::engine::theory::causal::Binding>> = None;
+    for round in 0..=65_536 {
+        let hub = prepared.solver.theory_mut();
+        hub.push_level();
+        let mut requests = TheoryRequests::default();
+        let mut cx = TheoryCtx::for_search(&values, 1, &mut requests, &[], 32);
+        hub.assert_lits(&[source], &mut cx);
+        assert!(requests.propagations.contains(&target), "round {round}");
+        let mut antecedents = Vec::new();
+        hub.explain(target, &mut antecedents);
+        assert_eq!(antecedents, vec![source]);
+        let record = hub.theory_witness_record(&clause).unwrap();
+        let TheoryWitnessEvidence::ArithmeticPropagation { binding, .. } = &record.evidence else {
+            unreachable!()
+        };
+        if let Some(first) = first_binding.as_ref() {
+            assert!(!Rc::ptr_eq(first, binding));
+            assert!(hub
+                .arithmetic(super::super::ARITHMETIC)
+                .propagation
+                .as_ref()
+                .unwrap()
+                .witness(super::super::ARITHMETIC, first.clone(), &clause)
+                .is_none());
+        } else {
+            first_binding = Some(binding.clone());
+        }
+        hub.pop_levels(1);
+        if round == 0 || round == 65_536 {
+            prepared.solver.with_artifacts_and_certificate(|_, sink| {
+                assert_eq!(sink.check_theory_witness_record(&record, &clause), Ok(()));
+                let mut forged = record.clone();
+                let TheoryWitnessEvidence::ArithmeticPropagation { evidence, .. } =
+                    &mut forged.evidence
+                else {
+                    unreachable!()
+                };
+                let RealArithmeticEvidence::Conflict { premises, .. } = evidence.as_mut() else {
+                    unreachable!()
+                };
+                premises[0].multiplier = rational(2);
+                assert!(sink.check_theory_witness_record(&forged, &clause).is_err());
+            });
+        }
     }
 }
 

@@ -182,6 +182,58 @@ fn checked_bound_propagation_preserves_root_reasons_across_pop() {
 }
 
 #[test]
+fn live_reason_capacity_returns_after_nested_backtracking() {
+    let (table, source, _) = table(Relation::Less, 3, Relation::LessEqual, 3);
+    let mut solver = AtomSolver::new(table);
+    solver.assert(source).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let mut state = BoundPropagation::new();
+    let premise = Var(0).pos();
+    let target = Var(1).pos();
+    let root = state.insert(target, vec![premise], None);
+    state.push();
+    let middle = state.insert(target, vec![premise], None);
+    state.push();
+    while state.available() > 0 {
+        state.insert(target, vec![premise], None);
+    }
+    let spent = state.remaining;
+    assert!(state.proposals(&solver, &control).unwrap().is_empty());
+    assert_eq!(state.remaining, spent);
+    state.pop(1, 1);
+    assert_eq!(state.available(), MAX_LIVE_REASONS - 2);
+    assert!(!state.proposals(&solver, &control).unwrap().is_empty());
+    let fresh = state.insert(target, vec![premise], None);
+    assert_ne!(fresh, middle);
+    let mut out = Vec::new();
+    state.explain(root, &mut out);
+    state.explain(middle, &mut out);
+    assert_eq!(out, vec![premise, premise]);
+    state.pop(1, 1);
+    assert_eq!(state.available(), MAX_LIVE_REASONS - 1);
+    assert!(!state.by_key.contains_key(&fresh));
+    assert!(!state.by_key.contains_key(&middle));
+    state.explain(root, &mut Vec::new());
+    state.pop(0, 1);
+    assert_eq!(state.reasons.len(), 1);
+}
+
+#[test]
+fn exhausted_reason_key_namespace_never_wraps_after_pop() {
+    let mut state = BoundPropagation::new();
+    state.issued = REASON_TAG - 1;
+    let target = Var(1).pos();
+    state.push();
+    let last = state.insert(target, vec![Var(0).pos()], None);
+    assert!(is_propagation_key(last));
+    assert_eq!(last.0, (1 << 31) - 1);
+    assert_eq!(state.available(), 0);
+    state.pop(1, 0);
+    assert_eq!(state.available(), 0);
+    assert!(!state.by_key.contains_key(&last));
+}
+
+#[test]
 fn propagation_lookup_rejects_changed_keys_targets_and_clauses() {
     let mut state = BoundPropagation::new();
     let target = Var(1).pos();

@@ -12,7 +12,7 @@ pub(super) const REASON_TAG: u32 = 1 << 30;
 const MAX_FORM_TERMS: usize = 64;
 const MAX_COEFFICIENT_BITS: u64 = 4096;
 const OPTIONAL_WORK: usize = 16_000_000;
-const MAX_REASONS: usize = 65_536;
+const MAX_LIVE_REASONS: usize = 65_536;
 
 pub(in crate::engine::theory) fn is_propagation_key(key: ExplanationKey) -> bool {
     key.0 & (REASON_TAG | (1 << 31)) == REASON_TAG
@@ -117,11 +117,20 @@ impl BoundPropagation {
         true
     }
 
+    fn available(&self) -> usize {
+        // Popping reclaims payloads, but keys must never alias a discarded reason.
+        (MAX_LIVE_REASONS - self.reasons.len()).min((REASON_TAG - self.issued) as usize)
+    }
+
     fn proposals(
         &mut self,
         solver: &AtomSolver,
         control: &CheckControl,
     ) -> Result<Vec<Proposal>, StopReason> {
+        let available = self.available();
+        if available == 0 {
+            return Ok(Vec::new());
+        }
         let table = solver.table();
         while self.indexed < table.bound_count() {
             control.poll()?;
@@ -166,7 +175,7 @@ impl BoundPropagation {
                             target,
                             premises: vec![(tag, rational(1)), (other, rational(1))],
                         });
-                        if proposals.len() == MAX_REASONS - self.issued as usize {
+                        if proposals.len() == available {
                             return Ok(proposals);
                         }
                     }
@@ -182,7 +191,7 @@ impl BoundPropagation {
         antecedents: Vec<Lit>,
         evidence: Option<RealArithmeticEvidence>,
     ) -> ExplanationKey {
-        assert!(self.issued < u32::try_from(MAX_REASONS).unwrap());
+        assert!(self.available() > 0);
         let key = ExplanationKey(REASON_TAG | self.issued);
         self.issued += 1;
         self.by_key.insert(key, self.reasons.len());
@@ -277,7 +286,7 @@ impl LraPlugin {
         state: &mut BoundPropagation,
         cx: &mut PluginCtx<'_, '_>,
     ) -> Option<PluginCheck> {
-        if state.issued as usize == MAX_REASONS || state.remaining == 0 {
+        if state.available() == 0 || state.remaining == 0 {
             return None;
         }
         let proposed = if self.solver.uses_difference() {
@@ -301,7 +310,7 @@ impl LraPlugin {
         };
         let mut progress = false;
         for proposal in proposals {
-            if state.issued as usize == MAX_REASONS {
+            if state.available() == 0 {
                 break;
             }
             let Some(&positive) = self.physical.get(&proposal.target.atom()) else {
