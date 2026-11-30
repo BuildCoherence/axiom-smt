@@ -1028,6 +1028,9 @@ fn decide(
     if let Err(reason) = source.matches(&originals, &control) {
         return unknown(format!("source binding: {reason:?}"));
     }
+    if interval_proposal::refutes(&mut source, &originals, &control) {
+        return (ScriptAnswer::Unsat, None);
+    }
     let roots = RealRoots {
         assertions: source.originals.roots.clone().into(),
         assumptions: Box::new([]),
@@ -1322,6 +1325,12 @@ fn refinement_lemmas(
 }
 
 mod exceptional;
+
+#[path = "lowering/binding/nonlinear_interval.rs"]
+pub(super) mod interval;
+
+#[path = "nonlinear_abstraction/interval_proposal.rs"]
+mod interval_proposal;
 
 #[path = "nonlinear_partial_assignment.rs"]
 mod partial_assignment;

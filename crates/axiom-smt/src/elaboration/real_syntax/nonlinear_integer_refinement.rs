@@ -32,6 +32,16 @@ pub(super) fn check(
     logic: RealSyntaxLogic,
     parent: Rc<CheckControl>,
 ) -> (ScriptAnswer, Option<RealModel>) {
+    if let Some(original) = super::super::nonlinear_bounded::read_originals(script, logic, &parent)
+    {
+        if let Ok(mut source) =
+            super::super::lowering::NonlinearSource::read(script, logic, &original.symbols, &parent)
+        {
+            if interval_proposal::refutes(&mut source, &original, &parent) {
+                return (ScriptAnswer::Unsat, None);
+            }
+        }
+    }
     let result = check_with_limits(script, logic, Rc::clone(&parent), WORK, PAIRS);
     if !matches!(result.0, ScriptAnswer::Unknown(_)) {
         return result;
