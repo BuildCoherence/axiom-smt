@@ -1,6 +1,8 @@
 use super::*;
 use crate::engine::strings::original::CandidateJudge;
 
+#[path = "driver_proposal_numeric.rs"]
+mod numeric;
 #[path = "driver_proposal_views.rs"]
 mod views;
 
@@ -113,7 +115,12 @@ fn indices(
     Some(())
 }
 
-fn propose(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
+fn propose(
+    lowered: &Lowered,
+    control: &Rc<CheckControl>,
+    numeric_only: bool,
+    saw_numeric: &mut bool,
+) -> Option<Recovery> {
     if lowered.declarations.len() > VARIABLES {
         return None;
     }
@@ -139,7 +146,8 @@ fn propose(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
             pending.extend(items.iter().skip(1));
         }
     }
-    if !supported {
+    *saw_numeric = numeric;
+    if !supported || (numeric_only && !numeric) {
         return None;
     }
     let names: FxHashMap<_, _> = lowered
@@ -211,6 +219,14 @@ fn propose(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
     for (index, declaration) in lowered.declarations.iter().enumerate() {
         let default = defaults(&declaration.sort)?;
         base.push(known[index].clone().unwrap_or(default));
+    }
+    if numeric_only {
+        #[allow(unused_mut, reason = "Only a planted-model build changes the values.")]
+        let mut candidate = numeric::model(lowered, &free, &base, control)?;
+        #[cfg(any(test, feature = "test-panic-injection"))]
+        plant_values(&mut candidate);
+        return (publish_sat(lowered, &candidate, control) == ScriptAnswer::Sat)
+            .then_some(Recovery::Sat);
     }
     let filler = CodePoint::new(0)?;
     let mut model = base.clone();
@@ -309,15 +325,21 @@ fn propose(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
 }
 
 pub(super) fn recover(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<Recovery> {
-    let local = Rc::new(control.within_work(PROPOSAL_WORK));
-    let result = propose(lowered, &local);
-    if let Err(reason) = control.propagate_stop(&local) {
-        return Some(Recovery::Stopped(reason));
+    let mut saw_numeric = false;
+    for numeric_only in [false, true] {
+        if numeric_only && !saw_numeric {
+            break;
+        }
+        let local = Rc::new(control.within_work(PROPOSAL_WORK));
+        let result = propose(lowered, &local, numeric_only, &mut saw_numeric);
+        if let Err(reason) = control.propagate_stop(&local) {
+            return Some(Recovery::Stopped(reason));
+        }
+        if !local.work_exhausted() && result.is_some() {
+            return result;
+        }
     }
-    if local.work_exhausted() {
-        return None;
-    }
-    result
+    None
 }
 
 #[cfg(test)]

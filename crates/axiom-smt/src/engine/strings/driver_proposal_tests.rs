@@ -165,3 +165,23 @@ fn proposal_work_exhaustion_keeps_the_parent_live() {
     assert_eq!(recover(&lowered, &local), None);
     assert_eq!(parent.poll(), Ok(()));
 }
+
+#[test]
+fn parsed_originals_judge_position_specific_decimal_proposals() {
+    let text = r#"(declare-const x String)
+        (assert (= (str.len x) 8))
+        (assert (= (str.at x 0) "1"))(assert (= (str.at x 1) "0"))
+        (assert (= (str.at x 5) "0"))
+        (assert (> (str.to_int (str.substr x 2 3)) 255))
+        (assert (< (str.to_int (str.substr x 2 3)) 300))"#;
+    let lowered = lowered_text(text).unwrap();
+    assert_eq!(recover(&lowered, &live()), Some(Recovery::Sat));
+    assert_eq!(decide_script(text, &live()).unwrap(), ScriptAnswer::Sat);
+    let previous = PLANTED.with(|plant| plant.replace(true));
+    let result = recover(&lowered, &live());
+    PLANTED.with(|plant| plant.set(previous));
+    assert_eq!(result, None);
+    let mut missing = lowered_text(&format!("{text}(assert false)")).unwrap();
+    missing.assertions.pop();
+    assert_eq!(recover(&missing, &live()), None);
+}
