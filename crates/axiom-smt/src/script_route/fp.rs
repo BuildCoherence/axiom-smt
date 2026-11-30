@@ -344,6 +344,7 @@ impl ScriptDriver for Driver {
                 return Ok(Decision::Unknown);
             }
         }
+        let mut exact_first = false;
         if !self.quantified {
             let commands = self.levels.iter().flatten().collect::<Vec<_>>();
             let finite_control = match control.remaining() {
@@ -367,6 +368,21 @@ impl ScriptDriver for Driver {
                     return Ok(self.accept_model(text, env, &control))
                 }
                 _ => {}
+            }
+            exact_first =
+                fp::finite::abstraction::exact_before_native(&commands, &control).unwrap_or(false);
+            if exact_first {
+                let exact_control = match control.remaining() {
+                    Some(left) => control.within(left),
+                    None => control.within(std::time::Duration::from_secs(18)),
+                };
+                match fp::finite::abstraction::check_exact(&commands, &exact_control) {
+                    Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
+                    Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
+                        return Ok(self.accept_model(text, env, &control));
+                    }
+                    _ => {}
+                }
             }
         } else {
             let commands = self.levels.iter().flatten().collect::<Vec<_>>();
@@ -398,7 +414,16 @@ impl ScriptDriver for Driver {
                 Ok(Decision::Sat)
             }
             Err(reason) => {
-                if !self.quantified {
+                if self.quantified {
+                    let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+                    let exact_control = match control.remaining() {
+                        Some(left) => control.within(left),
+                        None => control.within(std::time::Duration::from_secs(18)),
+                    };
+                    if fp::quantified::refute(&commands, &exact_control, true).unwrap_or(false) {
+                        return Ok(Decision::Unsat);
+                    }
+                } else if !exact_first {
                     let commands = self.levels.iter().flatten().collect::<Vec<_>>();
                     let exact_control = match control.remaining() {
                         Some(left) => control.within(left),
@@ -407,15 +432,6 @@ impl ScriptDriver for Driver {
                     if fp::finite::abstraction::refute_exact(&commands, &exact_control)
                         .unwrap_or(false)
                     {
-                        return Ok(Decision::Unsat);
-                    }
-                } else {
-                    let commands = self.levels.iter().flatten().collect::<Vec<_>>();
-                    let exact_control = match control.remaining() {
-                        Some(left) => control.within(left),
-                        None => control.within(std::time::Duration::from_secs(18)),
-                    };
-                    if fp::quantified::refute(&commands, &exact_control, true).unwrap_or(false) {
                         return Ok(Decision::Unsat);
                     }
                 }

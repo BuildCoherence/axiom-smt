@@ -1022,6 +1022,27 @@ pub(crate) fn propose(commands: &[&SExpr], control: &CheckControl) -> Result<Vec
     .candidates)
 }
 
+pub(crate) fn check_exact(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    Ok(solve_modes(commands, control, &[(true, true)], Models::Check)?.checked)
+}
+
+/// A search-order hint, independent of model and refutation authority.
+/// Narrow scalar inputs keep the native candidate first; arrays and wider
+/// bit-vector storage try the checked exact projection first.
+pub(crate) fn exact_before_native(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<bool, String> {
+    let preparation = control.within_work(MAX_PREPARATION);
+    let source = Analysis::read(commands, &preparation)?;
+    Ok(source.declarations.iter().any(|(_, sort)| {
+        sort.array_parts().is_some() || matches!(sort, Sort::Bits(width) if *width > 32)
+    }))
+}
+
 pub(crate) fn refute_exact(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
     refute_modes(commands, control, &[(true, true)])
 }

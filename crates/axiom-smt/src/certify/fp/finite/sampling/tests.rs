@@ -22,6 +22,62 @@ fn pine_commands() -> Vec<SExpr> {
 }
 
 #[test]
+fn finite_fp_sampling_checks_single_bv_storage_recurrences_in_both_formats() {
+    for (width, exponent, precision, expected) in [
+        (32, 8, 24, 0x4078_0000u128),
+        (64, 11, 53, 0x400f_0000_0000_0000u128),
+    ] {
+        let fp = format!("(_ FloatingPoint {exponent} {precision})");
+        let mut source = format!("(define-sort Word () (_ BitVec {width}))(declare-const bits Word)(define-fun v () {fp} ((_ to_fp {exponent} {precision}) bits))(define-fun s0 () {fp} ((_ to_fp {exponent} {precision}) RNE 100))");
+        for n in 1..=26 {
+            source.push_str(&format!(
+                "(define-fun s{n} () {fp} (fp.sub RNE s{} v))",
+                n - 1
+            ));
+        }
+        for n in 1..=25 {
+            source.push_str(&format!(
+                "(assert (fp.gt s{n} (_ +zero {exponent} {precision})))"
+            ));
+        }
+        source.push_str(&format!("(assert (fp.leq s26 (_ +zero {exponent} {precision})))(assert (fp.gt v (_ +zero {exponent} {precision})))"));
+        let commands = parse(&source).unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        let control = CheckControl::new(&CheckLimits::default());
+        let Some(Outcome::Sat(printed, _)) = check(&refs, &control).unwrap() else {
+            panic!("missing checked {width}-bit recurrence witness");
+        };
+        let env = crate::certify::fp::judge(&refs, &printed, &control).unwrap();
+        assert!(
+            matches!(env.values.get("bits"), Some(Value::Bits(w, b)) if *w == width && b.to_u128() == Some(expected))
+        );
+    }
+}
+
+#[test]
+fn finite_fp_sampling_bit_views_preserve_bv_constraints_and_stops() {
+    let source = "(declare-const b (_ BitVec 32))(assert (= b #x80000000))(assert (fp.isZero ((_ to_fp 8 24) b)))";
+    assert!(matches!(answer(source).unwrap(), Some(Outcome::Sat(..))));
+    for source in [
+        "(declare-const b (_ BitVec 32))(assert (= b #x3f800000))(assert (fp.isZero ((_ to_fp 8 24) b)))",
+        "(declare-const b (_ BitVec 32))(assert (fp.isNaN ((_ to_fp 11 53) b)))",
+        "(declare-const b (_ BitVec 32))(assert (fp.isZero ((_ to_fp 8 24) RNE b)))",
+        "(declare-const b (_ BitVec 32))(declare-const c (_ BitVec 32))(assert (fp.eq ((_ to_fp 8 24) b) ((_ to_fp 8 24) c)))",
+    ] {
+        assert!(answer(source).ok().flatten().is_none(), "{source}");
+    }
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: None,
+        cancellation: Some(cancellation),
+    });
+    assert!(check(&refs, &control).is_err());
+}
+
+#[test]
 fn finite_fp_sampling_derives_a_checked_pine_recurrence_counterexample() {
     let commands = pine_commands();
     let refs = commands.iter().collect::<Vec<_>>();

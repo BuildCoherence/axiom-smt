@@ -6,6 +6,81 @@ const MAX_ROOTS: usize = 2;
 const MAX_CANDIDATES: usize = 64;
 const SAMPLING_TIME: Duration = Duration::from_millis(100);
 
+fn scalar_fp_view(
+    commands: &[&SExpr],
+    name: &str,
+    width: u32,
+    control: &CheckControl,
+) -> Result<Option<crate::term::floating_point::Format>, String> {
+    let mut pending = commands.to_vec();
+    while let Some(expr) = pending.pop() {
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let Ok(xs) = items(expr) else { continue };
+        if xs.len() == 2 && atom(&xs[1]) == Some(name) {
+            if let Ok(head) = items(&xs[0]) {
+                if head.len() == 4 && reserved(&head[0], "_") && atom(&head[1]) == Some("to_fp") {
+                    if let (Ok(exponent), Ok(precision)) = (
+                        super::super::numeral(&head[2]),
+                        super::super::numeral(&head[3]),
+                    ) {
+                        if let Ok(format) =
+                            crate::term::floating_point::Format::new(exponent, precision)
+                        {
+                            if format.width() == width {
+                                return Ok(Some(format));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pending.extend(xs);
+    }
+    Ok(None)
+}
+
+fn sample_scalar_view(
+    analysis: &mut Analysis<'_>,
+    commands: &[&SExpr],
+    name: &str,
+    width: u32,
+    parent: &CheckControl,
+    budget: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    let control = budget.within_work(1_048_576);
+    let Some(format) = scalar_fp_view(commands, name, width, &control)? else {
+        return Ok(None);
+    };
+    // These are only candidate bit patterns. Original BV constraints and every
+    // FP assertion remain authoritative, including uses outside this FP view.
+    for negative in [false, true] {
+        for numerator in 0..32 {
+            control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            let value = rug::Rational::from((if negative { -numerator } else { numerator }, 8));
+            let bits = Float::round(format, 0, value, negative)?.bits;
+            analysis
+                .env
+                .values
+                .insert(name.into(), Value::Bits(width, bits.into()));
+            if !analysis.assertions.iter().all(|assertion| {
+                matches!(
+                    analysis.env.eval(assertion, &HashMap::new(), &control),
+                    Ok(Value::Boolean(true))
+                )
+            }) {
+                continue;
+            }
+            let printed = super::super::printed_model(analysis.env.values.clone());
+            if let Ok(env) = super::super::judge(commands, &printed, &control) {
+                control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                parent.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                return Ok(Some(Outcome::Sat(printed, env)));
+            }
+        }
+    }
+    Ok(None)
+}
+
 struct Binding<'a> {
     expression: &'a SExpr,
     dependencies: HashSet<String>,
@@ -138,9 +213,21 @@ fn domains(
 }
 
 pub(super) fn check(commands: &[&SExpr], parent: &CheckControl) -> Result<Option<Outcome>, String> {
+    let carrier_budget = parent.within(Duration::from_secs(1));
     let deadline = parent.within(SAMPLING_TIME);
     let control = deadline.within_work(MAX_ANALYSIS_WORK);
     let mut analysis = Analysis::read(commands, &control)?;
+    if let [(name, Sort::Bits(width @ (32 | 64)))] = analysis.declarations.as_slice() {
+        let (name, width) = (name.clone(), *width);
+        return sample_scalar_view(
+            &mut analysis,
+            commands,
+            &name,
+            width,
+            parent,
+            &carrier_budget,
+        );
+    }
     if analysis
         .declarations
         .iter()

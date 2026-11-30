@@ -241,6 +241,40 @@ fn abstract_fp_exact_conversions_exhaustively_match_independent_evaluator() {
 }
 
 #[test]
+fn abstract_fp_checked_exact_models_and_refutations_keep_original_authority() {
+    for source in [
+        "(declare-const x Float32)(declare-const r RoundingMode)(assert (= r RNE))(assert (= x (fp.roundToIntegral r ((_ to_fp 8 24) #x40200000))))",
+        "(declare-const a (Array (_ BitVec 2) (_ FloatingPoint 3 3)))(assert (= (select a #b01) (_ -zero 3 3)))(assert (fp.isNaN (select a #b10)))(assert (fp.isZero (fp.roundToIntegral RNE (select a #b00))))",
+    ] {
+        let commands = parse(source).unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        let control = CheckControl::new(&CheckLimits::default());
+        let Some(Outcome::Sat(text, _)) = check_exact(&refs, &control).unwrap() else {
+            panic!("missing original-judged exact model: {source}");
+        };
+        super::super::super::judge(&refs, &text, &control).unwrap();
+    }
+    let commands = parse("(declare-const x Float32)(assert (fp.isNegative (fp.abs x)))").unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+    assert!(!matches!(
+        check_exact(&refs, &control).unwrap(),
+        Some(Outcome::Unsat)
+    ));
+    assert!(matches!(
+        check_exact(&refs, &control).unwrap(),
+        Some(Outcome::Unsat)
+    ));
+    let commands = parse("(declare-const x Float32)(assert (fp.isZero x))(assert (not (fp.isZero (fp.rem x ((_ to_fp 8 24) #x3f800000)))))").unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    assert!(!matches!(
+        check_exact(&refs, &control).unwrap(),
+        Some(Outcome::Sat(..))
+    ));
+}
+
+#[test]
 fn abstract_fp_constant_reals_cover_every_symbolic_rounding_mode() {
     for (e, p) in [(2, 2), (3, 3), (5, 11), (8, 24), (11, 53)] {
         let f = Format::new(e, p).unwrap();
