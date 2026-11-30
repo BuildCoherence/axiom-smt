@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 
 mod core_support;
 
+#[cfg(test)]
+mod provenance_cost_tests;
+
 use crate::certify::{
     AcceptedClauseId, AcceptedStepId, BoundAssumption,
     CertificateBuilderDeclaration as CertificateBuilder,
