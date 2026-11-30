@@ -9,6 +9,7 @@ use rug::Rational;
 const WORK: usize = 4_194_304;
 const ATTEMPT_WORK: usize = WORK / 8;
 const PAIRS: usize = 4096;
+const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
     General,
@@ -118,6 +119,7 @@ fn check_with_strategy(
         Ok(abstraction) => abstraction,
         Err(reason) => return unknown(reason),
     };
+    let mut remaining_pairs = pairs;
     let mut initial = match basics(&originals, &abstraction, &reachable, &mut meter) {
         Ok(initial) => initial,
         Err(reason) => return unknown(reason),
@@ -137,6 +139,18 @@ fn check_with_strategy(
     } else {
         Vec::new()
     };
+    if matches!(strategy, Strategy::NarrowPlanes) {
+        match domain_planes(
+            &originals,
+            &abstraction,
+            &reachable,
+            &mut remaining_pairs,
+            &mut meter,
+        ) {
+            Ok(planes) => initial.extend(planes),
+            Err(reason) => return unknown(reason),
+        }
+    }
     let mut lemmas = Vec::new();
     let mut claims = Vec::new();
     let mut seen = HashSet::new();
@@ -149,7 +163,6 @@ fn check_with_strategy(
         );
     }
     let mut preparation = int_lowering::IncrementalPreparation::new();
-    let mut remaining_pairs = pairs;
     let rounds = if models {
         usize::MAX
     } else {
@@ -360,6 +373,71 @@ fn basics(
                     schema,
                 },
             ));
+        }
+    }
+    Ok(lemmas)
+}
+
+fn domain_planes(
+    originals: &Originals,
+    abstraction: &Abstraction,
+    reachable: &[bool],
+    remaining: &mut usize,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<(String, Claim)>, String> {
+    let available = *remaining;
+    let intervals = bounds::node_intervals(originals, meter)?;
+    let mut lemmas = Vec::new();
+    for (id, node) in originals.nodes.iter().enumerate() {
+        meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+        if !reachable[id] || !abstraction.fresh[id] || node.kind != K::Mul {
+            continue;
+        }
+        let &[left, right] = node.args.as_ref() else {
+            continue;
+        };
+        let domain = [left, right]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(side, factor)| {
+                let Some((low, high)) = &intervals[factor as usize] else {
+                    return None;
+                };
+                let width = high.clone() - low;
+                (low <= high && width <= bounds::NARROW_WIDTH).then_some((width, side, low, high))
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((_, side, low, high)) = domain else {
+            continue;
+        };
+        let zero = Rational::new();
+        let mut value = low.clone();
+        while value <= *high {
+            meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+            if value != 0 {
+                if *remaining == 0 {
+                    return Ok(lemmas);
+                }
+                *remaining -= 1;
+                let anchors = if side == 0 {
+                    [&value, &zero]
+                } else {
+                    [&zero, &value]
+                };
+                let planes = refinement::integer_planes(
+                    &abstraction.names,
+                    id as u32,
+                    [left, right],
+                    anchors,
+                    meter.bits,
+                );
+                if lemmas.len() + planes.len() > DOMAIN_PLANES {
+                    *remaining = available;
+                    return Ok(Vec::new());
+                }
+                lemmas.extend(planes);
+            }
+            value += 1;
         }
     }
     Ok(lemmas)

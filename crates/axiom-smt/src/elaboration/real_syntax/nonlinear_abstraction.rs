@@ -286,6 +286,17 @@ fn candidate(originals: &Originals, abstract_model: &RealModel) -> RealModel {
     model_of(originals, values)
 }
 
+fn lifted_candidate(
+    originals: &Originals,
+    abstraction: &Abstraction,
+    abstract_model: &RealModel,
+    bits: usize,
+) -> RealModel {
+    let mut model = candidate(originals, abstract_model);
+    exceptional::complete(originals, abstraction, abstract_model, &mut model, bits);
+    model
+}
+
 /// The model giving each original symbol its value, in symbol order.
 fn model_of(originals: &Originals, values: Vec<RealEvalValue>) -> RealModel {
     RealModel {
@@ -921,12 +932,18 @@ pub(super) fn check(
     (answer, model)
 }
 
-fn eager_refutation(
+enum EagerOutcome {
+    Unsat,
+    Model(RealModel),
+    Inconclusive,
+}
+
+fn eager_check(
     originals: &Originals,
     abstraction: &Abstraction,
     limits: &Limits,
     control: &CheckControl,
-) -> bool {
+) -> EagerOutcome {
     let active = Rc::new(control.within_work(limits.work));
     let Some(generated) = refinement::eager_products(
         &originals.nodes,
@@ -934,20 +951,36 @@ fn eager_refutation(
         &abstraction.fresh,
         &active,
     ) else {
-        return false;
+        return EagerOutcome::Inconclusive;
     };
     if generated.is_empty() {
-        return false;
+        return EagerOutcome::Inconclusive;
     }
     let (texts, claims): (Vec<_>, Vec<_>) = generated.into_iter().unzip();
-    decide_checked_refinement(
+    match decide_checked_refinement(
         &mut abstraction.with_lemmas(&texts).as_bytes(),
         originals,
         &claims,
         active,
         usize::MAX,
+    ) {
+        Ok(_) => EagerOutcome::Unsat,
+        Err((Decision::CheckedSat, Some(model))) => EagerOutcome::Model(model),
+        Err(_) => EagerOutcome::Inconclusive,
+    }
+}
+
+#[cfg(test)]
+fn eager_refutation(
+    originals: &Originals,
+    abstraction: &Abstraction,
+    limits: &Limits,
+    control: &CheckControl,
+) -> bool {
+    matches!(
+        eager_check(originals, abstraction, limits, control),
+        EagerOutcome::Unsat
     )
-    .is_ok()
 }
 
 /// Decides `script`; a SAT whose model has a constant at an irrational root leaves that constant's
@@ -1004,11 +1037,24 @@ fn decide(
         Err(reason) => return unknown(reason),
     };
     if !logic.is_integer() {
-        if eager_refutation(&originals, &abstraction, &limits, &control) {
-            if let Err(reason) = control.poll() {
-                return unknown(format!("{reason:?}"));
+        match eager_check(&originals, &abstraction, &limits, &control) {
+            EagerOutcome::Unsat => {
+                if let Err(reason) = control.poll() {
+                    return unknown(format!("{reason:?}"));
+                }
+                return (ScriptAnswer::Unsat, None);
             }
-            return (ScriptAnswer::Unsat, None);
+            EagerOutcome::Model(abstract_model) => {
+                let model =
+                    lifted_candidate(&originals, &abstraction, &abstract_model, limits.bits);
+                if satisfies(&source.originals, &roots, &model, &limits, &control) {
+                    if let Err(reason) = control.poll() {
+                        return unknown(format!("{reason:?}"));
+                    }
+                    return (ScriptAnswer::Sat, Some(model));
+                }
+            }
+            EagerOutcome::Inconclusive => {}
         }
         if let Some(model) =
             parameter_point_with_bounds(&source.originals, &roots, &limits, &control, true)
@@ -1120,14 +1166,7 @@ fn decide(
         let Some(abstract_model) = model else {
             return unknown("abstraction has no model");
         };
-        let mut model = candidate(&originals, &abstract_model);
-        exceptional::complete(
-            &originals,
-            &abstraction,
-            &abstract_model,
-            &mut model,
-            limits.bits,
-        );
+        let model = lifted_candidate(&originals, &abstraction, &abstract_model, limits.bits);
         let outcome = evaluate_originals(
             &source.originals.nodes,
             &roots,
