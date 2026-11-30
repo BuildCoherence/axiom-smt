@@ -2,12 +2,13 @@ use super::*;
 
 const NEEDS: usize = 256;
 
-type Boundary = (usize, Vec<CodePoint>);
-
+#[derive(Clone)]
 struct View {
     variable: usize,
     offset: usize,
-    boundaries: Vec<Boundary>,
+    after: Option<usize>,
+    boundaries: Vec<usize>,
+    trim: usize,
 }
 
 fn integer(form: &Form, control: &CheckControl) -> Option<usize> {
@@ -34,6 +35,54 @@ fn integer(form: &Form, control: &CheckControl) -> Option<usize> {
     read(form, control, 0)
 }
 
+fn key(form: &Form, control: &CheckControl, depth: usize) -> Option<Form> {
+    control.poll().ok()?;
+    if depth > DEPTH {
+        return None;
+    }
+    let Form::List(items) = form else {
+        return Some(form.clone());
+    };
+    let mut parts = items
+        .iter()
+        .map(|part| key(part, control, depth + 1))
+        .collect::<Option<Vec<_>>>()?;
+    if form.head() == Some("+") {
+        let mut arguments = Vec::new();
+        let mut constant = 0usize;
+        for part in parts.drain(1..) {
+            let pending = if part.head() == Some("+") {
+                part.args()?.to_vec()
+            } else {
+                vec![part]
+            };
+            for part in pending {
+                if let Some(value) = integer(&part, control) {
+                    constant = constant.checked_add(value)?;
+                } else {
+                    arguments.push(part);
+                }
+            }
+        }
+        if constant != 0 || arguments.is_empty() {
+            arguments.push(Form::Num(constant.to_string()));
+        }
+        arguments.sort_by_cached_key(|part| format!("{part:?}"));
+        if arguments.len() == 1 {
+            return arguments.pop();
+        }
+        parts.extend(arguments);
+    }
+    Some(Form::List(parts))
+}
+
+fn same(a: &Form, b: &Form, control: &CheckControl) -> bool {
+    a == b
+        || key(a, control, 0)
+            .zip(key(b, control, 0))
+            .is_some_and(|(a, b)| a == b)
+}
+
 fn boundary<'a>(
     count: &'a Form,
     subject: &Form,
@@ -45,7 +94,9 @@ fn boundary<'a>(
     };
     match (count.head(), count.args()) {
         (Some("str.indexof"), Some([base, Form::Str(pattern), start]))
-            if base == subject && integer(start, control) == Some(0) && !pattern.is_empty() =>
+            if same(base, subject, control)
+                && integer(start, control) == Some(0)
+                && !pattern.is_empty() =>
         {
             Some(pattern)
         }
@@ -56,6 +107,7 @@ fn boundary<'a>(
 fn view(
     form: &Form,
     names: &FxHashMap<&str, usize>,
+    needs: &mut Vec<Need>,
     control: &CheckControl,
     depth: usize,
 ) -> Option<View> {
@@ -67,37 +119,105 @@ fn view(
         return Some(View {
             variable: *names.get(name.as_str())?,
             offset: 0,
+            after: None,
             boundaries: Vec::new(),
+            trim: 0,
         });
     }
     match (form.head(), form.args()) {
         (Some("str.replace"), Some([subject, _, _])) => {
-            return view(subject, names, control, depth + 1)
+            return view(subject, names, needs, control, depth + 1)
         }
         (Some("str.++"), Some(parts)) => {
-            return parts
-                .iter()
-                .filter_map(|part| view(part, names, control, depth + 1))
-                .min_by_key(|view| view.offset);
+            let mut best: Option<(View, Vec<Need>)> = None;
+            for part in parts {
+                let mut trial = trial_needs(needs, control)?;
+                if let Some(found) = view(part, names, &mut trial, control, depth + 1) {
+                    if best
+                        .as_ref()
+                        .is_none_or(|(old, _)| found.offset < old.offset)
+                    {
+                        best = Some((found, trial));
+                    }
+                }
+            }
+            let (found, chosen) = best?;
+            *needs = chosen;
+            return Some(found);
         }
         _ => {}
     }
     let (Some("str.substr"), Some([subject, from, count])) = (form.head(), form.args()) else {
         return None;
     };
-    let mut found = view(subject, names, control, depth + 1)?;
+    let mut found = view(subject, names, needs, control, depth + 1)?;
     if let Some(pattern) = boundary(count, subject, control) {
-        found.boundaries.push((found.offset, pattern.to_vec()));
+        let delimiter = need(needs, &found, pattern, false)?;
+        found.boundaries.push(delimiter);
+        found.trim = 0;
     }
-    found.offset = found.offset.checked_add(integer(from, control)?)?;
+    if let Some((_, pattern)) = tail(form, control) {
+        let delimiter = need(needs, &found, pattern, false)?;
+        order(needs, delimiter, &found.boundaries);
+        found.after = Some(delimiter);
+        found.offset = 0;
+    } else {
+        let start = integer(from, control)?;
+        if let Some(delta) = length_delta(count, subject, control, 0) {
+            let remaining = delta.checked_add(i64::try_from(start).ok()?)?;
+            if remaining < 0 {
+                found.trim = found
+                    .trim
+                    .checked_add(usize::try_from(remaining.checked_neg()?).ok()?)?;
+            }
+        }
+        found.offset = found.offset.checked_add(start)?;
+    }
     (found.offset < WORD_LENGTH).then_some(found)
 }
 
+#[derive(Clone)]
 struct Need {
     variable: usize,
     offset: usize,
     pattern: Vec<CodePoint>,
     before: Vec<usize>,
+    after: Option<usize>,
+    pinned: bool,
+    trim: usize,
+    adjacent: Option<(usize, usize)>,
+}
+
+fn trial_needs(needs: &[Need], control: &CheckControl) -> Option<Vec<Need>> {
+    control.account_work(needs.iter().fold(0usize, |work, need| {
+        work.saturating_add(1 + need.before.len() + need.pattern.len())
+    }));
+    control.poll().ok()?;
+    Some(needs.to_vec())
+}
+
+fn length_delta(form: &Form, subject: &Form, control: &CheckControl, depth: usize) -> Option<i64> {
+    control.poll().ok()?;
+    if depth > DEPTH {
+        return None;
+    }
+    match (form.head(), form.args()) {
+        (Some("str.len"), Some([base])) if same(base, subject, control) => Some(0),
+        (Some("-"), Some([a, b])) => length_delta(a, subject, control, depth + 1)?
+            .checked_sub(i64::try_from(integer(b, control)?).ok()?),
+        (Some("+"), Some([a, b])) => {
+            for (length, constant) in [(a, b), (b, a)] {
+                if let (Some(delta), Some(constant)) = (
+                    length_delta(length, subject, control, depth + 1),
+                    integer(constant, control),
+                ) {
+                    return delta.checked_add(i64::try_from(constant).ok()?);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 struct Forbidden {
@@ -118,7 +238,7 @@ fn tail<'a>(form: &'a Form, control: &CheckControl) -> Option<(&'a Form, &'a [Co
         if let (Some("str.indexof"), Some([base, Form::Str(pattern), start])) =
             (index.head(), index.args())
         {
-            if base == subject
+            if same(base, subject, control)
                 && integer(start, control) == Some(0)
                 && integer(step, control) == Some(pattern.len())
             {
@@ -129,27 +249,42 @@ fn tail<'a>(form: &'a Form, control: &CheckControl) -> Option<(&'a Form, &'a [Co
     None
 }
 
-fn need(
-    needs: &mut Vec<Need>,
-    variable: usize,
-    offset: usize,
-    pattern: &[CodePoint],
-) -> Option<usize> {
-    if pattern.len() > SEED_LENGTH || needs.len() >= NEEDS {
+fn need(needs: &mut Vec<Need>, view: &View, pattern: &[CodePoint], pinned: bool) -> Option<usize> {
+    if pattern.len() > SEED_LENGTH {
         return None;
     }
     if let Some(index) = needs.iter().position(|need| {
-        need.variable == variable && need.offset == offset && need.pattern == pattern
+        need.variable == view.variable
+            && need.offset == view.offset
+            && need.after == view.after
+            && need.pattern == pattern
     }) {
+        needs[index].pinned |= pinned;
+        needs[index].trim = needs[index].trim.max(view.trim);
         return Some(index);
     }
+    if needs.len() >= NEEDS {
+        return None;
+    }
     needs.push(Need {
-        variable,
-        offset,
+        variable: view.variable,
+        offset: view.offset,
         pattern: pattern.to_vec(),
-        before: Vec::new(),
+        before: view.after.into_iter().collect(),
+        after: view.after,
+        pinned,
+        trim: view.trim,
+        adjacent: None,
     });
     Some(needs.len() - 1)
+}
+
+fn order(needs: &mut [Need], item: usize, boundaries: &[usize]) {
+    for &boundary in boundaries {
+        if boundary != item && !needs[boundary].before.contains(&item) {
+            needs[boundary].before.push(item);
+        }
+    }
 }
 
 fn place(slots: &mut Vec<Option<CodePoint>>, at: usize, pattern: &[CodePoint]) -> Option<()> {
@@ -181,6 +316,7 @@ pub(super) fn model(
     let mut slots = vec![Vec::new(); base.len()];
     let mut needs = Vec::new();
     let mut forbidden = Vec::new();
+    let mut end_pins = Vec::new();
     let mut changed = false;
     for &(form, positive) in demanded {
         control.poll().ok()?;
@@ -188,10 +324,12 @@ pub(super) fn model(
             if let (Some("str.contains"), Some([subject, Form::Str(pattern)])) =
                 (form.head(), form.args())
             {
+                let mut trial = trial_needs(&needs, control)?;
                 if let (Some(view), Some([_, _, count])) =
-                    (view(subject, names, control, 0), subject.args())
+                    (view(subject, names, &mut trial, control, 0), subject.args())
                 {
-                    if let Some(count) = integer(count, control) {
+                    if let Some(count) = integer(count, control).filter(|_| view.after.is_none()) {
+                        needs = trial;
                         if forbidden.len() >= NEEDS {
                             return None;
                         }
@@ -212,32 +350,18 @@ pub(super) fn model(
                     let [subject] = length.args()? else {
                         continue;
                     };
-                    let Some((base, pattern)) = tail(subject, control) else {
+                    if tail(subject, control).is_none() {
                         continue;
-                    };
-                    let Some(view) = view(base, names, control, 0) else {
+                    }
+                    let Some(view) = view(subject, names, &mut needs, control, 0) else {
                         continue;
                     };
                     if !free.contains(&view.variable) {
                         continue;
                     }
                     changed = true;
-                    let delimiter = need(&mut needs, view.variable, view.offset, pattern)?;
-                    let item = need(
-                        &mut needs,
-                        view.variable,
-                        view.offset,
-                        &[CodePoint::new(0)?],
-                    )?;
-                    if item != delimiter && !needs[item].before.contains(&delimiter) {
-                        needs[item].before.push(delimiter);
-                    }
-                    for (offset, pattern) in view.boundaries {
-                        let boundary = need(&mut needs, view.variable, offset, &pattern)?;
-                        if boundary != item && !needs[boundary].before.contains(&item) {
-                            needs[boundary].before.push(item);
-                        }
-                    }
+                    let item = need(&mut needs, &view, &[CodePoint::new(0)?], false)?;
+                    order(&mut needs, item, &view.boundaries);
                 }
             }
             continue;
@@ -251,28 +375,68 @@ pub(super) fn model(
             | (Some("="), Some([Form::Str(pattern), subject])) => (subject, pattern, true),
             _ => continue,
         };
-        let Some(view) = view(subject, names, control, 0) else {
+        let (subject, endpoint) = match (subject.head(), subject.args()) {
+            (Some("str.at"), Some([base, index])) if pinned && pattern.len() == 1 => {
+                (base, Some(index))
+            }
+            _ => (subject, None),
+        };
+        let Some(mut view) = view(subject, names, &mut needs, control, 0) else {
             continue;
         };
         if !free.contains(&view.variable) {
             continue;
         }
         changed = true;
-        if pinned {
-            place(&mut slots[view.variable], view.offset, pattern)?;
+        if let Some(index) = endpoint {
+            if length_delta(index, subject, control, 0) == Some(-1) {
+                if end_pins.len() >= NEEDS {
+                    return None;
+                }
+                end_pins.push((view, pattern[0]));
+                continue;
+            }
+            let Some(index) = integer(index, control) else {
+                continue;
+            };
+            view.offset = view.offset.checked_add(index)?;
         }
-        let item = need(&mut needs, view.variable, view.offset, pattern)?;
-        for (offset, pattern) in view.boundaries {
-            let delimiter = need(&mut needs, view.variable, offset, &pattern)?;
-            if delimiter != item && !needs[delimiter].before.contains(&item) {
-                needs[delimiter].before.push(item);
+        if pinned {
+            if view.after.is_none() {
+                place(&mut slots[view.variable], view.offset, pattern)?;
             }
         }
+        let item = need(&mut needs, &view, pattern, pinned)?;
+        order(&mut needs, item, &view.boundaries);
     }
     if !changed {
         return None;
     }
-    let mut ends = vec![None; needs.len()];
+    let mut root_pins = Vec::new();
+    for (mut view, point) in end_pins {
+        let Some(&boundary) = view.boundaries.last() else {
+            root_pins.push((view, point));
+            continue;
+        };
+        let margin = view.trim;
+        view.offset = view.offset.checked_add(1)?;
+        view.trim = 0;
+        let pin = need(&mut needs, &view, &[point], false)?;
+        for predecessor in needs[boundary].before.clone() {
+            if predecessor != pin && !needs[pin].before.contains(&predecessor) {
+                needs[pin].before.push(predecessor);
+            }
+        }
+        order(&mut needs, pin, &view.boundaries);
+        if needs[boundary]
+            .adjacent
+            .is_some_and(|old| old != (pin, margin))
+        {
+            return None;
+        }
+        needs[boundary].adjacent = Some((pin, margin));
+    }
+    let mut ends: Vec<Option<usize>> = vec![None; needs.len()];
     for _ in 0..needs.len() {
         control.poll().ok()?;
         let item = (0..needs.len())
@@ -280,18 +444,35 @@ pub(super) fn model(
             .filter(|&i| needs[i].before.iter().all(|&p| ends[p].is_some()))
             .min_by_key(|&i| (needs[i].offset, i))?;
         let required = &needs[item];
+        let anchored = required
+            .after
+            .map(|after| ends[after])
+            .unwrap_or(Some(0))?
+            .checked_add(required.offset)?;
         let from = required
             .before
             .iter()
             .filter_map(|&p| ends[p])
             .max()
             .unwrap_or(0)
-            .max(required.offset);
+            .max(anchored);
+        let exact = if let Some((prior, gap)) = required.adjacent {
+            let at = ends[prior]?.checked_add(gap)?;
+            if at < from {
+                return None;
+            }
+            Some(at)
+        } else {
+            required.pinned.then_some(anchored)
+        };
         let buffer = &mut slots[required.variable];
         let last = WORD_LENGTH.checked_sub(required.pattern.len())?;
         let mut placed = None;
-        for at in from..=last {
+        for at in exact.unwrap_or(from)..=exact.unwrap_or(last) {
             control.poll().ok()?;
+            if at < from || at > last {
+                return None;
+            }
             if forbidden
                 .iter()
                 .filter(|ban| ban.variable == required.variable && !ban.pattern.is_empty())
@@ -323,6 +504,42 @@ pub(super) fn model(
         }
         ends[item] = Some(placed?);
     }
+    for (need, end) in needs.iter().zip(&ends) {
+        let length = (*end)?.checked_add(need.trim)?;
+        if length > WORD_LENGTH {
+            return None;
+        }
+        let extended = slots[need.variable].len().max(length);
+        slots[need.variable].resize(extended, None);
+    }
+    let mut root_lengths = vec![0usize; base.len()];
+    for (view, _) in &root_pins {
+        let start = view
+            .after
+            .map(|after| ends[after])
+            .unwrap_or(Some(0))?
+            .checked_add(view.offset)?;
+        root_lengths[view.variable] = root_lengths[view.variable]
+            .max(
+                slots[view.variable]
+                    .len()
+                    .checked_add(view.trim)?
+                    .checked_add(1)?,
+            )
+            .max(
+                start
+                    .checked_add(view.trim)?
+                    .checked_add(if view.after.is_some() { 2 } else { 1 })?,
+            );
+    }
+    for (view, point) in root_pins {
+        let length = root_lengths[view.variable];
+        if length > WORD_LENGTH {
+            return None;
+        }
+        let at = length.checked_sub(view.trim)?.checked_sub(1)?;
+        place(&mut slots[view.variable], at, &[point])?;
+    }
     let mut result = base.to_vec();
     for &variable in free {
         if slots[variable].is_empty() {
@@ -336,3 +553,7 @@ pub(super) fn model(
     }
     Some(result)
 }
+
+#[cfg(test)]
+#[path = "driver_proposal_views_tests.rs"]
+mod tests;
