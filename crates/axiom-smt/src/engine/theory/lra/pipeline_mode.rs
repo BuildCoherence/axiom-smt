@@ -118,9 +118,25 @@ impl Mode for Full {
         evidence: &RealArithmeticEvidence,
         clause: &Clause,
     ) -> Result<(), RealArithmeticRefusal> {
-        self.refutation
-            .arithmetic(evidence, clause)
-            .map_err(|error| self.refusal(error))
+        let previous = clause
+            .iter()
+            .map(|literal| match literal.atom {
+                AtomRef::SatVariable(variable) => Some(SatLiteral {
+                    variable,
+                    positive: literal.positive,
+                }),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .and_then(|clause| self.refutation.accepted_clause(&clause));
+        let result = (|| {
+            self.refutation.arithmetic(evidence, clause)?;
+            if let Some(previous) = previous {
+                self.refutation.rup(clause, &[previous])?;
+            }
+            Ok(())
+        })();
+        result.map_err(|error| self.refusal(error))
     }
 
     fn transient(

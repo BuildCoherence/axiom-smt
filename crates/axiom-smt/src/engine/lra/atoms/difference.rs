@@ -85,9 +85,8 @@ pub(super) struct Graph {
     outgoing: Vec<Vec<usize>>,
     incoming: Vec<Vec<usize>>,
     propagated: usize,
-    #[cfg(not(feature = "certify"))]
     targets: path_propagation::Targets,
-    #[cfg(all(test, not(feature = "certify")))]
+    #[cfg(test)]
     path_searches: Cell<usize>,
     potential: Vec<Delta>,
     repairs: Vec<Vec<(usize, Delta)>>,
@@ -104,9 +103,8 @@ impl Graph {
             outgoing: vec![Vec::new(); nodes],
             incoming: vec![Vec::new(); nodes],
             propagated: 0,
-            #[cfg(not(feature = "certify"))]
             targets: path_propagation::Targets::default(),
-            #[cfg(all(test, not(feature = "certify")))]
+            #[cfg(test)]
             path_searches: Cell::new(0),
             potential: vec![Delta::zero(); nodes],
             repairs: Vec::new(),
@@ -488,6 +486,5 @@ mod tests {
     }
 }
 
-#[cfg(not(feature = "certify"))]
 #[path = "path_propagation.rs"]
 mod path_propagation;

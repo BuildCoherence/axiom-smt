@@ -30,12 +30,15 @@ impl LraPlugin {
         if let (CheckEffort::Final, Some(suggestions)) = (effort, self.model_suggestions.as_ref()) {
             self.suggestion_turn = !self.suggestion_turn;
             if self.suggestion_turn {
-                *suggestions.point.borrow_mut() = Some(self.solver.model().unwrap());
+                *suggestions.point.borrow_mut() = Some(self.point().unwrap());
                 suggestions.pause.set(true);
                 return PluginCheck::Incomplete(IncompleteKind::NoProgress);
             }
         }
         if self.integer_mode && effort == CheckEffort::Final {
+            if self.confirmed && self.integer_point.is_some() {
+                return PluginCheck::Done;
+            }
             return self.lia_feasible(cx);
         }
         PluginCheck::Done

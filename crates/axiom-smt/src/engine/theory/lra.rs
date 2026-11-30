@@ -661,6 +661,11 @@ impl TheoryPlugin for LraPlugin {
                 PluginCheck::Progress
             }
             Check::SplitNeeded { clause } => {
+                match self.repair_difference_model(cx.check_control()) {
+                    Ok(true) => return self.finish_feasible(effort, cx),
+                    Ok(false) => {}
+                    Err(reason) => return self.certificate_stop(reason),
+                }
                 self.validate_split(&clause);
                 if !self.emitted_splits.insert(clause.clone()) {
                     return if effort == CheckEffort::Final {
@@ -876,5 +881,4 @@ mod runtime;
 #[cfg(test)]
 mod runtime_tests;
 
-#[cfg(not(feature = "certify"))]
 mod difference;

@@ -199,43 +199,47 @@ impl AtomSolver {
         if self.asserted.contains(&literal) {
             return Ok(());
         }
-        let recipe = self.table.recipe_for(literal)?.clone();
+        let (bound_count, disequality, contradiction) = match self.table.recipe_for(literal)? {
+            Recipe::Bounds(tags) => (tags.len(), false, None),
+            Recipe::Disequality(_) => (0, true, None),
+            Recipe::Constant {
+                truth: false,
+                contradiction,
+            } => (0, false, *contradiction),
+            Recipe::Constant { .. } => (0, false, None),
+        };
         self.feasible = false;
         self.invalidate_difference_model();
-        if matches!(recipe, Recipe::Disequality(_)) {
+        if disequality {
             self.disequalities.insert(literal);
             if !self.splits.contains(&literal) {
                 self.unsplit.push(literal);
             }
         }
-        if let Recipe::Constant {
-            truth: false,
-            contradiction: Some(tag),
-        } = recipe
-        {
+        if let Some(tag) = contradiction {
             self.contradictions.insert(literal, tag);
         }
-        if let Recipe::Bounds(tags) = recipe {
-            for tag in tags {
-                if self.assert_difference_bound(tag) {
-                    continue;
-                }
-                let bound = self
-                    .table
-                    .bound(tag)
-                    .expect("recipe bound belongs to the table");
-                let result = self.table.kernel.assert_bound(
-                    bound.variable.expect("nonconstant bound"),
-                    bound.side,
-                    bound.value.clone(),
-                    bound.strict,
-                    tag,
-                )?;
-                match result {
-                    BoundResult::Unchanged
-                    | BoundResult::Tightened
-                    | BoundResult::Infeasible(_) => {}
-                }
+        for position in 0..bound_count {
+            let Recipe::Bounds(tags) = self.table.recipe_for(literal)? else {
+                unreachable!("bound assertion retains its recipe");
+            };
+            let tag = tags[position];
+            if self.assert_difference_bound(tag) {
+                continue;
+            }
+            let bound = self
+                .table
+                .bound(tag)
+                .expect("recipe bound belongs to the table");
+            let result = self.table.kernel.assert_bound(
+                bound.variable.expect("nonconstant bound"),
+                bound.side,
+                bound.value.clone(),
+                bound.strict,
+                tag,
+            )?;
+            match result {
+                BoundResult::Unchanged | BoundResult::Tightened | BoundResult::Infeasible(_) => {}
             }
         }
         self.asserted.insert(literal);

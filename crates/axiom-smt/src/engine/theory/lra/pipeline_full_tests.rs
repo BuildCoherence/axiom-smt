@@ -1,4 +1,5 @@
 use super::*;
+use crate::certify::AtomRef;
 use crate::query::CheckLimits;
 
 #[derive(Clone, Copy)]
@@ -8,6 +9,7 @@ enum BrokenStream {
     MalformedRup,
     MissingPayload,
     Incomplete,
+    RepeatedArithmetic,
 }
 
 struct BrokenFull {
@@ -34,7 +36,38 @@ impl Mode for BrokenFull {
         evidence: &RealArithmeticEvidence,
         clause: &crate::certify::Clause,
     ) -> Result<(), RealArithmeticRefusal> {
-        self.full.arithmetic(evidence, clause)
+        self.full.arithmetic(evidence, clause)?;
+        if matches!(self.failure, BrokenStream::RepeatedArithmetic) {
+            let physical: Vec<_> = clause
+                .iter()
+                .map(|literal| {
+                    let AtomRef::SatVariable(variable) = literal.atom else {
+                        unreachable!()
+                    };
+                    crate::certify::SatLiteral {
+                        variable,
+                        positive: literal.positive,
+                    }
+                })
+                .collect();
+            let old = self.full.accepted_clause(&physical).unwrap();
+            self.full.arithmetic(evidence, clause)?;
+            let fresh = self.full.accepted_clause(&physical).unwrap();
+            assert_ne!(old, fresh);
+            self.full
+                .transient(TransientEvidence {
+                    site: crate::certify::TransientSite::LearnedClause,
+                    clause: Box::new([]),
+                    payload: TransientPayload::Delete {
+                        clauses: vec![old].into(),
+                    },
+                })
+                .unwrap();
+            assert_eq!(self.full.accepted_clause(&physical), Some(fresh));
+            self.altered_identities
+                .set(self.altered_identities.get() + 1);
+        }
+        Ok(())
     }
 
     fn transient(
@@ -55,7 +88,9 @@ impl Mode for BrokenFull {
                     crate::certify::CertificateIncomplete::CertificationDisabled,
                 ))
             }
-            BrokenStream::MissingIdentity | BrokenStream::ConflictingIdentity => (),
+            BrokenStream::MissingIdentity
+            | BrokenStream::ConflictingIdentity
+            | BrokenStream::RepeatedArithmetic => (),
         }
         self.full.transient(evidence)
     }
@@ -454,4 +489,30 @@ fn full_stop_at_final_admission_withholds_the_receipt() {
             other => panic!("unexpected stop result: {other:?}"),
         }
     }
+}
+
+#[test]
+fn full_reemitted_arithmetic_survives_deletion_of_previous_identity() {
+    let problem = crate::engine::lra::atoms::loop_tests::parse_problem(
+        "repeated-proof\tconjunctions\t2\tL:1,0:0:0,0:0;G:1,0:0:0,0:1\ta,0;a,1\t0,1\tunsat",
+    );
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let input = super::super::integer_join::input(&problem, &control, true, 100)
+        .unwrap_or_else(|_| panic!("integer input"));
+    let copies = Rc::new(std::cell::Cell::new(0));
+    let observed = copies.clone();
+    let full_control = control.clone();
+    let run = check_terms_mode(&problem, input, control, 100_000, false, |context| {
+        BrokenFull {
+            full: Full::new(context, Rc::new(()), full_control),
+            failure: BrokenStream::RepeatedArithmetic,
+            altered_identities: copies,
+        }
+    })
+    .unwrap();
+    assert!(observed.get() > 0);
+    assert_eq!(run.raw, SolveResult::Unsat, "{run:?}");
+    assert!(matches!(run.answer, Answer::FullUnsat { .. }), "{run:?}");
+    assert_eq!(run.stats.rejected, 0);
+    assert_eq!(run.support, Some(vec![0, 1]));
 }

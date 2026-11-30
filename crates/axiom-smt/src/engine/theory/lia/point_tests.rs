@@ -313,3 +313,53 @@ fn a_later_integral_model_replaces_the_point_an_earlier_check_found() {
     assert_eq!(hub.final_check(&mut cx), FinalCheck::Done);
     assert_eq!(model_of(&hub, &input), values(&["5", "-7"]));
 }
+
+#[test]
+fn rechecked_point_rejects_stale_fractional_and_malformed_models() {
+    let mut solver = feasible(
+        2,
+        &[
+            (&[(0, "1")], Relation::GreaterEqual, "0"),
+            (&[(0, "1")], Relation::LessEqual, "3"),
+        ],
+    );
+    let integer = [true, true];
+    for point in [
+        values(&["1"]),
+        values(&["1", "0", "0"]),
+        values(&["1/2", "0"]),
+    ] {
+        assert_eq!(
+            super::rechecked_point(point, &solver, &integer, &control()).unwrap(),
+            None
+        );
+    }
+    let point = values(&["1", "0"]);
+    assert_eq!(
+        super::rechecked_point(point.clone(), &solver, &integer, &control()).unwrap(),
+        Some(point.clone())
+    );
+    let forbidden = solver
+        .intern_root(
+            &Expression {
+                terms: vec![(0, q("1"))],
+                constant: q("0"),
+            },
+            Relation::Distinct,
+            &Expression {
+                terms: Vec::new(),
+                constant: q("1"),
+            },
+        )
+        .unwrap();
+    solver.assert(forbidden).unwrap();
+    assert_eq!(
+        super::rechecked_point(point, &solver, &integer, &control()).unwrap(),
+        None
+    );
+    let replacement = values(&["2", "0"]);
+    assert_eq!(
+        super::rechecked_point(replacement.clone(), &solver, &integer, &control()).unwrap(),
+        Some(replacement)
+    );
+}

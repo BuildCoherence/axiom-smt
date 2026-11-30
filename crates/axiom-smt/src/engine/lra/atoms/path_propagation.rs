@@ -11,12 +11,14 @@ const MAX_PROPOSALS: usize = 64;
 #[derive(Default)]
 struct Proposals {
     emitted: BTreeSet<Literal>,
-    result: Vec<(Literal, Vec<Literal>)>,
+    result: Vec<(Literal, Vec<u32>)>,
+    inequalities_only: bool,
 }
 
 struct Work<'a> {
     left: usize,
     control: &'a CheckControl,
+    spent: Option<&'a Cell<usize>>,
 }
 
 #[cfg(test)]
@@ -126,6 +128,7 @@ mod tests {
         let mut work = Work {
             left: 1000,
             control: &control,
+            spent: None,
         };
         targets.refresh(&table, 4, &mut work).unwrap();
         for literal in [bad, wide] {
@@ -190,6 +193,7 @@ mod tests {
         let mut work = Work {
             left: 0,
             control: &control,
+            spent: None,
         };
         assert!(graph.paths(0, false, &mut work).unwrap().is_none());
         let token = crate::query::CancellationToken::new();
@@ -202,9 +206,168 @@ mod tests {
         let mut work = Work {
             left: 64,
             control: &stopped,
+            spent: None,
         };
         assert!(graph.paths(0, false, &mut work).is_err());
         assert_eq!(solver.check(&control, 1000).unwrap(), Check::Feasible);
+    }
+
+    fn accepts_path_conflict(
+        table: &AtomTable,
+        asserted: &FxHashSet<Literal>,
+        target: Literal,
+        conflict: &Conflict,
+    ) -> bool {
+        let mut solver = AtomSolver::new(table.clone());
+        for &literal in asserted {
+            solver.assert(literal).unwrap();
+        }
+        solver.assert(target.complement()).unwrap();
+        let clause: BTreeSet<_> = conflict
+            .premises
+            .iter()
+            .map(|(tag, _)| table.bound(*tag).unwrap().literal.complement())
+            .collect();
+        crate::engine::lra::atoms::tests::accepts(
+            &solver,
+            &crate::engine::lra::atoms::solver::Explanation {
+                conflict: conflict.clone(),
+                clause: clause.into_iter().collect(),
+            },
+        )
+    }
+
+    #[test]
+    fn checked_path_propagation_certificates_preserve_strict_endpoints() {
+        for relation in [Relation::LessEqual, Relation::Less] {
+            let mut table = AtomTable::new(3).unwrap();
+            let a = intern(&mut table, &[(0, "1"), (1, "-1")], relation, "2");
+            let b = intern(&mut table, &[(1, "1"), (2, "-1")], Relation::LessEqual, "3");
+            let weak = intern(&mut table, &[(0, "1"), (2, "-1")], Relation::LessEqual, "5");
+            let strict = intern(&mut table, &[(0, "1"), (2, "-1")], Relation::Less, "5");
+            let tighter = intern(&mut table, &[(0, "1"), (2, "-1")], Relation::LessEqual, "4");
+            let asserted = [a, b].into_iter().collect();
+            let mut graph = feasible_graph(&table, &asserted);
+            let mut remaining = CALLBACK_WORK;
+            let proposals = graph
+                .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+                .unwrap();
+            assert!(proposals.iter().any(|(target, _)| *target == weak));
+            assert_eq!(
+                proposals.iter().any(|(target, _)| *target == strict),
+                relation == Relation::Less
+            );
+            assert!(!proposals.iter().any(|(target, _)| *target == tighter));
+            assert!(remaining < CALLBACK_WORK);
+            for (target, conflict) in proposals {
+                assert!(accepts_path_conflict(&table, &asserted, target, &conflict));
+                let mut altered = conflict.clone();
+                altered.premises[0].1 = rational(2);
+                assert!(!accepts_path_conflict(&table, &asserted, target, &altered));
+            }
+        }
+    }
+
+    #[test]
+    fn checked_path_propagation_skips_equalities_and_covers_negative_forms() {
+        let mut table = AtomTable::new(3).unwrap();
+        let a = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::Equal, "2");
+        let b = intern(&mut table, &[(1, "1"), (2, "-1")], Relation::Equal, "3");
+        let equal = intern(&mut table, &[(0, "1"), (2, "-1")], Relation::Equal, "5");
+        let lower = intern(
+            &mut table,
+            &[(2, "-2"), (0, "2")],
+            Relation::GreaterEqual,
+            "10",
+        );
+        let asserted = [a, b].into_iter().collect();
+        let mut graph = feasible_graph(&table, &asserted);
+        let mut remaining = CALLBACK_WORK;
+        let proposals = graph
+            .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+            .unwrap();
+        assert!(!proposals.iter().any(|(target, _)| *target == equal));
+        assert!(proposals.iter().any(|(target, _)| *target == lower));
+        for (target, conflict) in proposals {
+            assert!(accepts_path_conflict(&table, &asserted, target, &conflict));
+        }
+    }
+
+    #[test]
+    fn checked_path_propagation_discards_backtracked_paths() {
+        let mut table = AtomTable::new(3).unwrap();
+        let a = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "2");
+        let b = intern(&mut table, &[(1, "1"), (2, "-1")], Relation::LessEqual, "3");
+        let target = intern(&mut table, &[(0, "1"), (2, "-1")], Relation::LessEqual, "5");
+        let mut asserted: FxHashSet<_> = [a].into_iter().collect();
+        let mut graph = feasible_graph(&table, &asserted);
+        let mark = graph.mark();
+        let Recipe::Bounds(tags) = table.recipe_for(b).unwrap() else {
+            unreachable!()
+        };
+        for &tag in tags {
+            assert!(graph.assert(table.bound(tag).unwrap()));
+        }
+        asserted.insert(b);
+        assert!(graph.check(&control(), &table).unwrap().is_none());
+        let mut remaining = CALLBACK_WORK;
+        assert!(graph
+            .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+            .unwrap()
+            .iter()
+            .any(|(literal, _)| *literal == target));
+        graph.backtrack(mark);
+        asserted.remove(&b);
+        assert!(graph.check(&control(), &table).unwrap().is_none());
+        assert!(!graph
+            .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+            .unwrap()
+            .iter()
+            .any(|(literal, _)| *literal == target));
+    }
+
+    #[test]
+    fn checked_path_propagation_exhaustion_preserves_feasibility() {
+        let mut table = AtomTable::new(2).unwrap();
+        let a = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "1");
+        intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "2");
+        let asserted = [a].into_iter().collect();
+        let mut graph = feasible_graph(&table, &asserted);
+        let mut remaining = 1;
+        assert!(graph
+            .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+            .unwrap()
+            .is_empty());
+        assert_eq!(remaining, 0);
+        assert!(graph.check(&control(), &table).unwrap().is_none());
+        assert!(graph.model(&control()).is_ok());
+    }
+
+    #[test]
+    fn checked_path_propagation_searches_each_endpoint_direction_once() {
+        let mut table = AtomTable::new(8).unwrap();
+        let mut asserted = FxHashSet::default();
+        for variable in 1..8 {
+            asserted.insert(intern(
+                &mut table,
+                &[(0, "1"), (variable, "-1")],
+                Relation::LessEqual,
+                "1",
+            ));
+            intern(
+                &mut table,
+                &[(0, "1"), (variable, "-1")],
+                Relation::LessEqual,
+                "2",
+            );
+        }
+        let mut graph = feasible_graph(&table, &asserted);
+        let mut remaining = CALLBACK_WORK;
+        assert!(!graph
+            .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
+            .unwrap()
+            .is_empty());
+        assert_eq!(graph.path_searches.get(), 2);
     }
 }
 
@@ -217,6 +380,9 @@ impl Work<'_> {
             return Ok(false);
         }
         self.left -= 1;
+        if let Some(spent) = self.spent {
+            spent.set(spent.get() + 1);
+        }
         Ok(true)
     }
 }
@@ -431,6 +597,11 @@ impl Graph {
         let Recipe::Bounds(required) = table.recipe_for(target).unwrap() else {
             return Ok(());
         };
+        if proposals.inequalities_only
+            && !matches!(table.recipe_for(target.complement()).unwrap(), Recipe::Bounds(tags) if tags.len() == 1)
+        {
+            return Ok(());
+        }
         for &other in required {
             if other == tag {
                 continue;
@@ -448,19 +619,16 @@ impl Graph {
             };
             tags.extend(path);
         }
-        let premises: BTreeSet<_> = tags
-            .into_iter()
-            .map(|tag| table.bound(tag).unwrap().literal)
-            .collect();
-        assert!(premises.iter().all(|literal| asserted.contains(literal)));
-        assert!(!premises.contains(&target));
+        assert!(tags.iter().all(|tag| {
+            let literal = table.bound(*tag).unwrap().literal;
+            asserted.contains(&literal) && literal != target
+        }));
         proposals.emitted.insert(target);
-        proposals
-            .result
-            .push((target, premises.into_iter().collect()));
+        proposals.result.push((target, tags));
         Ok(())
     }
 
+    #[cfg(any(test, not(feature = "certify")))]
     pub(crate) fn propagations(
         &mut self,
         table: &AtomTable,
@@ -468,9 +636,51 @@ impl Graph {
         control: &CheckControl,
     ) -> Result<Vec<(Literal, Vec<Literal>)>, StopReason> {
         control.poll()?;
-        let result = self.propagations_body(table, asserted, control);
+        let result = self.propagations_body(table, asserted, control, CALLBACK_WORK, None, false);
         control.poll()?;
-        result
+        result.map(|proposals| {
+            proposals
+                .into_iter()
+                .map(|(target, tags)| {
+                    let literals: BTreeSet<_> = tags
+                        .into_iter()
+                        .map(|tag| table.bound(tag).unwrap().literal)
+                        .collect();
+                    (target, literals.into_iter().collect())
+                })
+                .collect()
+        })
+    }
+
+    pub(crate) fn propagation_conflicts(
+        &mut self,
+        table: &AtomTable,
+        asserted: &FxHashSet<Literal>,
+        control: &CheckControl,
+        remaining: &mut usize,
+    ) -> Result<Vec<(Literal, Conflict)>, StopReason> {
+        control.poll()?;
+        let spent = Cell::new(0);
+        let result = self.propagations_body(
+            table,
+            asserted,
+            control,
+            CALLBACK_WORK.min(*remaining),
+            Some(&spent),
+            true,
+        );
+        *remaining -= spent.get();
+        control.account_work(spent.get());
+        let mut conflicts = Vec::new();
+        for (target, mut tags) in result? {
+            let Recipe::Bounds(opposite) = table.recipe_for(target.complement()).unwrap() else {
+                unreachable!("inequality target has a bound negation");
+            };
+            tags.extend_from_slice(opposite);
+            conflicts.push((target, merge_premises(&tags, control)?));
+        }
+        control.poll()?;
+        Ok(conflicts)
     }
 
     fn propagations_body(
@@ -478,13 +688,17 @@ impl Graph {
         table: &AtomTable,
         asserted: &FxHashSet<Literal>,
         control: &CheckControl,
-    ) -> Result<Vec<(Literal, Vec<Literal>)>, StopReason> {
+        allowance: usize,
+        spent: Option<&Cell<usize>>,
+        inequalities_only: bool,
+    ) -> Result<Vec<(Literal, Vec<u32>)>, StopReason> {
         assert_eq!(self.applied, self.edges.len());
         let start = self.propagated;
         self.propagated = self.applied;
         let mut setup = Work {
-            left: CALLBACK_WORK,
+            left: allowance,
             control,
+            spent,
         };
         let mut settled = true;
         for tag in 0..table.bound_count() {
@@ -505,7 +719,11 @@ impl Graph {
         self.targets
             .refresh(table, self.potential.len(), &mut setup)?;
         let mut remaining = setup.left;
-        let mut proposals = Proposals::default();
+        let mut proposals = Proposals {
+            inequalities_only,
+            ..Proposals::default()
+        };
+        let mut searched = BTreeSet::new();
         for index in start..self.applied {
             if index.is_multiple_of(CONTROL_POLL_INTERVAL) {
                 control.poll()?;
@@ -524,9 +742,13 @@ impl Graph {
             let mut work = Work {
                 left: allowance,
                 control,
+                spent,
             };
             for reverse in [false, true] {
                 let root = if reverse { edge.to } else { edge.from };
+                if !searched.insert((root, reverse)) {
+                    continue;
+                }
                 let candidates = if reverse {
                     &self.targets.to[root]
                 } else {
