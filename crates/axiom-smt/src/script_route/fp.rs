@@ -322,6 +322,13 @@ impl ScriptDriver for Driver {
                 }
                 _ => {}
             }
+            let abstraction_control = match control.remaining() {
+                Some(left) => control.within(left / 4),
+                None => control.within(std::time::Duration::from_secs(1)),
+            };
+            if fp::finite::abstraction::refute(&commands, &abstraction_control).unwrap_or(false) {
+                return Ok(Decision::Unsat);
+            }
         }
         match self.decide(&control) {
             Ok(model) => {

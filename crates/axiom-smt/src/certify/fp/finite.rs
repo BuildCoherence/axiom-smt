@@ -11,6 +11,33 @@ const MAX_ASSIGNMENTS: usize = 4096;
 const MAX_ANALYSIS_WORK: usize = 32768;
 const MAX_DEPTH: usize = 128;
 
+pub(crate) mod abstraction;
+
+fn constant_call(
+    env: &Environment,
+    head: &SExpr,
+    arguments: Vec<Value>,
+    control: &CheckControl,
+) -> Result<Value, String> {
+    let mut call = parse(&format!(
+        "(f{})",
+        (0..arguments.len())
+            .map(|i| format!(" |@finite{i}|"))
+            .collect::<String>()
+    ))?
+    .remove(0);
+    let SExprKind::List(xs) = &mut call.kind else {
+        unreachable!()
+    };
+    xs[0] = head.clone();
+    let values = arguments
+        .into_iter()
+        .enumerate()
+        .map(|(i, value)| (format!("@finite{i}"), value))
+        .collect();
+    env.eval(&call, &values, control)
+}
+
 #[cfg(test)]
 thread_local! {
     static CANCEL_AFTER_COVERAGE: std::cell::RefCell<Option<crate::query::CancellationToken>> = const { std::cell::RefCell::new(None) };
@@ -296,28 +323,15 @@ impl<'a> Analysis<'a> {
             }
         }
         if result.support.is_empty() {
-            let mut call = parse(&format!(
-                "(f{})",
-                (0..args.len())
-                    .map(|i| format!(" |@finite{i}|"))
-                    .collect::<String>()
-            ))?
-            .remove(0);
-            let SExprKind::List(xs) = &mut call.kind else {
-                unreachable!()
-            };
-            xs[0] = head.clone();
             let values = args
                 .iter()
-                .enumerate()
-                .map(|(i, arg)| {
-                    Ok((
-                        format!("@finite{i}"),
-                        arg.value.clone().ok_or("finite FP constant argument")?,
-                    ))
+                .map(|arg| {
+                    arg.value
+                        .clone()
+                        .ok_or("finite FP constant argument".to_string())
                 })
-                .collect::<Result<HashMap<_, _>, String>>()?;
-            result.value = Some(self.env.eval(&call, &values, self.control)?);
+                .collect::<Result<Vec<_>, _>>()?;
+            result.value = Some(constant_call(&self.env, head, values, self.control)?);
         }
         Ok(Rc::new(result))
     }
@@ -457,10 +471,7 @@ fn assignment(domains: &[Bound], mut ordinal: usize) -> Option<HashMap<Leaf, Int
     Some(values)
 }
 
-pub(crate) fn check(
-    commands: &[&SExpr],
-    control: &CheckControl,
-) -> Result<Option<Outcome>, String> {
+fn has_fp(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
     let mut pending = commands.to_vec();
     let mut floating_point = false;
     while let Some(expr) = pending.pop() {
@@ -475,7 +486,14 @@ pub(crate) fn check(
             pending.extend(xs);
         }
     }
-    if !floating_point {
+    Ok(floating_point)
+}
+
+pub(crate) fn check(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Outcome>, String> {
+    if !has_fp(commands, control)? {
         return Ok(None);
     }
     let analysis_control = control.within_work(MAX_ANALYSIS_WORK);
