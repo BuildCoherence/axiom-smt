@@ -73,9 +73,9 @@ pub(crate) fn sort(expr: &SExpr, aliases: &HashMap<String, Sort>) -> Result<Sort
     let xs = list(expr)?;
     if let [head, index, element] = xs {
         if atom(head) == Some("Array") {
-            return match (sort(index, aliases)?, sort(element, aliases)?) {
-                (Sort::Bits(i), Sort::Bits(e)) => Ok(Sort::Array(i, e)),
-                _ => Err("FP arrays require bit-vector indices and elements".into()),
+            return match sort(index, aliases)? {
+                Sort::Bits(i) => Sort::array(i, sort(element, aliases)?),
+                _ => Err("FP arrays require bit-vector indices".into()),
             };
         }
     }
@@ -334,7 +334,9 @@ impl Input {
                                 Op::Concat,
                                 &[self.blast.literal(0, 2), self.blast.literal(1, 2)],
                             ),
-                            Sort::Array(_, _) => self.blast.variable(usize::MAX - index, *sort),
+                            Sort::Array(_, _) | Sort::FloatArray(_, _) | Sort::BoolArray(_) => {
+                                self.blast.variable(usize::MAX - index, *sort)
+                            }
                             _ => match sort.width() {
                                 Some(w) => self.blast.literal(0, w),
                                 None => self.blast.boolean(false),
@@ -656,26 +658,26 @@ impl Input {
         let b = &self.blast;
         let ids: Vec<Id> = a.iter().map(|v| v.id).collect();
         if matches!(n, "select" | "store") {
-            if let Some(Value {
-                sort: Sort::Array(index, element),
-                ..
-            }) = a.first()
-            {
-                if n == "select" && a.len() == 2 && a[1].sort == Sort::Bits(*index) {
-                    return Ok(Value {
-                        sort: Sort::Bits(*element),
-                        id: b.select(ids[0], ids[1], *element, control)?,
-                    });
-                }
-                if n == "store"
-                    && a.len() == 3
-                    && a[1].sort == Sort::Bits(*index)
-                    && a[2].sort == Sort::Bits(*element)
-                {
-                    return Ok(Value {
-                        sort: a[0].sort,
-                        id: b.store(ids[0], ids[1], ids[2]),
-                    });
+            if let Some(array) = a.first() {
+                if let Some((index, element)) = array.sort.array_parts() {
+                    if n == "select" && a.len() == 2 && a[1].sort == Sort::Bits(index) {
+                        let value =
+                            b.select(ids[0], ids[1], element.packed_width().unwrap(), control)?;
+                        return Ok(Value {
+                            sort: element,
+                            id: b.unpack_element(element, value),
+                        });
+                    }
+                    if n == "store"
+                        && a.len() == 3
+                        && a[1].sort == Sort::Bits(index)
+                        && a[2].sort == element
+                    {
+                        return Ok(Value {
+                            sort: array.sort,
+                            id: b.store(ids[0], ids[1], b.pack_element(element, ids[2])),
+                        });
+                    }
                 }
             }
             return Err("invalid FP array operation".into());

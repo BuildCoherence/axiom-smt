@@ -36,6 +36,8 @@ pub(crate) enum Sort {
     Rounding,
     Real,
     Array(u32, u32),
+    FloatArray(u32, Format),
+    BoolArray(u32),
 }
 
 impl Sort {
@@ -45,7 +47,7 @@ impl Sort {
             Self::Bits(w) => Some(w),
             Self::Float(f) => Some(f.width()),
             Self::Rounding => Some(3),
-            Self::Array(_, _) | Self::Real => None,
+            Self::Array(_, _) | Self::FloatArray(_, _) | Self::BoolArray(_) | Self::Real => None,
         }
     }
 
@@ -59,6 +61,36 @@ impl Sort {
             Self::Array(index, element) => {
                 format!("(Array (_ BitVec {index}) (_ BitVec {element}))")
             }
+            Self::FloatArray(index, element) => {
+                format!("(Array (_ BitVec {index}) {})", element.text())
+            }
+            Self::BoolArray(index) => format!("(Array (_ BitVec {index}) Bool)"),
+        }
+    }
+
+    pub(crate) fn array(index: u32, element: Self) -> Result<Self, String> {
+        match element {
+            Self::Bits(width) => Ok(Self::Array(index, width)),
+            Self::Float(format) => Ok(Self::FloatArray(index, format)),
+            Self::Bool => Ok(Self::BoolArray(index)),
+            _ => Err("unsupported FP array element sort".into()),
+        }
+    }
+
+    pub(crate) fn array_parts(self) -> Option<(u32, Self)> {
+        match self {
+            Self::Array(index, element) => Some((index, Self::Bits(element))),
+            Self::FloatArray(index, format) => Some((index, Self::Float(format))),
+            Self::BoolArray(index) => Some((index, Self::Bool)),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn packed_width(self) -> Option<u32> {
+        if self == Self::Bool {
+            Some(1)
+        } else {
+            self.width()
         }
     }
 }

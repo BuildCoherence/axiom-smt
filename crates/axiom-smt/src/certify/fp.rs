@@ -9,6 +9,7 @@ use crate::term::floating_point::{
 };
 
 mod array;
+pub(crate) mod finite;
 mod number;
 mod quantified;
 use array::Array;
@@ -73,12 +74,13 @@ impl Value {
         }
         let value = Environment::default().eval(&forms[0], &HashMap::new(), control)?;
         match (sort, value) {
-            (Sort::Bool, v @ Self::Boolean(_))
-            | (Sort::Bits(_), v @ Self::Bits(_, _))
-            | (Sort::Array(_, _), v @ Self::Array(_))
+            (Sort::Bool, v @ Self::Boolean(_)) | (Sort::Bits(_), v @ Self::Bits(_, _))
                 if v.sort() == sort =>
             {
                 Ok(v)
+            }
+            (sort, Self::Array(array)) if sort.array_parts().is_some() => {
+                Ok(Self::Array(array.decode(sort)?))
             }
             (Sort::Float(f), Self::Bits(w, v)) if w == f.width() => Ok(Self::Float(
                 f,
@@ -201,9 +203,9 @@ impl Environment {
         let xs = items(expr)?;
         if let [head, index, element] = xs {
             if atom(head) == Some("Array") {
-                return match (self.read_sort(index)?, self.read_sort(element)?) {
-                    (Sort::Bits(i), Sort::Bits(e)) => Ok(Sort::Array(i, e)),
-                    _ => Err("original arrays require bit-vector indices and elements".into()),
+                return match self.read_sort(index)? {
+                    Sort::Bits(i) => Sort::array(i, self.read_sort(element)?),
+                    _ => Err("original arrays require bit-vector indices".into()),
                 };
             }
         }
@@ -372,17 +374,15 @@ impl Environment {
         let indexed = items(head)?;
         if let [qualifier, operator, sort] = indexed {
             if reserved(qualifier, "as") && atom(operator) == Some("const") {
-                if let (Sort::Array(index, element), [Value::Bits(width, default)]) =
-                    (self.read_sort(sort)?, args.as_slice())
+                if let (Some((index, element)), [default]) =
+                    (self.read_sort(sort)?.array_parts(), args.as_slice())
                 {
-                    if element == *width {
-                        return Ok(Value::Array(Array {
-                            index,
-                            element,
-                            default: default.clone(),
-                            rows: Default::default(),
-                        }));
-                    }
+                    return Ok(Value::Array(Array {
+                        index,
+                        element,
+                        default: Array::pack(element, default)?,
+                        rows: Default::default(),
+                    }));
                 }
                 return Err("invalid original constant array".into());
             }
@@ -534,13 +534,15 @@ fn apply(n: &str, args: &[Value]) -> Result<Value, String> {
     if matches!(n, "select" | "store") {
         match (n, args) {
             ("select", [Value::Array(a), Value::Bits(width, index)]) if *width == a.index => {
-                return Ok(Value::Bits(a.element, a.select(index).clone()));
+                return Ok(a.value(a.select(index)));
             }
-            ("store", [Value::Array(a), Value::Bits(iw, index), Value::Bits(ew, value)])
-                if *iw == a.index && *ew == a.element =>
+            ("store", [Value::Array(a), Value::Bits(iw, index), value])
+                if *iw == a.index && value.sort() == a.element =>
             {
                 let mut result = a.clone();
-                result.rows.insert(index.clone(), value.clone());
+                result
+                    .rows
+                    .insert(index.clone(), Array::pack(a.element, value)?);
                 return Ok(Value::Array(result));
             }
             _ => return Err("invalid original array operation".into()),

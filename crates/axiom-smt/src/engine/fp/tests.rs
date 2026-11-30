@@ -49,7 +49,8 @@ fn input_for_array_conflict(script: &str) -> CheckStatus {
 fn fp_array_front_checks_sorts_and_operation_arguments() {
     for body in [
         "(declare-const a (Array Bool (_ BitVec 8)))",
-        "(declare-const a (Array (_ BitVec 4) Float32))",
+        "(declare-const a (Array (_ BitVec 4) Float32))(assert (select a #x0))",
+        "(declare-const a (Array (_ BitVec 4) Bool))(assert (= (select a #x0) #b1))",
         "(declare-const a (Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8))))",
         "(declare-const a (Array (_ BitVec 4) (_ BitVec 8)))(assert (= (select a #b0) #x00))",
         "(declare-const a (Array (_ BitVec 4) (_ BitVec 8)))(assert (= (store a #x0 #x0) a))",
