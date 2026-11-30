@@ -9,6 +9,7 @@ pub(crate) mod lift;
     reason = "Dormant array reduction ahead of its query consumer."
 )]
 pub(crate) mod reduce;
+mod refine;
 mod signature;
 
 use crate::check_control::{CheckControl, StopReason};
@@ -142,6 +143,7 @@ pub(crate) struct IndexSet {
 /// All vectors follow increasing context identity keys, including normalized unordered pairs.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct AdmittedShape {
+    pub(crate) roots: Vec<Term>,
     pub(crate) arrays: Vec<ArrayShape>,
     pub(crate) indices: Vec<IndexSet>,
     pub(crate) instances: u64,

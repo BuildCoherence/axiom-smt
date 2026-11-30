@@ -1,10 +1,10 @@
 use crate::check_control::CheckControl;
-use crate::engine::hash::FxHashMap;
-use crate::term::{Context, Declaration, Sort, Term};
+use crate::engine::hash::{FxHashMap, FxHashSet};
+use crate::term::{Context, Declaration, Operator, Sort, Term};
 
 use super::{
     checked_total, poll, AdmittedShape, ArrayBound, ArrayBudget, ArrayOperation, ArrayPair,
-    ArrayRefusal, StoreApplication,
+    ArrayRefusal, ArrayShape, StoreApplication,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -86,7 +86,7 @@ pub(crate) fn reduce(
     budget: &ArrayBudget,
     control: &CheckControl,
 ) -> Result<ArrayReduction, ArrayRefusal> {
-    reduce_with(
+    reduce_eager_with(
         context,
         shape,
         &mut WitnessCache::default(),
@@ -95,14 +95,35 @@ pub(crate) fn reduce(
     )
 }
 
-/// Emits eager array instances, taking each pair's witness from the cache when an earlier
-/// reduction made one.
+/// Emits read-reachable instances using cached extensionality witnesses.
 pub(crate) fn reduce_with(
     context: &mut Context,
     shape: &AdmittedShape,
     cache: &mut WitnessCache,
     budget: &ArrayBudget,
     control: &CheckControl,
+) -> Result<ArrayReduction, ArrayRefusal> {
+    let reduction = reduce_impl(context, shape, cache, budget, control, true)?;
+    super::refine::refine(context, shape, reduction, control)
+}
+
+pub(super) fn reduce_eager_with(
+    context: &mut Context,
+    shape: &AdmittedShape,
+    cache: &mut WitnessCache,
+    budget: &ArrayBudget,
+    control: &CheckControl,
+) -> Result<ArrayReduction, ArrayRefusal> {
+    reduce_impl(context, shape, cache, budget, control, false)
+}
+
+fn reduce_impl(
+    context: &mut Context,
+    shape: &AdmittedShape,
+    cache: &mut WitnessCache,
+    budget: &ArrayBudget,
+    control: &CheckControl,
+    prune: bool,
 ) -> Result<ArrayReduction, ArrayRefusal> {
     poll(control)?;
     checked_total(
@@ -192,39 +213,141 @@ pub(crate) fn reduce_with(
             .find(|(sort, _)| *sort == array.roles.index)
             .expect("admitted array index sort")
             .1;
-        for &store in &array.stores {
+        let needed = if prune {
+            Some(read_closure(context, array, terms, control)?)
+        } else {
+            None
+        };
+        for &index in terms {
             poll(control)?;
-            let read = context.apply(array.roles.select, &[store.term, store.index])?;
-            let term = context.equal(read, store.element)?;
-            reduction.lemmas.push(ArrayLemma {
-                term,
-                instance: ArrayInstance::SameIndex {
-                    array: array.roles.array,
-                    store,
-                },
-            });
-            for &index in terms {
+            for &store in &array.stores {
                 poll(control)?;
-                if index == store.index {
+                if needed
+                    .as_ref()
+                    .is_some_and(|needed| !needed.contains(&(store.term, index)))
+                {
                     continue;
                 }
                 let stored = context.apply(array.roles.select, &[store.term, index])?;
-                let original = context.apply(array.roles.select, &[store.array, index])?;
-                let reads_equal = context.equal(stored, original)?;
-                let indices_equal = context.equal(store.index, index)?;
-                let term = context.or(&[indices_equal, reads_equal])?;
-                reduction.lemmas.push(ArrayLemma {
-                    term,
-                    instance: ArrayInstance::OtherIndex {
-                        array: array.roles.array,
-                        store,
-                        index,
-                    },
-                });
+                let (term, instance) = if index == store.index {
+                    (
+                        context.equal(stored, store.element)?,
+                        ArrayInstance::SameIndex {
+                            array: array.roles.array,
+                            store,
+                        },
+                    )
+                } else {
+                    let original = context.apply(array.roles.select, &[store.array, index])?;
+                    let reads_equal = context.equal(stored, original)?;
+                    let indices_equal = context.equal(store.index, index)?;
+                    (
+                        context.or(&[indices_equal, reads_equal])?,
+                        ArrayInstance::OtherIndex {
+                            array: array.roles.array,
+                            store,
+                            index,
+                        },
+                    )
+                };
+                reduction.lemmas.push(ArrayLemma { term, instance });
             }
         }
     }
     poll(control)?;
-    assert_eq!(reduction.lemmas.len() as u64, shape.instances);
+    if prune {
+        reduction.instances = reduction.lemmas.len() as u64;
+        assert!(reduction.instances <= shape.instances);
+    } else {
+        assert_eq!(reduction.lemmas.len() as u64, shape.instances);
+    }
     Ok(reduction)
 }
+
+fn read_closure(
+    context: &Context,
+    array: &ArrayShape,
+    indices: &[Term],
+    control: &CheckControl,
+) -> Result<FxHashSet<(Term, Term)>, ArrayRefusal> {
+    if array.stores.is_empty() {
+        return Ok(FxHashSet::default());
+    }
+    let mut stores = FxHashMap::default();
+    let mut pending = Vec::new();
+    for &store in &array.stores {
+        poll(control)?;
+        stores.insert(store.term, store);
+        pending.push((store.term, store.index));
+    }
+    let mut parents = FxHashMap::<Term, Vec<Term>>::default();
+    for &term in &array.terms {
+        poll(control)?;
+        let view = context.term(term)?;
+        if view.operator == Operator::Ite {
+            for branch in [view.argument(1), view.argument(2)] {
+                parents.entry(branch).or_default().push(term);
+            }
+        }
+    }
+    let mut expandable = FxHashSet::default();
+    let mut ancestors = array
+        .stores
+        .iter()
+        .map(|store| store.term)
+        .collect::<Vec<_>>();
+    while let Some(term) = ancestors.pop() {
+        poll(control)?;
+        if expandable.insert(term) {
+            ancestors.extend(parents.get(&term).into_iter().flatten().copied());
+        }
+    }
+    for read in &array.selects {
+        poll(control)?;
+        if expandable.contains(&read.array) {
+            pending.push((read.array, read.index));
+        }
+    }
+    // Equal arrays must agree at every lifted cell, including other pairs' witnesses.
+    let mut compared = FxHashSet::default();
+    for pair in &array.pairs {
+        poll(control)?;
+        compared.insert(pair.left);
+        compared.insert(pair.right);
+    }
+    for &term in &array.terms {
+        poll(control)?;
+        if compared.contains(&term) && expandable.contains(&term) {
+            for &index in indices {
+                poll(control)?;
+                pending.push((term, index));
+            }
+        }
+    }
+    let mut needed = FxHashSet::default();
+    while let Some((term, index)) = pending.pop() {
+        poll(control)?;
+        if !needed.insert((term, index)) {
+            continue;
+        }
+        if let Some(store) = stores.get(&term) {
+            if index != store.index && expandable.contains(&store.array) {
+                pending.push((store.array, index));
+            }
+        } else {
+            let view = context.term(term)?;
+            if view.operator == Operator::Ite {
+                for branch in [view.argument(1), view.argument(2)] {
+                    if expandable.contains(&branch) {
+                        pending.push((branch, index));
+                    }
+                }
+            }
+        }
+    }
+    Ok(needed)
+}
+
+#[cfg(test)]
+#[path = "reduce_pruned_tests.rs"]
+mod pruned_tests;

@@ -208,7 +208,8 @@ fn formula(
     let roots = positions.iter().map(|&p| literals[p]).collect::<Vec<_>>();
     let (_, result) = run(&mut f.context, &roots, &[], &[f.roles]);
     let all = roots
-        .into_iter()
+        .iter()
+        .copied()
         .chain(result.lemmas.iter().map(|l| l.term))
         .collect::<Vec<_>>();
     let actual = decide(&f.context, &all);
@@ -220,6 +221,22 @@ fn formula(
             .iter()
             .map(|p| (p % 2 == 0, &atoms[p / 2]))
             .collect::<Vec<_>>()
+    );
+    let shape = f.check(&roots);
+    let pruned = super::reduce::reduce_with(
+        &mut f.context,
+        &shape,
+        &mut super::reduce::WitnessCache::default(),
+        &super::ArrayBudget::default(),
+        &crate::check_control::CheckControl::new(&crate::query::CheckLimits::default()),
+    )
+    .unwrap();
+    let mut pruned_roots = roots;
+    pruned_roots.extend(pruned.lemmas.iter().map(|lemma| lemma.term));
+    assert_eq!(
+        decide(&f.context, &pruned_roots),
+        expected,
+        "pruned: {positions:?}"
     );
     expected
 }

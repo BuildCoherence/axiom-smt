@@ -65,6 +65,109 @@ fn array_session_sat_retains_only_the_independently_accepted_array_model() {
 }
 
 #[test]
+fn pruned_overwrite_chains_preserve_equalities_and_reject_corrupted_models() {
+    let (mut s, a, b, i, e) = fixture();
+    let index_sort = s.term_sort(i).unwrap();
+    let element_sort = s.term_sort(e).unwrap();
+    let j = constant(&mut s, "j", index_sort);
+    let f = constant(&mut s, "f", element_sort);
+    for operands in [[i, j], [e, f]] {
+        let distinct = s.construct(Operator::Distinct, &operands).unwrap();
+        s.assert(distinct, None).unwrap();
+    }
+    for index in [i, j] {
+        let read = s.select(a, index).unwrap();
+        let equal = s.construct(Operator::Equal, &[read, f]).unwrap();
+        s.assert(equal, None).unwrap();
+    }
+    let mut stored = a;
+    for _ in 0..16 {
+        for index in [i, j] {
+            stored = s.store(stored, index, e).unwrap();
+        }
+    }
+    let equal = s.construct(Operator::Equal, &[stored, b]).unwrap();
+    s.assert(equal, None).unwrap();
+    assert_eq!(checked(&mut s), CheckStatus::Sat);
+    assert!(s.array_state.trace.evaluated);
+    assert!(
+        s.array_state.trace.lemmas.iter().sum::<usize>() < s.array_state.trace.instances as usize
+    );
+    let old = s.current_model_handle().unwrap();
+    s.array_state.fault = ArrayFault::SwapLiftedRows;
+    assert_eq!(
+        s.check(&[], CheckLimits::default()),
+        Ok(CheckStatus::Unknown(UnknownReason::InternalFault(
+            CheckPhase::OriginalEvaluation
+        )))
+    );
+    assert!(!s.array_state.trace.evaluated);
+    assert!(s.current_model_handle().is_none());
+    assert_eq!(s.serialize_model(old), Err(ModelAccessError::StaleModel));
+    assert_eq!(checked(&mut s), CheckStatus::Sat);
+}
+
+#[test]
+fn pruned_unsat_checks_reject_a_planted_lemma_fault() {
+    let (mut s, a, _, i, e) = fixture();
+    let index_sort = s.term_sort(i).unwrap();
+    let j = constant(&mut s, "j", index_sort);
+    let mut stored = s.store(a, j, e).unwrap();
+    for _ in 0..16 {
+        stored = s.store(stored, i, e).unwrap();
+    }
+    let read = s.select(stored, i).unwrap();
+    let different = s.construct(Operator::Distinct, &[read, e]).unwrap();
+    s.assert(different, None).unwrap();
+    assert_eq!(checked(&mut s), CheckStatus::Unsat);
+    assert!(s.array_state.trace.matched && s.array_state.trace.certified);
+    assert!(
+        s.array_state.trace.lemmas.iter().sum::<usize>() < s.array_state.trace.instances as usize
+    );
+    s.array_state.fault = ArrayFault::AlterLemma;
+    assert_eq!(
+        checked(&mut s),
+        CheckStatus::Unknown(UnknownReason::Array(ArrayUnknownReason::InstanceRejected))
+    );
+    assert!(s.current_model_handle().is_none());
+    assert_eq!(checked(&mut s), CheckStatus::Unsat);
+}
+
+#[test]
+fn lazy_proposals_leave_the_final_certificate_veto_mandatory() {
+    let (mut s, a, b, i, e) = fixture();
+    let index_sort = s.term_sort(i).unwrap();
+    let array_sort = s.term_sort(a).unwrap();
+    let j = constant(&mut s, "j", index_sort);
+    let c = constant(&mut s, "c", array_sort);
+    let different_indices = s.construct(Operator::Distinct, &[i, j]).unwrap();
+    let first = s.store(a, i, e).unwrap();
+    let left = s.store(first, j, e).unwrap();
+    let first = s.store(a, j, e).unwrap();
+    let right = s.store(first, i, e).unwrap();
+    let conflict = s.construct(Operator::Distinct, &[left, right]).unwrap();
+    let other = s.store(b, i, e).unwrap();
+    let compared = s.construct(Operator::Equal, &[other, c]).unwrap();
+    for term in [different_indices, conflict, compared] {
+        s.assert(term, None).unwrap();
+    }
+    assert_eq!(checked(&mut s), CheckStatus::Unsat);
+    crate::engine::encode::set_certificate_fault("producer");
+    assert_eq!(
+        checked(&mut s),
+        CheckStatus::Unknown(UnknownReason::CertificateRejected)
+    );
+    assert!(s.current_model_handle().is_none());
+    assert_eq!(checked(&mut s), CheckStatus::Unsat);
+    s.array_state.fault = ArrayFault::AlterLemma;
+    assert_eq!(
+        checked(&mut s),
+        CheckStatus::Unknown(UnknownReason::Array(ArrayUnknownReason::InstanceRejected))
+    );
+    assert_eq!(checked(&mut s), CheckStatus::Unsat);
+}
+
+#[test]
 fn array_session_native_construction_requires_the_array_logic() {
     let mut s = Session::new();
     let i = s.declare_sort("I").unwrap();

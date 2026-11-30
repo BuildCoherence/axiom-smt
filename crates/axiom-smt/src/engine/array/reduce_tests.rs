@@ -132,19 +132,19 @@ pub(super) fn verify(
                 .map(|w| w.term),
         );
         assert_eq!(indices.len() as u64, set.terms.len() as u64 + set.witnesses);
-        for &store in &array.stores {
-            expected_instances.push(ArrayInstance::SameIndex {
-                array: array.roles.array,
-                store,
-            });
-            for &index in &indices {
-                if index == store.index {
-                    continue;
-                }
-                expected_instances.push(ArrayInstance::OtherIndex {
-                    array: array.roles.array,
-                    store,
-                    index,
+        for &index in &indices {
+            for &store in &array.stores {
+                expected_instances.push(if index == store.index {
+                    ArrayInstance::SameIndex {
+                        array: array.roles.array,
+                        store,
+                    }
+                } else {
+                    ArrayInstance::OtherIndex {
+                        array: array.roles.array,
+                        store,
+                        index,
+                    }
                 });
             }
         }

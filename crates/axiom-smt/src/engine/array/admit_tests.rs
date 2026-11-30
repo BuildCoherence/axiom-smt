@@ -349,6 +349,7 @@ fn no_array_terms_has_empty_shape() {
     assert_eq!(
         check(&context, &[truth], &[]).unwrap(),
         AdmittedShape {
+            roots: vec![truth],
             arrays: vec![],
             indices: vec![],
             instances: 0,

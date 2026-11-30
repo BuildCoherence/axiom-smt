@@ -15,7 +15,7 @@ use crate::session::Session;
 use crate::term::{Context, Operator, Term};
 
 use super::admit::admit;
-use super::reduce::{reduce_with, ArrayReduction, WitnessCache};
+use super::reduce::{reduce_eager_with as reduce_with, ArrayReduction, WitnessCache};
 use super::reduce_tests::{decide, verify};
 use super::test_support::{constant, Fixture};
 use super::{AdmittedShape, ArrayBudget, ArrayRefusal, ArrayRoles};
