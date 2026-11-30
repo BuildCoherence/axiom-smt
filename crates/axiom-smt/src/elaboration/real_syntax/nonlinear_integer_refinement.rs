@@ -98,29 +98,6 @@ fn check_with_strategy(
     else {
         return unknown("integer refinement preparation refused");
     };
-    let reachable = match polynomial(&originals, &mut meter) {
-        Ok(reachable) => reachable,
-        Err(reason) => return unknown(reason),
-    };
-    let abstraction = match abstraction(&originals, true, &mut meter, None) {
-        Ok(abstraction) => abstraction,
-        Err(reason) => return unknown(reason),
-    };
-    let mut remaining_pairs = pairs;
-    let domain_facts = if matches!(strategy, Strategy::General) {
-        match domain_planes(
-            &originals,
-            &abstraction,
-            &reachable,
-            &mut remaining_pairs,
-            &mut meter,
-        ) {
-            Ok(planes) => planes,
-            Err(reason) => return unknown(reason),
-        }
-    } else {
-        Vec::new()
-    };
     let mut source = match super::super::lowering::NonlinearSource::read(
         script,
         logic,
@@ -133,11 +110,19 @@ fn check_with_strategy(
     if let Err(reason) = source.matches(&originals, &control) {
         return unknown(format!("source binding: {reason:?}"));
     }
+    let reachable = match polynomial(&originals, &mut meter) {
+        Ok(reachable) => reachable,
+        Err(reason) => return unknown(reason),
+    };
+    let abstraction = match abstraction(&originals, true, &mut meter, None) {
+        Ok(abstraction) => abstraction,
+        Err(reason) => return unknown(reason),
+    };
+    let mut remaining_pairs = pairs;
     let mut initial = match basics(&originals, &abstraction, &reachable, &mut meter) {
         Ok(initial) => initial,
         Err(reason) => return unknown(reason),
     };
-    initial.extend(domain_facts);
     if initial.is_empty() && !models {
         return unknown("no binary integer products");
     }
@@ -153,6 +138,18 @@ fn check_with_strategy(
     } else {
         Vec::new()
     };
+    if matches!(strategy, Strategy::NarrowPlanes) {
+        match domain_planes(
+            &originals,
+            &abstraction,
+            &reachable,
+            &mut remaining_pairs,
+            &mut meter,
+        ) {
+            Ok(planes) => initial.extend(planes),
+            Err(reason) => return unknown(reason),
+        }
+    }
     let mut lemmas = Vec::new();
     let mut claims = Vec::new();
     let mut seen = HashSet::new();
