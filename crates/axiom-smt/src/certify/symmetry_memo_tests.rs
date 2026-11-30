@@ -396,3 +396,97 @@ fn generated_restrictions_preserve_acceptance_and_first_errors() {
     }
     assert_eq!((accepted, refused), (100, 300));
 }
+
+#[test]
+fn dense_canonical_memo_keeps_full_term_identities_and_values() {
+    use crate::term::Term;
+    let original = |context, generation, incarnation, index| {
+        TermRef::Original(Term::from_identity_key((
+            context,
+            generation,
+            incarnation,
+            index,
+        )))
+    };
+    let keys = [
+        original(1, 2, 3, 0),
+        original(2, 2, 3, 0),
+        original(1, 3, 3, 0),
+        original(1, 2, 4, 0),
+        reference(0),
+        original(1, 2, 3, u32::MAX),
+        reference(u32::MAX),
+        original(u64::MAX, u64::MAX, u64::MAX, 0),
+    ];
+    let mut memo = QfUfOrbitDenseMemoV1::default();
+    for (index, key) in keys.into_iter().enumerate() {
+        assert_eq!(memo.get(&key), None);
+        assert_eq!(memo.insert(key, index), None);
+    }
+    for (index, key) in keys.into_iter().enumerate().rev() {
+        assert_eq!(memo.get(&key), Some(&index));
+        assert_eq!(memo.insert(key, usize::MAX - index), Some(index));
+        assert_eq!(memo.get(&key), Some(&(usize::MAX - index)));
+    }
+    assert_eq!(memo.len(), keys.len());
+    assert!(memo.dense.len() <= QfUfOrbitDenseMemoV1::INITIAL_SLOTS);
+    assert_eq!(memo.snapshot().len(), keys.len());
+    memo.clear();
+    for key in keys {
+        assert!(!memo.contains_key(&key));
+    }
+    for (index, key) in keys.into_iter().enumerate().rev() {
+        assert_eq!(memo.insert(key, index), None);
+    }
+    assert_eq!(memo.len(), keys.len());
+    assert_eq!(memo.snapshot().len(), keys.len());
+}
+
+#[test]
+fn dense_canonical_memo_migrates_sparse_entries_without_stale_values() {
+    let mut memo = QfUfOrbitDenseMemoV1::default();
+    let sparse = reference((QfUfOrbitDenseMemoV1::INITIAL_SLOTS / 2) as u32);
+    assert_eq!(memo.insert(sparse, 11), None);
+    assert_eq!(memo.insert(reference(0), 13), None);
+    assert_eq!(memo.insert(sparse, 17), Some(11));
+    assert_eq!(memo.get(&sparse), Some(&17));
+    assert_eq!(memo.insert(sparse, 19), Some(17));
+    assert_eq!(memo.get(&sparse), Some(&19));
+    assert_eq!(memo.get(&reference(0)), Some(&13));
+    assert_eq!(memo.len(), 2);
+    assert_eq!(memo.snapshot().len(), 2);
+}
+
+#[test]
+fn dense_canonical_memo_matches_hash_map_through_updates_and_clears() {
+    use crate::term::Term;
+    let mut memo = QfUfOrbitDenseMemoV1::default();
+    let mut expected = HashMap::default();
+    let mut random = super::orbit_normal_verify_tests::Random(0x0de0_5e00);
+    for iteration in 0..4000 {
+        let index = if iteration % 7 == 0 {
+            u32::MAX - random.below(8) as u32
+        } else {
+            random.below(1024) as u32
+        };
+        let key = if random.below(2) == 0 {
+            reference(index)
+        } else {
+            TermRef::Original(Term::from_identity_key((
+                random.below(3) as u64,
+                random.below(3) as u64,
+                random.below(3) as u64,
+                index,
+            )))
+        };
+        assert_eq!(memo.get(&key), expected.get(&key));
+        assert_eq!(memo.insert(key, iteration), expected.insert(key, iteration));
+        assert_eq!(memo.len(), expected.len());
+        if iteration % 97 == 0 {
+            assert_eq!(memo.snapshot(), expected);
+            memo.clear();
+            expected.clear();
+        }
+    }
+    assert_eq!(memo.snapshot(), expected);
+}
