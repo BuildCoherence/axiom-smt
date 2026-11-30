@@ -2,6 +2,32 @@ use super::*;
 use crate::certify::fp::Float;
 
 #[test]
+fn abstract_fp_candidate_repairs_follow_let_scopes_and_original_constraints() {
+    let source = "(declare-const a Float32)(declare-const square Float32)(declare-const coefficient Float32)(declare-const output Float32)(declare-const p Bool)(assert (= a ((_ to_fp 8 24) #x3f400000)))(assert (let ((a a) (b coefficient)) (and (= square (fp.mul RNE a a)) (= output (fp.add RNE square b)))))(assert p)";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+        panic!("missing repaired QF model");
+    };
+    assert!(super::super::super::judge(&refs, &printed, &control).is_ok());
+    let values = super::super::super::model_values(&printed, &control).unwrap();
+    assert_eq!(
+        values["a"],
+        Value::Float(Format::new(8, 24).unwrap(), 0x3f400000)
+    );
+    assert_eq!(
+        values["square"],
+        Value::Float(Format::new(8, 24).unwrap(), 0x3f100000)
+    );
+    let false_source = parse(&format!("{source}(assert (not p))")).unwrap();
+    assert!(!matches!(
+        super::check(&false_source.iter().collect::<Vec<_>>(), &control).unwrap(),
+        Some(Outcome::Sat(..))
+    ));
+}
+
+#[test]
 fn fused_nan_abstraction_admits_every_tiny_fma_result() {
     let f = Format::new(2, 2).unwrap();
     let control = CheckControl::new(&CheckLimits::default());

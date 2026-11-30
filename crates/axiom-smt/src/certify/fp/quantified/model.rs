@@ -419,6 +419,14 @@ fn protected_globals(
     Ok(protected)
 }
 
+pub(crate) fn repair_candidate(
+    commands: &[&SExpr],
+    printed: &str,
+    control: &CheckControl,
+) -> Result<Option<(String, Environment)>, String> {
+    judge_candidate(commands, commands, printed, control)
+}
+
 fn judge_candidate(
     commands: &[&SExpr],
     prepared: &[&SExpr],
@@ -504,13 +512,15 @@ fn repair_equalities(
         })
         .collect::<Vec<_>>();
     let mut env = super::super::judge(&declarations, &printed_model(values), control)?;
-    let mut pending = prepared
+    let bodies = prepared
         .iter()
         .filter_map(|command| {
             let xs = items(command).ok()?;
             (xs.len() == 2 && atom(&xs[0]) == Some("assert")).then_some(&xs[1])
         })
-        .collect::<Vec<_>>();
+        .map(|body| super::ground_body(&env, body, control))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut pending = bodies.iter().collect::<Vec<_>>();
     let mut bindings = Vec::new();
     while let Some(expr) = pending.pop() {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;

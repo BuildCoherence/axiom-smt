@@ -1042,11 +1042,12 @@ pub(crate) fn check_complete(
     commands: &[&SExpr],
     control: &CheckControl,
 ) -> Result<Option<Outcome>, String> {
-    Ok(solve_modes(
+    Ok(solve_modes_inner(
         commands,
         control,
         &[(false, false), (true, false), (true, true)],
         Models::Check,
+        false,
     )?
     .checked)
 }
@@ -1099,9 +1100,28 @@ fn solve_modes(
     modes: &[(bool, bool)],
     models: Models,
 ) -> Result<Search, String> {
+    solve_modes_inner(commands, control, modes, models, true)
+}
+
+fn solve_modes_inner(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    modes: &[(bool, bool)],
+    models: Models,
+    require_fp: bool,
+) -> Result<Search, String> {
     let mut result = Search::default();
     let preparation = control.within_work(MAX_PREPARATION);
     let source = Analysis::read(commands, &preparation)?;
+    if require_fp
+        && !super::has_fp(commands, &preparation)?
+        && !source
+            .declarations
+            .iter()
+            .any(|(_, sort)| matches!(sort, Sort::Float(_) | Sort::FloatArray(_, _)))
+    {
+        return Ok(result);
+    }
     #[cfg(test)]
     let evidence_fault = EVIDENCE_FAULT.with(|fault| fault.take());
     for &(refined, exact) in modes {
@@ -1150,6 +1170,13 @@ fn solve_modes(
                     return Ok(result);
                 }
                 if let Ok(env) = super::super::judge(commands, &printed, control) {
+                    control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                    result.checked = Some(Outcome::Sat(printed, env));
+                    return Ok(result);
+                }
+                if let Ok(Some((printed, env))) =
+                    super::super::quantified::repair_candidate(commands, &printed, control)
+                {
                     control.poll().map_err(|e| format!("stopped: {e:?}"))?;
                     result.checked = Some(Outcome::Sat(printed, env));
                     return Ok(result);

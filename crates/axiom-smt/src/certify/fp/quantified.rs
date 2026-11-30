@@ -21,7 +21,7 @@ pub(crate) fn ground_body(
 mod refutation;
 pub(crate) use refutation::refute;
 mod model;
-pub(crate) use model::{check_model, evaluate};
+pub(crate) use model::{check_model, evaluate, repair_candidate};
 
 pub(super) fn assign<'a>(
     env: &mut Environment,
