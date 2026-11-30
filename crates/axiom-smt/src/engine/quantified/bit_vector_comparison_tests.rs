@@ -202,6 +202,37 @@ fn symbolic_instances_follow_newly_closed_nested_atoms() {
 }
 
 #[test]
+fn guarded_remainder_preimages_are_checked_at_narrow_and_wide_widths() {
+    for width in [4, 65] {
+        let limit = if width == 4 { 4 } else { 16 };
+        let source = format!(
+            "(declare-const p Bool)(declare-const t (_ BitVec {width}))
+             (assert (bvult t (_ bv{limit} {width})))
+             (assert (forall ((x (_ BitVec {width})))
+                 (not (= (ite p (bvurem x (_ bv{limit} {width})) x) t))))"
+        );
+        assert!(refuted(&source, 1), "width {width}");
+    }
+}
+
+#[test]
+fn guarded_and_remainder_proposals_do_not_authorize_infeasible_images() {
+    for source in [
+        "(declare-const p Bool)(assert (not p))
+         (assert (forall ((x (_ BitVec 4)))
+             (not (= (ite p x #x0) #x1))))",
+        "(assert (forall ((x (_ BitVec 4)))
+             (not (= (bvurem x #x4) #x4))))",
+    ] {
+        assert!(!refuted(source, 8));
+        assert_eq!(
+            super::tests::run(&format!("{source}(check-sat)")).1,
+            [crate::session::CheckStatus::Sat]
+        );
+    }
+}
+
+#[test]
 fn symbolic_instance_search_observes_cancellation() {
     let (_session, mut snapshot) = captured(
         "(declare-const s (_ BitVec 8))
@@ -244,4 +275,53 @@ fn deep_symbolic_candidates_preserve_ordinary_counterexample_progress() {
     ));
     let (_, answers) = super::tests::run(&source);
     assert_eq!(answers, [crate::session::CheckStatus::Unsat]);
+}
+
+#[test]
+fn guarded_remainder_instances_reject_corrupted_vectors_and_clauses() {
+    use crate::certify::quantified::{ClaimNode, QuantifiedStep};
+    let (_, mut snapshot) = captured(
+        "(declare-const p Bool)(declare-const t (_ BitVec 4))
+         (assert (bvult t #x4))
+         (assert (forall ((x (_ BitVec 4)))
+             (not (= (ite p (bvurem x #x4) x) t))))",
+    );
+    let control = CheckControl::new(&CheckLimits::default());
+    let mut lowering = Lowering::of_query(&snapshot).unwrap();
+    comparison::Instances::default()
+        .extend(
+            &mut snapshot,
+            &mut lowering,
+            (&HashMap::new(), &HashMap::new()),
+            LEMMAS,
+            &control,
+        )
+        .unwrap();
+    for vector in [false, true] {
+        let mut checker = QuantifiedChecker::new(&snapshot);
+        let mut rejected = false;
+        for mut step in lowering.certificate(&snapshot).unwrap() {
+            if let QuantifiedStep::InstanceLemma(claim) = &mut step {
+                let corrupt = ClaimNode::Ground {
+                    operator: Operator::BoolConst(false),
+                    sort: snapshot.bool_sort(),
+                    arguments: Box::new([]),
+                };
+                if vector {
+                    claim.vector[0] = corrupt;
+                } else {
+                    claim.clause = corrupt;
+                }
+                assert!(checker
+                    .step(step, &InstanceBudget::default(), &control)
+                    .is_err());
+                rejected = true;
+                break;
+            }
+            checker
+                .step(step, &InstanceBudget::default(), &control)
+                .unwrap();
+        }
+        assert!(rejected);
+    }
 }

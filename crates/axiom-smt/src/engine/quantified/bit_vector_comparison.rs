@@ -512,6 +512,25 @@ impl Instances {
             match expression {
                 Formula::Bound { index: 0, .. } => return target.copy_with(control).map(Some),
                 Formula::Ground {
+                    operator: Operator::Ite,
+                    arguments,
+                    ..
+                } if arguments.len() == 3 && self.closed(&arguments[0], control)? => {
+                    for branch in &arguments[1..] {
+                        if let Some(term) = self.path(
+                            snapshot,
+                            branch,
+                            target,
+                            model,
+                            equality,
+                            control,
+                            depth + 1,
+                        )? {
+                            return Ok(Some(term));
+                        }
+                    }
+                }
+                Formula::Ground {
                     operator: Operator::BitVector(operation),
                     sort,
                     arguments,
@@ -570,6 +589,9 @@ impl Instances {
                                 }
                                 O::XorBits => {
                                     self.apply(O::XorBits, *sort, &[target, other], control)?
+                                }
+                                O::Urem if equality && position == 0 => {
+                                    Some(target.copy_with(control)?)
                                 }
                                 O::Multiply => {
                                     let value = closed_value(
