@@ -17,6 +17,32 @@ const DECLARATIONS: &str = "(declare-fun a () (Array Int Int))\
     (declare-fun i () Int)(declare-fun j () Int)(declare-fun v () Int)";
 
 #[test]
+fn array_conditionals_are_checked_through_reads_equalities_and_macros() {
+    use crate::script_route::Decision;
+    for body in [
+        "(assert p)(assert (distinct (select (ite p a b) i) (select a i)))",
+        "(assert (not p))(assert (distinct (select (ite p a b) i) (select b i)))",
+        "(assert p)(assert (not (= (ite p a b) a)))",
+        "(assert (not p))(assert (not (= b (ite p a b))))",
+        "(assert p)(assert (not (= (store (ite p a b) i v) (store a i v))))",
+        "(define-fun get ((x (Array Int Int))) Int (select x i))\
+         (assert p)(assert (distinct (get (ite p a b)) (select a i)))",
+        "(define-fun get ((x Bool)) Int (select (ite x a b) i))\
+         (assert (distinct (get true) (select a i)))",
+    ] {
+        let source = format!("{DECLARATIONS}(declare-const p Bool){body}");
+        let (answer, driver) = super::super::tests::decide("QF_ALIA", &source);
+        assert_eq!(answer, Decision::Unsat, "{body}: {:?}", driver.reason());
+    }
+    let source = format!(
+        "{DECLARATIONS}(declare-const p Bool)\
+        (assert p)(assert (distinct (select (ite p a b) i) (select b i)))"
+    );
+    let (answer, driver) = super::super::tests::decide("QF_ALIA", &source);
+    assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
+}
+
+#[test]
 fn elementary_array_paths_refute_conflicting_reads() {
     for assertions in [
         "(assert (distinct (select (store a i v) i) v))",

@@ -47,6 +47,37 @@ fn source_binding_rejects_false_root() {
 }
 
 #[test]
+fn existential_store_binding_rejects_a_changed_witness_index_or_root() {
+    let source = "(declare-const a (Array Int Int))(declare-const b (Array Int Int))\
+        (assert (exists ((v Int)) (= b (store a 0 v))))";
+    let (forms, script) = read(source, false);
+    assert_eq!(bound(&forms, &script, false), Ok(()));
+    for changed in [
+        source.replace("a 0", "a 1"),
+        source.replace("(exists ((v Int)) (= b (store a 0 v)))", "false"),
+    ] {
+        let (_, changed) = read(&changed, false);
+        assert!(bound(&forms, &changed, false).is_err());
+    }
+}
+
+#[test]
+fn array_conditional_binding_rejects_swapped_branches_and_conditions() {
+    let source = "(declare-const a (Array Int Int))(declare-const b (Array Int Int))\
+        (declare-const p Bool)(declare-const q Bool)\
+        (assert (= (select (ite p a b) 0) 7))";
+    let (forms, script) = read(source, false);
+    assert_eq!(bound(&forms, &script, false), Ok(()));
+    for changed in [
+        source.replace("ite p a b", "ite p b a"),
+        source.replace("ite p a b", "ite q a b"),
+    ] {
+        let (_, changed) = read(&changed, false);
+        assert!(bound(&forms, &changed, false).is_err());
+    }
+}
+
+#[test]
 fn source_binding_rejects_swapped_uf_arguments() {
     rejects_changed_root("(and (<= (f y x) 7) (= (select a x) 3))");
 }

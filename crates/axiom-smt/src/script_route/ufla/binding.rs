@@ -34,6 +34,65 @@ struct Store {
 }
 
 impl Store {
+    fn lift(
+        &mut self,
+        head: String,
+        arguments: Vec<Id>,
+        sort: Sort,
+        control: &CheckControl,
+    ) -> Result<Id, String> {
+        if head == "ite"
+            || !arguments.iter().any(|&id| {
+                self.terms[id].sort.is_array()
+                    && matches!(&self.terms[id].kind, Kind::Application(name, _) if name == "ite")
+            })
+        {
+            return Ok(self.intern(Kind::Application(head, arguments), sort));
+        }
+        let mut pending = vec![(arguments.clone(), false)];
+        let mut results = HashMap::new();
+        while let Some((args, ready)) = pending.pop() {
+            self.poll(control)?;
+            if results.contains_key(&args) {
+                continue;
+            }
+            let branch = args.iter().enumerate().find_map(|(position, &id)| {
+                if !self.terms[id].sort.is_array() {
+                    return None;
+                }
+                match &self.terms[id].kind {
+                    Kind::Application(name, children) if name == "ite" && children.len() == 3 => {
+                        Some((position, children.clone()))
+                    }
+                    _ => None,
+                }
+            });
+            let Some((position, children)) = branch else {
+                let id = if head == "=" && args.windows(2).all(|pair| pair[0] == pair[1]) {
+                    self.intern(Kind::Boolean(true), Sort::Bool)
+                } else {
+                    self.intern(Kind::Application(head.clone(), args.clone()), sort.clone())
+                };
+                results.insert(args, id);
+                continue;
+            };
+            let mut yes = args.clone();
+            yes[position] = children[1];
+            let mut no = args.clone();
+            no[position] = children[2];
+            if ready {
+                let id = self.intern(
+                    Kind::Application("ite".into(), vec![children[0], results[&yes], results[&no]]),
+                    sort.clone(),
+                );
+                results.insert(args, id);
+            } else {
+                pending.extend([(args, true), (no, false), (yes, false)]);
+            }
+        }
+        Ok(results[&arguments])
+    }
+
     fn poll(&mut self, control: &CheckControl) -> Result<(), String> {
         control
             .poll()
@@ -288,6 +347,7 @@ impl Source {
     ) -> Result<Id, String> {
         enum Task<'a> {
             Read(&'a SExpr),
+            StoreExists(&'a SExpr),
             Apply(&'a SExpr, usize),
             Bind(&'a [SExpr], &'a SExpr),
             Leave,
@@ -357,6 +417,14 @@ impl Source {
                             _ => None,
                         };
                         match syntax {
+                            Some("exists") => {
+                                let witness = super::ground::store_exists(expression)
+                                    .ok_or("unsupported source existential")?;
+                                pending.push(Task::StoreExists(witness.sort));
+                                pending.extend(
+                                    [witness.index, witness.base, witness.array].map(Task::Read),
+                                );
+                            }
                             Some("let") => {
                                 let [bindings, body] = arguments else {
                                     return Err("source let arity".into());
@@ -395,6 +463,25 @@ impl Source {
                     frames.push(frame);
                     pending.push(Task::Leave);
                     pending.push(Task::Read(body));
+                }
+                Task::StoreExists(sort) => {
+                    let at = values.pop().ok_or("source existential index")?;
+                    let base = values.pop().ok_or("source existential base")?;
+                    let array = values.pop().ok_or("source existential array")?;
+                    let declared = self.sort(sort, &HashMap::new(), store, control)?;
+                    let read = self.application("select", vec![array, at], real, store, control)?;
+                    if store.terms[read].sort != declared {
+                        return Err("source existential element sort".into());
+                    }
+                    let update =
+                        self.application("store", vec![base, at, read], real, store, control)?;
+                    values.push(self.application(
+                        "=",
+                        vec![array, update],
+                        real,
+                        store,
+                        control,
+                    )?);
                 }
                 Task::Leave => {
                     frames.pop();
@@ -480,7 +567,7 @@ impl Source {
                 }
             }
         };
-        Ok(store.intern(Kind::Application(head.into(), arguments), sort))
+        store.lift(head.into(), arguments, sort, control)
     }
 }
 
@@ -509,7 +596,7 @@ fn substitute(
                     continue;
                 }
                 let children = children.iter().map(|child| mapped[child]).collect();
-                store.intern(Kind::Application(head, children), term.sort)
+                store.lift(head, children, term.sort, control)?
             }
             _ => id,
         };

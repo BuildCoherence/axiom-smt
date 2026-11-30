@@ -209,6 +209,7 @@ fn exceptional_operator(form: &SExpr) -> Option<&str> {
 
 enum Task<'e> {
     Eval(&'e SExpr),
+    StoreExists(&'e SExpr),
     Apply(&'e SExpr, usize),
     Bind(&'e SExpr),
     Leave,
@@ -314,6 +315,11 @@ impl Judge {
                             }
                         }
                         match reserved(head) {
+                            Some("exists") => {
+                                let (sort, array, base, index) = store_exists(e)?;
+                                tasks.push(Task::StoreExists(sort));
+                                tasks.extend([index, base, array].map(Task::Eval));
+                            }
                             Some("let") => {
                                 let [_, bindings, _] = items.as_slice() else {
                                     return Err("a malformed let".into());
@@ -353,6 +359,15 @@ impl Judge {
                         }
                     }
                 },
+                Task::StoreExists(sort) => {
+                    let index = values.pop().ok_or("existential index")?;
+                    let base = values.pop().ok_or("existential base")?;
+                    let array = values.pop().ok_or("existential array")?;
+                    let value = self.apply("select", &[array.clone(), index.clone()])?;
+                    self.declarations.check_type(&value, sort)?;
+                    let update = self.apply("store", &[base, index, value])?;
+                    values.push(Value::Bool(equal(&array, &update)));
+                }
                 Task::Bind(e) => {
                     let SExprKind::List(items) = &e.kind else {
                         unreachable!("a let")
@@ -608,6 +623,70 @@ impl Judge {
             other => return Err(format!("no interpretation for {other}")),
         })
     }
+}
+
+fn store_exists(term: &SExpr) -> Result<(&SExpr, &SExpr, &SExpr, &SExpr), String> {
+    let SExprKind::List(quantified) = &term.kind else {
+        return Err("unsupported existential".into());
+    };
+    let [exists, bindings, body] = quantified.as_slice() else {
+        return Err("existential arity".into());
+    };
+    if reserved(exists) != Some("exists") {
+        return Err("existential head".into());
+    }
+    let SExprKind::List(bindings) = &bindings.kind else {
+        return Err("existential bindings".into());
+    };
+    let [binding] = bindings.as_slice() else {
+        return Err("existential bindings".into());
+    };
+    let SExprKind::List(binding) = &binding.kind else {
+        return Err("existential binding".into());
+    };
+    let [name, sort] = binding.as_slice() else {
+        return Err("existential binding".into());
+    };
+    let name = symbol(name).ok_or("existential name")?;
+    let SExprKind::List(equality) = &body.kind else {
+        return Err("existential body".into());
+    };
+    let [head, left, right] = equality.as_slice() else {
+        return Err("existential equality".into());
+    };
+    if !matches!(&head.kind, SExprKind::Atom(t) if t.kind == TokenKind::SimpleSymbol && t.text == "=")
+    {
+        return Err("existential equality".into());
+    }
+    for (array, update) in [(left, right), (right, left)] {
+        let SExprKind::List(store) = &update.kind else {
+            continue;
+        };
+        let [head, base, index, value] = store.as_slice() else {
+            continue;
+        };
+        if !matches!(&head.kind, SExprKind::Atom(t) if t.kind == TokenKind::SimpleSymbol && t.text == "store")
+            || symbol(value) != Some(name)
+        {
+            continue;
+        }
+        let mut pending = vec![array, base, index];
+        let mut independent = true;
+        while let Some(term) = pending.pop() {
+            match &term.kind {
+                SExprKind::Atom(t) if t.text == name => {
+                    independent = false;
+                    break;
+                }
+                SExprKind::List(items) => pending.extend(items),
+                _ => {}
+            }
+        }
+        if independent {
+            return Ok((sort, array, base, index));
+        }
+    }
+    Err("existential store dependency".into())
 }
 
 /// Whether `head` is `(as const <sort>)`.
