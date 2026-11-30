@@ -166,6 +166,68 @@ impl RoundState {
             },
         }
     }
+
+    fn seed_predicates(
+        &mut self,
+        script: &mut Script,
+        control: &CheckControl,
+    ) -> Result<(), String> {
+        if !script.functions.values().any(|signature| {
+            signature.result == Sort::Bool
+                && signature
+                    .arguments
+                    .iter()
+                    .all(|sort| matches!(sort, Sort::Int | Sort::Real))
+        }) {
+            return Ok(());
+        }
+        let abstraction = Abstraction::new(script, &script.roots);
+        let mut applications: HashMap<super::term::Head, Vec<Id>> = HashMap::new();
+        let mut pairs = Vec::new();
+        for (index, &live) in abstraction.reachable.iter().enumerate() {
+            control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            let id = index as Id;
+            if !live || *script.arena.sort(id) != Sort::Bool {
+                continue;
+            }
+            let Node::App(head, args) = script.arena.node(id) else {
+                continue;
+            };
+            if !script.functions.contains_key(head.as_str())
+                || args
+                    .iter()
+                    .any(|&arg| !matches!(script.arena.sort(arg), Sort::Int | Sort::Real))
+            {
+                continue;
+            }
+            let previous = applications.entry(head.clone()).or_default();
+            for &first in previous.iter() {
+                pairs.push(LemmaRecord::Congruence { first, second: id });
+                if pairs.len() == abstraction.reachable.len() {
+                    break;
+                }
+            }
+            previous.push(id);
+            if pairs.len() == abstraction.reachable.len() {
+                break;
+            }
+        }
+        let mut terms = Terms {
+            arena: &mut script.arena,
+            functions: &script.functions,
+        };
+        for record in pairs {
+            control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            if self.known_records.insert(record) {
+                let clauses = kernel::derive(&mut terms, &mut self.registry, record)
+                    .map_err(|e| format!("a predicate lemma refused: {e:?}"))?;
+                self.known.extend(clauses.iter().copied());
+                self.recorded.extend(clauses);
+                self.records.push(record);
+            }
+        }
+        Ok(())
+    }
 }
 
 fn solve_with_state(
@@ -177,6 +239,9 @@ fn solve_with_state(
     state: &mut RoundState,
     mut preparation: Option<&mut IncrementalPreparation>,
 ) -> Outcome {
+    if let Err(reason) = state.seed_predicates(script, control) {
+        return Outcome::Unknown(reason);
+    }
     let RoundState {
         records,
         recorded,

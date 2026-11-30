@@ -52,6 +52,108 @@ fn arithmetic_fields_and_functions_reconstruct_from_constructor_rows() {
 }
 
 #[test]
+fn integer_datatype_predicates_preserve_constructor_fields_and_congruence() {
+    let source = "(declare-datatype D ((left (field Int)) (right)))\
+        (declare-const x D)(declare-fun p (D) Bool)\
+        (assert (= x (left 3)))(assert (= (field x) 3))\
+        (assert (p x))(assert (not (p right)))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let schema = Schema::read(&refs).unwrap();
+    let lowered = schema.lower(&refs, Mode::Integer).unwrap();
+    let mut cache = term::ReadCache::datatype(false);
+    let script = cache.read(std::slice::from_ref(&lowered)).unwrap();
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let lowered = schema.constrain(&lowered, &script, &control).unwrap();
+    let script = cache.read(std::slice::from_ref(&lowered)).unwrap();
+    let model = super::super::refine::combination::predicate_candidate(
+        &lowered.iter().collect::<Vec<_>>(),
+        &script,
+        &control,
+    )
+    .expect("a combined predicate candidate");
+    let printed = reconstruct(&schema, &model, &control).unwrap();
+    super::super::judge::judge(&refs, &printed).unwrap();
+    let (answer, driver) = decide("QF_UFDTLIA", source);
+    assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
+}
+
+#[test]
+fn rejected_integer_predicate_candidates_fall_back_to_a_judged_datatype_model() {
+    thread_local! {
+        static REJECTED: std::cell::RefCell<Option<Model>> = const {
+            std::cell::RefCell::new(None)
+        };
+    }
+    fn nonintegral_constant(candidate: &mut Model) {
+        candidate
+            .constants
+            .insert("n".into(), Value::Number(rug::Rational::from((1, 2))));
+        REJECTED.with(|slot| *slot.borrow_mut() = Some(candidate.clone()));
+    }
+    fn false_predicate(candidate: &mut Model) {
+        let table = candidate.functions.get_mut("p").unwrap();
+        for (_, value) in &mut table.rows {
+            *value = Value::Bool(false);
+        }
+        table.default = Some(Value::Bool(false));
+        REJECTED.with(|slot| *slot.borrow_mut() = Some(candidate.clone()));
+    }
+    let source = "(declare-datatype D ((d (field Int))))\
+        (declare-const x D)(declare-const n Int)(declare-fun p (D) Bool)\
+        (assert (= n 3))(assert (= x (d n)))(assert (p x))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let schema = Schema::read(&refs).unwrap();
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    for (corrupt, reconstruction_fails) in [
+        (nonintegral_constant as fn(&mut Model), true),
+        (false_predicate as fn(&mut Model), false),
+    ] {
+        tamper::set(Some(corrupt));
+        let result = solve(&refs, Mode::Integer, &control);
+        tamper::set(None);
+        let rejected = REJECTED
+            .with(|slot| slot.borrow_mut().take())
+            .expect("the integer predicate candidate must reach reconstruction");
+        let proposed = reconstruct(&schema, &rejected, &control);
+        if reconstruction_fails {
+            assert!(proposed.unwrap_err().contains("nonintegral"));
+        } else {
+            let printed = proposed.expect("a well-typed but false predicate model");
+            assert!(super::super::judge::judge(&refs, &printed).is_err());
+        }
+        let printed = result.expect("a rejected proposal must leave refinement available");
+        super::super::judge::judge(&refs, &printed).unwrap();
+        assert_eq!(
+            super::super::judge::evaluate(&refs, &printed, &parse("n (field x) (p x)").unwrap(),)
+                .unwrap(),
+            vec![
+                Value::Number(3.into()),
+                Value::Number(3.into()),
+                Value::Bool(true),
+            ]
+        );
+    }
+}
+
+#[test]
+fn integer_datatype_predicate_contradictions_require_original_refutations() {
+    let (answer, driver) = decide(
+        "QF_UFDTLIA",
+        "(declare-datatype D ((d (field Int))))\
+         (declare-const x D)(declare-fun p (D) Bool)\
+         (assert (= x (d 3)))(assert (p x))(assert (not (p (d 3))))",
+    );
+    assert_ne!(answer, Decision::Sat);
+    if answer == Decision::Unsat {
+        assert!(driver
+            .unsat_level()
+            .is_some_and(|level| level.satisfies(crate::certify::UnsatEvidenceLevel::Lemma)));
+    }
+}
+
+#[test]
 fn bit_vector_fields_reconstruct_through_the_existing_ufbv_candidate() {
     let (answer, driver) = decide("QF_UFBVDT", "(declare-datatype Box ((box (field (_ BitVec 8))))) (declare-const b Box) (declare-fun f (Box) (_ BitVec 8)) (assert (= b (box #x03))) (assert (= (f b) #x07))");
     assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
