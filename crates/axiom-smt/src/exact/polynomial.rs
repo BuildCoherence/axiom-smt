@@ -326,6 +326,12 @@ impl<V: Copy + Eq + Ord + Hash> Polynomial<V> {
         self.terms.len() as u32
     }
 
+    pub(crate) fn terms(&self) -> impl Iterator<Item = (&ExactRational, &[(V, u32)])> {
+        self.terms
+            .iter()
+            .map(|(coefficient, monomial)| (coefficient, monomial.0.as_slice()))
+    }
+
     pub(crate) fn max_coeff_bits(&self) -> u64 {
         self.terms
             .iter()
@@ -427,6 +433,16 @@ pub(crate) struct PrimitiveForm {
     primitive: UnivariatePolynomial,
     content: ExactRational,
     sign: ExactRational,
+}
+
+impl PrimitiveForm {
+    pub(crate) fn primitive(&self) -> &UnivariatePolynomial {
+        &self.primitive
+    }
+
+    pub(crate) fn sign(&self) -> &ExactRational {
+        &self.sign
+    }
 }
 
 /// The coefficients of a polynomial as a polynomial in one chosen variable, the

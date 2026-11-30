@@ -1,0 +1,1191 @@
+use std::cmp::Ordering;
+
+use rug::{ops::Pow, Rational};
+
+use crate::certify::real_eval::{RealNode, RealNodeKind as K, RealRoot, RealSort};
+use crate::check_control::CheckControl;
+use crate::engine::num::univariate::{real_root_count, square_free_decomposition, NumBudget};
+use crate::exact::{
+    polynomial::{PolyBudget, Polynomial},
+    ExactInteger, ExactRational,
+};
+
+const BITS: u32 = 4096;
+const DEGREE: u32 = 16;
+const POLYNOMIAL_BUDGET: PolyBudget = PolyBudget::new(256, DEGREE, BITS as u64, 100_000);
+const ROOT_BUDGET: NumBudget = NumBudget::new(DEGREE, BITS as u64, DEGREE + 1, 256);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::elaboration::real_syntax) struct Bound {
+    value: Rational,
+    open: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(in crate::elaboration::real_syntax) struct Interval {
+    low: Option<Bound>,
+    high: Option<Bound>,
+}
+
+impl Interval {
+    fn point(value: Rational) -> Self {
+        let bound = Some(Bound { value, open: false });
+        Self {
+            low: bound.clone(),
+            high: bound,
+        }
+    }
+
+    fn empty(&self) -> bool {
+        matches!((&self.low, &self.high), (Some(a), Some(b))
+            if a.value > b.value || (a.value == b.value && (a.open || b.open)))
+    }
+
+    fn singleton(&self) -> Option<&Rational> {
+        match (&self.low, &self.high) {
+            (Some(a), Some(b)) if a.value == b.value && !a.open && !b.open => Some(&a.value),
+            _ => None,
+        }
+    }
+
+    fn intersect(&self, other: &Self) -> Self {
+        let pick = |a: &Option<Bound>, b: &Option<Bound>, lower: bool| match (a, b) {
+            (Some(a), Some(b)) if a.value == b.value => Some(Bound {
+                value: a.value.clone(),
+                open: a.open || b.open,
+            }),
+            (Some(a), Some(b)) => Some(if (a.value > b.value) == lower { a } else { b }.clone()),
+            (Some(a), None) | (None, Some(a)) => Some(a.clone()),
+            _ => None,
+        };
+        Self {
+            low: pick(&self.low, &other.low, true),
+            high: pick(&self.high, &other.high, false),
+        }
+    }
+
+    fn integer(mut self) -> Self {
+        if let Some(a) = &mut self.low {
+            let exact = a.value.is_integer();
+            a.value = a.value.clone().ceil();
+            if a.open && exact {
+                a.value += 1;
+            }
+            a.open = false;
+        }
+        if let Some(a) = &mut self.high {
+            let exact = a.value.is_integer();
+            a.value = a.value.clone().floor();
+            if a.open && exact {
+                a.value -= 1;
+            }
+            a.open = false;
+        }
+        self
+    }
+
+    fn neg(&self) -> Self {
+        let neg = |a: &Bound| Bound {
+            value: -a.value.clone(),
+            open: a.open,
+        };
+        Self {
+            low: self.high.as_ref().map(neg),
+            high: self.low.as_ref().map(neg),
+        }
+    }
+
+    fn add(&self, other: &Self) -> Self {
+        let add = |a: &Option<Bound>, b: &Option<Bound>| match (a, b) {
+            (Some(a), Some(b)) => Some(Bound {
+                value: Rational::from(&a.value + &b.value),
+                open: a.open || b.open,
+            }),
+            _ => None,
+        };
+        Self {
+            low: add(&self.low, &other.low),
+            high: add(&self.high, &other.high),
+        }
+    }
+
+    fn positive(&self) -> bool {
+        self.low
+            .as_ref()
+            .is_some_and(|a| a.value > 0 || (a.value == 0 && a.open))
+    }
+
+    fn nonnegative(&self) -> bool {
+        self.low.as_ref().is_some_and(|a| a.value >= 0)
+    }
+
+    fn reciprocal(&self) -> Option<Self> {
+        if !self.positive() && !self.neg().positive() {
+            return None;
+        }
+        let reciprocal = |a: &Option<Bound>| match a {
+            None => Some(Bound {
+                value: Rational::new(),
+                open: true,
+            }),
+            Some(a) if a.value == 0 => None,
+            Some(a) => Some(Bound {
+                value: Rational::from(1) / &a.value,
+                open: a.open,
+            }),
+        };
+        Some(Self {
+            low: reciprocal(&self.high),
+            high: reciprocal(&self.low),
+        })
+    }
+
+    fn mul(&self, other: &Self) -> Self {
+        if self.singleton().is_some_and(|v| *v == 0) || other.singleton().is_some_and(|v| *v == 0) {
+            return Self::point(Rational::new());
+        }
+        let mut ends = Vec::with_capacity(4);
+        for (a, a_sign) in [(&self.low, -1i8), (&self.high, 1)] {
+            for (b, b_sign) in [(&other.low, -1i8), (&other.high, 1)] {
+                let sign = |v: &Option<Bound>, infinite: i8| {
+                    v.as_ref().map_or(infinite, |v| v.value.cmp0() as i8)
+                };
+                let (sa, sb) = (sign(a, a_sign), sign(b, b_sign));
+                let (infinity, value) = match (a, b) {
+                    (Some(a), Some(b)) => (0, Rational::from(&a.value * &b.value)),
+                    _ if sa == 0 || sb == 0 => (0, Rational::new()),
+                    _ => (sa * sb, Rational::new()),
+                };
+                let closed_zero = (sa == 0 && a.as_ref().is_some_and(|v| !v.open))
+                    || (sb == 0 && b.as_ref().is_some_and(|v| !v.open));
+                let open = !closed_zero
+                    && (a.as_ref().is_none_or(|v| v.open) || b.as_ref().is_none_or(|v| v.open));
+                ends.push((infinity, value, open));
+            }
+        }
+        ends.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let bound = |end: &(i8, Rational, bool)| {
+            if end.0 == 0 {
+                Some(Bound {
+                    value: end.1.clone(),
+                    open: ends
+                        .iter()
+                        .filter(|e| e.0 == 0 && e.1 == end.1)
+                        .all(|e| e.2),
+                })
+            } else {
+                None
+            }
+        };
+        Self {
+            low: bound(&ends[0]),
+            high: bound(&ends[3]),
+        }
+    }
+
+    fn power(&self, exponent: u32) -> Option<Self> {
+        let power = |a: &Option<Bound>| -> Option<Option<Bound>> {
+            Some(match a {
+                Some(a) => {
+                    if a.value.numer().significant_bits().saturating_mul(exponent) > BITS
+                        || a.value.denom().significant_bits().saturating_mul(exponent) > BITS
+                    {
+                        return None;
+                    }
+                    Some(Bound {
+                        value: a.value.clone().pow(exponent),
+                        open: a.open,
+                    })
+                }
+                None => None,
+            })
+        };
+        if exponent == 0 {
+            return Some(Self::point(Rational::from(1)));
+        }
+        if exponent % 2 == 1 || self.nonnegative() {
+            return Some(Self {
+                low: power(&self.low)?,
+                high: power(&self.high)?,
+            });
+        }
+        if self.neg().nonnegative() {
+            return self.neg().power(exponent);
+        }
+        let high = match (power(&self.low)?, power(&self.high)?) {
+            (Some(a), Some(b)) => Some(match a.value.cmp(&b.value) {
+                Ordering::Greater => a,
+                Ordering::Less => b,
+                Ordering::Equal => Bound {
+                    value: a.value,
+                    open: a.open && b.open,
+                },
+            }),
+            _ => None,
+        };
+        Some(Self {
+            low: Some(Bound {
+                value: Rational::new(),
+                open: false,
+            }),
+            high,
+        })
+    }
+
+    fn bounded(&self) -> bool {
+        [&self.low, &self.high]
+            .iter()
+            .filter_map(|a| a.as_ref())
+            .all(|a| {
+                a.value.numer().significant_bits() <= BITS
+                    && a.value.denom().significant_bits() <= BITS
+            })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::elaboration::real_syntax) enum Domain {
+    Number(Interval),
+    Truth(Option<bool>),
+    Empty,
+    Polynomial(Polynomial<u32>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::elaboration::real_syntax) enum Rule {
+    Assertion(usize),
+    Forward,
+    Backward(usize),
+    Polynomial,
+    Univariate,
+    Modular(u32),
+    Substitute { equation: u32, variable: u32 },
+    PolynomialBound(u32),
+}
+
+#[derive(Clone, Debug)]
+pub(in crate::elaboration::real_syntax) struct Step {
+    pub node: u32,
+    pub rule: Rule,
+    pub value: Domain,
+}
+
+pub(in crate::elaboration::real_syntax) struct State<'a> {
+    control: &'a CheckControl,
+    nodes: &'a [RealNode],
+    roots: &'a [RealRoot],
+    domains: Vec<Domain>,
+    live: Vec<bool>,
+    symbols: std::collections::HashMap<u32, usize>,
+    polynomials: Vec<Option<Polynomial<u32>>>,
+    univariate: Vec<Option<Interval>>,
+}
+
+impl<'a> State<'a> {
+    pub fn new(
+        nodes: &'a [RealNode],
+        roots: &'a [RealRoot],
+        control: &'a CheckControl,
+    ) -> Option<Self> {
+        for (id, node) in nodes.iter().enumerate() {
+            control.poll().ok()?;
+            if node.args.iter().any(|&child| child as usize >= id) {
+                return None;
+            }
+        }
+        if roots.iter().any(|root| root.node as usize >= nodes.len()) {
+            return None;
+        }
+        let mut live = vec![false; nodes.len()];
+        for root in roots {
+            live[root.node as usize] = true;
+        }
+        for id in (0..nodes.len()).rev() {
+            control.poll().ok()?;
+            if live[id] {
+                for &child in &nodes[id].args {
+                    live[child as usize] = true;
+                }
+            }
+        }
+        let mut symbols = std::collections::HashMap::new();
+        for (id, node) in nodes.iter().enumerate() {
+            if live[id] {
+                if let K::Variable(symbol) = node.kind {
+                    symbols.entry(symbol).or_insert(id);
+                }
+            }
+        }
+        let polynomials = polynomials(nodes, &live, control)?;
+        let univariate = nodes
+            .iter()
+            .zip(&polynomials)
+            .map(|(node, polynomial)| {
+                if node.sort != RealSort::Boolean {
+                    return None;
+                }
+                univariate_sign(polynomial.as_ref()?, control)
+            })
+            .collect();
+        Some(Self {
+            control,
+            nodes,
+            roots,
+            live,
+            symbols,
+            polynomials,
+            univariate,
+            domains: nodes
+                .iter()
+                .map(|node| {
+                    if node.sort == RealSort::Boolean {
+                        Domain::Truth(None)
+                    } else {
+                        Domain::Number(Interval::default())
+                    }
+                })
+                .collect(),
+        })
+    }
+
+    pub fn polynomial_variables(&self, id: usize) -> Vec<u32> {
+        self.polynomials[id].as_ref().map_or_else(Vec::new, |p| {
+            p.variables()
+                .iter()
+                .filter_map(|symbol| self.symbols.get(symbol).map(|&node| node as u32))
+                .collect()
+        })
+    }
+
+    pub fn equations(&self) -> Vec<(u32, u32)> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .filter(|(id, node)| node.kind == K::Equal && self.truth(*id) == Some(true))
+            .flat_map(|(id, _)| {
+                self.polynomials[id].as_ref().map_or_else(Vec::new, |p| {
+                    p.variables()
+                        .into_iter()
+                        .filter(|&symbol| self.replacement(id, symbol).is_some())
+                        .map(|symbol| (id as u32, symbol))
+                        .collect()
+                })
+            })
+            .collect()
+    }
+
+    fn replacement(&self, equation: usize, variable: u32) -> Option<Polynomial<u32>> {
+        if self.nodes.get(equation)?.kind != K::Equal || self.truth(equation) != Some(true) {
+            return None;
+        }
+        let p = self.polynomials[equation].as_ref()?;
+        let mut coefficient = None;
+        let mut rest = Vec::new();
+        for (a, monomial) in p.terms() {
+            if monomial.iter().any(|(symbol, _)| *symbol == variable) {
+                if monomial != [(variable, 1)] {
+                    return None;
+                }
+                coefficient = Some(a.clone());
+            } else {
+                rest.push((a.clone(), monomial.to_vec()));
+            }
+        }
+        let factor = ExactRational::from_integer(ExactInteger::from(-1))
+            .div(&coefficient?)
+            .ok()?;
+        Polynomial::from_terms(&rest, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?
+            .scale(&factor, &POLYNOMIAL_BUDGET, self.control)
+            .ok()
+    }
+
+    fn substitute(
+        &self,
+        id: usize,
+        equation: u32,
+        variable: u32,
+        control: &CheckControl,
+    ) -> Option<Polynomial<u32>> {
+        let replacement = self.replacement(equation as usize, variable)?;
+        let original = self.polynomials.get(id)?.as_ref()?;
+        if original.degree_in(variable) == 0 {
+            return None;
+        }
+        let view = original.view(variable, &POLYNOMIAL_BUDGET, control).ok()?;
+        let mut value = Polynomial::from_terms(&[], &POLYNOMIAL_BUDGET, control).ok()?;
+        for (exponent, coefficient) in view.coefficients() {
+            let power = replacement
+                .power(*exponent, &POLYNOMIAL_BUDGET, control)
+                .ok()?;
+            value = value
+                .add(
+                    &coefficient
+                        .multiply(&power, &POLYNOMIAL_BUDGET, control)
+                        .ok()?,
+                    &POLYNOMIAL_BUDGET,
+                    control,
+                )
+                .ok()?;
+        }
+        (value != *original).then_some(value)
+    }
+
+    fn polynomial_interval(
+        &self,
+        polynomial: &Polynomial<u32>,
+        omit: Option<u32>,
+    ) -> Option<Interval> {
+        let mut value = Interval::point(Rational::new());
+        let mut quadratics = std::collections::BTreeMap::<u32, (Rational, Rational)>::new();
+        for (coefficient, monomial) in polynomial.terms() {
+            let coefficient = coefficient.to_rug();
+            if let [(symbol, exponent)] = monomial {
+                if omit == Some(*symbol) {
+                    continue;
+                }
+                if *exponent <= 2 {
+                    let entry = quadratics.entry(*symbol).or_default();
+                    if *exponent == 2 {
+                        entry.0 += coefficient;
+                    } else {
+                        entry.1 += coefficient;
+                    }
+                    continue;
+                }
+            }
+            let mut term = Interval::point(coefficient);
+            for (symbol, exponent) in monomial {
+                term = term.mul(&self.number(*self.symbols.get(symbol)?)?.power(*exponent)?);
+                if !term.bounded() {
+                    return None;
+                }
+            }
+            value = value.add(&term);
+            if !value.bounded() {
+                return None;
+            }
+        }
+        for (symbol, (a, b)) in quadratics {
+            let x = self.number(*self.symbols.get(&symbol)?)?;
+            let term = if a == 0 {
+                x.mul(&Interval::point(b))
+            } else {
+                let shift = b.clone() / (a.clone() * 2);
+                let square = x.add(&Interval::point(shift)).power(2)?;
+                square
+                    .mul(&Interval::point(a.clone()))
+                    .add(&Interval::point(-b.clone() * b / (a * 4)))
+            };
+            value = value.add(&term);
+            if !value.bounded() {
+                return None;
+            }
+        }
+        Some(value)
+    }
+
+    fn polynomial_forward(&self, id: usize) -> Option<Domain> {
+        let p = self.polynomials[id].as_ref()?;
+        let value = self.polynomial_interval(p, None)?;
+        if self.nodes[id].sort != RealSort::Boolean {
+            return Some(Domain::Number(value));
+        }
+        self.sign_truth(id, &value)
+    }
+
+    fn modular(&self, id: usize, modulus: u32) -> Option<Domain> {
+        if !(2..=16).contains(&modulus) || !matches!(self.nodes[id].kind, K::Equal | K::Distinct) {
+            return None;
+        }
+        let truth = self.nodes[id].kind == K::Distinct;
+        if self.truth(id) == Some(truth) {
+            return None;
+        }
+        let p = self.polynomials[id].as_ref()?;
+        if p.variables().iter().any(|symbol| {
+            self.symbols
+                .get(symbol)
+                .is_none_or(|&id| self.nodes[id].sort != RealSort::Int)
+        }) {
+            return None;
+        }
+        let combine = |a: u32, b: u32, multiply: bool| {
+            let mut result = 0u32;
+            for x in 0..modulus {
+                for y in 0..modulus {
+                    if (a >> x) & (b >> y) & 1 != 0 {
+                        result |= 1 << (if multiply { x * y } else { x + y } % modulus);
+                    }
+                }
+            }
+            result
+        };
+        let mut residues = 1u32;
+        for (coefficient, monomial) in p.terms() {
+            self.control.poll().ok()?;
+            if coefficient.denominator() != ExactInteger::from(1) {
+                return None;
+            }
+            let residue = coefficient
+                .numerator()
+                .to_rug()
+                .modulo(&rug::Integer::from(modulus))
+                .to_u32_wrapping();
+            let mut term = 1 << residue;
+            for (_, exponent) in monomial {
+                let mut powers = 0u32;
+                for base in 0..modulus {
+                    let mut power = 1;
+                    for _ in 0..*exponent {
+                        power = power * base % modulus;
+                    }
+                    powers |= 1 << power;
+                }
+                term = combine(term, powers, true);
+            }
+            residues = combine(residues, term, false);
+        }
+        (residues & 1 == 0).then_some(Domain::Truth(Some(truth)))
+    }
+
+    fn sign_truth(&self, id: usize, value: &Interval) -> Option<Domain> {
+        let zero = Rational::new();
+        let is_zero = value.singleton() == Some(&zero);
+        let nonzero = value.positive() || value.neg().positive();
+        let value = match self.nodes[id].kind {
+            K::Equal | K::Distinct if is_zero || nonzero => {
+                is_zero == (self.nodes[id].kind == K::Equal)
+            }
+            K::LessThan if value.neg().positive() => true,
+            K::LessThan if value.nonnegative() => false,
+            K::LessEqual if value.neg().nonnegative() => true,
+            K::LessEqual if value.positive() => false,
+            K::GreaterThan if value.positive() => true,
+            K::GreaterThan if value.neg().nonnegative() => false,
+            K::GreaterEqual if value.nonnegative() => true,
+            K::GreaterEqual if value.neg().positive() => false,
+            _ => return None,
+        };
+        Some(Domain::Truth(Some(value)))
+    }
+
+    fn polynomial_bound(&self, id: usize, variable: u32) -> Option<Domain> {
+        let K::Variable(symbol) = self.nodes.get(variable as usize)?.kind else {
+            return None;
+        };
+        let p = self.polynomials[id].as_ref()?;
+        let truth = self.truth(id)?;
+        let mut coefficient = Rational::new();
+        for (a, monomial) in p.terms() {
+            if monomial.iter().any(|(v, _)| *v == symbol) {
+                if monomial != [(symbol, 1)] {
+                    return None;
+                }
+                coefficient += a.to_rug();
+            }
+        }
+        if coefficient == 0 {
+            return None;
+        }
+        let target = match self.nodes[id].kind {
+            K::Equal | K::Distinct if truth == (self.nodes[id].kind == K::Equal) => {
+                Interval::point(Rational::new())
+            }
+            kind @ (K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual) => {
+                let less = matches!(kind, K::LessThan | K::LessEqual);
+                let strict = truth == matches!(kind, K::LessThan | K::GreaterThan);
+                let zero = Some(Bound {
+                    value: Rational::new(),
+                    open: strict,
+                });
+                if less == truth {
+                    Interval {
+                        low: None,
+                        high: zero,
+                    }
+                } else {
+                    Interval {
+                        low: zero,
+                        high: None,
+                    }
+                }
+            }
+            _ => return None,
+        };
+        Some(Domain::Number(
+            target
+                .add(&self.polynomial_interval(p, Some(symbol))?.neg())
+                .mul(&Interval::point(Rational::from(1) / coefficient)),
+        ))
+    }
+
+    fn number(&self, id: usize) -> Option<&Interval> {
+        match self.domain(id)? {
+            Domain::Number(v) => Some(v),
+            _ => None,
+        }
+    }
+
+    fn truth(&self, id: usize) -> Option<bool> {
+        match self.domain(id)? {
+            Domain::Truth(v) => *v,
+            _ => None,
+        }
+    }
+
+    fn target(&self, id: usize) -> Option<usize> {
+        if !self.live.get(id).copied()? {
+            return None;
+        }
+        Some(match self.nodes[id].kind {
+            K::Variable(symbol) => *self.symbols.get(&symbol)?,
+            _ => id,
+        })
+    }
+
+    fn domain(&self, id: usize) -> Option<&Domain> {
+        self.domains.get(self.target(id)?)
+    }
+
+    fn intersect(&self, id: usize, value: Domain) -> Option<Domain> {
+        match (self.domain(id)?, value) {
+            (Domain::Number(a), Domain::Number(b)) => {
+                let mut value = a.intersect(&b);
+                if self.nodes[id].sort == RealSort::Int {
+                    value = value.integer();
+                }
+                if !value.bounded() {
+                    return None;
+                }
+                Some(if value.empty() {
+                    Domain::Empty
+                } else {
+                    Domain::Number(value)
+                })
+            }
+            (Domain::Truth(a), Domain::Truth(Some(b))) => Some(if a.is_some_and(|a| a != b) {
+                Domain::Empty
+            } else {
+                Domain::Truth(Some(b))
+            }),
+            _ => None,
+        }
+    }
+
+    fn relation(&self, kind: K, a: usize, b: usize) -> Option<bool> {
+        if matches!(kind, K::GreaterThan | K::GreaterEqual) {
+            return self.relation(
+                if kind == K::GreaterThan {
+                    K::LessThan
+                } else {
+                    K::LessEqual
+                },
+                b,
+                a,
+            );
+        }
+        let (x, y) = (self.number(a)?, self.number(b)?);
+        if kind == K::Equal || kind == K::Distinct {
+            let equal = if a == b
+                || matches!((x.singleton(), y.singleton()), (Some(x), Some(y)) if x == y)
+            {
+                Some(true)
+            } else if x.intersect(y).empty() {
+                Some(false)
+            } else {
+                None
+            }?;
+            return Some(equal == (kind == K::Equal));
+        }
+        if let (Some(x), Some(y)) = (&x.high, &y.low) {
+            if x.value < y.value
+                || (x.value == y.value && (kind == K::LessEqual || x.open || y.open))
+            {
+                return Some(true);
+            }
+        }
+        if let (Some(x), Some(y)) = (&x.low, &y.high) {
+            if x.value > y.value
+                || (x.value == y.value && (kind == K::LessThan || x.open || y.open))
+            {
+                return Some(false);
+            }
+        }
+        None
+    }
+
+    fn forward(&self, id: usize) -> Option<Domain> {
+        let node = &self.nodes[id];
+        self.control.account_work(node.args.len());
+        self.control.poll().ok()?;
+        let args = node.args.iter().map(|&a| a as usize).collect::<Vec<_>>();
+        let number = |i| self.number(args[i]);
+        let truth = |i| self.truth(args[i]);
+        if let K::Variable(_) = node.kind {
+            return None;
+        }
+        let numeric = match node.kind {
+            K::RealNumeral | K::IntNumeral => {
+                let v = node.constant.as_ref()?;
+                Some(Interval::point(Rational::from((
+                    v.numerator().clone(),
+                    v.denominator().clone(),
+                ))))
+            }
+            K::Add => {
+                let mut sum = Interval::point(Rational::new());
+                for &arg in &args {
+                    self.control.poll().ok()?;
+                    sum = sum.add(self.number(arg)?);
+                    if !sum.bounded() {
+                        return None;
+                    }
+                }
+                Some(sum)
+            }
+            K::UnaryMinus => Some(number(0)?.neg()),
+            K::Sub => {
+                let mut value = number(0)?.clone();
+                if args.len() == 1 {
+                    value = value.neg();
+                }
+                for &arg in &args[1..] {
+                    self.control.poll().ok()?;
+                    value = value.add(&self.number(arg)?.neg());
+                    if !value.bounded() {
+                        return None;
+                    }
+                }
+                Some(value)
+            }
+            K::Mul => {
+                let mut factors = std::collections::BTreeMap::<usize, u32>::new();
+                for &arg in &args {
+                    self.control.poll().ok()?;
+                    *factors.entry(arg).or_default() += 1;
+                }
+                let mut value = Interval::point(Rational::from(1));
+                for (arg, power) in factors {
+                    self.control.poll().ok()?;
+                    value = value.mul(&self.number(arg)?.power(power)?);
+                    if !value.bounded() {
+                        return None;
+                    }
+                }
+                Some(value)
+            }
+            K::Div if args.len() == 2 => Some(number(0)?.mul(&number(1)?.reciprocal()?)),
+            K::IntMod if args.len() == 2 => {
+                let divisor = number(1)?.singleton()?;
+                if *divisor == 0 || !divisor.is_integer() {
+                    return None;
+                }
+                Some(Interval {
+                    low: Some(Bound {
+                        value: Rational::new(),
+                        open: false,
+                    }),
+                    high: Some(Bound {
+                        value: divisor.clone().abs() - 1,
+                        open: false,
+                    }),
+                })
+            }
+            K::Itte if args.len() == 3 => {
+                return self.domain(args[if truth(0)? { 1 } else { 2 }]).cloned()
+            }
+            _ => None,
+        };
+        if let Some(value) = numeric {
+            return Some(Domain::Number(value));
+        }
+        let value = match node.kind {
+            K::BoolLiteral(v) => Some(v),
+            K::Not => truth(0).map(|v| !v),
+            K::And | K::Or => {
+                let decisive = node.kind == K::Or;
+                if args.iter().any(|&a| self.truth(a) == Some(decisive)) {
+                    Some(decisive)
+                } else if args.iter().all(|&a| self.truth(a).is_some()) {
+                    Some(!decisive)
+                } else {
+                    None
+                }
+            }
+            K::Implies if args.len() == 2 => match (truth(0), truth(1)) {
+                (Some(false), _) | (_, Some(true)) => Some(true),
+                (Some(true), Some(false)) => Some(false),
+                _ => None,
+            },
+            K::Equal | K::Distinct
+                if args.len() == 2 && self.nodes[args[0]].sort == RealSort::Boolean =>
+            {
+                Some((truth(0)? == truth(1)?) == (node.kind == K::Equal))
+            }
+            K::Xor if args.len() == 2 => Some(truth(0)? != truth(1)?),
+            K::Equal
+            | K::Distinct
+            | K::LessThan
+            | K::LessEqual
+            | K::GreaterThan
+            | K::GreaterEqual
+                if args.len() == 2 =>
+            {
+                self.relation(node.kind, args[0], args[1])
+            }
+            _ => None,
+        };
+        value.map(|value| Domain::Truth(Some(value)))
+    }
+
+    fn backward(&self, id: usize, slot: usize) -> Option<(usize, Domain)> {
+        let node = &self.nodes[id];
+        self.control.account_work(node.args.len());
+        self.control.poll().ok()?;
+        let args = node.args.iter().map(|&a| a as usize).collect::<Vec<_>>();
+        let &child = args.get(slot)?;
+        if let Some(parent) = self.number(id) {
+            let value = match node.kind {
+                K::Add | K::Sub | K::UnaryMinus => {
+                    let negative = |i| {
+                        node.kind == K::UnaryMinus
+                            || (node.kind == K::Sub && (i > 0 || args.len() == 1))
+                    };
+                    let mut value = parent.clone();
+                    for (i, &arg) in args.iter().enumerate() {
+                        self.control.poll().ok()?;
+                        if i == slot {
+                            continue;
+                        }
+                        let other = self.number(arg)?;
+                        value = value.add(&if negative(i) {
+                            other.clone()
+                        } else {
+                            other.neg()
+                        });
+                        if !value.bounded() {
+                            return None;
+                        }
+                    }
+                    if negative(slot) {
+                        value.neg()
+                    } else {
+                        value
+                    }
+                }
+                K::Mul => {
+                    let mut other = Interval::point(Rational::from(1));
+                    for (i, &arg) in args.iter().enumerate() {
+                        self.control.poll().ok()?;
+                        if i != slot {
+                            other = other.mul(self.number(arg)?);
+                            if !other.bounded() {
+                                return None;
+                            }
+                        }
+                    }
+                    parent.mul(&other.reciprocal()?)
+                }
+                K::Div
+                    if args.len() == 2
+                        && slot == 0
+                        && self.number(args[1])?.reciprocal().is_some() =>
+                {
+                    parent.mul(self.number(args[1])?)
+                }
+                K::Itte if args.len() == 3 && slot == if self.truth(args[0])? { 1 } else { 2 } => {
+                    parent.clone()
+                }
+                _ => return None,
+            };
+            return Some((child, Domain::Number(value)));
+        }
+        let parent = self.truth(id)?;
+        let boolean = match node.kind {
+            K::Not => Some(!parent),
+            K::And | K::Or => {
+                let decisive = node.kind == K::Or;
+                if parent != decisive {
+                    Some(parent)
+                } else if args
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &a)| i == slot || self.truth(a) == Some(!decisive))
+                {
+                    Some(parent)
+                } else {
+                    None
+                }
+            }
+            K::Implies if args.len() == 2 => {
+                if !parent {
+                    Some(slot == 0)
+                } else if slot == 0 && self.truth(args[1]) == Some(false) {
+                    Some(false)
+                } else if slot == 1 && self.truth(args[0]) == Some(true) {
+                    Some(true)
+                } else {
+                    None
+                }
+            }
+            K::Equal | K::Distinct | K::Xor
+                if args.len() == 2 && self.nodes[child].sort == RealSort::Boolean =>
+            {
+                let equal = parent == (node.kind == K::Equal);
+                Some(self.truth(args[1 - slot])? == equal)
+            }
+            _ => None,
+        };
+        if let Some(value) = boolean {
+            return Some((child, Domain::Truth(Some(value))));
+        }
+        if args.len() != 2 {
+            return None;
+        }
+        let other = self.number(args[1 - slot])?;
+        let value = match node.kind {
+            K::Equal | K::Distinct => {
+                if parent == (node.kind == K::Equal) {
+                    other.clone()
+                } else {
+                    let point = other.singleton()?;
+                    let mut value = self.number(child)?.clone();
+                    if let Some(a) = &mut value.low {
+                        if a.value == *point {
+                            a.open = true;
+                        }
+                    }
+                    if let Some(a) = &mut value.high {
+                        if a.value == *point {
+                            a.open = true;
+                        }
+                    }
+                    value
+                }
+            }
+            K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual => {
+                let less = matches!(node.kind, K::LessThan | K::LessEqual);
+                let strict = parent == matches!(node.kind, K::LessThan | K::GreaterThan);
+                let upper = (slot == 0) == (less == parent);
+                let mut bound = if upper {
+                    other.high.clone()
+                } else {
+                    other.low.clone()
+                };
+                if strict {
+                    if let Some(a) = &mut bound {
+                        a.open = true;
+                    }
+                }
+                if upper {
+                    Interval {
+                        low: None,
+                        high: bound,
+                    }
+                } else {
+                    Interval {
+                        low: bound,
+                        high: None,
+                    }
+                }
+            }
+            _ => return None,
+        };
+        Some((child, Domain::Number(value)))
+    }
+
+    pub fn propose(&self, node: u32, rule: Rule) -> Option<Step> {
+        let id = node as usize;
+        self.nodes.get(id)?;
+        self.target(id)?;
+        if let Rule::Substitute { equation, variable } = rule {
+            return Some(Step {
+                node,
+                rule,
+                value: Domain::Polynomial(self.substitute(id, equation, variable, self.control)?),
+            });
+        }
+        let (target, value) = match rule {
+            Rule::Assertion(position) => {
+                let root = self.roots.get(position)?;
+                if root.node != node {
+                    return None;
+                }
+                (id, Domain::Truth(Some(true)))
+            }
+            Rule::Forward => (id, self.forward(id)?),
+            Rule::Backward(slot) => self.backward(id, slot)?,
+            Rule::Polynomial => (id, self.polynomial_forward(id)?),
+            Rule::Univariate => (id, self.sign_truth(id, self.univariate[id].as_ref()?)?),
+            Rule::Modular(modulus) => (id, self.modular(id, modulus)?),
+            Rule::PolynomialBound(variable) => {
+                (variable as usize, self.polynomial_bound(id, variable)?)
+            }
+            Rule::Substitute { .. } => unreachable!(),
+        };
+        let value = self.intersect(target, value)?;
+        (Some(&value) != self.domain(target)).then_some(Step { node, rule, value })
+    }
+
+    pub fn apply(&mut self, step: &Step) -> Option<bool> {
+        let expected = self.propose(step.node, step.rule)?;
+        if expected.value != step.value {
+            return None;
+        }
+        if let Domain::Polynomial(value) = &step.value {
+            self.polynomials[step.node as usize] = Some(value.clone());
+            return Some(false);
+        }
+        let target = match step.rule {
+            Rule::Backward(slot) => *self.nodes.get(step.node as usize)?.args.get(slot)? as usize,
+            Rule::PolynomialBound(variable) => variable as usize,
+            _ => step.node as usize,
+        };
+        let target = self.target(target)?;
+        self.domains[target] = step.value.clone();
+        Some(step.value == Domain::Empty)
+    }
+}
+
+pub(in crate::elaboration::real_syntax) fn check(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    proof: &[Step],
+    control: &CheckControl,
+) -> bool {
+    let Some(mut state) = State::new(nodes, roots, control) else {
+        return false;
+    };
+    for (position, step) in proof.iter().enumerate() {
+        if control.poll().is_err() {
+            return false;
+        }
+        match state.apply(step) {
+            Some(true) => return position + 1 == proof.len() && control.poll().is_ok(),
+            Some(false) => {}
+            None => return false,
+        }
+    }
+    false
+}
+
+fn univariate_sign(polynomial: &Polynomial<u32>, control: &CheckControl) -> Option<Interval> {
+    if polynomial.variables().len() != 1 || !(3..=DEGREE).contains(&polynomial.total_degree()) {
+        return None;
+    }
+    let primitive = polynomial
+        .primitive_form(&POLYNOMIAL_BUDGET, control)
+        .ok()?;
+    let roots = real_root_count(control, &ROOT_BUDGET, primitive.primitive()).ok()?;
+    if roots != 0 {
+        let factors =
+            square_free_decomposition(control, &ROOT_BUDGET, primitive.primitive()).ok()?;
+        for (factor, multiplicity) in factors {
+            if multiplicity % 2 == 1 && real_root_count(control, &ROOT_BUDGET, &factor).ok()? != 0 {
+                return None;
+            }
+        }
+    }
+    let zero = Some(Bound {
+        value: Rational::new(),
+        open: roots == 0,
+    });
+    Some(if primitive.sign().numerator().sign() > 0 {
+        Interval {
+            low: zero,
+            high: None,
+        }
+    } else {
+        Interval {
+            low: None,
+            high: zero,
+        }
+    })
+}
+
+fn polynomials(
+    nodes: &[RealNode],
+    live: &[bool],
+    control: &CheckControl,
+) -> Option<Vec<Option<Polynomial<u32>>>> {
+    // Expansion caps are resource refusals, never evidence for a sign.
+    let budget = POLYNOMIAL_BUDGET;
+    let mut values: Vec<Option<Polynomial<u32>>> = Vec::with_capacity(nodes.len());
+    for (id, node) in nodes.iter().enumerate() {
+        control.poll().ok()?;
+        if !live[id] {
+            values.push(None);
+            continue;
+        }
+        let build = || -> Option<Polynomial<u32>> {
+            let child = |index: usize| values.get(*node.args.get(index)? as usize)?.as_ref();
+            let constant =
+                |value| Polynomial::from_terms(&[(value, Vec::new())], &budget, control).ok();
+            match node.kind {
+                K::Variable(symbol) if node.sort != RealSort::Boolean => Polynomial::from_terms(
+                    &[(
+                        ExactRational::from_integer(ExactInteger::from(1)),
+                        vec![(symbol, 1)],
+                    )],
+                    &budget,
+                    control,
+                )
+                .ok(),
+                K::RealNumeral | K::IntNumeral => {
+                    let v = node.constant.as_ref()?;
+                    constant(
+                        ExactRational::new(
+                            ExactInteger::from_rug(v.numerator().clone()),
+                            ExactInteger::from_rug(v.denominator().clone()),
+                        )
+                        .ok()?,
+                    )
+                }
+                K::UnaryMinus => Some(child(0)?.negate()),
+                K::Add | K::Sub | K::Mul => {
+                    let mut value = child(0)?.clone();
+                    if node.kind == K::Sub && node.args.len() == 1 {
+                        value = value.negate();
+                    }
+                    for index in 1..node.args.len() {
+                        value = match node.kind {
+                            K::Add => value.add(child(index)?, &budget, control).ok()?,
+                            K::Sub => value.subtract(child(index)?, &budget, control).ok()?,
+                            _ => value.multiply(child(index)?, &budget, control).ok()?,
+                        };
+                    }
+                    Some(value)
+                }
+                K::Div if node.args.len() == 2 => {
+                    let divisor = child(1)?.constant_value()?;
+                    let one = ExactRational::from_integer(ExactInteger::from(1));
+                    child(0)?
+                        .scale(&one.div(&divisor).ok()?, &budget, control)
+                        .ok()
+                }
+                K::Equal
+                | K::Distinct
+                | K::LessThan
+                | K::LessEqual
+                | K::GreaterThan
+                | K::GreaterEqual
+                    if node.args.len() == 2
+                        && node
+                            .args
+                            .iter()
+                            .all(|&arg| nodes[arg as usize].sort != RealSort::Boolean) =>
+                {
+                    child(0)?.subtract(child(1)?, &budget, control).ok()
+                }
+                _ => None,
+            }
+        };
+        values.push(build());
+    }
+    Some(values)
+}
+
+#[cfg(test)]
+#[path = "nonlinear_interval_tests.rs"]
+mod tests;

@@ -6,10 +6,10 @@ fn retained_integer_abstractions_validate_each_current_nonlinear_query() {
     let mut preparation = int_lowering::IncrementalPreparation::new();
     for (body, expected) in [
         ("(declare-const x Int)(declare-const y Int)(assert (= x 2))(assert (= y 3))(assert (= (* x y) 6))", ScriptAnswer::Sat),
-        ("(declare-const x Int)(declare-const y Int)(assert (= x 2))(assert (= y 3))(assert (= (* x y) 7))", ScriptAnswer::Unknown(String::new())),
+        ("(declare-const x Int)(declare-const y Int)(assert (= x 2))(assert (= y 3))(assert (= (* x y) 7))", ScriptAnswer::Unsat),
         ("(declare-const x Int)(declare-const y Int)(assert (= x 2))(assert (= y 3))(assert (= (* x y) 6))(assert (= (* x y) 7))", ScriptAnswer::Unsat),
         ("(declare-const x Int)(declare-const y Int)(assert (= x 101))(assert (= y 1))(assert (= (* x y) 101))", ScriptAnswer::Sat),
-        ("(declare-const x Int)(assert (= (* x x) 2))", ScriptAnswer::Unknown(String::new())),
+        ("(declare-const x Int)(assert (= (* x x) 2))", ScriptAnswer::Unsat),
         ("(declare-const x Bool)(assert x)", ScriptAnswer::Sat),
         ("(declare-const x Int)(assert (= x (- 3)))", ScriptAnswer::Sat),
     ] {
@@ -344,8 +344,6 @@ fn exact_products_accept_only_true_originals() {
                 assert_eq!(model.symbols.len(), 2);
                 assert_eq!(model.symbols[0].name, "x");
                 assert_eq!(model.symbols[1].name, "y");
-            } else if logic.is_integer() {
-                assert!(matches!(answer, ScriptAnswer::Unknown(_)));
             } else {
                 assert_eq!(answer, ScriptAnswer::Unsat);
             }
@@ -915,22 +913,14 @@ fn refinement_lemmas_fix_a_variable_divisor_at_its_model_value() {
 }
 
 #[test]
-fn refinement_refutations_publish_on_reals_and_stay_unknown_on_integers() {
+fn square_refutations_are_certified_on_both_numeric_lanes() {
     for logic in [RealSyntaxLogic::QfNia, RealSyntaxLogic::QfNra] {
         let numeric = if logic.is_integer() { "Int" } else { "Real" };
         let (answer, model) = run(
             logic,
             &format!("(declare-const x {numeric})(assert (= (* x x) (- 1)))"),
         );
-        if logic == RealSyntaxLogic::QfNra {
-            assert_eq!(answer, ScriptAnswer::Unsat);
-            assert!(model.is_none());
-            continue;
-        }
-        assert!(
-            matches!(&answer, ScriptAnswer::Unknown(reason) if reason.contains("round 1") && reason.contains("Unsat")),
-            "{answer:?}"
-        );
+        assert_eq!(answer, ScriptAnswer::Unsat);
         assert!(model.is_none());
     }
 }

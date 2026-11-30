@@ -185,6 +185,21 @@ pub(in crate::elaboration::real_syntax) struct Source {
 }
 
 impl Source {
+    pub(in crate::elaboration::real_syntax) fn check_interval_proof(
+        &mut self,
+        original: &Originals,
+        proof: &[crate::elaboration::real_syntax::nonlinear_abstraction::interval::Step],
+        control: &CheckControl,
+    ) -> bool {
+        self.matches(original, control).is_ok()
+            && crate::elaboration::real_syntax::nonlinear_abstraction::interval::check(
+                &original.nodes,
+                &original.roots,
+                proof,
+                control,
+            )
+    }
+
     pub(in crate::elaboration::real_syntax) fn read(
         script: &str,
         logic: RealSyntaxLogic,
