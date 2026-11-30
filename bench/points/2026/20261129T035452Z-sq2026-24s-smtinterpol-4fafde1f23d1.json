@@ -1,0 +1,104 @@
+{
+  "answer_reading": {
+    "rescored_malformed": 0,
+    "rule": "official first line (smtcomp/tool.py)"
+  },
+  "capture": {
+    "artifact_hashes_verified": 110112,
+    "jobs": 13688
+  },
+  "compared_with": [],
+  "divisions": [
+    "QF_Equality+LinearArith"
+  ],
+  "ended": "2026-11-29T05:44:48Z",
+  "flags": [
+    "cores-4"
+  ],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "8238d8f1ed4de54d5ae609289bc1f1a8466c9fed",
+    "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282"
+  },
+  "id": "20261129T035452Z-sq2026-24s-smtinterpol-4fafde1f23d1",
+  "kind": "reference",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": 9.93,
+    "load_start": 0.29,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "merge_record_sha256": "1207e1e79069030d5fdb37f3094dafa44bcb2df86ceaafa6b67872c5ef8bd935",
+  "official_24s_winner": [
+    "QF_Equality+LinearArith"
+  ],
+  "resumes": 0,
+  "role": "division-winner",
+  "rows": {
+    "count": 600,
+    "path": "20261129T035452Z-sq2026-24s-smtinterpol-4fafde1f23d1.rows.tsv",
+    "sha256": "7655cac8cd300f58e113355ed35e0fced5634adc82d50e21f8ce2a65b0fc918a"
+  },
+  "sanity_check": {
+    "QF_Equality+LinearArith": {
+      "failed_here": 0,
+      "officially_decided": 532
+    }
+  },
+  "schema": "axiom-smt-point/1",
+  "sessions": [
+    {
+      "campaign": "winners-full-v5-20261129",
+      "ended": "2026-11-29T04:25:08Z",
+      "jobs": 394,
+      "kernel": "6.12.115",
+      "load_end": 13.17,
+      "load_start": 0.29,
+      "resumes": 0,
+      "runner_sha256": "e76cd300c9a1cc56e95c985cd4111343ce000b2033c2a61a39a4b256cbf89282",
+      "started": "2026-11-29T02:30:41Z"
+    },
+    {
+      "campaign": "winners-full-v6-supplement-20261129",
+      "ended": "2026-11-29T05:44:49Z",
+      "jobs": 206,
+      "kernel": "6.12.115",
+      "load_end": 9.93,
+      "load_start": 4.13,
+      "resumes": 0,
+      "runner_sha256": "29830c1faf8c1c95f4aa35296beb9a5e13bc969bec02ef8a774c9009f97ed938",
+      "started": "2026-11-29T05:29:11Z"
+    }
+  ],
+  "solver": {
+    "archive_sha256": "4610d23310e0191d6ad8b93284c421a74d7cdb20c6f60430672a879fee3337ee",
+    "arguments": [
+      "-da",
+      "-dsa",
+      "-jar",
+      "{package}/smtinterpol.jar",
+      "-w",
+      "-o",
+      "continue-on-error=false",
+      "-o",
+      "proof-check-mode",
+      "-o",
+      "model-check-mode",
+      "{input}"
+    ],
+    "binary_sha256": "4fafde1f23d1eeb039d9c3d279bdc21050fa37c0b28b84c5526ae4849c3f1907",
+    "cores_per_run": 4,
+    "entry": "SMTInterpol",
+    "name": "SMTInterpol",
+    "source": "SMT-COMP 2026 submission"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-11-29T03:54:52Z"
+}

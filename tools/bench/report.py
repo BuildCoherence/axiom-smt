@@ -41,6 +41,7 @@ class Inputs:
     pins: dict[str, dict]
     probe: dict[tuple[str, str], dict]
     specs: dict[str, dict]
+    winners: dict[str, str]
 
 
 def load_inputs(root: Path) -> Inputs:
@@ -62,7 +63,9 @@ def load_inputs(root: Path) -> Inputs:
         if (bench / "solvers.toml").exists() else {},
         probe={(r["track"], r["logic"]): r for r in metrics.read_tsv(root / PROBE)}
         if (root / PROBE).exists() else {},
-        specs={path.stem: metrics.load_toml(path) for path in sorted((bench / "specs").glob("*.toml"))})
+        specs={path.stem: metrics.load_toml(path) for path in sorted((bench / "specs").glob("*.toml"))},
+        winners={r["division"]: r["winner"] for r in metrics.read_tsv(official_dir / "sq-24s-winners.tsv")}
+        if (official_dir / "sq-24s-winners.tsv").exists() else {})
 
 
 def check_wrong_answers(point: dict, rows: list[dict], entries: list[dict]) -> None:
@@ -79,6 +82,18 @@ def latest_axiom(inputs: Inputs) -> tuple[dict, list[dict]] | None:
     live = [(p, r) for p, r in inputs.points
             if p["kind"] == "axiom" and not p.get("scope") and p["id"] not in inputs.corrections]
     return max(live, key=lambda item: (item[0]["started"], item[0]["id"])) if live else None
+
+
+def checked_winner(inputs: Inputs, point: dict) -> tuple[dict | None, bool]:
+    """Read a full point's own check and flags only while its winner reference remains live."""
+    own = next((p for p, _ in inputs.points if p["id"] == point["id"]), None)
+    if own is None or own["kind"] != "axiom" or own.get("scope") or not own.get("winner_check"):
+        return None, False
+    check = own["winner_check"]
+    live = any(p["id"] == check["reference"] and p["kind"] == "reference"
+               and p.get("role") == metrics.WINNER_ROLE and p["id"] not in inputs.corrections
+               for p, _ in inputs.points)
+    return (check, "winner-drift" in own["flags"]) if live else (None, False)
 
 
 def compose(inputs: Inputs, base: dict, rows: list[dict]) -> tuple[dict, list[dict], list[dict]]:
@@ -162,12 +177,153 @@ def division_table(inputs: Inputs, point: dict, rows: list[dict]) -> dict:
             "measured_solvers": sorted(measured)}
 
 
+def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> dict | None:
+    """Compare axiom-smt with each division's SMT-COMP 2026 24-second winner as measured on this machine.
+
+    Measured entries are the committed division-winner reference points plus the data point's own compared
+    references; no official row enters. Returns None until every division's winner has measured rows.
+    """
+    winner_points = [(p, r) for p, r in inputs.points if p["kind"] == "reference"
+                     and p.get("role") == metrics.WINNER_ROLE and p["id"] not in inputs.corrections]
+    if not inputs.winners or not any(p.get("role") == metrics.WINNER_ROLE for p, _ in inputs.points):
+        return None
+    entered = {(r["solver"], r["division"], r["logic"]) for r in inputs.logic_bridge}
+
+    def scored(entry: str, entry_rows: list[dict]) -> dict[str, dict]:
+        # Official rules: an entrant scores only in the logics it entered; the division size stays the denominator.
+        return metrics.division_scores([r for r in entry_rows if (entry, r["division"], r["logic"]) in entered],
+                                       entry, inputs.sizes)
+    measured: dict[str, dict[str, dict]] = {}
+    raw: dict[str, list[dict]] = {}
+    cores: dict[str, int] = {}
+    for p, point_rows in winner_points:
+        entry = p["solver"]["entry"]
+        if entry in measured:
+            raise RenderRefused(f"{p['id']}: a second live division-winner data point for {entry}")
+        raw[entry] = point_rows
+        cores[entry] = p["solver"]["cores_per_run"]
+    for solver in table["measured_solvers"]:
+        if solver in raw:
+            raise RenderRefused(f"{solver} is both a compared reference and a division-winner data point")
+        raw[solver] = measured_rows(inputs, point, rows, solver)
+        cores[solver] = inputs.specs[point["spec"]["id"]]["cores_per_run"]
+    measured = {solver: scored(solver, solver_rows) for solver, solver_rows in raw.items()}
+    result = []
+    for row in table["rows"]:
+        division, axiom = row["division"], row["axiom"]
+        entries = [metrics.Entry(metrics.family(s), s, d[division]["points"], d[division]["wall_s"],
+                                 d[division]["cpu_s"], metrics.LOCAL, d[division]["errors"])
+                   for s, d in sorted(measured.items()) if division in d]
+        winner = next((e for e in entries if e.entry == inputs.winners.get(division)), None)
+        if winner is None:
+            raise RenderRefused(f"{division}: its 2026 winner {inputs.winners.get(division)} has no measured rows")
+        best = max(entries, key=lambda e: (e.points, -e.wall_s, e.entry))
+        if abs(axiom.points - winner.points) < 1e-9:
+            outcome = "ties" if abs(axiom.wall_s - winner.wall_s) < 1e-9 else \
+                "ties on points, ahead on wall time" if axiom.wall_s < winner.wall_s else \
+                "ties on points, behind on wall time"
+        else:
+            outcome = "beats" if axiom.points > winner.points else "trails"
+        result.append({"division": division, "axiom": axiom, "winner": winner, "best": best, "entries": entries,
+                       "share": axiom.points / winner.points if winner.points > 0 else None,
+                       "outcome": outcome, "cores": cores[winner.entry]})
+    winning = {r["winner"].entry for r in result}
+    result.sort(key=lambda r: (r["division"] != "QF_Equality", -(r["share"] or 0), r["division"]))
+    paths = {p["solver"]["entry"]: p["rows"]["path"] for p, _ in winner_points}
+    paths.update({p["solver"]["entry"]: p["rows"]["path"] for p, _ in inputs.points if p["id"] in point["compared_with"]})
+    return {"rows": result, "total": table["total"], "winners_total": sum(r["winner"].points for r in result),
+            "rows_paths": paths,
+            "best_total": sum(r["best"].points for r in result), "cores": cores, "measured_rows": raw,
+            "entered": entered, "extras": sorted(set(raw) - winning),
+            "winner_points": sorted((p for p, _ in winner_points), key=lambda p: p["solver"]["entry"].lower())}
+
+
+def _versus(row: dict, where: str) -> str:
+    winner, division = row["winner"], row["division"]
+    if row["outcome"] == "beats":
+        return (f"scores above the {division} winner, {winner.entry}, with {fmt(row['axiom'].points)} points to "
+                f"{fmt(winner.points)} ({where})")
+    if row["outcome"] == "trails":
+        return f"reaches {row['share']:.0%} of the {division} winner's points ({winner.entry}, {where})"
+    tail = {"ties": "", "ties on points, ahead on wall time": " and ranks ahead of it on wall time",
+            "ties on points, behind on wall time": " and ranks behind it on wall time"}[row["outcome"]]
+    return f"ties the {division} winner, {winner.entry}, on points{tail} ({where})"
+
+
+def _multi_core(sm: dict) -> str:
+    wide = sorted({r["winner"].entry for r in sm["rows"] if r["cores"] != 1}, key=str.lower)
+    if not wide:
+        return ""
+    widths = {sm["cores"][e] for e in wide}
+    width = f"{widths.pop()} cores" if len(widths) == 1 else "more than one core"
+    return f"{_join(wide)} ran with {width} per run; every other solver, axiom-smt included, ran on one"
+
+
+def _winner_cell(sm: dict, row: dict) -> str:
+    winner = row["winner"]
+    cell = f"{winner.entry} {fmt(winner.points)}" + (f" ({row['cores']} cores)" if row["cores"] != 1 else "")
+    if winner.errors:
+        cell += f", [{metrics.WRONG_LABEL}](bench/points/2026/{sm['rows_paths'][winner.entry]})"
+    return cell
+
+
 def _source_word(sources: set[str]) -> str:
     if sources == {metrics.LOCAL}:
         return metrics.LOCAL
     if sources == {metrics.OFFICIAL}:
         return metrics.OFFICIAL
     return "mixed: measured here where noted, otherwise " + metrics.OFFICIAL
+
+
+def _qf_uf_sentence(inputs: Inputs, point: dict, rows: list[dict]) -> str | None:
+    qf_uf_files = inputs.sizes["QF_Equality"]["QF_UF"]
+    rerun = [s for s in point.get("same_session", []) if metrics.qf_uf_totals(rows, s).get(1, {}).get("decided")
+             == qf_uf_files]
+    if not rerun:
+        return None
+    fastest = min(rerun, key=lambda s: metrics.qf_uf_totals(rows, s)[1]["cpu_s"])
+    if not metrics.claim_holds(point, rows, fastest, qf_uf_files):
+        return None
+    ours = metrics.qf_uf_totals(rows, metrics.AXIOM)[1]
+    theirs = metrics.qf_uf_totals(rows, fastest)[1]
+    return (f"On QF_UF it decides all {qf_uf_files:,} files using {seconds(ours['cpu_s'])} of CPU time; {fastest}, "
+            f"the compared solver run in the same session on the same machine, also decides all {qf_uf_files:,} and "
+            f"uses {seconds(theirs['cpu_s'])}.")
+
+
+def render_headline_same_machine(inputs: Inputs, point: dict, rows: list[dict], sm: dict) -> str:
+    """Headline from the same-machine view only: no official row feeds it."""
+    qfe = next(r for r in sm["rows"] if r["division"] == "QF_Equality")
+    where = metrics.LOCAL + (", same session" if qfe["winner"].entry in point.get("same_session", []) else "")
+    parts = ["In our runs, scored the way SMT-COMP 2026 scores Best Overall (Single Query, 24-second view) on the "
+             "SMT-COMP 2026 Single Query benchmarks, with each division's SMT-COMP 2026 winner run on our machine on "
+             f"the same files and wall-time limit, axiom-smt {_versus(qfe, where)}; it did not enter SMT-COMP 2026."]
+    qf_uf = _qf_uf_sentence(inputs, point, rows)
+    if qf_uf:
+        parts.append(qf_uf)
+    _, winner_drift = checked_winner(inputs, point)
+    if winner_drift:
+        parts.append(f"Across all {len(sm['rows'])} divisions, sampled outside QF_Equality and QF_Datatypes, it "
+                     f"scores an estimated {fmt(sm['total'])} points ({metrics.LOCAL}).")
+        return " ".join(parts) + "\n"
+    others = [r for r in sm["rows"] if r["division"] != "QF_Equality"]
+    above = [f"{r['division']} ({r['winner'].entry})" for r in others if r["outcome"] == "beats"]
+    level = [f"{r['division']} ({r['winner'].entry})" for r in others if r["outcome"].startswith("ties")]
+    below = [r for r in others if r["outcome"] == "trails"]
+    clauses = []
+    if above:
+        clauses.append(f"scores above the winner in {_join(above)}")
+    if level:
+        clauses.append(f"ties it on points in {_join(level)}")
+    if below:
+        clauses.append(f"trails it in {'the other ' if clauses else ''}{len(below)}")
+    parts.append(("Of the other division" if len(others) == 1 else f"Of the other {len(others)} divisions")
+                 + f", it {_join(clauses)} ({metrics.LOCAL}).")
+    wide = _multi_core(sm)
+    parts.append(f"Across all {len(sm['rows'])} divisions, sampled outside QF_Equality and QF_Datatypes, it scores an "
+                 f"estimated {fmt(sm['total'])} points; the division winners score {fmt(sm['winners_total'])} together "
+                 f"({metrics.LOCAL})." + (f" {wide[0].upper()}{wide[1:]}." if wide else ""))
+    return " ".join(parts) + "\n"
 
 
 def render_headline(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> str:
@@ -187,17 +343,9 @@ def render_headline(inputs: Inputs, point: dict, rows: list[dict], table: dict) 
     if metrics.OFFICIAL in others:
         parts.append(f"{_join(measured_names)} ran on our machine in the same session; the other "
                      f"{official_count} are placed by their official results ({metrics.OFFICIAL}).")
-    qf_uf_files = inputs.sizes["QF_Equality"]["QF_UF"]
-    rerun = [s for s in point.get("same_session", []) if metrics.qf_uf_totals(rows, s).get(1, {}).get("decided")
-             == qf_uf_files]
-    if rerun:
-        fastest = min(rerun, key=lambda s: metrics.qf_uf_totals(rows, s)[1]["cpu_s"])
-        if metrics.claim_holds(point, rows, fastest, qf_uf_files):
-            ours = metrics.qf_uf_totals(rows, metrics.AXIOM)[1]
-            theirs = metrics.qf_uf_totals(rows, fastest)[1]
-            parts.append(f"On QF_UF it decides all {qf_uf_files:,} files using {seconds(ours['cpu_s'])} of CPU "
-                         f"time; {fastest}, the compared solver run in the same session on the same machine, also "
-                         f"decides all {qf_uf_files:,} and uses {seconds(theirs['cpu_s'])}.")
+    qf_uf = _qf_uf_sentence(inputs, point, rows)
+    if qf_uf:
+        parts.append(qf_uf)
     best = table["best_single"]
     outside = any(r["solver"] == best[0] and r["competitive"] == "false" for r in inputs.bridge)
     parts.append(f"Across all {len(table['rows'])} divisions, sampled outside QF_Equality and QF_Datatypes, it "
@@ -208,18 +356,23 @@ def render_headline(inputs: Inputs, point: dict, rows: list[dict], table: dict) 
     return " ".join(parts) + "\n"
 
 
-def render_chart(inputs: Inputs, point: dict, table: dict) -> str:
+def render_chart(inputs: Inputs, point: dict, table: dict, sm: dict | None = None) -> str:
     first = min(p["started"] for p, _ in inputs.points if p["kind"] == "axiom")[:10]
     qfe = next(r for r in table["rows"] if r["division"] == "QF_Equality")
     best = table["best_single"]
-    return ("<picture>\n"
+    head = ("<picture>\n"
             '  <source media="(prefers-color-scheme: dark)" srcset="bench/chart/share-dark.svg">\n'
             '  <img alt="Share of best per measured commit" src="bench/chart/share-light.svg">\n'
             "</picture>\n\n"
-            "One mark per measured commit; measurements begin on "
-            f"{first}. QF_Equality: axiom-smt's points over the best compared solver's ({qfe['best'].entry}, "
-            f"{_source_word({qfe['best'].source})}). All divisions: axiom-smt's total ({metrics.LOCAL}) over the "
-            f"best single compared solver's ({best[0]}, {_source_word(best[2])}).\n")
+            f"One mark per measured commit; measurements begin on {first}. ")
+    if sm:
+        winner = next(r for r in sm["rows"] if r["division"] == "QF_Equality")["winner"]
+        return head + (f"QF_Equality: axiom-smt's points over its 2026 winner's ({winner.entry}, {metrics.LOCAL}). "
+                       f"All divisions: axiom-smt's total over the {len(sm['rows'])} division winners' points summed "
+                       f"({metrics.LOCAL}).\n")
+    return head + (f"QF_Equality: axiom-smt's points over the best compared solver's ({qfe['best'].entry}, "
+                   f"{_source_word({qfe['best'].source})}). All divisions: axiom-smt's total ({metrics.LOCAL}) over the "
+                   f"best single compared solver's ({best[0]}, {_source_word(best[2])}).\n")
 
 
 def _tie_lines(table: dict) -> list[str]:
@@ -244,23 +397,29 @@ def _measured_cell(row: dict, solver: str, link: str) -> str:
     return fmt(entry.points)
 
 
-def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict]) -> str:
+def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict], sm: dict | None = None) -> str:
     measured = table["measured_solvers"]
     reference_rows = next((p["rows"]["path"] for p, _ in inputs.points if p["id"] in point["compared_with"]), "")
     link = f"bench/points/2026/{reference_rows}"
-    head = ["Division", "Files run", "axiom-smt points", *[f"{s} (measured here)" for s in measured],
-            "Best compared solver", "Source of best", "Share of best", "Rank"]
+    same = ["2026 winner (measured here)", "Share of winner", "Against the winner"] if sm else []
+    head = ["Division", "Files run", "axiom-smt points", *same, *[f"{s} (measured here)" for s in measured],
+            "Best compared solver" + (" (first score)" if sm else ""), "Source of best", "Share of best", "Rank"]
     lines = ["| " + " | ".join(head) + " |",
-             "| " + " | ".join(["---", "---:", "---:", *["---:"] * len(measured), "---", "---", "---:", "---"])
-             + " |"]
-    for row in table["rows"]:
+             "| " + " | ".join(["---", "---:", "---:", *(["---", "---:", "---"] if sm else []),
+                                *["---:"] * len(measured), "---", "---", "---:", "---"]) + " |"]
+    by_division = {r["division"]: r for r in table["rows"]}
+    for division in (r["division"] for r in sm["rows"]) if sm else by_division:
+        row = by_division[division]
         score = row["score"]
         best = row["best"]
         ours = fmt(score["points"]) + ("" if score["exact"] else " (estimate)")
         if score["errors"]:
             ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
+        local = next(r for r in sm["rows"] if r["division"] == division) if sm else None
         lines.append("| " + " | ".join([
             row["division"], f"{score['files_run']:,} of {score['official_files']:,}", ours,
+            *([_winner_cell(sm, local), fmt(local["share"]) if local["share"] is not None else "",
+               local["outcome"]] if sm else []),
             *[_measured_cell(row, s, link) for s in measured],
             f"{best.entry} {fmt(best.points)}" if best else "none",
             best.source if best else "",
@@ -268,11 +427,20 @@ def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict
             f"{metrics.ordinal(row['rank'])} of {row['field']}"
             + (" (tied on points with an official result; order by wall time across hardware)"
                if row["cross_source_tie"] else "")]) + " |")
-    lines += ["", "Points marked (estimate) come from the sample; the others are exact. Ranks place axiom-smt "
-              f"({metrics.LOCAL}) among one entry per compared solver family; except "
+    lines += ["", "Points marked (estimate) come from the sample; the others are exact."
+              + (" 2026 winner: the division's first eligible entry in the official SMT-COMP 2026 24-second "
+                 "standings, run here on the same files as axiom-smt and scored only in the logics it entered in "
+                 "2026. Share of winner is axiom-smt's points over the winner's; against the winner compares points, "
+                 "then wall time. " + (f"{_multi_core(sm)}. " if _multi_core(sm) else "")
+                 + "The first score's columns follow: ranks place" if sm else
+                 " Ranks place")
+              + f" axiom-smt ({metrics.LOCAL}) among one entry per compared solver family; except "
               f"{_join(measured)}, those entries are placed by {metrics.OFFICIAL}. An entry named -base is the "
               "base solver that SMT-COMP 2026 ran beside a derived entry, outside its competitive ranking. "
               f"\"Not in its 2026 entry\" means {_join(measured)} did not enter that division in SMT-COMP 2026.",
+              *[f"\n{r['division']}: {r['best'].entry} ({metrics.LOCAL}) scores {fmt(r['best'].points)}, above the "
+                f"winner's {fmt(r['winner'].points)}." for r in (sm["rows"] if sm else [])
+                if r["best"].entry != r["winner"].entry and r["best"].points > r["winner"].points],
               *[f"\n{line}" for line in _tie_lines(table)]]
     solver = point["solver"]
     best = table["best_single"]
@@ -290,7 +458,18 @@ def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict
                             f"{p['started'][:10]}" + (" with QF_Equality rerun in the same session"
                                                      if p["solver"]["entry"] in point.get("same_session", [])
                                                      else "") for p in references)
-    lines += ["", f"**Total:** axiom-smt {fmt(table['total'])} (estimate, measured here). Best single compared "
+    check, winner_drift = checked_winner(inputs, point)
+    check_clause = ""
+    if check is not None:
+        anchor = next(p for p, _ in inputs.points if p["id"] == check["reference"])
+        check_clause = (f"; {check['entry']} reran alongside axiom-smt on {point['started'][:10]} "
+                        f"on its {check['division']} files at {check['cpu_ratio']:.2f} of its "
+                        f"{anchor['started'][:10]} CPU"
+                        + (f", outside the {check['band'][0]:.2f}–{check['band'][1]:.2f} band"
+                           if winner_drift else ""))
+    lines += ["", f"**Total:** axiom-smt {fmt(table['total'])} (estimate, measured here). "
+                  + (f"Each division's 2026 winner, summed: {fmt(sm['winners_total'])} ({metrics.LOCAL}). First "
+                     "score: best" if sm else "Best") + f" single compared "
                   f"solver, {best[0]}: {fmt(best[1])} ({_source_word(best[2])}). Best compared solver in each "
                   f"division, summed: {fmt(table['per_division_best'])} "
                   f"({_source_word(table['per_division_sources'])}).",
@@ -301,7 +480,16 @@ def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict
               f"{point['machine']['slots_held']} runs at once. axiom-smt commit `{solver['commit'][:12]}`, "
               f"`{'`, `'.join(solver['features'])}` build, run as "
               f"`axiom-smt {' '.join(solver.get('arguments', ['{input}'])).replace('{input}', 'FILE')}`. "
-              f"Compared: {measured_on}; every other solver from the "
+              f"Compared: {measured_on}; "
+              + ("the division winners " + _join([p["solver"]["entry"] for p in sm["winner_points"]
+                                                   if p["solver"]["entry"] not in sm["extras"]])
+                 + (f", plus {_join(sm['extras'])}" if sm["extras"] else "") + ", each the "
+                 "SMT-COMP 2026 submission, measured here on "
+                 f"{_join(sorted({p['started'][:10] for p in sm['winner_points']}))} in a separate session, "
+                 f"{_join(sorted({str(p['machine']['slots_held']) for p in sm['winner_points']}))} runs at once, "
+                 "with the same files, wall-time and memory limits" + check_clause
+                 + "; in the first score's columns, " if sm else "")
+              + "every other solver from the "
               "official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times "
               "are not comparable with ours)."
               + (" `sat` models were not checked by Dolmen in this run." if "models-unchecked" in point["flags"]
@@ -342,8 +530,12 @@ def _svg(theme: str, marks: list[dict]) -> str:
     for date in dates:
         out.append(f'<text x="{x(date):.1f}" y="{top + plot_h + 18}" text-anchor="middle" '
                    f'fill="{colors["muted"]}">{date}</text>')
-    legend = {"first": ("QF_Equality", "QF_Equality, against the best compared solver"),
-              "all": ("All divisions", "All divisions, against the best single solver (indicative)")}
+    if any(m.get("same_machine") for m in marks):
+        legend = {"first": ("QF_Equality", "QF_Equality, against its 2026 winner (measured here)"),
+                  "all": ("All divisions", "All divisions, against the 2026 division winners (measured here)")}
+    else:
+        legend = {"first": ("QF_Equality", "QF_Equality, against the best compared solver"),
+                  "all": ("All divisions", "All divisions, against the best single solver (indicative)")}
     for row, (series, (short, long)) in enumerate(legend.items()):
         points = [m for m in marks if m["series"] == series]
         color = colors[series]
@@ -371,13 +563,20 @@ def chart_marks(inputs: Inputs) -> list[dict]:
         if point["kind"] != "axiom" or point.get("scope"):
             continue
         table = division_table(inputs, point, rows)
+        sm = same_machine(inputs, point, rows, table)
         hollow = point["id"] in inputs.corrections or bool(HOLLOW_FLAGS & set(point["flags"]))
-        qfe = next(r for r in table["rows"] if r["division"] == "QF_Equality")
+        _, winner_drift = checked_winner(inputs, point)
+        qfe = next(r for r in (sm or table)["rows"] if r["division"] == "QF_Equality")
         marks.append({"date": point["started"][:10], "series": "first", "share": qfe["share"] or 0.0,
-                      "hollow": hollow})
-        best = table["best_single"]
-        marks.append({"date": point["started"][:10], "series": "all",
-                      "share": table["total"] / best[1] if best and best[1] > 0 else 0.0, "hollow": hollow})
+                      "hollow": hollow, "same_machine": bool(sm)})
+        if sm:
+            share = sm["total"] / sm["winners_total"] if sm["winners_total"] > 0 else 0.0
+        else:
+            best = table["best_single"]
+            share = table["total"] / best[1] if best and best[1] > 0 else 0.0
+        marks.append({"date": point["started"][:10], "series": "all", "share": share,
+                      "hollow": hollow or winner_drift,
+                      "same_machine": bool(sm)})
     return marks
 
 
@@ -390,21 +589,31 @@ def measured_rows(inputs: Inputs, point: dict, rows: list[dict], solver: str) ->
         [r for r in rows if r["solver"] == solver and r["division"] == "QF_Equality"]
 
 
-def support(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> dict:
-    """Return per-logic support rows grouped by division, with status words from the Headline Set."""
+def support(inputs: Inputs, point: dict, rows: list[dict], table: dict, sm: dict | None = None) -> dict:
+    """Return per-logic support rows grouped by division, with status words from the Headline Set.
+
+    With the same-machine view, the best compared solver of a logic is the measured entrant that entered it in 2026
+    and decides the most files (the division winner on a tie); no official row enters."""
     on_par = inputs.headline["support"]["on_par"]
     ours = metrics.logic_outcomes(rows, metrics.AXIOM)
+    best: dict[tuple[str, str], tuple[int, str, str]] = {}
+    if sm:
+        for solver, solver_rows in sorted(sm["measured_rows"].items()):
+            for key, counts in metrics.logic_outcomes(solver_rows, solver).items():
+                decided = counts["sat"] + counts["unsat"]
+                if (solver, *key) in sm["entered"] and (key not in best or decided > best[key][0] or (
+                        decided == best[key][0] and inputs.winners.get(key[0]) == solver)):
+                    best[key] = (decided, solver, metrics.LOCAL)
     chosen = set(metrics.representatives(inputs.bridge).values())
     measured_families = {metrics.family(s) for s in table["measured_solvers"]}
-    best: dict[tuple[str, str], tuple[int, str, str]] = {}
     official_logics = {(r["division"], r["logic"], metrics.family(r["solver"])) for r in inputs.logic_bridge}
-    for r in inputs.logic_bridge:
+    for r in inputs.logic_bridge if not sm else []:
         if r["solver"] not in chosen or metrics.family(r["solver"]) in measured_families:
             continue
         key = (r["division"], r["logic"])
         if key not in best or int(r["decided_24s"]) > best[key][0]:
             best[key] = (int(r["decided_24s"]), r["solver"], metrics.OFFICIAL)
-    for solver in table["measured_solvers"]:
+    for solver in table["measured_solvers"] if not sm else []:
         for key, counts in metrics.logic_outcomes(measured_rows(inputs, point, rows, solver), solver).items():
             if (*key, metrics.family(solver)) in official_logics:
                 decided = counts["sat"] + counts["unsat"]
@@ -432,7 +641,7 @@ def support(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> dict:
                 "full": counts["files"] == logics[logic] and decided == logics[logic]
                 and not counts["counted_against"]})
     division_status = {}
-    for row in table["rows"]:
+    for row in sm["rows"] if sm else table["rows"]:
         logics = groups.get(row["division"], [])
         if all(item["status"] == "none yet" for item in logics):
             division_status[row["division"]] = "none yet"
@@ -451,7 +660,15 @@ def _logics(n: int, more: bool = False) -> str:
     return f"{n}{' more' if more else ''} logic{'' if n == 1 else 's'}"
 
 
-def render_intro(data: dict, table: dict) -> tuple[str, str]:
+def _compared_words(table: dict, sm: dict | None) -> str:
+    if sm:
+        extras = f", plus {_join(sm['extras'])}" if sm["extras"] else ""
+        return f"the best SMT-COMP 2026 entrant {metrics.LOCAL} (each division's winner{extras})"
+    return (f"the best compared solver ({_join(table['measured_solvers'])} {metrics.LOCAL}, the others "
+            f"{metrics.OFFICIAL})")
+
+
+def render_intro(data: dict, table: dict, sm: dict | None = None) -> tuple[str, str]:
     """Return the intro's `full_logics` clause (empty when no logic is decided in full) and `scope` clause."""
     logics = [item for items in data["groups"].values() for item in items]
     full = sorted(item["logic"] for item in logics if item["full"])
@@ -460,9 +677,8 @@ def render_intro(data: dict, table: dict) -> tuple[str, str]:
     def count(word: str) -> int:
         return sum(item["status"] == word for item in rest)
     clause = f"it decides every {_join(full)} file; " if full else ""
-    scope = (f"against the best compared solver ({_join(table['measured_solvers'])} {metrics.LOCAL}, the others "
-             f"{metrics.OFFICIAL}) it is on par in {_logics(count('on par'), bool(full))} and partial in "
-             f"{_logics(count('partial'))}, and it decides no file yet in {_logics(count('none yet'))}")
+    scope = (f"against {_compared_words(table, sm)} it is on par in {_logics(count('on par'), bool(full))} and "
+             f"partial in {_logics(count('partial'))}, and it decides no file yet in {_logics(count('none yet'))}")
     if count("refused"):
         scope += f"; it refuses {_logics(count('refused'))}"
     return clause, scope
@@ -478,20 +694,28 @@ def _probe_cell(inputs: Inputs, track: str, logic: str) -> str:
     return "yes" if int(row[evidence]) > 0 else "untested"
 
 
-def render_support(inputs: Inputs, point: dict, data: dict, table: dict) -> str:
+def render_support(inputs: Inputs, point: dict, data: dict, table: dict, sm: dict | None = None) -> str:
     on_par = inputs.headline["support"]["on_par"]
+    if sm:
+        best_words = (f"the SMT-COMP 2026 entrant {metrics.LOCAL} that decides the most files in that logic among "
+                      "those that entered it in 2026: each division's winner"
+                      + (f", plus {_join(sm['extras'])}" if sm["extras"] else ""))
+    else:
+        best_words = (f"{_join(table['measured_solvers'])} ({metrics.LOCAL}) or an official entry "
+                      f"({metrics.OFFICIAL})")
     lines = [
         "Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best compared solver on the same "
         "files within 24 seconds; files axiom-smt did not decide (unknown, timeout, memout, crash or error; the data "
         f"point rows give each cause); and a status. `on par`: at least {on_par:.0%} of the best compared solver's "
         "decided files; `partial`: some files decided, below that; `none yet`: no file decided; `refused`: axiom-smt "
-        f"declares the logic unsupported. A division is on par when its share of best is at least {on_par:.0%}. The "
-        f"best compared solver is {_join(table['measured_solvers'])} ({metrics.LOCAL}) or an official entry "
-        f"({metrics.OFFICIAL}). Models, unsat cores and push/pop come from the SMT-COMP 2026 entry check in "
+        f"declares the logic unsupported. A division is on par when its share of "
+        f"{'winner' if sm else 'best'} is at least {on_par:.0%}. The "
+        f"best compared solver is {best_words}. Models, unsat cores and push/pop come from the SMT-COMP 2026 entry "
+        "check in "
         f"`{PROBE.as_posix()}`: `yes`, it validated at least one model, unsat core or incremental answer in that "
         "logic; `untested`, the logic is accepted but nothing was validated; `no`, not supported; `-`, that track "
         "has no such logic. `yes` does not mean every file is decided.", ""]
-    for division in (row["division"] for row in table["rows"]):
+    for division in (row["division"] for row in (sm["rows"] if sm else table["rows"])):
         items = data["groups"].get(division, [])
         opened = " open" if division == "QF_Equality" else ""
         lines += [f"<details{opened}>",
@@ -530,12 +754,14 @@ def render(root: Path) -> dict[Path, str]:
             check_wrong_answers(p, r, inputs.wrong_answers)
         point, rows, scoped = compose(inputs, *latest)
         table = division_table(inputs, point, rows)
-        data = support(inputs, point, rows, table)
-        full_logics, scope = render_intro(data, table)
-        regions = {"headline": render_headline(inputs, point, rows, table),
-                   "chart": render_chart(inputs, point, table),
-                   "divisions": render_divisions(inputs, point, table, scoped),
-                   "support": render_support(inputs, point, data, table),
+        sm = same_machine(inputs, point, rows, table)
+        data = support(inputs, point, rows, table, sm)
+        full_logics, scope = render_intro(data, table, sm)
+        regions = {"headline": render_headline_same_machine(inputs, point, rows, sm) if sm
+                   else render_headline(inputs, point, rows, table),
+                   "chart": render_chart(inputs, point, table, sm),
+                   "divisions": render_divisions(inputs, point, table, scoped, sm),
+                   "support": render_support(inputs, point, data, table, sm),
                    "full_logics": full_logics, "scope": scope}
         marks = chart_marks(inputs)
         outputs = {root / "bench" / "chart" / f"share-{theme}.svg": _svg(theme, marks) for theme in THEMES}

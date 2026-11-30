@@ -1,0 +1,2 @@
+point	archive	manifest_sha256	files	reproduce
+20261128T223206Z-sq2026-24s-8238d8f1ed4d-qfe	qf-equality-point-session-20261128	d228fd550a66e674b14be1bbf3075179699c4d0d5ee0880bef72b9c253dd5e35	50547	tools/bench/qfe_session.py export --out ARCHIVE

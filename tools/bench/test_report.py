@@ -213,6 +213,160 @@ class RendererTest(unittest.TestCase):
         self.assertIn("QF_Equality comes from the later data point of 2026-11-29", text)
         self.assertIn("axiom-smt 1.8 s wall and 1.8 s CPU", text)
 
+    def with_winners(self, winners: str = "QF_Equality\tYices2\nQF_Bitvec\tBitwuzla\n"):
+        (self.root / "bench" / "official" / "2026" / "sq-24s-winners.tsv").write_text("division\twinner\n" + winners)
+        # Bitwuzla also ran the QF_UF files, a logic it did not enter in 2026: those rows must not score.
+        write_point(self.points, "win-bitwuzla", "reference", [row(f, "Bitwuzla", cpu=0.1) for f in FILES],
+                    role=metrics.WINNER_ROLE, started="2026-11-29T02:30:41Z",
+                    solver={"name": "Bitwuzla", "entry": "Bitwuzla", "cores_per_run": 4},
+                    machine={"cpu_model": "Test CPU", "slots_held": 18})
+        ours = [row(f, metrics.AXIOM, rep, cpu=0.2, answer="none" if f[2].endswith("d.smt2") else None)
+                for rep in (1, 2, 3) for f in FILES if rep == 1 or f[0] == "QF_Equality"]
+        self.axiom(ours=ours)
+
+    def region(self, text: str, name: str) -> str:
+        return text.split(f"<!-- generated:{name} -->", 1)[1].split(f"<!-- end:{name} -->", 1)[0]
+
+    def test_same_machine_view_leads_and_no_official_row_feeds_the_headline(self):
+        self.with_winners()
+        outputs = report.render(self.root)
+        text = outputs[self.root / "README.md"]
+        headline = self.region(text, "headline")
+        self.assertIn("with each division's SMT-COMP 2026 winner run on our machine", headline)
+        self.assertIn("ties the QF_Equality winner, Yices2, on points and ranks ahead of it on wall time "
+                      "(measured here, same session)", headline)
+        self.assertIn("it trails it in 1 (measured here)", headline)
+        self.assertIn("it scores an estimated 0.45 points; the division winners score 0.90 together "
+                      "(measured here)", headline)
+        self.assertIn("Bitwuzla ran with 4 cores per run; every other solver, axiom-smt included, ran on one",
+                      headline)
+        self.assertNotIn(metrics.OFFICIAL, headline)
+        self.assertNotIn(metrics.OFFICIAL, self.region(text, "scope"))
+        self.assertIn("| QF_Bitvec | 2 of 4 | 0.15 (estimate) | Bitwuzla 0.60 (4 cores) | 0.25 | trails |", text)
+        self.assertIn("| 0.60 | Yices2 0.60 | measured here | 0.25 | third of 3 |", text)
+        self.assertIn("Of the other division, it trails it in 1", headline)
+        self.assertNotIn("above the winner", text)
+        self.assertIn("| QF_UF | 2 | 2 / 0 | 2 (Yices2, measured here) | 0 |", text)
+        self.assertIn("| QF_BV | 2 | 0 / 1 | 2 (Bitwuzla, measured here) | 1 |", text)
+        svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
+        self.assertIn("All divisions, against the 2026 division winners (measured here)", svg)
+        self.assertIn("All divisions 50%", svg)
+
+
+    def add_winner_check(self, point_id="pt", drift=False):
+        path = self.points / f"{point_id}.json"
+        point = json.loads(path.read_text())
+        point["winner_check"] = {"entry": "Bitwuzla", "division": "QF_Bitvec", "reference": "win-bitwuzla",
+                                 "launch": "shim", "files": 2, "cpu_ratio": 1.2 if drift else 1.0,
+                                 "cpu_ratio_all_files": 1.1 if drift else 1.0, "band": [0.85, 1.15]}
+        if drift:
+            point["flags"].append("winner-drift")
+        path.write_text(json.dumps(point))
+
+    def test_winner_check_clause_keeps_separate_session_and_stays_outside_the_official_clause(self):
+        self.with_winners()
+        self.add_winner_check()
+        text = self.readme()
+        self.assertIn("in a separate session", text)
+        self.assertIn("with the same files, wall-time and memory limits; Bitwuzla reran alongside axiom-smt "
+                      "on 2026-11-28 on its QF_Bitvec files at 1.00 of its 2026-11-29 CPU; "
+                      "in the first score's columns", text)
+        self.assertIn("Of the other division", self.region(text, "headline"))
+        self.assertIn("the division winners score", self.region(text, "headline"))
+        self.assertNotIn("outside the 0.85–1.15 band", text)
+        self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
+
+    def test_winner_drift_only_drops_winner_headline_claims_and_hollows_the_all_divisions_mark(self):
+        self.with_winners()
+        before = self.readme()
+        self.add_winner_check(drift=True)
+        outputs = report.render(self.root)
+        text = outputs[self.root / "README.md"]
+        headline = self.region(text, "headline")
+        self.assertIn("CPU, outside the 0.85–1.15 band; in the first score's columns", text)
+        self.assertNotIn("Of the other division", headline)
+        self.assertNotIn("the division winners score", headline)
+        self.assertNotIn("ran with 4 cores", headline)
+        self.assertIn("scores an estimated 0.45 points (measured here)", headline)
+        self.assertIn("ties the QF_Equality winner, Yices2", headline)
+        self.assertIn("On QF_UF it decides all 2 files", headline)
+        self.assertEqual(self.region(text, "support"), self.region(before, "support"))
+        self.assertEqual(self.region(text, "divisions").split("**Measured on:**")[0],
+                         self.region(before, "divisions").split("**Measured on:**")[0])
+        marks = report.chart_marks(report.load_inputs(self.root))
+        self.assertEqual({m["series"]: m["hollow"] for m in marks}, {"first": False, "all": True})
+        svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
+        self.assertRegex(svg, 'fill="#ffffff" stroke="#bf3989" stroke-width="2"')
+        self.assertRegex(svg, 'fill="#1f6feb" stroke="#1f6feb" stroke-width="2"')
+
+    def test_scoped_check_and_drift_flag_do_not_anchor_the_full_point(self):
+        for checked_base in (False, True):
+            with self.subTest(checked_base=checked_base):
+                self.with_winners()
+                if checked_base:
+                    self.add_winner_check()
+                original = json.loads((self.points / "pt.json").read_text())
+                _, rows = metrics.load_point(self.points / "pt.json")
+                write_point(self.points, "scoped", "axiom", [r for r in rows if r["division"] == "QF_Equality"],
+                            scope="QF_Equality", started="2026-11-30T00:00:00Z", same_session=["Yices2"],
+                            solver={**original["solver"], "arguments": ["{input}"]})
+                self.add_winner_check("scoped", drift=True)
+                text = self.readme()
+                headline = self.region(text, "headline")
+                self.assertIn("Of the other division", headline)
+                self.assertIn("the division winners score", headline)
+                self.assertNotIn("outside the 0.85–1.15 band", text)
+                self.assertEqual(text.count("reran alongside axiom-smt"), int(checked_base))
+                self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
+                inputs = report.load_inputs(self.root)
+                base, rows = report.latest_axiom(inputs)
+                view, _, _ = report.compose(inputs, base, rows)
+                self.assertIn("winner-drift", view["flags"])
+
+    def test_later_full_point_without_check_restores_plain_label_and_keeps_each_points_own_marks(self):
+        self.with_winners()
+        self.add_winner_check(drift=True)
+        point, rows = metrics.load_point(self.points / "pt.json")
+        write_point(self.points, "later", "axiom", rows, started="2026-11-30T00:00:00Z",
+                    same_session=["Yices2"], compared_with=["ref"])
+        text = self.readme()
+        self.assertIn("in a separate session", text)
+        self.assertNotIn("reran alongside", text)
+        self.assertIn("Of the other division", self.region(text, "headline"))
+        self.assertIn("the division winners score", self.region(text, "headline"))
+        marks = report.chart_marks(report.load_inputs(self.root))
+        self.assertEqual([(m["date"], m["series"]) for m in marks if m["hollow"]], [("2026-11-28", "all")])
+
+    def test_corrected_anchor_with_replacement_ignores_the_old_check(self):
+        self.with_winners()
+        self.add_winner_check(drift=True)
+        (self.root / "bench" / "corrections.toml").write_text('[[correction]]\nid = "win-bitwuzla"\n')
+        old, rows = metrics.load_point(self.points / "win-bitwuzla.json")
+        write_point(self.points, "replacement", "reference", rows, role=metrics.WINNER_ROLE,
+                    solver=old["solver"], started="2026-11-30T00:00:00Z")
+        text = self.readme()
+        self.assertNotIn("reran alongside", text)
+        self.assertIn("Of the other division", self.region(text, "headline"))
+        self.assertIn("the division winners score", self.region(text, "headline"))
+        self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
+        (self.points / "replacement.json").unlink()
+        with self.assertRaisesRegex(report.RenderRefused, "has no measured rows"):
+            self.readme()
+
+    def test_winner_rerun_rows_never_replace_reference_scores(self):
+        self.with_winners()
+        before = self.readme()
+        point, rows = metrics.load_point(self.points / "pt.json")
+        rows += [row(f, "Bitwuzla", rep, answer="none", cpu=25) for rep in (1, 2, 3) for f in FILES
+                 if f[0] == "QF_Bitvec"]
+        write_point(self.points, "pt", "axiom", rows, compared_with=["ref"], same_session=["Yices2"])
+        self.assertEqual(self.readme(), before)
+
+    def test_named_winner_without_measured_rows_refuses(self):
+        self.with_winners("QF_Equality\tYices2\nQF_Bitvec\tBitwuzla-MachBV\n")
+        with self.assertRaisesRegex(report.RenderRefused, "Bitwuzla-MachBV has no measured rows"):
+            self.readme()
+
     def test_no_data_point_renders_the_skeleton(self):
         for path in self.points.iterdir():
             path.unlink()

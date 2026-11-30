@@ -27,6 +27,7 @@ SCORED_WALL_SECONDS = 24.0
 LOCAL = "measured here"
 OFFICIAL = "official result, other hardware, indicative"
 WRONG_LABEL = "wrong answer (official rules applied)"
+WINNER_ROLE = "division-winner"
 
 
 @dataclass(frozen=True)

@@ -1,3 +1,4 @@
+import argparse
 import gzip
 import hashlib
 import json
@@ -14,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import best_overall_score as scorer  # noqa: E402
 import capture_score as capture  # noqa: E402
 import headline_metrics as metrics  # noqa: E402
+import run as bench_run  # noqa: E402
 import verify_best_overall_2026 as official  # noqa: E402
 
 
@@ -32,16 +34,18 @@ FILES = {
 class SyntheticCapture:
     """A complete capture on disk: config, job file, list, journal and raw artifacts."""
 
-    def __init__(self, root: Path, answers: dict[tuple[str, str, int], tuple[str, str | None, float]]):
+    def __init__(self, root: Path, answers: dict[tuple[str, str, int], tuple],
+                 schema: str = capture.CAPTURE_SCHEMA):
         self.root = root
         self.run = root / "run"
-        self.run.mkdir()
+        self.run.mkdir(parents=True)
         listed = ["division\tlogic\tpath\tinput_sha256\texpected"]
         inputs = {}
         for path, (division, logic, expected) in FILES.items():
             digest = sha(path.encode())
             listed.append(f"{division}\t{logic}\t{path}\t{digest}\t{expected or 'unknown'}")
-            inputs[path] = {"division": division, "logic": logic, "expected": expected, "sha256": digest}
+            inputs[path] = {"division": division, "logic": logic, "expected": expected, "sha256": digest,
+                            "path": f"/inputs/{path}"}
         self.list = root / "list.tsv"
         self.list.write_text("\n".join(listed) + "\n")
         self.jobs = []
@@ -53,22 +57,23 @@ class SyntheticCapture:
                               "phase": phase, "rep": rep, "solver": solver})
         self.jobs_path = root / "jobs.jsonl"
         self.jobs_path.write_text("".join(json.dumps(job) + "\n" for job in self.jobs))
-        self.config = {"schema": capture.CAPTURE_SCHEMA, "run_kind": "full", "inputs": inputs,
+        self.config = {"schema": schema, "run_kind": "full", "inputs": inputs,
                        "job_sha256": capture.digest(self.jobs_path), "list_sha256": capture.digest(self.list),
-                       "solvers": {"axiom-smt": {"binary_sha256": "a" * 64},
-                                   "Yices2": {"binary_sha256": "b" * 64}}}
+                       "solvers": {solver: {"binary_sha256": ("a" if solver == "axiom-smt" else "b") * 64}
+                                   for solver in sorted({key[0] for key in answers} | {"axiom-smt", "Yices2"})}}
         events = []
         for job in self.jobs:
-            status, logical, wall = answers[(job["solver"], job["path"], job["rep"])]
-            events += self.attempt(job, 1, status, logical, wall)
+            events += self.attempt(job, 1, *answers[(job["solver"], job["path"], job["rep"])])
         self.write_journal(events)
 
-    def attempt(self, job, number, status, logical, wall, event="done", reason=None):
+    def attempt(self, job, number, status, logical, wall, body=None, event="done", reason=None):
+        """Write one attempt; `body` is the solver output after the BenchExec header (default: the answer)."""
         name = f"j{job['job_key'][:24]}-a{number}--{job['solver']}"
         directory = self.run / name
         directory.mkdir()
         argv = ["solver", f"/inputs/{job['path']}"]
-        raw = [logical] if logical in scorer.ANSWERED else []
+        body = (f"{logical}\n" if logical else "") if body is None else body
+        raw = sorted({line.strip() for line in body.splitlines() if line.strip() in scorer.ANSWERED})
         files = {
             "request.json": json.dumps({"argv": argv}),
             "qualification.json": json.dumps({
@@ -76,8 +81,9 @@ class SyntheticCapture:
                 "status": status, "logical": logical, "raw_logical_answers": raw,
                 "cpu_seconds": wall, "wall_seconds": wall, "peak_memory_bytes": 1000,
                 "request": {"argv": argv, "input_sha256": self.config_input(job["path"]),
+                            "official_input_name": job["path"], "input_path": f"/inputs/{job['path']}",
                             "binary_sha256": ("a" if job["solver"] == "axiom-smt" else "b") * 64}}),
-            "tool.output": "header\n" + (f"{logical}\n" if logical else ""),
+            "tool.output": "header" + bench_run.OUTPUT_SEPARATOR.decode() + body,
             "result.json": "{}", "runner.identity": "x", "runner.stderr": "", "runner.stdout": "",
             "tool.cgroup": "cg"}
         for file, text in files.items():
@@ -188,6 +194,392 @@ class CaptureRefusalTest(unittest.TestCase):
         with self.assertRaises(capture.CaptureRefused):
             capture.reject_private({"note": "~/evidence"})
         capture.reject_private({"rows": ["non-incremental/x"], "n": 1})
+
+
+class WinnerCheckTest(unittest.TestCase):
+    entry = "Bitwuzla-MachBV"
+    division = "QF_Bitvec"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        extra = {f"non-incremental/QF_BV/{name}.smt2": (self.division, "QF_BV", "sat")
+                 for name in ("fast", "lower", "upper", "censored")}
+        patch = mock.patch.dict(FILES, extra)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.anchor_cpu = {"c": 2.0, "d": 25.0, "fast": 0.1, "lower": 0.5,
+                           "upper": 20.0, "censored": 23.9}
+        answers = dict(ALL_DECIDED)
+        for rep in (2, 3):
+            for path, (division, _, expected) in FILES.items():
+                if division == "QF_Equality":
+                    answers[(metrics.AXIOM, path, rep)] = ("completed", expected, 0.2)
+                    answers[("Yices2", path, rep)] = ("completed", expected, 0.5)
+        for path, (division, _, expected) in FILES.items():
+            if division == self.division:
+                answers.setdefault((metrics.AXIOM, path, 1), ("completed", expected, 0.2))
+                cpu = self.anchor_cpu[Path(path).stem]
+                for rep in (1, 2, 3):
+                    answers[("winner", path, rep)] = ("timeout", None, cpu) if expected is None else (
+                        "completed", expected, cpu)
+        self.capture = SyntheticCapture(self.root / "capture", answers)
+        c = self.capture.config
+        c.update({"slots": 2, "harness_commit": "c" * 40, "measured_commit": "d" * 40,
+                  "source_tree": "st1:" + "e" * 64, "features": ["certify"], "rustc": "rustc test",
+                  "limits": {"scored_wall_seconds": 24, "runexec_wall_seconds": 25,
+                             "cpu_seconds_per_core": 25, "memory_bytes": 2 ** 33},
+                  "pins": [{"path": "/engine/tools/bench/run.py", "sha256": "f" * 64}]})
+        c["solvers"][metrics.AXIOM]["arguments"] = ["{input}"]
+        c["solvers"]["Yices2"].update(arguments=["{input}"], arguments_by_logic={})
+        c["solvers"]["winner"].update(official_name=self.entry, package_root="/packages/winner",
+                                    source_archive_sha256="a" * 64, cores=1,
+                                    arguments=["/packages/winner/model", "{input}"], binary="solver")
+        events = self.capture.journal()
+        for event in events:
+            if event["event"] != "done" or not event["directory"].endswith("--winner"):
+                continue
+            directory = self.capture.run / event["directory"]
+            request = json.loads((directory / "request.json").read_text())
+            request["argv"].insert(1, "/packages/winner/model")
+            request["physical_cores"] = [0]
+            (directory / "request.json").write_text(json.dumps(request))
+            qualified = json.loads((directory / "qualification.json").read_text())
+            qualified["request"]["argv"] = request["argv"]
+            qualified["request"]["limits"] = {"cores": [0]}
+            (directory / "qualification.json").write_text(json.dumps(qualified))
+            event["artifacts"] = {p.name: capture.digest(p) for p in directory.iterdir()}
+        for path, (division, logic, expected) in FILES.items():
+            job = {"job_key": sha(("reference" + path).encode()), "solver": "Yices2", "path": path,
+                   "division": division, "logic": logic, "phase": capture.REFERENCE_PHASE, "rep": 1}
+            self.capture.jobs.append(job)
+            events += self.capture.attempt(job, 1, "completed", expected, 0.5)
+        self.capture.write_journal(events)
+        self.capture.jobs_path.write_text("".join(json.dumps(j) + "\n" for j in self.capture.jobs))
+        c["job_sha256"] = capture.digest(self.capture.jobs_path)
+        self.config_path = self.root / "config.json"
+        self.facts = self.root / "machine.json"
+        self.facts.write_text(json.dumps({"cpu_model": "Test CPU", "physical_cores": 4, "logical_cpus": 8,
+                                         "memory": {"MemTotal_bytes": 2 ** 34}, "governors": ["performance"],
+                                         "kernel": "test"}))
+        self.repo = self.root / "repo"
+        self.points = self.repo / "bench" / "points" / "2026"
+        self.points.mkdir(parents=True)
+        self.anchor = {"schema": metrics.POINT_SCHEMA, "id": "winner-anchor", "kind": "reference",
+                       "role": metrics.WINNER_ROLE, "official_24s_winner": [self.division],
+                       "solver": {"entry": self.entry, "binary_sha256": "b" * 64,
+                                  "archive_sha256": "a" * 64, "arguments": ["{package}/model", "{input}"],
+                                  "cores_per_run": 1},
+                       "spec": {"sha256": metrics.sha256_bytes(capture._spec_toml(c["list_sha256"], c).encode())},
+                       "machine": {"id": capture.MACHINE_ID}}
+        reference = []
+        for path, (division, logic, expected) in FILES.items():
+            if division == self.division:
+                cpu = self.anchor_cpu[Path(path).stem]
+                reference.append({"division": division, "logic": logic, "path": path,
+                                  "input_sha256": sha(path.encode()), "solver": self.entry, "rep": 1,
+                                  "answer": expected or "none", "end": "done" if expected else "timeout",
+                                  "expected": expected or "unknown", "verdict": "correct" if expected else "undecided",
+                                  "model": "-", "cpu_s": cpu, "wall_s": cpu, "peak_mem_bytes": 1000})
+        data = capture.rows_tsv(reference)
+        (self.points / "winner-anchor.rows.tsv").write_bytes(data)
+        self.anchor["rows"] = {"path": "winner-anchor.rows.tsv", "sha256": sha(data), "count": len(reference)}
+        self.write_anchor()
+        self.bridge = {"bridge": [], "logics": [], "sizes": {"QF_Equality": {"QF_UF": 2}},
+                       "sources": {}, "submissions": {"Yices2": {"archive": {"h": {"sha256": "b" * 64}}}},
+                       "verified_rows": 0}
+
+    def write_anchor(self):
+        (self.points / "winner-anchor.json").write_text(json.dumps(self.anchor))
+
+    def export(self):
+        self.config_path.write_text(json.dumps(self.capture.config))
+        args = argparse.Namespace(run=self.capture.run, config=self.config_path, jobs=self.capture.jobs_path,
+                                  list=self.capture.list, repo=self.repo, official=self.root / "official",
+                                  machine_facts=self.facts, observations=None,
+                                  winner_check=f"{self.entry}:{self.division}")
+        with mock.patch.object(capture, "official_bridge", return_value=self.bridge):
+            capture.export(args)
+        return next((p, rows) for p, rows in metrics.load_points(self.points) if p["kind"] == "axiom")
+
+    def test_ratio_one_keeps_raw_rows_and_uses_official_name_without_comparing_the_winner(self):
+        point, rows = self.export()
+        self.assertEqual(point["winner_check"], {"entry": self.entry, "division": self.division,
+                         "reference": "winner-anchor", "launch": "shim", "files": 3,
+                         "cpu_ratio": 1.0, "cpu_ratio_all_files": 1.0, "band": [0.85, 1.15]})
+        self.assertNotIn("winner-drift", point["flags"])
+        self.assertEqual(point["same_session"], ["Yices2"])
+        self.assertNotIn("winner-anchor", point["compared_with"])
+        self.assertEqual(sum(r["solver"] == self.entry for r in rows), 18)
+        self.assertFalse(any(r["solver"] == "winner" for r in rows))
+
+    def change_results(self, ratio=1.0, launch=None, contradictory=False):
+        events = self.capture.journal()
+        for event in events:
+            if event["event"] != "done":
+                continue
+            directory = self.capture.run / event["directory"]
+            qpath = directory / "qualification.json"
+            q = json.loads(qpath.read_text())
+            if q["capture"]["solver"] != "winner":
+                continue
+            path = next(j["path"] for j in self.capture.jobs if j["job_key"] == event["job_key"])
+            if 0.5 <= self.anchor_cpu[Path(path).stem] <= 20:
+                q["cpu_seconds"] *= ratio
+                q["wall_seconds"] *= ratio
+            if contradictory and path.endswith("/d.smt2"):
+                q.update(status="completed", logical="unsat", raw_logical_answers=["unsat"])
+                (directory / "tool.output").write_text("header" + bench_run.OUTPUT_SEPARATOR.decode() + "unsat\n")
+                event["status"] = "completed"
+            qpath.write_text(json.dumps(q))
+            if launch:
+                (directory / "result.json").write_text(json.dumps({"launch": launch}))
+            event["artifacts"] = {p.name: capture.digest(p) for p in directory.iterdir()}
+        self.capture.write_journal(events)
+
+    def test_twenty_percent_drift_on_uncensored_files_is_flagged_even_when_all_files_are_in_band(self):
+        self.change_results(ratio=1.2, launch="direct")
+        point, _ = self.export()
+        self.assertAlmostEqual(point["winner_check"]["cpu_ratio"], 1.2)
+        self.assertLess(point["winner_check"]["cpu_ratio_all_files"], 1.15)
+        self.assertEqual(point["winner_check"]["launch"], "direct")
+        self.assertIn("winner-drift", point["flags"])
+
+    def test_winner_disagreement_on_unknown_status_counts_against_axiom(self):
+        self.change_results(contradictory=True)
+        _, rows = self.export()
+        ours = next(r for r in rows if r["solver"] == metrics.AXIOM and r["path"].endswith("/d.smt2"))
+        self.assertEqual(ours["verdict"], "disputed")
+
+    def test_mismatched_provenance_is_refused(self):
+        cases = {"binary_sha256": "c" * 64, "source_archive_sha256": "c" * 64,
+                 "arguments": ["--different", "{input}"], "cores": 4, "official_name": "other"}
+        for field, value in cases.items():
+            with self.subTest(field=field):
+                with mock.patch.dict(self.capture.config["solvers"]["winner"], {field: value}):
+                    with self.assertRaises(capture.CaptureRefused):
+                        self.export()
+        for field in ("spec", "machine"):
+            with self.subTest(field=field):
+                original = self.anchor[field].copy()
+                self.anchor[field]["sha256" if field == "spec" else "id"] = "different"
+                self.write_anchor()
+                with self.assertRaisesRegex(capture.CaptureRefused, "spec or machine"):
+                    self.export()
+                self.anchor[field] = original
+                self.write_anchor()
+
+    def test_missing_configuration_fields_are_refused(self):
+        item = self.capture.config["solvers"]["winner"]
+        for field in ("official_name", "package_root", "source_archive_sha256", "cores"):
+            with self.subTest(field=field):
+                missing = item.pop(field)
+                with self.assertRaises(capture.CaptureRefused):
+                    self.export()
+                item[field] = missing
+
+    def test_corrected_or_duplicate_anchor_is_refused(self):
+        correction = self.repo / "bench" / "corrections.toml"
+        correction.write_text('[[correction]]\nid = "winner-anchor"\n')
+        with self.assertRaisesRegex(capture.CaptureRefused, "only live"):
+            self.export()
+        correction.unlink()
+        duplicate = {**self.anchor, "id": "winner-other"}
+        (self.points / "winner-other.json").write_text(json.dumps(duplicate))
+        with self.assertRaisesRegex(capture.CaptureRefused, "only live"):
+            self.export()
+
+    def test_wrong_phase_missing_file_and_missing_repetition_are_refused(self):
+        results, _ = self.capture.verify()
+        listed = capture.read_list(self.capture.list, self.capture.config)
+        winner = next(r for r in results if r["solver"] == "winner")
+        cases = {"phase": [{**r, "phase": capture.REFERENCE_PHASE} if r is winner else r for r in results],
+                 "file": [r for r in results if not (r["solver"] == "winner" and r["path"] == winner["path"])],
+                 "repetition": [r for r in results if not (r["solver"] == "winner" and r["rep"] == 3)],
+                 "one row": [r for r in results if r is not winner]}
+        for name, rows in cases.items():
+            with self.subTest(name=name):
+                with self.assertRaises(capture.CaptureRefused):
+                    capture.winner_check(self.repo, f"{self.entry}:{self.division}", self.capture.config,
+                                         rows, listed, self.anchor["spec"]["sha256"], capture.MACHINE_ID)
+
+    def test_executed_arguments_and_cores_must_match_even_when_configuration_matches_the_anchor(self):
+        results, _ = self.capture.verify()
+        listed = capture.read_list(self.capture.list, self.capture.config)
+        changes = ({"_argv": ["solver", "--different", "/inputs/non-incremental/QF_BV/c.smt2"]},
+                   {"_cores": [0, 1, 2, 3], "_qualified_cores": [0, 1, 2, 3]},
+                   {"_cores": None}, {"_qualified_cores": [1]})
+        for change in changes:
+            with self.subTest(change=change):
+                rows = [{**r, **change} if r["solver"] == "winner" else r for r in results]
+                with self.assertRaisesRegex(capture.CaptureRefused, "executed winner arguments or cores"):
+                    capture.winner_check(self.repo, f"{self.entry}:{self.division}", self.capture.config,
+                                         rows, listed, self.anchor["spec"]["sha256"], capture.MACHINE_ID)
+
+
+WINNER_ANSWERS = {
+    ("Yices2", "non-incremental/QF_UF/a.smt2", 1): ("completed", "sat", 0.5),
+    ("Yices2", "non-incremental/QF_UF/b.smt2", 1): ("completed", "unsat", 0.5),
+    ("Z3-GEX", "non-incremental/QF_BV/c.smt2", 1): ("malformed", None, 0.4, "sat\n(smt.diff_logic: non-diff)\n"),
+    ("Z3-GEX", "non-incremental/QF_BV/d.smt2", 1): ("completed", "sat", 0.3),
+}
+
+
+class WinnerMerge:
+    """A stopped winner run and the supplement that completes its reserved jobs, with their merge record."""
+
+    def __init__(self, root: Path, answers: dict, supplement: set[tuple[str, str]]):
+        self.root = root
+        self.base = SyntheticCapture(root / "base", answers, schema=capture.WINNER_SCHEMA)
+        self.supp = SyntheticCapture(root / "supp", answers, schema=capture.WINNER_SCHEMA)
+        keys = {job["job_key"] for job in self.base.jobs if (job["solver"], job["path"]) in supplement}
+        self.supp.jobs_path.write_text("".join(line for line in self.base.jobs_path.read_text().splitlines(True)
+                                               if json.loads(line)["job_key"] in keys))
+        self.supp.config["job_sha256"] = capture.digest(self.supp.jobs_path)
+        self.supp.write_journal([e for e in self.supp.journal() if e["job_key"] in keys])
+        base_events = [e for e in self.base.journal() if e["job_key"] not in keys or e["event"] == "pending"]
+        self.base.write_journal(base_events)
+        self.non_counting = [{"directory": e["directory"], "event": "pending"}
+                             for e in base_events if e["job_key"] in keys]
+        for side, run, finished in (("base", self.base, len(answers) - len(keys)), ("supp", self.supp, len(keys))):
+            run.config.update({"campaign_id": f"winners-{side}",
+                               "pins": [{"path": "/engine/helpers/run.py", "sha256": side[0] * 64}]})
+            run.config_path = run.root / "config.json"
+            run.config_path.write_text(json.dumps(run.config))
+            (run.run / "start.json").write_text(json.dumps({
+                "started_at": "2026-11-29T02:00:00+00:00",
+                "machine_observation": {"kernel": "6.12", "load": [0.5, 0.5, 0.5]}}))
+            (run.run / "summary.json").write_text(json.dumps({
+                "ended_at": "2026-11-29T03:00:00+00:00", "machine_observation_end": {"load": [1.0, 1.0, 1.0]},
+                "finished_jobs": finished, "complete": side == "supp"}))
+        self.truth = {"inputs": self.base.config["inputs"]}
+        self.merge_path = root / "merge.json"
+        self.write_merge()
+
+    def record(self, run: SyntheticCapture) -> dict:
+        return {"campaign_id": run.config["campaign_id"], "config_file_sha256": capture.digest(run.config_path),
+                "summary": {"path": "summary.json", "sha256": capture.digest(run.run / "summary.json")},
+                "attempts_sha256": capture.digest(run.run / "attempts.jsonl")}
+
+    def write_merge(self, **changes) -> None:
+        merge = {"schema": capture.MERGE_SCHEMA,
+                 "base_run": {**self.record(self.base), "non_counting_attempts": self.non_counting},
+                 "supplement_run": {**self.record(self.supp),
+                                    "job_list_sha256": capture.digest(self.supp.jobs_path)},
+                 "merged_totals": {"merged_finished": len(self.base.jobs)},
+                 "checks": {"cross_run_record_answers": {"conflicts": 0}}}
+        merge.update(changes)
+        self.merge_path.write_text(json.dumps(merge))
+
+    def verify(self):
+        return capture.verify_winners(
+            capture.WinnerRun(self.base.run, self.base.config_path, self.base.jobs_path),
+            capture.WinnerRun(self.supp.run, self.supp.config_path, self.supp.jobs_path), self.merge_path,
+            capture.read_list(self.base.list, self.base.config), self.truth)
+
+
+SUPPLEMENTED = {("Z3-GEX", "non-incremental/QF_BV/d.smt2")}
+
+
+class WinnerMergeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_merged_capture_verifies_and_reads_answers_by_the_official_first_line(self):
+        merged = WinnerMerge(self.root, WINNER_ANSWERS, SUPPLEMENTED)
+        results, hashes, provenance = merged.verify()
+        self.assertEqual(len(results), len(WINNER_ANSWERS))
+        self.assertEqual(hashes, 8 * len(WINNER_ANSWERS))
+        self.assertEqual({r["_session"] for r in results if r["path"].endswith("d.smt2")}, {"supplement_run"})
+        rescored = next(r for r in results if r["path"].endswith("c.smt2"))
+        self.assertEqual((rescored["status"], rescored["logical"]), ("completed", "sat"))
+        self.assertEqual([n["path"] for n in provenance["official_reading"]["rescored_malformed"]],
+                         ["non-incremental/QF_BV/c.smt2"])
+        self.assertEqual(set(provenance["sessions"]), {"base_run", "supplement_run"})
+
+    def test_reservation_the_merge_record_does_not_admit_is_refused(self):
+        merged = WinnerMerge(self.root, WINNER_ANSWERS, SUPPLEMENTED)
+        merged.non_counting = []
+        merged.write_merge()
+        with self.assertRaisesRegex(capture.CaptureRefused, "partial capture"):
+            merged.verify()
+
+    def test_admitted_attempt_absent_from_the_journal_is_refused(self):
+        merged = WinnerMerge(self.root, WINNER_ANSWERS, SUPPLEMENTED)
+        merged.non_counting.append({"directory": "j0-a1--Z3-GEX", "event": "fault"})
+        merged.write_merge()
+        with self.assertRaisesRegex(capture.CaptureRefused, "non-counting attempts differ"):
+            merged.verify()
+
+    def test_supplement_journal_changed_after_the_merge_record_is_refused(self):
+        merged = WinnerMerge(self.root, WINNER_ANSWERS, SUPPLEMENTED)
+        journal = merged.supp.run / "attempts.jsonl"
+        journal.write_text(journal.read_text() + "\n")
+        with self.assertRaisesRegex(capture.CaptureRefused, "merge record hash differs: supplement_run"):
+            merged.verify()
+
+    def test_contradiction_across_the_two_runs_is_refused(self):
+        answers = {**WINNER_ANSWERS, ("Yices2", "non-incremental/QF_BV/d.smt2", 1): ("completed", "unsat", 0.5)}
+        merged = WinnerMerge(self.root, answers, SUPPLEMENTED)
+        with self.assertRaisesRegex(capture.CaptureRefused, "cross-run answer contradiction"):
+            merged.verify()
+
+    def test_expected_status_other_than_the_first_capture_is_refused(self):
+        merged = WinnerMerge(self.root, WINNER_ANSWERS, SUPPLEMENTED)
+        merged.truth = {"inputs": {**merged.truth["inputs"], "non-incremental/QF_BV/c.smt2": {
+            **merged.truth["inputs"]["non-incremental/QF_BV/c.smt2"], "expected": "unsat"}}}
+        with self.assertRaisesRegex(capture.CaptureRefused, "resolved expected status differs"):
+            merged.verify()
+
+
+class OfficialReadingTest(unittest.TestCase):
+    def output(self, body: str, header: bool = True) -> Path:
+        directory = Path(self.tmp.name) / "attempt"
+        directory.mkdir(exist_ok=True)
+        path = directory / "tool.output"
+        path.write_text(("cmd" + bench_run.OUTPUT_SEPARATOR.decode() if header else "") + body)
+        return path
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_first_line_decides_after_skipping_blank_success_and_comment_lines(self):
+        self.assertEqual(capture.official_answer(self.output("sat\n(smt.diff_logic: non-diff)\n")), "sat")
+        self.assertEqual(capture.official_answer(self.output("; note\nsuccess\n\n  unsat  \n")), "unsat")
+        self.assertIsNone(capture.official_answer(self.output("Constructing a fresh variable\nunsat\n")))
+        self.assertIsNone(capture.official_answer(self.output("")))
+        with self.assertRaisesRegex(capture.CaptureRefused, "header separator"):
+            capture.official_answer(self.output("sat\n", header=False))
+
+    def test_only_a_rejected_run_with_a_first_line_answer_is_rescored(self):
+        base = {"solver": "s", "division": "D", "path": "p", "rep": 1}
+        results = [{**base, "status": "malformed", "logical": None, "official_answer": "sat"},
+                   {**base, "status": "malformed", "logical": None, "official_answer": None},
+                   {**base, "status": "completed", "logical": "unsat", "official_answer": None},
+                   {**base, "status": "crash", "logical": None, "official_answer": "sat"}]
+        adjusted, differences = capture.apply_official_answers(results)
+        self.assertEqual([(r["status"], r["logical"]) for r in adjusted],
+                         [("completed", "sat"), ("malformed", None), ("completed", "unsat"), ("crash", None)])
+        self.assertEqual({k: len(v) for k, v in differences.items()},
+                         {"rescored_malformed": 1, "completed_differs": 1, "crash_with_answer": 1})
+
+    def test_sanity_check_flags_a_division_only_above_one_percent(self):
+        official_rows = [{"path": f"f{i}", "answer": "sat", "verdict": "correct", "wall_s": 1.0}
+                         for i in range(200)]
+        rows = [{"division": "D" if i < 100 else "E", "path": f"f{i}", "rep": 1,
+                 "end": "crash" if i in (0, 1, 100) else "done", "answer": "none" if i in (0, 1, 100) else "sat"}
+                for i in range(200)]
+        counts = capture.sanity_counts(rows, official_rows)
+        self.assertEqual(counts["D"], {"officially_decided": 100, "failed_here": 2})
+        self.assertEqual(capture.fallback_divisions(counts), ["D"])
 
 
 SIZES = {"QF_Equality": {"QF_UF": 2}, "QF_Bitvec": {"QF_BV": 100}}
