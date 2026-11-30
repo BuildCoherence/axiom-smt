@@ -40,7 +40,7 @@ HISTORICAL_REVIEWED_STATUS_SOURCES = {
 
 REVIEWED_STATUS_SOURCES = {
     "crates/axiom-smt/src/main.rs": "36b754404040ab407b26c836c755d714e2d648d42bffee7f2aac7a980aaed799",
-    "crates/axiom-smt/src/session.rs": "d664d92a23976c8acf30f50721d2243088b342bd2aba631a6993ef40be75affe",
+    "crates/axiom-smt/src/session.rs": "80520a27b454cf3d5799929272b5017b78f554e41c976ca0993be5a3be13d291",
     "crates/axiom-smt/src/model_eval.rs": "748e661b4a4fe5cb0b18f4693e47d07820e88e7494aef6ae8ee97db4ff67b479",
     "crates/axiom-smt/src/proof_root.rs": "8352999db89254764fa6976f79dcfb4692b6a923ba009746bf1d260f5ccad655",
     "crates/native-consumer/src/replay.rs":
