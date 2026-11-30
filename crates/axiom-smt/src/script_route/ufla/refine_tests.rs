@@ -51,6 +51,62 @@ fn a_real_relaxation_provides_an_integer_candidate() {
 }
 
 #[test]
+fn predicate_seeds_have_checked_clauses_and_preserve_their_premises() {
+    let source = "(declare-const x Int)(declare-const y Int)\
+        (declare-fun p (Int) Bool)(assert (p x))(assert (not (p y)))";
+    let mut script = script(source, false);
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let mut state = RoundState::new(false);
+    state.seed_predicates(&mut script, &control).unwrap();
+    assert_eq!(state.records.len(), 1);
+    assert_eq!(state.recorded.len(), 2);
+    let mut terms = Terms {
+        arena: &mut script.arena,
+        functions: &script.functions,
+    };
+    kernel::admit(&mut terms, &state.records, &state.recorded).unwrap();
+    assert!(matches!(
+        solve_with_state(
+            &mut script,
+            false,
+            false,
+            UnsatEvidenceLevel::Lemma,
+            &control,
+            &mut state,
+            None,
+        ),
+        Outcome::Sat(_)
+    ));
+}
+
+#[test]
+fn predicate_seed_refutations_reject_altered_clauses() {
+    fn corrupt(_: &mut Script, _: &mut String, clauses: &mut [Id]) {
+        if clauses.len() > 1 {
+            clauses.swap(0, 1);
+        }
+    }
+    let source = "(declare-const x Int)(declare-const y Int)\
+        (declare-fun p (Int) Bool)(assert (= x y))\
+        (assert (p x))(assert (not (p y)))";
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    assert!(matches!(
+        solve(&mut script(source, false), false, false, UnsatEvidenceLevel::Lemma, &control),
+        Outcome::Unsat(level) if level.satisfies(UnsatEvidenceLevel::Lemma)
+    ));
+    tamper::set(Some(corrupt));
+    let outcome = solve(
+        &mut script(source, false),
+        false,
+        false,
+        UnsatEvidenceLevel::Lemma,
+        &control,
+    );
+    tamper::set(None);
+    assert!(matches!(outcome, Outcome::Unknown(_)));
+}
+
+#[test]
 fn a_rounded_candidate_must_satisfy_every_asserted_root() {
     assert!(relaxed("(declare-fun x () Int)(assert (= (* 2 x) 1))").is_none());
     assert!(relaxed("(declare-fun x () Int)(assert (> x 0))(assert (< x 1))").is_none());
