@@ -1002,3 +1002,214 @@ fn integer_model_linearization_exhaustion_leaves_the_parent_available() {
     assert!(model.is_none());
     assert!(parent.poll().is_ok());
 }
+
+fn finite_planes_at(
+    body: &str,
+    allowance: usize,
+    bits: usize,
+    work: usize,
+) -> Result<Vec<(String, Claim)>, String> {
+    let (original, abstraction, reachable) = capture(body);
+    let held = control();
+    let mut remaining = allowance;
+    domain_planes(
+        &original,
+        &abstraction,
+        &reachable,
+        &mut remaining,
+        &mut Meter {
+            control: &held,
+            used: 0,
+            bound: work,
+            bits,
+        },
+    )
+}
+
+#[test]
+fn integer_finite_domains_cover_both_factor_orientations_and_shifted_intervals() {
+    for product in ["(* x y)", "(* y x)"] {
+        for (low, high, expected) in [(-1, 1, vec![-1, 1]), (5, 7, vec![5, 6, 7])] {
+            let low = if low < 0 {
+                format!("(- {})", -low)
+            } else {
+                low.to_string()
+            };
+            let body = format!("(declare-const x Int)(declare-const y Int)(assert (>= x {low}))(assert (<= x {high}))(assert (= {product} 1))");
+            let generated = finite_planes_at(&body, PAIRS, 4096, usize::MAX).unwrap();
+            let anchors: Vec<_> = generated
+                .iter()
+                .map(|(_, claim)| match &claim.schema {
+                    Schema::ProductPlane { a, b, .. } => {
+                        if product == "(* x y)" {
+                            assert_eq!(b, &0);
+                            a.clone()
+                        } else {
+                            assert_eq!(a, &0);
+                            b.clone()
+                        }
+                    }
+                    _ => panic!("expected a product plane"),
+                })
+                .collect();
+            let expected: Vec<_> = expected
+                .into_iter()
+                .flat_map(|value| [Rational::from(value), Rational::from(value)])
+                .collect();
+            assert_eq!(anchors, expected, "{body}");
+        }
+    }
+}
+
+#[test]
+fn integer_finite_domains_require_a_narrow_unconditional_binary_factor() {
+    for constraints in [
+        "(assert (<= x 2))",
+        "(assert (>= x (- 2)))",
+        "(assert (and (>= x (- 2)) (<= x 3)))",
+        "(assert (and (>= x 2) (<= x 1)))",
+        "(assert (or (and (>= x (- 1)) (<= x 1)) true))",
+        "(assert (=> false (and (>= x (- 1)) (<= x 1))))",
+    ] {
+        let body = format!(
+            "(declare-const x Int)(declare-const y Int){constraints}(assert (= (* x y) 1))"
+        );
+        assert!(
+            finite_planes_at(&body, PAIRS, 4096, usize::MAX)
+                .unwrap()
+                .is_empty(),
+            "{body}"
+        );
+    }
+    let body = "(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (= x 1))(assert (= (* x y z) 1))";
+    assert!(finite_planes_at(body, PAIRS, 4096, usize::MAX)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn integer_finite_domains_obey_pair_coefficient_and_work_limits() {
+    let body = "(declare-const x Int)(declare-const y Int)(assert (>= x 5))(assert (<= x 7))(assert (= (* x y) 1))";
+    assert!(finite_planes_at(body, 0, 4096, usize::MAX)
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        finite_planes_at(body, 1, 4096, usize::MAX).unwrap().len(),
+        2
+    );
+    assert!(finite_planes_at(body, PAIRS, 2, usize::MAX)
+        .unwrap()
+        .is_empty());
+    assert!(finite_planes_at(body, PAIRS, 4096, 0).is_err());
+    let parent = control();
+    let (answer, model) = check_with_strategy(
+        &script(body),
+        RealSyntaxLogic::QfNia,
+        parent.clone(),
+        0,
+        PAIRS,
+        Strategy::FiniteDomains,
+    );
+    assert!(matches!(answer, ScriptAnswer::Unknown(_)));
+    assert!(model.is_none());
+    assert!(parent.poll().is_ok());
+}
+
+#[test]
+fn integer_finite_domain_batches_pass_independent_schema_admission() {
+    use crate::certify::real_relaxation::{refinement as schemas, RealGraph};
+    for product in ["(* x y)", "(* y x)"] {
+        let body = format!("(declare-const x Int)(declare-const y Int)(assert (>= x 5))(assert (<= x 7))(assert (= {product} 1))");
+        let (original, abstraction, reachable) = capture(&body);
+        let held = control();
+        let mut meter = Meter {
+            control: &held,
+            used: 0,
+            bound: usize::MAX,
+            bits: 4096,
+        };
+        let mut generated = basics(&original, &abstraction, &reachable, &mut meter).unwrap();
+        let mut remaining = PAIRS;
+        generated.extend(
+            domain_planes(
+                &original,
+                &abstraction,
+                &reachable,
+                &mut remaining,
+                &mut meter,
+            )
+            .unwrap(),
+        );
+        let (texts, claims): (Vec<_>, Vec<_>) = generated.into_iter().unzip();
+        let refined = super::super::tests::originals_of(
+            &abstraction.with_lemmas(&texts).replace("QF_LIA", "QF_NIA"),
+            RealSyntaxLogic::QfNia,
+            &held,
+        );
+        assert!(schemas::check(
+            &RealGraph {
+                nodes: &original.nodes,
+                roots: &original.roots,
+                symbols: &original.symbols,
+            },
+            &RealGraph {
+                nodes: &refined.nodes,
+                roots: &refined.roots,
+                symbols: &refined.symbols,
+            },
+            &claims,
+            100_000,
+            4096,
+            &held,
+        )
+        .is_ok());
+    }
+}
+
+#[test]
+fn integer_finite_domains_publish_checked_refutations_and_preserve_exact_models() {
+    for product in ["(* x y)", "(* y x)"] {
+        for (bounds, product_value, expected) in [
+            (
+                "(assert (>= x (- 1)))(assert (<= x 1))",
+                7,
+                ScriptAnswer::Sat,
+            ),
+            (
+                "(assert (>= x (- 1)))(assert (<= x 1))",
+                0,
+                ScriptAnswer::Sat,
+            ),
+            ("(assert (>= x 5))(assert (<= x 7))", 35, ScriptAnswer::Sat),
+            ("(assert (>= x 5))(assert (<= x 7))", 1, ScriptAnswer::Unsat),
+        ] {
+            let text = script(&format!("(declare-const x Int)(declare-const y Int){bounds}(assert (>= y 1))(assert (<= y 10))(assert (= {product} {product_value}))"));
+            let (answer, model) = check_with_strategy(
+                &text,
+                RealSyntaxLogic::QfNia,
+                control(),
+                ATTEMPT_WORK,
+                PAIRS,
+                Strategy::FiniteDomains,
+            );
+            assert_eq!(answer, expected, "{text}");
+            if let Some(model) = model {
+                let original =
+                    super::super::tests::originals_of(&text, RealSyntaxLogic::QfNia, &control());
+                let roots = RealRoots {
+                    assertions: original.roots.clone().into(),
+                    assumptions: Box::new([]),
+                };
+                assert!(satisfies(
+                    &original,
+                    &roots,
+                    &model,
+                    &Limits::corpus(),
+                    &control()
+                ));
+            } else {
+                assert_eq!(expected, ScriptAnswer::Unsat);
+            }
+        }
+    }
+}

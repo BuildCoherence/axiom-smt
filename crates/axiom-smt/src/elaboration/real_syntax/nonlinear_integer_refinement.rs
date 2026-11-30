@@ -11,6 +11,7 @@ const ATTEMPT_WORK: usize = WORK / 8;
 const PAIRS: usize = 4096;
 
 enum Strategy {
+    FiniteDomains,
     General,
     NarrowPlanes,
     NarrowPlanesAndOrder,
@@ -31,6 +32,17 @@ pub(super) fn check(
     logic: RealSyntaxLogic,
     parent: Rc<CheckControl>,
 ) -> (ScriptAnswer, Option<RealModel>) {
+    let finite = check_with_strategy(
+        script,
+        logic,
+        Rc::clone(&parent),
+        ATTEMPT_WORK,
+        PAIRS,
+        Strategy::FiniteDomains,
+    );
+    if !matches!(finite.0, ScriptAnswer::Unknown(_)) {
+        return finite;
+    }
     let result = check_with_limits(script, logic, Rc::clone(&parent), WORK, PAIRS);
     if !matches!(result.0, ScriptAnswer::Unknown(_)) {
         return result;
@@ -78,6 +90,7 @@ fn check_with_strategy(
         return unknown("integer refinement requires an integer logic");
     }
     let models = matches!(strategy, Strategy::Models);
+    let finite = matches!(strategy, Strategy::FiniteDomains);
     let control = Rc::new(parent.within_work(work));
     let limits = Limits {
         work,
@@ -98,6 +111,30 @@ fn check_with_strategy(
     else {
         return unknown("integer refinement preparation refused");
     };
+    let reachable = match polynomial(&originals, &mut meter) {
+        Ok(reachable) => reachable,
+        Err(reason) => return unknown(reason),
+    };
+    let abstraction = match abstraction(&originals, true, &mut meter, None) {
+        Ok(abstraction) => abstraction,
+        Err(reason) => return unknown(reason),
+    };
+    let mut remaining_pairs = pairs;
+    let finite_planes = if finite {
+        match domain_planes(
+            &originals,
+            &abstraction,
+            &reachable,
+            &mut remaining_pairs,
+            &mut meter,
+        ) {
+            Ok(planes) if !planes.is_empty() => planes,
+            Ok(_) => return unknown("no finite integer factors"),
+            Err(reason) => return unknown(reason),
+        }
+    } else {
+        Vec::new()
+    };
     let mut source = match super::super::lowering::NonlinearSource::read(
         script,
         logic,
@@ -110,18 +147,11 @@ fn check_with_strategy(
     if let Err(reason) = source.matches(&originals, &control) {
         return unknown(format!("source binding: {reason:?}"));
     }
-    let reachable = match polynomial(&originals, &mut meter) {
-        Ok(reachable) => reachable,
-        Err(reason) => return unknown(reason),
-    };
-    let abstraction = match abstraction(&originals, true, &mut meter, None) {
-        Ok(abstraction) => abstraction,
-        Err(reason) => return unknown(reason),
-    };
     let mut initial = match basics(&originals, &abstraction, &reachable, &mut meter) {
         Ok(initial) => initial,
         Err(reason) => return unknown(reason),
     };
+    initial.extend(finite_planes);
     if initial.is_empty() && !models {
         return unknown("no binary integer products");
     }
@@ -149,8 +179,9 @@ fn check_with_strategy(
         );
     }
     let mut preparation = int_lowering::IncrementalPreparation::new();
-    let mut remaining_pairs = pairs;
-    let rounds = if models {
+    let rounds = if finite {
+        1
+    } else if models {
         usize::MAX
     } else {
         CHECKED_REFINEMENT_ROUNDS
@@ -195,7 +226,7 @@ fn check_with_strategy(
         // Integral abstraction points can need cuts even when the Real relaxation
         // already has a model. Use the checked integer point before a rational proposal.
         let proposed = checked.model.or_else(|| {
-            if models {
+            if models || finite {
                 return None;
             }
             let proposal = script
@@ -221,6 +252,9 @@ fn check_with_strategy(
                     }
                     return (ScriptAnswer::Sat, Some(candidate));
                 }
+            }
+            if finite {
+                return unknown("finite integer factors leave an inexact model");
             }
             if models {
                 if let Some(candidate) = patching::search(&originals, &abstraction, model, &control)
@@ -360,6 +394,68 @@ fn basics(
                     schema,
                 },
             ));
+        }
+    }
+    Ok(lemmas)
+}
+
+fn domain_planes(
+    originals: &Originals,
+    abstraction: &Abstraction,
+    reachable: &[bool],
+    remaining: &mut usize,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<(String, Claim)>, String> {
+    let intervals = bounds::intervals(originals, meter)?;
+    let mut lemmas = Vec::new();
+    for (id, node) in originals.nodes.iter().enumerate() {
+        meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+        if !reachable[id] || !abstraction.fresh[id] || node.kind != K::Mul {
+            continue;
+        }
+        let &[left, right] = node.args.as_ref() else {
+            continue;
+        };
+        let domain = [left, right]
+            .into_iter()
+            .enumerate()
+            .filter_map(|(side, factor)| {
+                let K::Variable(symbol) = originals.nodes[factor as usize].kind else {
+                    return None;
+                };
+                let (Some(low), Some(high)) = &intervals[symbol as usize] else {
+                    return None;
+                };
+                let width = high.clone() - low;
+                (low <= high && width <= bounds::NARROW_WIDTH).then_some((width, side, low, high))
+            })
+            .min_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        let Some((_, side, low, high)) = domain else {
+            continue;
+        };
+        let zero = Rational::new();
+        let mut value = low.clone();
+        while value <= *high {
+            meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+            if value != 0 {
+                if *remaining == 0 {
+                    return Ok(lemmas);
+                }
+                *remaining -= 1;
+                let anchors = if side == 0 {
+                    [&value, &zero]
+                } else {
+                    [&zero, &value]
+                };
+                lemmas.extend(refinement::integer_planes(
+                    &abstraction.names,
+                    id as u32,
+                    [left, right],
+                    anchors,
+                    meter.bits,
+                ));
+            }
+            value += 1;
         }
     }
     Ok(lemmas)
