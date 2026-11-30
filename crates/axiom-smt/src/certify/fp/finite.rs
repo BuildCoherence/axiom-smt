@@ -129,9 +129,21 @@ fn default_value(sort: Sort) -> Value {
         Sort::Float(format) => Value::Float(format, 0),
         Sort::Rounding => Value::Rounding(0),
         Sort::Real => Value::Real(0.into()),
+        Sort::FloatArray(index, f) => Value::Array(Array {
+            index,
+            element: Sort::Float(f),
+            default: Integer::new(),
+            rows: Default::default(),
+        }),
+        Sort::BoolArray(index) => Value::Array(Array {
+            index,
+            element: Sort::Bool,
+            default: Integer::new(),
+            rows: Default::default(),
+        }),
         Sort::Array(index, element) => Value::Array(Array {
             index,
-            element,
+            element: Sort::Bits(element),
             default: Integer::new(),
             rows: Default::default(),
         }),

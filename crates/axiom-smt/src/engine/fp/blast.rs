@@ -85,10 +85,34 @@ impl Blast {
         if sort == Sort::Real {
             return self.real_variable(ordinal);
         }
-        if let Sort::Array(index, element) = sort {
-            return self.intern(Kind::ArrayVariable(ordinal, index, element), None);
+        if let Some((index, element)) = sort.array_parts() {
+            return self.intern(
+                Kind::ArrayVariable(ordinal, index, element.packed_width().unwrap()),
+                None,
+            );
         }
         self.intern(Kind::Variable(ordinal, sort.width()), sort.width())
+    }
+
+    pub(crate) fn pack_element(&self, sort: Sort, value: Id) -> Id {
+        match sort {
+            Sort::Bool => self.as_bit(value),
+            Sort::Float(f) => self.ite(
+                self.classify(f, value, "fp.isNaN"),
+                self.special(f, "NaN"),
+                value,
+            ),
+            Sort::Bits(_) => value,
+            _ => unreachable!("scalar FP array element"),
+        }
+    }
+
+    pub(crate) fn unpack_element(&self, sort: Sort, value: Id) -> Id {
+        if sort == Sort::Bool {
+            self.eq(value, self.literal(1, 1))
+        } else {
+            value
+        }
     }
 
     pub(crate) fn select(
@@ -860,6 +884,19 @@ impl Blast {
     }
 
     pub(crate) fn to_bits(&self, f: Format, rm: Id, a: Id, bits: u32, signed: bool) -> Id {
+        let (value, valid) = self.to_bits_partial(f, rm, a, bits, signed);
+        self.requirements.borrow_mut().push(valid);
+        value
+    }
+
+    pub(crate) fn to_bits_partial(
+        &self,
+        f: Format,
+        rm: Id,
+        a: Id,
+        bits: u32,
+        signed: bool,
+    ) -> (Id, Id) {
         let x = self.unpack(f, a);
         let ew = Self::exp_width(f);
         let width = bits.max(f.precision) + 1;
@@ -908,7 +945,7 @@ impl Blast {
             x.zero,
             self.op(Op::Slt, &[x.exp, self.signed(bits as i32, ew)]),
         );
-        self.requirements.borrow_mut().push(self.op(
+        let valid = self.op(
             Op::And,
             &[
                 self.not(x.nan),
@@ -917,9 +954,12 @@ impl Blast {
                 exponent,
                 range,
             ],
-        ));
+        );
         let magnitude = self.resize(magnitude, bits);
-        self.ite(x.sign, self.op(Op::Negate, &[magnitude]), magnitude)
+        (
+            self.ite(x.sign, self.op(Op::Negate, &[magnitude]), magnitude),
+            valid,
+        )
     }
 
     pub(crate) fn lower(
@@ -966,6 +1006,16 @@ impl Blast {
         terms: &mut Vec<Term>,
         control: &CheckControl,
     ) -> Result<(), String> {
+        self.extend_bound(session, terms, &[], control)
+    }
+
+    pub(crate) fn extend_bound(
+        &self,
+        session: &mut Session,
+        terms: &mut Vec<Term>,
+        bindings: &[Term],
+        control: &CheckControl,
+    ) -> Result<(), String> {
         for kind in &self.nodes.borrow()[terms.len()..] {
             control.poll().map_err(|e| format!("stopped: {e:?}"))?;
             let term = match kind {
@@ -1010,6 +1060,17 @@ impl Blast {
                         None => Ok(session.bool_sort()),
                     }
                     .map_err(|e| format!("BV sort: {e:?}"))?;
+                    if let Some(term) = bindings.get(*n) {
+                        if session
+                            .term_sort(*term)
+                            .map_err(|e| format!("BV binding sort: {e:?}"))?
+                            != sort
+                        {
+                            return Err("BV binding sort mismatch".into());
+                        }
+                        terms.push(*term);
+                        continue;
+                    }
                     let decl = session
                         .declare(format!("@fp{n}"), &[], sort)
                         .map_err(|e| format!("BV declaration: {e:?}"))?;

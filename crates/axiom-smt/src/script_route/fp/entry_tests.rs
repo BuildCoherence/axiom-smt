@@ -16,6 +16,41 @@ pub(super) fn driver(source: &str) -> Driver {
 }
 
 #[test]
+fn fp_typed_array_models_are_printed_and_checked_against_original_assertions() {
+    for source in [
+        "(declare-const a (Array (_ BitVec 2) Float32))(assert (= (select a #b00) (_ -zero 8 24)))(assert (fp.isNaN (select a #b01)))",
+        "(declare-const a (Array (_ BitVec 2) Bool))(assert (select a #b00))(assert (not (select a #b01)))(assert (fp.isZero (_ +zero 3 3)))",
+        "(define-sort F () (_ FloatingPoint 3 3))(define-sort A () (Array (_ BitVec 2) F))(declare-const a A)(define-fun put ((a A) (x F)) A (store a #b00 x))(assert (= (select (put a (_ -zero 3 3)) #b00) (_ -zero 3 3)))",
+    ] {
+        let mut driver = driver(source);
+        let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+        assert_eq!(driver.check(control.clone()).unwrap(), Decision::Sat, "{source}: {:?}", driver.reason);
+        let printed = driver.model(&control).unwrap();
+        let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
+        fp::judge(&commands, &printed, &control).unwrap();
+        PRINTED_MODEL.with(|fault| *fault.borrow_mut() = Some("()".into()));
+        assert_eq!(driver.check(control).unwrap(), Decision::Unknown);
+        assert!(!driver.has_model());
+    }
+}
+
+#[test]
+fn fp_exact_refutation_recovers_after_unsuccessful_native_candidate_search() {
+    let source = "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x40000000)))(assert (not (= (fp.add RNE x x) ((_ to_fp 8 24) #x40800000))))";
+    let mut driver = driver(source);
+    let control = Rc::new(CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(10)),
+        cancellation: None,
+    }));
+    let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
+    assert!(!fp::finite::abstraction::refute(&commands, &control).unwrap());
+    assert!(fp::finite::abstraction::refute_exact(&commands, &control).unwrap());
+    assert!(driver.decide(&control).is_err());
+    assert_eq!(driver.check(control).unwrap(), Decision::Unsat);
+    assert!(!driver.has_model());
+}
+
+#[test]
 fn fp_finite_refutation_is_independent_of_backend_model_access() {
     let mut driver = driver("(assert (fp.eq (_ NaN 3 3) (_ NaN 3 3)))");
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));

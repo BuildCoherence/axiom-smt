@@ -2,8 +2,16 @@ use super::*;
 
 fn check(source: &str) -> bool {
     let commands = parse(source).unwrap();
-    let control = CheckControl::new(&CheckLimits::default());
-    refute(&commands.iter().collect::<Vec<_>>(), &control).unwrap_or(false)
+    let control = CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(10)),
+        cancellation: None,
+    });
+    refute_modes(
+        &commands.iter().collect::<Vec<_>>(),
+        &control,
+        &[(false, false), (true, false), (true, true)],
+    )
+    .unwrap_or(false)
 }
 
 #[test]
@@ -107,7 +115,7 @@ fn abstract_fp_opaque_operations_do_not_restrict_exceptional_conversions() {
     for source in [
         "(declare-const x Float32)(assert (fp.isNaN x))(assert (= ((_ fp.to_sbv 8) RTZ x) #x00))",
         "(declare-const x (_ BitVec 32))(assert (fp.isInfinite ((_ to_fp 3 3) RNE x)))",
-        "(declare-const x Float32)(declare-const y Float32)(assert (not (= (fp.add RNE x y) (fp.add RNE y x))))",
+        "(declare-const x Float32)(declare-const y Float32)(assert (not (= (fp.add RNE x y) (fp.add RTP x y))))",
         "(declare-const x Float32)(assert (fp.isInfinite (fp.mul RNE x x)))",
     ] {assert!(!check(source),"{source}");}
 }
@@ -116,6 +124,192 @@ fn abstract_fp_opaque_operations_do_not_restrict_exceptional_conversions() {
 fn abstract_fp_arrays_and_definition_arguments_bind_the_original_terms() {
     assert!(check("(declare-const a (Array (_ BitVec 8) (_ BitVec 8)))(assert (= (select a #x00) #x80))(assert (not (fp.isNegative ((_ to_fp 5 3) (select a #x00)))))"));
     assert!(!check("(define-fun f ((x Float32)) Float32 (fp.add RNE x x))(assert (not (= (f (_ +zero 8 24)) (f (_ +oo 8 24)))))"));
+}
+
+#[test]
+fn abstract_fp_typed_arrays_preserve_nan_zeros_boolean_reads_and_aliases() {
+    for bits in 0..64u128 {
+        let source = format!("(define-sort F () (_ FloatingPoint 3 3))(declare-const a (Array (_ BitVec 2) F))(declare-const x F)(assert (= x ((_ to_fp 3 3) (_ bv{bits} 6))))(assert (not (= (select (store a #b00 x) #b00) x)))");
+        assert!(check(&source), "{source}");
+    }
+    for source in [
+        "(declare-const a (Array (_ BitVec 2) Bool))(assert (select (store a #b00 false) #b00))(assert (fp.isZero (_ +zero 3 3)))",
+        "(declare-const a (Array (_ BitVec 2) Bool))(assert (not (select (store a #b00 true) #b00)))(assert (fp.isZero (_ +zero 3 3)))",
+        "(declare-const a (Array (_ BitVec 2) Float32))(assert (= a (store a #b00 (_ -zero 8 24))))(assert (= (select a #b00) (_ +zero 8 24)))",
+        "(declare-const a (Array (_ BitVec 2) Float32))(declare-const b (Array (_ BitVec 2) Float32))(assert (= a b))(assert (fp.isNaN (select a #b00)))(assert (not (fp.isNaN (select b #b00))))",
+        "(declare-const a (Array (_ BitVec 2) Float32))(assert (distinct (store a #b00 ((_ to_fp 8 24) #x7fc00001)) (store a #b00 ((_ to_fp 8 24) #xff800001))))",
+    ] {
+        assert!(check(source), "{source}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(source), "trusted: {source}");
+    }
+    for source in [
+        "(declare-const a (Array (_ BitVec 2) Float32))(assert (= (select (store a #b00 (_ -zero 8 24)) #b00) (_ -zero 8 24)))",
+        "(declare-const a (Array (_ BitVec 2) Bool))(assert (select a #b00))(assert (not (select a #b01)))(assert (fp.isZero (_ +zero 3 3)))",
+    ] { assert!(!check(source), "{source}"); }
+}
+
+#[test]
+fn abstract_fp_exact_conversions_exhaustively_match_independent_evaluator() {
+    for (e, p) in [(2, 2), (3, 3)] {
+        let f = Format::new(e, p).unwrap();
+        let control = CheckControl::new(&CheckLimits::default());
+        let source = Analysis::read(&[], &control).unwrap();
+        let mut projection = Projection::new(&source, &control).unwrap();
+        for rm in 0..5 {
+            let mode = projection.literal(Value::Rounding(rm)).unwrap();
+            for width in 1..=7 {
+                for bits in 0..1u128 << width {
+                    for name in ["to_fp", "to_fp_unsigned"] {
+                        let head = parse(&format!("(_ {name} {e} {p})")).unwrap().remove(0);
+                        let input = Value::Bits(width, bits.into());
+                        let expected = constant_call(
+                            &source.env,
+                            &head,
+                            vec![Value::Rounding(rm), input.clone()],
+                            &control,
+                        )
+                        .unwrap();
+                        let input = projection.literal(input).unwrap();
+                        let actual = projection
+                            .converted(name, Sort::Float(f), &mode, &input)
+                            .unwrap();
+                        agrees(&mut projection, &actual, expected);
+                    }
+                }
+            }
+            for bits in 0..1u128 << f.width() {
+                let input_value = Value::Float(f, bits);
+                let input = projection.literal(input_value.clone()).unwrap();
+                let to = Format::new(2, 2).unwrap();
+                let expected = crate::certify::fp::number::Float { format: f, bits }
+                    .convert(to, rm)
+                    .unwrap();
+                let actual = projection
+                    .converted("to_fp", Sort::Float(to), &mode, &input)
+                    .unwrap();
+                agrees(&mut projection, &actual, Value::Float(to, expected.bits));
+                for width in 1..=7 {
+                    for name in ["fp.to_sbv", "fp.to_ubv"] {
+                        let head = parse(&format!("(_ {name} {width})")).unwrap().remove(0);
+                        let actual = projection
+                            .converted(name, Sort::Bits(width), &mode, &input)
+                            .unwrap();
+                        let expected = constant_call(
+                            &source.env,
+                            &head,
+                            vec![Value::Rounding(rm), input_value.clone()],
+                            &control,
+                        );
+                        let blast = crate::engine::fp::blast::Blast::default();
+                        let (_, domain) = blast.to_bits_partial(
+                            f,
+                            blast.literal(rm as u128, 3),
+                            blast.literal(bits, f.width()),
+                            width,
+                            name == "fp.to_sbv",
+                        );
+                        let domain = projection.bound_term(&blast, domain, &[]).unwrap();
+                        let domain = Typed {
+                            sort: Sort::Bool,
+                            term: Some(domain),
+                            value: None,
+                        };
+                        agrees(&mut projection, &domain, Value::Boolean(expected.is_ok()));
+                        if let Ok(expected) = expected {
+                            agrees(&mut projection, &actual, expected);
+                        }
+                    }
+                }
+            }
+        }
+        satisfiable(&mut projection);
+    }
+    for source in [
+        "(declare-const x (_ FloatingPoint 3 3))(assert (fp.isNaN x))(assert (= ((_ fp.to_ubv 4) RNE x) #b1010))",
+        "(declare-const x (_ FloatingPoint 3 3))(assert (fp.isInfinite x))(assert (= ((_ fp.to_sbv 4) RNE x) #b1010))",
+    ] { assert!(!check(source), "{source}"); }
+    for source in [
+        "(declare-const x (_ BitVec 8))(assert (= x #x07))(assert (not (= ((_ to_fp_unsigned 3 3) RNE x) ((_ to_fp 3 3) #b010111))))",
+        "(declare-const x Float32)(assert (fp.isZero x))(assert (distinct ((_ fp.to_sbv 8) RTZ x) #x00))",
+        "(declare-const x Float64)(assert (fp.isNaN x))(assert (not (fp.isNaN ((_ to_fp 8 24) RTN x))))",
+    ] {
+        assert!(check(source), "{source}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(source), "trusted: {source}");
+    }
+}
+
+#[test]
+fn abstract_fp_exact_conversions_cover_standard_rounding_and_range_boundaries() {
+    for (e, p, te, tp) in [(11, 53, 8, 24), (8, 24, 5, 11)] {
+        let from = Format::new(e, p).unwrap();
+        let to = Format::new(te, tp).unwrap();
+        let sign = 1u128 << (from.width() - 1);
+        let inf = ((1u128 << e) - 1) << (p - 1);
+        let one = (from.bias() as u128) << (p - 1);
+        let mut inputs = vec![
+            0,
+            1,
+            (1u128 << (p - 1)) - 1,
+            1u128 << (p - 1),
+            one - 1,
+            one,
+            one + 1,
+            inf - 1,
+            inf,
+            inf + 1,
+        ];
+        for power in [to.bias(), 1 - to.bias(), 31, 32, 63, 64] {
+            let exponent = from.bias() + power;
+            if exponent > 0 && exponent < (1 << e) - 1 {
+                let boundary = (exponent as u128) << (p - 1);
+                inputs.extend([boundary - 1, boundary, boundary + 1]);
+            }
+        }
+        let mut random = 0x915f_62a3_119d_e7c1u128;
+        for _ in 0..64 {
+            random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
+            inputs.push(random & (sign - 1));
+        }
+        let control = CheckControl::new(&CheckLimits::default());
+        let source = Analysis::read(&[], &control).unwrap();
+        for magnitude in inputs {
+            let mut projection = Projection::new(&source, &control).unwrap();
+            for bits in [magnitude, magnitude | sign] {
+                for rm in 0..5 {
+                    let mode = projection.literal(Value::Rounding(rm)).unwrap();
+                    let input_value = Value::Float(from, bits);
+                    let input = projection.literal(input_value.clone()).unwrap();
+                    let actual = projection
+                        .converted("to_fp", Sort::Float(to), &mode, &input)
+                        .unwrap();
+                    let expected = crate::certify::fp::number::Float { format: from, bits }
+                        .convert(to, rm)
+                        .unwrap();
+                    agrees(&mut projection, &actual, Value::Float(to, expected.bits));
+                    for width in [32, 64] {
+                        for name in ["fp.to_sbv", "fp.to_ubv"] {
+                            let head = parse(&format!("(_ {name} {width})")).unwrap().remove(0);
+                            let expected = constant_call(
+                                &source.env,
+                                &head,
+                                vec![Value::Rounding(rm), input_value.clone()],
+                                &control,
+                            );
+                            let actual = projection
+                                .converted(name, Sort::Bits(width), &mode, &input)
+                                .unwrap();
+                            if let Ok(expected) = expected {
+                                agrees(&mut projection, &actual, expected);
+                            }
+                        }
+                    }
+                }
+            }
+            satisfiable(&mut projection);
+        }
+    }
 }
 
 #[test]
@@ -216,6 +410,153 @@ fn abstract_fp_arithmetic_nan_invariants_cover_all_tiny_pairs_and_modes() {
             }
             satisfiable(&mut projection);
         }
+    }
+}
+
+#[test]
+fn abstract_fp_bounded_arithmetic_exhaustively_admits_original_tiny_results() {
+    for (e, p) in [(2, 2), (3, 3)] {
+        let f = Format::new(e, p).unwrap();
+        for name in [
+            "fp.add", "fp.sub", "fp.mul", "fp.div", "fp.sqrt", "fp.min", "fp.max",
+        ] {
+            for rm in 0..5 {
+                let control = CheckControl::new(&CheckLimits::default());
+                let source = Analysis::read(&[], &control).unwrap();
+                for x in 0..1 << f.width() {
+                    let mut projection = Projection::new(&source, &control).unwrap();
+                    let mode = projection.literal(Value::Rounding(rm)).unwrap();
+                    let limit = if name == "fp.sqrt" { 1 } else { 1 << f.width() };
+                    for y in 0..limit {
+                        let values = [Value::Float(f, x), Value::Float(f, y)];
+                        let expected = if matches!(name, "fp.min" | "fp.max") {
+                            match crate::certify::fp::apply(name, &values) {
+                                Ok(value) => value,
+                                Err(_) => continue,
+                            }
+                        } else {
+                            Value::Float(
+                                f,
+                                if name == "fp.sqrt" {
+                                    crate::certify::fp::unary_value(f, name, rm, x)
+                                } else {
+                                    crate::certify::fp::arithmetic_value(f, name, rm, x, y)
+                                },
+                            )
+                        };
+                        let mut args = vec![projection.literal(values[0].clone()).unwrap()];
+                        if name != "fp.sqrt" {
+                            args.push(projection.literal(values[1].clone()).unwrap());
+                        }
+                        let actual = if matches!(name, "fp.min" | "fp.max") {
+                            projection.minimum(f, name, &args[0], &args[1]).unwrap()
+                        } else {
+                            projection.bounded_arithmetic(name, &mode, &args).unwrap()
+                        };
+                        agrees(&mut projection, &actual, expected);
+                    }
+                    satisfiable(&mut projection);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_bounded_arithmetic_and_congruence_require_checked_evidence() {
+    for body in [
+        "(declare-const x Float32)(declare-const y Float32)(assert (fp.gt y (_ +zero 8 24)))(assert (not (fp.isNaN (fp.add RNE x y))))(assert (fp.lt (fp.add RNE x y) x))",
+        "(declare-const x Float32)(declare-const y Float32)(assert (fp.geq y ((_ to_fp 8 24) #x3f800000)))(assert (not (fp.isNaN (fp.mul RTN x y))))(assert (fp.lt (fp.abs (fp.mul RTN x y)) (fp.abs x)))",
+        "(declare-const x Float32)(declare-const y Float32)(assert (fp.geq y ((_ to_fp 8 24) #x3f800000)))(assert (not (fp.isNaN (fp.div RTP x y))))(assert (fp.gt (fp.abs (fp.div RTP x y)) (fp.abs x)))",
+        "(declare-const x Float32)(assert (fp.geq x ((_ to_fp 8 24) #x3f800000)))(assert (fp.lt (fp.sqrt RNA x) ((_ to_fp 8 24) #x3f800000)))",
+        "(declare-const x Float32)(assert (fp.isNegative (fp.sqrt RNE (fp.abs x))))",
+        "(declare-const x Float32)(assert (fp.isPositive x))(assert (fp.isNegative (fp.mul RTZ x x)))",
+        "(declare-const x Float32)(assert (fp.isPositive x))(assert (fp.isNegative (fp.add RTN x x)))",
+        "(declare-const x Float32)(assert (fp.isZero x))(assert (not (fp.isZero (fp.mul RNE x x))))",
+        "(declare-const x Float32)(assert (fp.gt x (_ +zero 8 24)))(assert (fp.lt (fp.add RNE x x) x))",
+        "(declare-const x Float32)(assert (fp.lt x (_ +zero 8 24)))(assert (fp.isPositive (fp.min x (_ +zero 8 24))))",
+        "(declare-const x Float32)(declare-const y Float32)(assert (fp.gt (fp.add RNE x y) (_ +zero 8 24)))(assert (fp.lt (fp.add RNE x y) (_ +zero 8 24)))",
+    ] {
+        assert!(check(body), "{body}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(body), "trusted: {body}");
+    }
+    for mode in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
+        for zero in ["+zero", "-zero"] {
+            assert!(!check(&format!("(declare-const x Float32)(assert (= x (_ {zero} 8 24)))(assert (= (fp.min x (_ -zero 8 24)) (_ {zero} 8 24)))(assert (fp.isZero (fp.add {mode} x x)))")));
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_exact_arithmetic_matches_tiny_exhaustion_and_standard_samples() {
+    for (e, p) in [(2, 2), (3, 3), (5, 11), (8, 24), (11, 53)] {
+        let f = Format::new(e, p).unwrap();
+        let mask = u128::MAX >> (128 - f.width());
+        let sign = 1u128 << (f.width() - 1);
+        let infinity = ((1u128 << e) - 1) << (p - 1);
+        let edge = [
+            0,
+            sign,
+            1,
+            sign | 1,
+            (1u128 << (p - 1)) - 1,
+            1u128 << (p - 1),
+            infinity - 1,
+            infinity,
+            infinity | sign,
+            infinity | 1,
+        ];
+        for name in ["fp.add", "fp.sub", "fp.mul", "fp.div", "fp.sqrt"] {
+            for rm in 0..5 {
+                let control = CheckControl::new(&CheckLimits::default());
+                let source = Analysis::read(&[], &control).unwrap();
+                let pairs = if e == 2 && p == 2 {
+                    (0..16)
+                        .flat_map(|x| (0..16).map(move |y| (x, y)))
+                        .collect::<Vec<_>>()
+                } else {
+                    let mut pairs = edge
+                        .iter()
+                        .flat_map(|x| edge.iter().map(move |y| (*x, *y)))
+                        .collect::<Vec<_>>();
+                    let mut seed = 0x81a7_9b23_e701_5d43u128;
+                    for _ in 0..32 {
+                        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        let x = seed & mask;
+                        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                        pairs.push((x, seed & mask));
+                    }
+                    pairs
+                };
+                for batch in pairs.chunks(16) {
+                    let mut projection = Projection::new(&source, &control).unwrap();
+                    let mode = projection.literal(Value::Rounding(rm)).unwrap();
+                    for &(x, y) in batch {
+                        let mut args = vec![projection.literal(Value::Float(f, x)).unwrap()];
+                        if name != "fp.sqrt" {
+                            args.push(projection.literal(Value::Float(f, y)).unwrap());
+                        }
+                        let actual = projection.exact_arithmetic(name, &mode, &args).unwrap();
+                        let expected = if name == "fp.sqrt" {
+                            crate::certify::fp::unary_value(f, name, rm, x)
+                        } else {
+                            crate::certify::fp::arithmetic_value(f, name, rm, x, y)
+                        };
+                        agrees(&mut projection, &actual, Value::Float(f, expected));
+                    }
+                    satisfiable(&mut projection);
+                }
+            }
+        }
+    }
+    for source in [
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x40000000)))(assert (not (= (fp.add RNE x x) ((_ to_fp 8 24) #x40800000))))",
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x40400000)))(assert (not (= (fp.mul RNE x x) ((_ to_fp 8 24) #x41100000))))",
+    ] {
+        assert!(check(source), "{source}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(source), "trusted: {source}");
     }
 }
 
@@ -454,6 +795,7 @@ fn fp_abstraction_diagnose() {
         let source = Analysis::read(&commands, &preparation)?;
         let mut projection = Projection::new(&source, &preparation)?;
         projection.refined = std::env::var("FP_ABSTRACTION_MODE").as_deref() != Ok("coarse");
+        projection.exact = std::env::var("FP_ABSTRACTION_MODE").as_deref() == Ok("exact");
         for assertion in &source.assertions {
             let root = projection.term(assertion, &HashMap::new(), 0)?;
             projection.constrain(root.term()?)?;

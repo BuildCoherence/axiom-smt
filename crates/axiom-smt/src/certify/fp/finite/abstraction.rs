@@ -34,6 +34,8 @@ struct Projection<'a> {
     nullary: HashMap<String, Typed>,
     ordinal: usize,
     refined: bool,
+    exact: bool,
+    applications: HashMap<(String, Vec<(Sort, Term)>), Typed>,
 }
 
 impl<'a> Projection<'a> {
@@ -42,7 +44,7 @@ impl<'a> Projection<'a> {
             logic: if source
                 .declarations
                 .iter()
-                .any(|(_, s)| matches!(s, Sort::Array(_, _)))
+                .any(|(_, s)| s.array_parts().is_some())
             {
                 Logic::QfAbv
             } else {
@@ -63,6 +65,8 @@ impl<'a> Projection<'a> {
             nullary: HashMap::new(),
             ordinal: 0,
             refined: true,
+            exact: false,
+            applications: HashMap::new(),
         };
         for (name, sort) in &source.declarations {
             let value = result.fresh(*sort)?;
@@ -111,7 +115,9 @@ impl<'a> Projection<'a> {
                 .session
                 .bit_vector_sort(3)
                 .map_err(|e| format!("abstract rounding sort: {e:?}"))?,
-            Sort::Array(i, e) => {
+            Sort::Array(_, _) | Sort::FloatArray(_, _) | Sort::BoolArray(_) => {
+                let (i, e) = sort.array_parts().unwrap();
+                let e = e.packed_width().unwrap();
                 let i = self
                     .session
                     .bit_vector_sort(i)
@@ -159,6 +165,25 @@ impl<'a> Projection<'a> {
             term,
             value: Some(value),
         })
+    }
+    fn pack_element(&mut self, sort: Sort, term: Term) -> Result<Term, String> {
+        match sort {
+            Sort::Bool => {
+                let one = self.bits(1, 1)?;
+                let zero = self.bits(0, 1)?;
+                self.op(Op::Ite, &[term, one, zero])
+            }
+            Sort::Float(f) => {
+                let nan = self.classification(f, term, "fp.isNaN")?;
+                let canonical = self.bits(
+                    (((1u128 << f.exponent) - 1) << (f.precision - 1)) | 1,
+                    f.width(),
+                )?;
+                self.op(Op::Ite, &[nan, canonical, term])
+            }
+            Sort::Bits(_) => Ok(term),
+            _ => Err("unsupported packed FP array element".into()),
+        }
     }
     fn and(&mut self, terms: &[Term]) -> Result<Term, String> {
         let mut result = self.boolean(true)?;
@@ -629,6 +654,14 @@ impl<'a> Projection<'a> {
                     return Err("abstract rounding argument".into());
                 }
                 if matches!(a.sort, Sort::Bits(_)) {
+                    if self.refined
+                        && a.sort.width().unwrap() <= 64
+                        && f.precision <= 64
+                        && (a.sort.width().unwrap() > f.precision
+                            || f.bias() < a.sort.width().unwrap() as i32)
+                    {
+                        return self.converted(name, Sort::Float(f), mode, a);
+                    }
                     return self.integer_conversion(f, a, name == "to_fp_unsigned");
                 }
                 if let Sort::Float(from) = a.sort {
@@ -644,6 +677,9 @@ impl<'a> Projection<'a> {
                                 value: None,
                             });
                         }
+                        if self.refined && from.precision <= 64 && f.precision <= 64 {
+                            return self.converted(name, Sort::Float(f), mode, a);
+                        }
                         return self.fresh(Sort::Float(f));
                     }
                 }
@@ -656,6 +692,12 @@ impl<'a> Projection<'a> {
                 || !matches!(args.as_slice(), [a,b] if a.sort==Sort::Rounding && matches!(b.sort,Sort::Float(_)))
             {
                 return Err("abstract integer conversion".into());
+            }
+            if self.refined
+                && width <= 64
+                && matches!(args[1].sort, Sort::Float(f) if f.precision <= 64)
+            {
+                return self.converted(name, Sort::Bits(width), &args[0], &args[1]);
             }
             return self.fresh(Sort::Bits(width));
         }
@@ -671,6 +713,22 @@ impl<'a> Projection<'a> {
         self.bv(op, &args)
     }
     fn apply(&mut self, name: &str, args: &[Typed]) -> Result<Typed, String> {
+        if !self.refined {
+            return self.apply_inner(name, args);
+        }
+        let key = args
+            .iter()
+            .map(|a| Ok((a.sort, a.term()?)))
+            .collect::<Result<Vec<_>, String>>()?;
+        let key = (name.to_owned(), key);
+        if let Some(value) = self.applications.get(&key) {
+            return Ok(value.clone());
+        }
+        let value = self.apply_inner(name, args)?;
+        self.applications.insert(key, value.clone());
+        Ok(value)
+    }
+    fn apply_inner(&mut self, name: &str, args: &[Typed]) -> Result<Typed, String> {
         if matches!(name, "=" | "distinct") && args.len() >= 2 {
             let mut pairs = Vec::new();
             for i in 0..args.len() {
@@ -704,41 +762,47 @@ impl<'a> Projection<'a> {
             return Err("abstract ite types".into());
         }
         if matches!(name, "select" | "store") {
-            if let Some(Typed {
-                sort: Sort::Array(i, e),
-                ..
-            }) = args.first()
-            {
-                if args.get(1).is_some_and(|a| a.sort == Sort::Bits(*i))
-                    && ((name == "select" && args.len() == 2)
-                        || (name == "store" && args.len() == 3 && args[2].sort == Sort::Bits(*e)))
-                {
-                    let array = args[0].term()?;
-                    let native = self
-                        .session
-                        .term_sort(array)
-                        .map_err(|e| format!("abstract array type: {e:?}"))?;
-                    let declaration = self
-                        .session
-                        .array_operator(name, native)
-                        .ok_or("abstract array operation")?;
-                    let terms = args
-                        .iter()
-                        .map(Typed::term)
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let term = self
-                        .session
-                        .apply(declaration, &terms)
-                        .map_err(|e| format!("abstract array application: {e:?}"))?;
-                    return Ok(Typed {
-                        sort: if name == "select" {
-                            Sort::Bits(*e)
+            if let Some(array) = args.first() {
+                if let Some((index, element)) = array.sort.array_parts() {
+                    if args.get(1).is_some_and(|a| a.sort == Sort::Bits(index))
+                        && ((name == "select" && args.len() == 2)
+                            || (name == "store" && args.len() == 3 && args[2].sort == element))
+                    {
+                        let native = self
+                            .session
+                            .term_sort(array.term()?)
+                            .map_err(|e| format!("abstract array type: {e:?}"))?;
+                        let declaration = self
+                            .session
+                            .array_operator(name, native)
+                            .ok_or("abstract array operation")?;
+                        let mut terms = args
+                            .iter()
+                            .map(Typed::term)
+                            .collect::<Result<Vec<_>, _>>()?;
+                        if name == "store" {
+                            terms[2] = self.pack_element(element, terms[2])?;
+                        }
+                        let term = self
+                            .session
+                            .apply(declaration, &terms)
+                            .map_err(|e| format!("abstract array application: {e:?}"))?;
+                        let term = if name == "select" && element == Sort::Bool {
+                            let one = self.bits(1, 1)?;
+                            self.op(Op::Equal, &[term, one])?
                         } else {
-                            Sort::Array(*i, *e)
-                        },
-                        term: Some(term),
-                        value: None,
-                    });
+                            term
+                        };
+                        return Ok(Typed {
+                            sort: if name == "select" {
+                                element
+                            } else {
+                                array.sort
+                            },
+                            term: Some(term),
+                            value: None,
+                        });
+                    }
                 }
             }
             return Err("abstract array arguments".into());
@@ -830,7 +894,7 @@ impl<'a> Projection<'a> {
                             value: None,
                         });
                     }
-                    return self.arithmetic(name, &[a.clone(), b.clone()]);
+                    return self.bounded_arithmetic(name, mode, &[a.clone(), b.clone()]);
                 }
             }
         }
@@ -840,7 +904,7 @@ impl<'a> Projection<'a> {
                 && matches!(name, "fp.sqrt" | "fp.roundToIntegral")
             {
                 if name == "fp.sqrt" {
-                    return self.arithmetic(name, std::slice::from_ref(a));
+                    return self.bounded_arithmetic(name, mode, std::slice::from_ref(a));
                 }
                 return self.fresh(a.sort);
             }
@@ -859,6 +923,9 @@ impl<'a> Projection<'a> {
             if let Sort::Float(f) = a.sort {
                 if a.sort != b.sort {
                     return Err("abstract FP operand sorts".into());
+                }
+                if self.refined && matches!(name, "fp.min" | "fp.max") {
+                    return self.minimum(f, name, a, b);
                 }
                 if matches!(name, "fp.min" | "fp.max" | "fp.rem") {
                     return self.fresh(a.sort);
@@ -893,16 +960,34 @@ impl<'a> Projection<'a> {
 }
 
 pub(crate) fn refute(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
-    if !super::has_fp(commands, control)? {
-        return Ok(false);
-    }
+    refute_modes(commands, control, &[(false, false), (true, false)])
+}
+
+pub(crate) fn refute_exact(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
+    refute_modes(commands, control, &[(true, true)])
+}
+
+fn refute_modes(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    modes: &[(bool, bool)],
+) -> Result<bool, String> {
     let preparation = control.within_work(MAX_PREPARATION);
     let source = Analysis::read(commands, &preparation)?;
+    if !super::has_fp(commands, &preparation)?
+        && !source
+            .declarations
+            .iter()
+            .any(|(_, sort)| matches!(sort, Sort::Float(_) | Sort::FloatArray(_, _)))
+    {
+        return Ok(false);
+    }
     #[cfg(test)]
     let evidence_fault = EVIDENCE_FAULT.with(|fault| fault.take());
-    for refined in [false, true] {
+    for &(refined, exact) in modes {
         let mut projection = Projection::new(&source, &preparation)?;
         projection.refined = refined;
+        projection.exact = exact;
         for assertion in &source.assertions {
             let root = projection.term(assertion, &HashMap::new(), 0)?;
             if root.sort != Sort::Bool {
@@ -940,6 +1025,9 @@ pub(crate) fn refute(commands: &[&SExpr], control: &CheckControl) -> Result<bool
     }
     Ok(false)
 }
+
+mod bounded;
+mod exact;
 
 #[cfg(test)]
 mod tests;

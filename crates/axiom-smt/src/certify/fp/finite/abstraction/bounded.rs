@@ -1,0 +1,198 @@
+use super::*;
+
+impl Projection<'_> {
+    pub(super) fn implies(&mut self, condition: Term, conclusion: Term) -> Result<(), String> {
+        let invariant = self.op(Op::Implies, &[condition, conclusion])?;
+        self.constrain(invariant)
+    }
+
+    fn addend_bound(
+        &mut self,
+        f: Format,
+        output: Term,
+        base: Term,
+        sign: Term,
+        valid: Term,
+    ) -> Result<(), String> {
+        let one = self.bits(1, 1)?;
+        let negative = self.op(Op::Equal, &[sign, one])?;
+        let increasing = self.less(f, base, output)?;
+        let decreasing = self.less(f, output, base)?;
+        let forbidden = self.op(Op::Ite, &[negative, increasing, decreasing])?;
+        let allowed = self.op(Op::Not, &[forbidden])?;
+        self.implies(valid, allowed)
+    }
+
+    pub(super) fn minimum(
+        &mut self,
+        f: Format,
+        name: &str,
+        a: &Typed,
+        b: &Typed,
+    ) -> Result<Typed, String> {
+        let (x, y) = (a.term()?, b.term()?);
+        let xn = self.classification(f, x, "fp.isNaN")?;
+        let yn = self.classification(f, y, "fp.isNaN")?;
+        let less = if name == "fp.min" {
+            self.less(f, x, y)?
+        } else {
+            self.less(f, y, x)?
+        };
+        let ordered = self.op(Op::Ite, &[less, x, y])?;
+        let ordered = self.op(Op::Ite, &[yn, x, ordered])?;
+        let ordered = self.op(Op::Ite, &[xn, y, ordered])?;
+        let xz = self.classification(f, x, "fp.isZero")?;
+        let yz = self.classification(f, y, "fp.isZero")?;
+        let zeros = self.op(Op::And, &[xz, yz])?;
+        // SMT-LIB permits either operand for opposite signed zeros.
+        let choice = self.fresh(Sort::Bool)?.term()?;
+        let zero = self.op(Op::Ite, &[choice, x, y])?;
+        let term = self.op(Op::Ite, &[zeros, zero, ordered])?;
+        Ok(Typed {
+            sort: a.sort,
+            term: Some(term),
+            value: None,
+        })
+    }
+
+    pub(super) fn bounded_arithmetic(
+        &mut self,
+        name: &str,
+        mode: &Typed,
+        args: &[Typed],
+    ) -> Result<Typed, String> {
+        if self.exact && matches!(args[0].sort, Sort::Float(f) if f.precision <= 53) {
+            return self.exact_arithmetic(name, mode, args);
+        }
+        let output = self.arithmetic(name, args)?;
+        if !self.refined {
+            return Ok(output);
+        }
+        let Sort::Float(f) = output.sort else {
+            unreachable!()
+        };
+        let (x, z) = (args[0].term()?, output.term()?);
+        let zn = self.classification(f, z, "fp.isNaN")?;
+        let valid = self.op(Op::Not, &[zn])?;
+        let xs = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[x])?;
+        let zs = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[z])?;
+        let xz = self.classification(f, x, "fp.isZero")?;
+        let xi = self.classification(f, x, "fp.isInfinite")?;
+        let zz = self.classification(f, z, "fp.isZero")?;
+        let zi = self.classification(f, z, "fp.isInfinite")?;
+        if name == "fp.sqrt" {
+            let sign = self.op(Op::Equal, &[zs, xs])?;
+            self.implies(valid, sign)?;
+            let zero = self.op(Op::Equal, &[zz, xz])?;
+            self.implies(valid, zero)?;
+            let inf = self.op(Op::Equal, &[zi, xi])?;
+            self.implies(valid, inf)?;
+            let mask = self.bits((1u128 << (f.width() - 1)) - 1, f.width())?;
+            let xm = self.op(Op::AndBits, &[x, mask])?;
+            let zm = self.op(Op::AndBits, &[z, mask])?;
+            let one = self.bits((f.bias() as u128) << (f.precision - 1), f.width())?;
+            let above = self.op(Op::Uge, &[xm, one])?;
+            let low = self.op(Op::Ite, &[above, one, xm])?;
+            let high = self.op(Op::Ite, &[above, xm, one])?;
+            let low = self.op(Op::Uge, &[zm, low])?;
+            let high = self.op(Op::Ule, &[zm, high])?;
+            let bound = self.op(Op::And, &[low, high])?;
+            self.implies(valid, bound)?;
+            return Ok(output);
+        }
+        let y = args[1].term()?;
+        let mut ys = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[y])?;
+        let yz = self.classification(f, y, "fp.isZero")?;
+        let yi = self.classification(f, y, "fp.isInfinite")?;
+        let sign_mask = self.bits(1u128 << (f.width() - 1), f.width())?;
+        let magnitude_mask = self.bits((1u128 << (f.width() - 1)) - 1, f.width())?;
+        let xm = self.op(Op::AndBits, &[x, magnitude_mask])?;
+        let ym = self.op(Op::AndBits, &[y, magnitude_mask])?;
+        let zm = self.op(Op::AndBits, &[z, magnitude_mask])?;
+        if matches!(name, "fp.add" | "fp.sub") {
+            let effective_y = if name == "fp.sub" {
+                let one = self.bits(1, 1)?;
+                ys = self.op(Op::XorBits, &[ys, one])?;
+                self.op(Op::XorBits, &[y, sign_mask])?
+            } else {
+                y
+            };
+            let same = self.op(Op::Equal, &[xs, ys])?;
+            let equal_mag = self.op(Op::Equal, &[xm, ym])?;
+            let greater = self.op(Op::Ugt, &[xm, ym])?;
+            let winner = self.op(Op::Ite, &[greater, xs, ys])?;
+            let rtn = self.bits(3, 3)?;
+            let down = self.op(Op::Equal, &[mode.term()?, rtn])?;
+            let one = self.bits(1, 1)?;
+            let zero = self.bits(0, 1)?;
+            let cancellation_sign = self.op(Op::Ite, &[down, one, zero])?;
+            let opposite = self.op(Op::Ite, &[equal_mag, cancellation_sign, winner])?;
+            let sign = self.op(Op::Ite, &[same, xs, opposite])?;
+            let sign = self.op(Op::Equal, &[zs, sign])?;
+            self.implies(valid, sign)?;
+            let different = self.op(Op::Not, &[same])?;
+            let cancellation = self.and(&[valid, different, equal_mag])?;
+            self.implies(cancellation, zz)?;
+            let both_zero = self.and(&[valid, xz, yz])?;
+            self.implies(both_zero, zz)?;
+            let any_inf = self.op(Op::Or, &[xi, yi])?;
+            let infinite = self.op(Op::And, &[valid, any_inf])?;
+            self.implies(infinite, zi)?;
+            let non_xz = self.op(Op::Not, &[xz])?;
+            let non_yz = self.op(Op::Not, &[yz])?;
+            let x_identity = self.and(&[valid, yz, non_xz])?;
+            let x_equal = self.op(Op::Equal, &[z, x])?;
+            self.implies(x_identity, x_equal)?;
+            let y_identity = self.and(&[valid, xz, non_yz])?;
+            let y_equal = self.op(Op::Equal, &[z, effective_y])?;
+            self.implies(y_identity, y_equal)?;
+            let max = self.op(Op::Ite, &[greater, xm, ym])?;
+            let larger = self.op(Op::Uge, &[zm, max])?;
+            let smaller = self.op(Op::Ule, &[zm, max])?;
+            let bound = self.op(Op::Ite, &[same, larger, smaller])?;
+            self.implies(valid, bound)?;
+            self.addend_bound(f, z, x, ys, valid)?;
+            self.addend_bound(f, z, effective_y, xs, valid)?;
+        } else {
+            let sign = self.op(Op::XorBits, &[xs, ys])?;
+            let sign = self.op(Op::Equal, &[zs, sign])?;
+            self.implies(valid, sign)?;
+            let (zero, infinite) = if name == "fp.mul" {
+                (self.op(Op::Or, &[xz, yz])?, self.op(Op::Or, &[xi, yi])?)
+            } else {
+                (self.op(Op::Or, &[xz, yi])?, self.op(Op::Or, &[xi, yz])?)
+            };
+            let zero = self.op(Op::And, &[valid, zero])?;
+            self.implies(zero, zz)?;
+            let infinite = self.op(Op::And, &[valid, infinite])?;
+            self.implies(infinite, zi)?;
+            let one = self.bits((f.bias() as u128) << (f.precision - 1), f.width())?;
+            let y_one = self.op(Op::Equal, &[ym, one])?;
+            let sign = self.op(Op::ZeroExtend(f.width() - 1), &[ys])?;
+            let shift = self.bits((f.width() - 1) as u128, f.width())?;
+            let sign = self.op(Op::Shl, &[sign, shift])?;
+            let identity = self.op(Op::XorBits, &[x, sign])?;
+            let equal = self.op(Op::Equal, &[z, identity])?;
+            let condition = self.op(Op::And, &[valid, y_one])?;
+            self.implies(condition, equal)?;
+            let above = self.op(Op::Uge, &[ym, one])?;
+            let larger = self.op(Op::Uge, &[zm, xm])?;
+            let smaller = self.op(Op::Ule, &[zm, xm])?;
+            let (up, down) = if name == "fp.mul" {
+                (larger, smaller)
+            } else {
+                (smaller, larger)
+            };
+            let bound = self.op(Op::Ite, &[above, up, down])?;
+            self.implies(valid, bound)?;
+            if name == "fp.mul" {
+                let above = self.op(Op::Uge, &[xm, one])?;
+                let larger = self.op(Op::Uge, &[zm, ym])?;
+                let smaller = self.op(Op::Ule, &[zm, ym])?;
+                let bound = self.op(Op::Ite, &[above, larger, smaller])?;
+                self.implies(valid, bound)?;
+            }
+        }
+        Ok(output)
+    }
+}

@@ -9,7 +9,6 @@ use crate::engine::fp::{blast::Blast, front::Input};
 use crate::query::CheckLimits;
 use crate::reader::{Node, SExpr, SExprKind, Syntax, TokenKind};
 use crate::session::CheckStatus;
-use crate::term::floating_point::Sort;
 
 mod existential;
 mod retained;
@@ -161,7 +160,7 @@ impl Driver {
             let mut arrays = if input
                 .constants
                 .iter()
-                .any(|(_, sort, _)| matches!(sort, Sort::Array(_, _)))
+                .any(|(_, sort, _)| sort.array_parts().is_some())
             {
                 let text = session
                     .serialize_model(handle)
@@ -174,10 +173,15 @@ impl Driver {
             let mut witness_values = HashMap::new();
             for (ordinal, (name, sort, id)) in input.constants.iter().enumerate() {
                 control.poll().map_err(|e| format!("stopped: {e:?}"))?;
-                let decoded = if let Sort::Array(index, element) = sort {
-                    arrays
-                        .remove(&format!("@fp{ordinal}!{index}!{element}"))
-                        .ok_or("missing BV array value")?
+                let decoded = if let Some((index, element)) = sort.array_parts() {
+                    let width = element.packed_width().unwrap();
+                    let value = arrays
+                        .remove(&format!("@fp{ordinal}!{index}!{width}"))
+                        .ok_or("missing BV array value")?;
+                    let Value::Array(array) = value else {
+                        return Err("invalid BV array value".into());
+                    };
+                    Value::Array(array.decode(*sort)?)
                 } else if let Some(value) = input.blast.real_value(*id) {
                     Value::Real(value)
                 } else {
@@ -336,6 +340,18 @@ impl ScriptDriver for Driver {
                 Ok(Decision::Sat)
             }
             Err(reason) => {
+                if !self.quantified {
+                    let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+                    let exact_control = match control.remaining() {
+                        Some(left) => control.within(left),
+                        None => control.within(std::time::Duration::from_secs(18)),
+                    };
+                    if fp::finite::abstraction::refute_exact(&commands, &exact_control)
+                        .unwrap_or(false)
+                    {
+                        return Ok(Decision::Unsat);
+                    }
+                }
                 self.reason = Some(reason);
                 Ok(Decision::Unknown)
             }
