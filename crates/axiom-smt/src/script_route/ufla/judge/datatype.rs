@@ -44,6 +44,10 @@ fn zero(expr: &SExpr) -> bool {
 }
 
 impl Declarations {
+    pub(super) fn builtin_sorts_only(&self) -> bool {
+        self.sorts.is_empty() && self.uninterpreted.is_empty()
+    }
+
     pub(super) fn read(commands: &[&SExpr]) -> Result<Self, String> {
         let mut declared = Self::default();
         for command in commands {

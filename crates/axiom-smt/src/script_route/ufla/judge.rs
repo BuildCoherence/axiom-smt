@@ -15,6 +15,7 @@ use crate::reader::{FormReader, ReadOutcome, SExpr, SExprKind, TokenKind};
 
 mod bit_vector;
 mod datatype;
+mod function_table;
 
 #[cfg(test)]
 mod datatype_tests;
@@ -77,11 +78,15 @@ fn load(commands: &[&SExpr], printed: &str) -> Result<Judge, String> {
     let SExprKind::List(definitions) = &model.kind else {
         return Err("model text is not a list".into());
     };
+    let declarations = datatype::Declarations::read(commands)?;
+    let tables_unshadowed = declarations.builtin_sorts_only();
     let mut judge = Judge {
         globals: HashMap::new(),
         macros: Rc::new(HashMap::new()),
         exceptional: Rc::new(HashMap::new()),
-        declarations: datatype::Declarations::read(commands)?,
+        declarations,
+        tables: HashMap::new(),
+        tables_unshadowed,
     };
     for (position, command) in definitions
         .iter()
@@ -113,6 +118,13 @@ fn load(commands: &[&SExpr], printed: &str) -> Result<Judge, String> {
                     })
                     .collect::<Option<Vec<_>>>()
                     .ok_or("a malformed parameter")?;
+                judge.tables.remove(name);
+                judge.tables_unshadowed &= !function_table::operator_name(name);
+                if position < definitions.len() && !exceptional {
+                    if let Some(table) = function_table::Table::read(&names, &items[3], body) {
+                        judge.tables.insert(name.to_owned(), table);
+                    }
+                }
                 if exceptional {
                     let sort = if name == "/" { "Real" } else { "Int" };
                     if names.len() != 2
@@ -182,6 +194,8 @@ struct Judge {
     macros: Rc<HashMap<String, Macro>>,
     exceptional: Rc<HashMap<String, Macro>>,
     declarations: datatype::Declarations,
+    tables: HashMap<String, function_table::Table>,
+    tables_unshadowed: bool,
 }
 
 fn symbol(e: &SExpr) -> Option<&str> {
@@ -477,6 +491,23 @@ impl Judge {
                         }
                         for ((_, sort), value) in params.iter().zip(&args) {
                             self.declarations.check_type(value, sort)?;
+                        }
+                        if !uses_exceptional
+                            && self.tables_unshadowed
+                            && !self.globals.contains_key("true")
+                            && !self.globals.contains_key("false")
+                        {
+                            if let Some(value) = self
+                                .tables
+                                .get(name)
+                                .and_then(|table| table.evaluate(&args))
+                            {
+                                for sort in results {
+                                    self.declarations.check_type(&value, sort)?;
+                                }
+                                values.push(value);
+                                continue;
+                            }
                         }
                         frames.push(Frame {
                             names: params
