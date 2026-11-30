@@ -127,7 +127,7 @@ definitions remain unsupported; the runner uses array sort aliases for their par
 `--proofs` is refused. `reset-assertions` preserves QF_AX, while a full `reset` restores implicit QF_UF and permits a
 new start-mode logic selection.
 
-## Solve the SAT fragment of floating-point scripts
+## Solve floating-point scripts
 
 The runner selects `QF_FP`, `QF_BVFP`, `QF_ABVFP`, `QF_FPLRA`, `QF_BVFPLRA`, `QF_ABVFPLRA`, `QF_UFFP`, `QF_AUFBVFP`,
 `QF_UFFPDTNIRA`, `FP`, `BVFP`, `FPLRA`, or `BVFPLRA` before declarations. The script route admits Boolean, RoundingMode,
@@ -144,8 +144,8 @@ rational literals, arithmetic, comparisons, Real-valued ite, finite `fp.to_real`
 five rounding modes. Direct equalities propagate recognized rational constants before search. Remaining Real variables
 use signed 64-bit numerators and denominators from 1 through 65536. Arithmetic widens intermediate numerators and
 denominators through 4096 bits; literals admit at most 1024 characters. Exhausted bounds produce unknown. The array
-fragment admits BV indices and BV elements with widths 1 through 128, array constants, select, store, equality, and
-array-valued ite. Nested arrays, FP array indices or elements, and input constant-array constructors remain refused.
+fragment admits BV indices, BV elements with widths 1 through 128, Boolean and FP elements, array constants, select,
+store, equality, and array-valued ite. Nested arrays, FP array indices, and input constant-array constructors remain refused.
 
 `FP`, `BVFP`, `FPLRA`, and `BVFPLRA` can return SAT when every quantifier normalizes to an existential in positive
 polarity. The route substitutes fresh witnesses for positive existentials and negative universals. The independent
@@ -153,10 +153,14 @@ evaluator checks each original quantified body with typed witnesses and evaluate
 Printed models contain declared constants and omit internal witnesses. Universal or mixed polarity, quantifiers in
 nonmonotone contexts or let bindings, quantified definitions, and nesting beyond 512 levels produce unknown. The
 combined ground logic names use the same original evaluator and supported sort fragment; nonnullary UF, datatypes,
-integers, and arrays containing FP remain unsupported. In both builds, a live assertion whose body is the bare Boolean
+and integers remain unsupported by this ground route. In both builds, a live assertion whose body is the bare Boolean
 constant `false` returns UNSAT through the existing checked arithmetic path. A declaration, definition, or label named
-`false` does not supply that constant. Annotated or `let`-wrapped false assertions and every other FP refutation remain
-unknown. The unsat-core competition profile still answers `unknown` for the literal false assertion.
+`false` does not supply that constant. The unsat-core competition profile still answers `unknown` for the literal false assertion.
+Supported FP contradictions can also return UNSAT through complete bounded original-domain evaluation or conservative
+source-to-BV projection with a fresh native checked Lemma-or-better refutation. The projection includes exact bounded
+arithmetic and conversion circuits. Its exact pass uses the remaining deadline after unsuccessful candidate search;
+a bounded conservative pass can refute the query before that search.
+This route makes no Full LRAT claim.
 
 Each check lowers the live assertions to the owned BV/SAT pipeline. Before publishing SAT, a separate exact-rational
 evaluator rereads every original assertion against the printed model. With model production enabled, `get-model` prints
@@ -165,13 +169,14 @@ stores. The independent evaluator checks reads, writes, conditional arrays, and 
 index domain; `get-value` evaluates terms against the same accepted model. `push`, `pop`, `reset-assertions`, global
 declarations, and full `reset` retire or restore models with their scopes.
 
-Every other FP refutation remains `unknown`, including a refutation of its BV lowering. Unsupported operators or sorts,
-quantifiers, exceptional FP-to-BV or FP-to-Real conversions, Real division by zero, and evaluator refusals also answer
+Abstract SAT, restricted candidate-search exhaustion, incomplete original-domain coverage, and unchecked BV refutations
+remain `unknown`. Unsupported operators or sorts, unsupported quantifiers, exceptional FP-to-BV or FP-to-Real conversions,
+Real division by zero, and evaluator refusals also answer
 `unknown`; `get-info :reason-unknown` reports incomplete reasoning. Opposite signed-zero arguments to min/max are
 refused because their result is underspecified. FP assumptions and proof production remain unavailable. The native
 Session does not expose FP sorts; the CLI route owns the original syntax and the independent model boundary.
 
-`tests/cli_fp.rs` exercises the shipped route, model printing, scopes, refusal, and SAT publication;
+`tests/cli_fp.rs` exercises the shipped route, model printing, scopes, refusals, SAT publication, and checked contradictions;
 `tests/cli_fp_entry.rs` exercises the literal-false UNSAT, its scopes, and its exclusions. The `certify::fp::tests` and
 `engine::fp::tests` fixtures check exact evaluation and small-format arithmetic lowering.
 

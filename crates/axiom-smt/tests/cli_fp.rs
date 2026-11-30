@@ -104,7 +104,7 @@ fn quantified_fp_normalized_polarity_and_local_shadowing() {
 fn ground_combined_fp_logics_reuse_the_original_judge() {
     for logic in ["QF_ABVFPLRA", "QF_UFFPDTNIRA", "QF_UFFP", "QF_AUFBVFP"] {
         let out = run(&format!("(set-logic {logic})(define-sort F () (_ FloatingPoint 3 3))(declare-const a (Array (_ BitVec 1) (_ BitVec 6)))(declare-const x F)(assert (= (select a #b0) #b001100))(assert (= x ((_ to_fp 3 3) (select a #b0))))(assert (fp.isNormal x))(check-sat)(push 1)(assert (fp.isZero x))(check-sat)(pop 1)(check-sat)"), &[]);
-        assert_eq!(out.stdout, b"sat\nunknown\nsat\n", "{logic}: {out:?}");
+        assert_eq!(out.stdout, b"sat\nunsat\nsat\n", "{logic}: {out:?}");
     }
 }
 
@@ -183,7 +183,7 @@ fn fp_array_route_models_values_and_scopes() {
         text.contains("((= a (store a #x1 #x3f800000)) true)"),
         "{text}"
     );
-    assert!(text.ends_with("unknown\nsat\n"), "{text}");
+    assert!(text.ends_with("unsat\nsat\n"), "{text}");
     let out = run(
         &format!("(set-option :print-success false){body}(check-sat)(exit)"),
         &["--competition=single-query"],
@@ -197,7 +197,19 @@ fn fp_array_route_global_aliases_resets_and_refusals() {
     let out = run("(set-option :global-declarations true)(set-logic QF_ABVFP)(push 1)(define-sort A () (Array (_ BitVec 2) (_ BitVec 8)))(declare-const a A)(pop 1)(assert (= (select a #b00) #x01))(check-sat)(reset-assertions)(assert (= (select a #b00) #x02))(check-sat)(reset)(set-logic QF_ABVFP)(declare-const a (Array (_ BitVec 2) (_ BitVec 8)))(assert (= (select a #b00) #x03))(check-sat)", &[]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"sat\nsat\nsat\n");
-    for sort in ["(Array Bool (_ BitVec 8))", "(Array (_ BitVec 4) Float32)"] {
+    for sort in ["(Array (_ BitVec 4) Float32)", "(Array (_ BitVec 4) Bool)"] {
+        let out = run(
+            &format!("(set-logic QF_ABVFP)(declare-const a {sort})(check-sat)"),
+            &[],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"sat\n");
+    }
+    for sort in [
+        "(Array Bool (_ BitVec 8))",
+        "(Array Float32 (_ BitVec 8))",
+        "(Array (_ BitVec 4) (Array (_ BitVec 4) Float32))",
+    ] {
         let out = run(
             &format!("(set-logic QF_ABVFP)(declare-const a {sort})(check-sat)"),
             &[],
@@ -208,7 +220,7 @@ fn fp_array_route_global_aliases_resets_and_refusals() {
 }
 
 #[test]
-fn fp_route_unary_modes_models_and_unsat_stays_unknown() {
+fn fp_route_unary_modes_models_and_checked_unsat() {
     for (mode, sqrt, integral) in [
         ("RNE", "3fb504f3", "40000000"),
         ("RNA", "3fb504f3", "40400000"),
@@ -228,7 +240,7 @@ fn fp_route_unary_modes_models_and_unsat_stays_unknown() {
             2,
             "{text}"
         );
-        assert!(text.ends_with("unknown\n"), "{text}");
+        assert!(text.ends_with("unsat\n"), "{text}");
     }
 }
 
@@ -250,8 +262,8 @@ fn run(script: &str, args: &[&str]) -> Output {
 }
 
 #[test]
-fn fp_route_scopes_models_and_never_publishes_unsat() {
-    let script = "(set-option :produce-models true)(set-logic QF_FP)(declare-const x Float32)(assert (= x (_ +zero 8 24)))(check-sat)(get-model)(push 1)(assert (not (fp.isZero x)))(check-sat)(get-info :reason-unknown)(pop 1)(check-sat)(get-model)";
+fn fp_route_scopes_models_and_checked_unsat() {
+    let script = "(set-option :produce-models true)(set-logic QF_FP)(declare-const x Float32)(assert (= x (_ +zero 8 24)))(check-sat)(get-model)(push 1)(assert (not (fp.isZero x)))(check-sat)(pop 1)(check-sat)(get-model)";
     let out = run(script, &[]);
     assert!(
         out.status.success(),
@@ -260,14 +272,9 @@ fn fp_route_scopes_models_and_never_publishes_unsat() {
     );
     let text = String::from_utf8(out.stdout).unwrap();
     assert_eq!(text.lines().filter(|s| *s == "sat").count(), 2, "{text}");
-    assert_eq!(
-        text.lines().filter(|s| *s == "unknown").count(),
-        1,
-        "{text}"
-    );
-    assert!(!text.lines().any(|s| s == "unsat"), "{text}");
+    assert_eq!(text.lines().filter(|s| *s == "unsat").count(), 1, "{text}");
+    assert!(!text.lines().any(|s| s == "unknown"), "{text}");
     assert!(text.contains("define-fun |x| () (_ FloatingPoint 8 24) (fp #b0 #b00000000 #b00000000000000000000000)"), "{text}");
-    assert!(text.contains(":reason-unknown"));
 }
 
 #[test]

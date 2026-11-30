@@ -18,7 +18,7 @@ incompleteness. The result owns no model, core, or proof.
 ## Submit floating-point input
 
 The native Session has no FP or RoundingMode sorts. A caller needing FP input uses the
-[CLI SAT fragment](cli.md#solve-the-sat-fragment-of-floating-point-scripts). That route retains the original FP syntax,
+[CLI floating-point route](cli.md#solve-floating-point-scripts). That route retains the original FP syntax,
 uses a private BV Session, and independently evaluates the printed FP model before SAT publication. Its private BV terms
 do not supply native FP admission, temporary FP assumptions, or original FP model handles.
 

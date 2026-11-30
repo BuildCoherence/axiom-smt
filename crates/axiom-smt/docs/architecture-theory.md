@@ -12,8 +12,8 @@ owns:
 
 # Theory Hub — `crates/axiom-smt/src/engine/theory`
 
-Architecture document: rationale settled before implementation is cited, not restated; a "<key> § N" reference resolves
-against the matching cites key.
+> Architecture document: rationale settled before implementation is cited, not restated; a "<key> § N" reference resolves
+> against the matching cites key.
 
 The [Theory Hub](GLOSSARY.md#theory-hub) coordinates shared theory identity, reversible equality reasoning, and closed
 clause-bound EUF witness export for the engine.
@@ -157,6 +157,12 @@ checked solves before releasing cores.
    candidate acceptance.
 3. Model readout copies owned typed Theory Hub values after SAT accepts a complete satisfying assignment and before
    retained owner mutation or root restoration.
+
+Checked difference joins select the incremental graph under their profile policy; path implications carry independently checked Farkas witnesses.
+Full-proof searches and larger inequality-only integer tables retain simplex.
+Bounded integer offset-disequality proposals precede Boolean splitting and require exact validation against every asserted literal.
+Unsupported or exhausted proposals retain the split path and confer no UNSAT authority.
+Duplicate arithmetic clauses receive fresh checked RUP identities in Full searches; deleting an older identity preserves the replacement's ancestry.
 
 Numeric combination queries may retain immutable arithmetic columns, matching atom prefixes and forms through a separate
 preparation owner. Each query rebuilds interfaces, integer membership, Boolean roots, solver state and evidence owners.

@@ -41,7 +41,7 @@ def check(root, execute=subprocess.run):
                 crate = json.dumps(str(root / "crates/axiom-smt"))
                 (cwd / "Cargo.toml").write_text(
                     '[package]\nname = "readme-example"\nversion = "0.0.0"\nedition = "2021"\n'
-                    + '[dependencies]\naxiom-smt = { path = ' + crate + ' }\n')
+                    + '[dependencies]\naxiom-smt = { path = ' + crate + ', features = ["certify"] }\n')
                 (cwd / "src/main.rs").write_text(body)
                 command = ["cargo", "run", "--quiet", "--manifest-path", str(cwd / "Cargo.toml")]
             completed = execute(command, cwd=cwd, capture_output=True, text=True)
