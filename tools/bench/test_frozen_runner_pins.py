@@ -39,10 +39,46 @@ class FrozenRunnerPinTests(unittest.TestCase):
         self.assertEqual(self.selection, original)
 
     def test_real_frozen_selection_validates_from_another_worktree(self):
-        selection_path = Path(sidecar.__file__).resolve().parent / "checkpoint/selection.json"
+        checkpoint = Path(sidecar.__file__).resolve().parent / "checkpoint"
+        selection_path = checkpoint / "selection.json"
         original = selection_path.read_bytes()
-        sidecar.frozen_runner_pins(json.loads(original))
+        manifest_bytes = (checkpoint / "traces-v2/manifest.json").read_bytes()
+        self.assertEqual(sidecar.sha(manifest_bytes), sidecar.replay_pinned.MANIFEST_SHA256)
+        self.assertEqual(json.loads(manifest_bytes)["selection_sha256"], sidecar.sha(original))
+        selection = self.retain_frozen_selection()
+        before = copy.deepcopy(selection)
+        sidecar.frozen_runner_pins(selection)
+        runners = b"".join((self.retained / name).read_bytes()
+                           for name in ("run.py", "exec_solver.py"))
+        adapter_sha256 = sidecar.sha(runners)
+        self.assertEqual(selection["reference_job"]["adapter_sha256"], adapter_sha256)
+        packet = json.loads((checkpoint / "reference-execution.json").read_bytes())
+        self.assertEqual(packet["selection_sha256"], sidecar.sha(original))
+        self.assertEqual(packet["adapter_sha256"], adapter_sha256)
+        self.assertEqual(selection, before)
         self.assertEqual(selection_path.read_bytes(), original)
+        self.assertEqual((checkpoint / "traces-v2/manifest.json").read_bytes(), manifest_bytes)
+
+    def retain_frozen_selection(self):
+        bench = Path(sidecar.__file__).resolve().parent
+        selection = json.loads((bench / "checkpoint/selection.json").read_bytes())
+        for name in ("run.py", "exec_solver.py"):
+            (self.retained / name).write_bytes((bench / "fixtures/frozen_runner" / name).read_bytes())
+        self.enterContext(mock.patch.object(sidecar.locations, "ROOT", self.root / "retained"))
+        return selection
+
+    def test_changed_real_frozen_runner_rejected_despite_matching_observer(self):
+        selection = self.retain_frozen_selection()
+        for name in ("run.py", "exec_solver.py"):
+            path = self.retained / name
+            original = path.read_bytes()
+            (self.observer / name).write_bytes(original)
+            with self.subTest(name=name):
+                path.write_bytes(bytes([original[0] ^ 1]) + original[1:])
+                with self.assertRaisesRegex(ValueError, "frozen runner file changed"):
+                    sidecar.frozen_runner_pins(selection)
+                path.write_bytes(original)
+                sidecar.frozen_runner_pins(selection)
 
     def test_changed_retained_content_rejected_despite_matching_observer(self):
         for pin in self.selection["implementation"]["runner_files"]:
