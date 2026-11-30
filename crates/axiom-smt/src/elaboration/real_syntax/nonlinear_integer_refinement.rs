@@ -32,6 +32,9 @@ pub(super) fn check(
     logic: RealSyntaxLogic,
     parent: Rc<CheckControl>,
 ) -> (ScriptAnswer, Option<RealModel>) {
+    if !logic.is_integer() {
+        return unknown("integer refinement requires an integer logic");
+    }
     if let Some(original) = super::super::nonlinear_bounded::read_originals(script, logic, &parent)
     {
         if let Ok(mut source) =
