@@ -253,6 +253,19 @@ class ResourceMeasurementTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(received, expected)
 
+    def test_system_scope_preserves_verification_and_matrix_context(self):
+        expected = {"GH_TOKEN": "synthetic-read-token", "GITHUB_REPOSITORY": "owner/repo",
+                    "GITHUB_SHA": "a" * 40, "GITHUB_REF_NAME": "relay/test",
+                    "GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": "/tmp/event.json",
+                    "GITHUB_OUTPUT": "/tmp/job-output", "GITHUB_STEP_SUMMARY": "/tmp/job-summary",
+                    "CI_MODE": "reuse", "CI_REUSED_SHA": "b" * 40, "CI_SHELL": "ci-tools",
+                    "CI_FEATURE": "proofs-certify", "BV_PRODUCT_TEST": "test_bv_product.BvProductTests.test_proofs_certify_product_executes_checked_bv_path",
+                    "AXIOM_BV_PRODUCT_OUT": "/tmp/bv-product",
+                    "NEEDS_JSON": "{}", "NIX_REMOTE": "local", "TMPDIR": "/tmp"}
+        code, record, checkpoint, received, calls = self.hosted_observation(expected=expected)
+        self.assertEqual(code, 0)
+        self.assertEqual(received, expected)
+
     def hosted_observation(self, final_peak="73\n", final_events=None, expected=None, stop_code=0,
                            wrong_owner=False):
         events = "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0\n"

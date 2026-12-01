@@ -12,8 +12,6 @@ import yaml
 HOSTED_RUNNERS = frozenset(("ubuntu-24.04", "ubuntu-22.04", "ubuntu-latest",
                             "windows-2022", "windows-2025", "windows-latest",
                             "macos-14", "macos-15", "macos-latest"))
-NAMESPACE_RUNNER = "namespace-profile-standard"
-NAMESPACE_EVENTS = frozenset(("push", "schedule", "workflow_dispatch"))
 ACTION = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_./-]+)?@[0-9a-fA-F]{40}")
 FORBIDDEN_EVENTS = frozenset(("pull_request_target", "workflow_run"))
 FULL_CONDITION = "${{ needs.decision.outputs.mode == 'full' }}"
@@ -104,11 +102,8 @@ def check(path):
             errors.append(f"{name}: job must be a mapping")
             continue
         runner = job.get("runs-on")
-        if runner == NAMESPACE_RUNNER:
-            if not valid_events or not set(events).issubset(NAMESPACE_EVENTS):
-                errors.append(f"{name}: Namespace runner requires only push, schedule, or workflow_dispatch events")
-        elif not isinstance(runner, str) or runner not in HOSTED_RUNNERS:
-            errors.append(f"{name}: runner must be one allowed hosted label or {NAMESPACE_RUNNER}")
+        if not isinstance(runner, str) or runner not in HOSTED_RUNNERS:
+            errors.append(f"{name}: runner must be one allowed GitHub-hosted label")
         decision_access = (tiered and name == "decision"
                            and job.get("permissions") == {"contents": "read", "actions": "read"})
         if "permissions" in job and not permissions(job["permissions"]) and not decision_access:
@@ -127,8 +122,12 @@ def check(path):
         for step in steps:
             if not isinstance(step, dict):
                 errors.append(f"{name}: invalid step")
-            elif "uses" in step and not ACTION.fullmatch(str(step["uses"])):
-                errors.append(f"{name}: action must use a full commit SHA")
+            elif "uses" in step:
+                action = str(step["uses"])
+                if not ACTION.fullmatch(action):
+                    errors.append(f"{name}: action must use a full commit SHA")
+                if "nscloud-cache-action" in action.lower():
+                    errors.append(f"{name}: nscloud-cache-action is forbidden")
     aggregate = path.stem
     if aggregate in ("ci", "publication"):
         final = jobs.get(aggregate, {})
@@ -141,15 +140,12 @@ def check(path):
                                 and job.get("if") == FULL_CONDITION)
             if name != aggregate and isinstance(job, dict) and "if" in job and not conditional_full:
                 errors.append(f"{name}: job-level conditions are forbidden")
-        namespace = any(isinstance(job, dict) and job.get("runs-on") == NAMESPACE_RUNNER
-                        for job in jobs.values())
         expected_events = ({"push", "schedule", "workflow_dispatch"} if tiered else
-                           {"push"} if namespace else {"push", "pull_request"})
+                           {"push", "pull_request"})
         if (not isinstance(events, dict) or set(events) != expected_events
                 or events.get("push") != {"branches": ["relay/*"]}):
             errors.append("tiered CI triggers must cover relay pushes, weekly schedule and dispatch" if tiered else
-                          "workflow triggers must cover only relay pushes on Namespace, "
-                          "or relay pushes and pull requests on hosted runners")
+                          "workflow triggers must cover only relay pushes and pull requests")
         if tiered:
             if set(jobs) != {"decision", "checks", "clippy", "archive", "test", "account", "python", "ci"}:
                 errors.append("tiered CI requires the complete fast and full job graph")
