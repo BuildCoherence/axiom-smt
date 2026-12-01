@@ -429,8 +429,7 @@ Through the library, `set-logic` accepts QF_UF, QF_AX, UF and the bit-vector log
 [CLI reference's library section](crates/axiom-smt/docs/cli-reference.md#library-logic-admission). Other admitted logics use the command line's script routes;
 accepting a logic name does not mean every formula in it can be decided.
 
-Issues are welcome. The [contributor agreement](CLA.md) is a draft, is not final, and is not open for signature;
-outside code contributions are closed until it is final. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and bug reports are welcome. We do not accept outside code contributions. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Reproduce the numbers
 
@@ -462,7 +461,7 @@ comparisons are indicative; our measurements are not official SMT-COMP results (
 
 axiom-smt is free software under the GNU General Public License, version 3. Coherence Labs also offers a commercial
 license for uses the GPL does not allow; contact contact@coherencelabs.net. axiom-smt links GMP (LGPL-3.0-or-later)
-through the `rug` crate; see NOTICE. Contributions need the contributor agreement in CLA.md.
+through the `rug` crate; see NOTICE.
 
 Credits: SMT-LIB 2025 benchmark fixtures (CC BY 4.0; [non-incremental record](https://doi.org/10.5281/zenodo.16740866),
 [incremental record](https://doi.org/10.5281/zenodo.15493096)), SMT-COMP 2026 data and scrambler, Dolmen, and BenchExec.

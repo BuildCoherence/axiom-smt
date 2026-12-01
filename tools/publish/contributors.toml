@@ -2,3 +2,8 @@
 name = "AgentOfCoherence"
 email = "agent@coherencelabs.net"
 kind = "company"
+
+[[identity]]
+name = "Sam"
+email = "sam@coherencelabs.net"
+kind = "company"
