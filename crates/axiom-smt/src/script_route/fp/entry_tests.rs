@@ -49,7 +49,7 @@ fn fp_untrusted_proposals_never_authorize_a_checked_sat_answer() {
     let driver = driver("(declare-const x Float32)(assert (fp.isZero x))(assert (not (fp.isZero (fp.add RNE x x))))");
     let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
     let control = CheckControl::new(&CheckLimits::default());
-    let proposals = fp::finite::abstraction::propose(&commands, &control).unwrap();
+    let proposals = fp::finite::abstraction::propose(&commands, &control, false).unwrap();
     assert!(!proposals.is_empty());
     for text in proposals {
         assert!(fp::judge(&commands, &text, &control).is_err());

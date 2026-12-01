@@ -182,8 +182,11 @@ fn quantified_residual_sat_refuses_a_spurious_abstract_arithmetic_witness() {
             .unwrap();
     let refs = ground.iter().collect::<Vec<_>>();
     let control = CheckControl::new(&CheckLimits::default());
-    let proposals = finite::abstraction::propose(&refs, &control).unwrap();
+    let proposals = finite::abstraction::propose(&refs, &control, false).unwrap();
     assert!(!proposals.is_empty());
+    assert!(finite::abstraction::propose(&refs, &control, true)
+        .unwrap()
+        .is_empty());
     for printed in proposals {
         assert!(judge(&refs, &printed, &control).is_err());
     }

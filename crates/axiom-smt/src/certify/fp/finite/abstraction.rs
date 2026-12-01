@@ -1031,14 +1031,17 @@ pub(crate) fn check(
     .checked)
 }
 
-pub(crate) fn propose(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<String>, String> {
-    Ok(solve_modes(
-        commands,
-        control,
-        &[(false, false), (true, false)],
-        Models::Propose,
-    )?
-    .candidates)
+pub(crate) fn propose(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    refined_only: bool,
+) -> Result<Vec<String>, String> {
+    let modes: &[(bool, bool)] = if refined_only {
+        &[(true, false)]
+    } else {
+        &[(false, false), (true, false)]
+    };
+    Ok(solve_modes(commands, control, modes, Models::Propose)?.candidates)
 }
 
 pub(crate) fn check_exact(

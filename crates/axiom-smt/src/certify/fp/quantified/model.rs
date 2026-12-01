@@ -299,17 +299,17 @@ pub(crate) fn check_model(
     control: &CheckControl,
 ) -> Result<Option<(String, Environment)>, String> {
     let preparation = control.within_work(MAX_PREPARATION);
-    for carriers in [false, true] {
+    for (carriers, refined_only) in [(false, false), (true, false), (false, true), (true, true)] {
         let prepared = if carriers {
             let Some(prepared) = prepare_with_carriers(commands, &preparation)? else {
-                break;
+                continue;
             };
             prepared
         } else {
             prepare(commands, &preparation)?
         };
         let refs = prepared.iter().collect::<Vec<_>>();
-        for printed in finite::abstraction::propose(&refs, control)? {
+        for printed in finite::abstraction::propose(&refs, control, refined_only)? {
             if let Some(model) = judge_candidate(commands, &refs, &printed, control)? {
                 return Ok(Some(model));
             }
