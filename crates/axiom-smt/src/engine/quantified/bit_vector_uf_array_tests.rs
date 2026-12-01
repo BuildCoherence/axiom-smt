@@ -5,7 +5,10 @@ use crate::reader::{ReadOutcome, SExprReader};
 use crate::session::CheckStatus;
 
 fn run(source: &str) -> (Session, Vec<CheckStatus>) {
-    let mut session = private_session();
+    run_in_session(private_session(), source)
+}
+
+fn run_in_session(mut session: Session, source: &str) -> (Session, Vec<CheckStatus>) {
     let mut reader = SExprReader::new("quantified-uf-array-search");
     reader.feed(source.as_bytes()).unwrap();
     reader.finish();
@@ -23,6 +26,28 @@ fn run(source: &str) -> (Session, Vec<CheckStatus>) {
         }
     }
     (session, answers)
+}
+
+#[test]
+fn quantified_arrays_without_functions_keep_checked_models_across_scopes() {
+    let session = Session::try_with_config(SessionConfig {
+        logic: Logic::Abv,
+        ..SessionConfig::default()
+    })
+    .unwrap();
+    let (session, answers) = run_in_session(
+        session,
+        "(declare-const a (Array (_ BitVec 2) (_ BitVec 1)))
+         (declare-const b (Array (_ BitVec 2) (_ BitVec 1)))
+         (declare-const i (_ BitVec 2))
+         (assert (not (exists ((v (_ BitVec 1))) (= (store a i v) b))))
+         (check-sat)(push 1)(assert (= a b))(check-sat)(pop 1)(check-sat)",
+    );
+    assert_eq!(
+        answers,
+        [CheckStatus::Sat, CheckStatus::Unsat, CheckStatus::Sat]
+    );
+    assert!(session.current_model_handle().is_some());
 }
 
 #[test]

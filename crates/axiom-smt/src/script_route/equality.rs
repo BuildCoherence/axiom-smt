@@ -314,6 +314,16 @@ impl ScriptDriver for Driver {
             }
             Err(reason) => self.reason = Some(reason),
         }
+        #[cfg(feature = "certify")]
+        if self.ground_checks && self.logic == "ABV" && control.poll().is_ok() {
+            let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            if let Ok(decision @ (Decision::Sat | Decision::Unsat)) =
+                super::ufla::native_ground(&commands, crate::query::Logic::Abv, &control)
+            {
+                self.reason = None;
+                return Ok(decision);
+            }
+        }
         Ok(Decision::Unknown)
     }
 

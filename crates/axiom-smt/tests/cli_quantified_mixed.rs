@@ -52,6 +52,38 @@ fn mixed_quantified_arrays_and_functions_are_judged() {
     assert_eq!(output.stdout, b"sat\n");
 }
 
+#[cfg(feature = "certify")]
+#[test]
+fn quantified_abv_checks_finite_array_witnesses() {
+    let declarations = "(set-logic ABV)
+        (declare-fun a () (Array (_ BitVec 2) (_ BitVec 1)))
+        (declare-fun b () (Array (_ BitVec 2) (_ BitVec 1)))
+        (declare-fun i () (_ BitVec 2))
+        (assert (not (exists ((v (_ BitVec 1))) (= (store a i v) b))))";
+    for (extra, expected) in [("", &b"sat\n"[..]), ("(assert (= a b))", &b"unsat\n"[..])] {
+        let output = transcript(
+            &format!("{declarations}{extra}(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(output.stdout, expected, "{output:?}");
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn quantified_abv_incomplete_replay_never_publishes_a_partial_model() {
+    let output = transcript(
+        "(set-logic ABV)(assert true)
+         (assert (exists ((v (_ BitVec 1))) (= v #b00)))(check-sat)",
+        &["--competition=single-query"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(output.stdout, b"unknown\n", "{output:?}");
+}
+
 #[test]
 fn mixed_quantified_unknown_has_no_model() {
     for logic in ["UFBV", "AUFBV"] {

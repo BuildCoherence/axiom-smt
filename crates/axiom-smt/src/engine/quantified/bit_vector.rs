@@ -780,7 +780,7 @@ fn solve_inner_with_ground_nodes(
     }
     let uf_arrays = matches!(
         snapshot.config().logic,
-        Logic::UfBv | Logic::Aufbv | Logic::QfUfBv | Logic::QfAufbv
+        Logic::UfBv | Logic::Abv | Logic::Aufbv | Logic::QfUfBv | Logic::QfAbv | Logic::QfAufbv
     );
     lowering.limit_lemmas(lemma_budget);
     let mut initial_sorts = Vec::new();

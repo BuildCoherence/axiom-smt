@@ -359,6 +359,26 @@ fn ground_lane_incomplete_checks_fall_back_to_checked_equality() {
 
 #[cfg(feature = "certify")]
 #[test]
+fn quantified_abv_checked_models_follow_push_and_pop() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 2) (_ BitVec 1)))
+         (declare-const b (Array (_ BitVec 2) (_ BitVec 1)))
+         (declare-const i (_ BitVec 2))
+         (assert (not (exists ((v (_ BitVec 1))) (= (store a i v) b))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (= a b))");
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
 fn ground_lane_fallback_keeps_the_original_stop_control() {
     let mut driver = Driver::new("ABV").unwrap();
     driver.set_ground_checks(true);
