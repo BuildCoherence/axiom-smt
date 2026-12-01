@@ -93,7 +93,7 @@ fn dialect(logic: &str) -> Option<RealSyntaxLogic> {
     })
 }
 
-fn ground_logic(logic: RealSyntaxLogic) -> &'static str {
+pub(super) fn ground_logic(logic: RealSyntaxLogic) -> &'static str {
     match logic {
         RealSyntaxLogic::QfNia => "QF_NIA",
         RealSyntaxLogic::QfNra => "QF_NRA",

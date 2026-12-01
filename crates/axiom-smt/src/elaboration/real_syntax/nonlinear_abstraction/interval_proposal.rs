@@ -114,7 +114,7 @@ pub(super) fn propose(original: &Originals, control: &CheckControl) -> Option<Ve
     None
 }
 
-pub(super) fn refutes(
+pub(in crate::elaboration::real_syntax) fn refutes(
     source: &mut super::super::lowering::NonlinearSource,
     original: &Originals,
     control: &CheckControl,

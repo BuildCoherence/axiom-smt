@@ -19,6 +19,8 @@ use crate::check_control::CheckControl;
 use crate::engine::theory::lra::join::{Decision, Phase};
 use crate::exact::{ExactInteger, ExactRational};
 
+pub(super) use interval_proposal::refutes as refute_interval;
+
 /// Branch-and-bound splits of the abstraction's integer search: its refutation publishes, and an
 /// unbounded search stalls an incremental script on a check it cannot finish.
 const ABSTRACTION_BRANCHES: usize = 256;

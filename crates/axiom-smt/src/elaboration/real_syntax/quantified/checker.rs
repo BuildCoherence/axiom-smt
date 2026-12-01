@@ -781,9 +781,9 @@ fn bind_ground(
     control: &CheckControl,
 ) -> Result<(), String> {
     let logic = if integer {
-        RealSyntaxLogic::QfLia
+        RealSyntaxLogic::QfNia
     } else {
-        RealSyntaxLogic::QfLra
+        RealSyntaxLogic::QfNra
     };
     let parsed = pipe::read_integer(&mut source.as_bytes(), control, logic)
         .map_err(|error| format!("ground binding reader: {error:?}"))?;
@@ -1048,7 +1048,7 @@ pub(crate) fn check(
         {
             return Err("mixed arithmetic ground route".into());
         }
-        let logic = if integer { "QF_LIA" } else { "QF_LRA" };
+        let logic = super::existential::ground_logic(transport.parsed.environment().logic);
         let mut source = format!("(set-logic {logic})\n");
         let mut declarations: Vec<_> = declarations.declarations.into_iter().collect();
         declarations.sort_by(|left, right| left.0.cmp(&right.0));
@@ -1109,35 +1109,38 @@ fn decide_ground(
     ),
     String,
 > {
-    let logic = if integer { "QF_LIA" } else { "QF_LRA" };
-    let mut script = ArithmeticScript::new(logic).ok_or("arithmetic ground route")?;
-    let mut reader = SExprReader::new("checked arithmetic ground");
-    reader
-        .feed(source.as_bytes())
-        .map_err(|error| format!("{error:?}"))?;
-    reader.finish();
-    loop {
-        match reader.next_form().map_err(|error| format!("{error:?}"))? {
-            ReadOutcome::Item(form) => {
-                let syntax = Syntax::from_tree(&form);
-                let NodeKind::List(items) = syntax.root().kind() else {
-                    return Err("arithmetic ground command".into());
-                };
-                let Some(head) = items.first() else {
-                    return Err("empty arithmetic ground command".into());
-                };
-                let NodeKind::Atom(head) = head.kind() else {
-                    return Err("arithmetic ground command head".into());
-                };
-                match head.text() {
-                    "declare-const" | "assert" => script.command(syntax.root()),
-                    "set-logic" | "check-sat" => {}
-                    _ => return Err("unsupported arithmetic ground command".into()),
-                }
-            }
-            ReadOutcome::Eof => break,
-            ReadOutcome::NeedMore => return Err("incomplete arithmetic ground text".into()),
+    let (script, logic) = super::ground_script(source, integer, &control)?;
+    if matches!(logic, RealSyntaxLogic::QfNia | RealSyntaxLogic::QfNra) {
+        let decided = script.linear_ground().check_refinement(
+            &[],
+            UnsatEvidenceLevel::Lemma,
+            Rc::clone(&control),
+        );
+        if matches!(decided.0, ScriptAnswer::Sat | ScriptAnswer::Unsat) {
+            return Ok(decided);
         }
+    }
+    if matches!(logic, RealSyntaxLogic::QfNia | RealSyntaxLogic::QfNra) {
+        use crate::elaboration::real_syntax::{
+            lowering::NonlinearSource, nonlinear_abstraction, nonlinear_bounded,
+        };
+        let accepted = nonlinear_bounded::read_originals(source, logic, &control)
+            .and_then(|originals| {
+                let mut binding =
+                    NonlinearSource::read(source, logic, &originals.symbols, &control).ok()?;
+                nonlinear_abstraction::refute_interval(&mut binding, &originals, &control)
+                    .then_some(())
+            })
+            .is_some();
+        return Ok(if accepted {
+            (ScriptAnswer::Unsat, None, Some(UnsatEvidenceLevel::Lemma))
+        } else {
+            (
+                ScriptAnswer::Unknown("nonlinear ground certificate incomplete".into()),
+                None,
+                None,
+            )
+        });
     }
     Ok(script.check_refinement(&[], UnsatEvidenceLevel::Lemma, control))
 }

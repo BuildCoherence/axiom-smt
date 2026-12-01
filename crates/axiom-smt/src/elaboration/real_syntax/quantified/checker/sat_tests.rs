@@ -43,6 +43,23 @@ fn universal_models_require_checked_counterquery_refutations() {
 }
 
 #[test]
+fn nonlinear_universal_models_are_checked_with_their_pinned_parameters() {
+    for (logic, sort, integer) in [("QF_NIA", "Int", true), ("QF_NRA", "Real", false)] {
+        let source = format!("(set-logic {logic})(declare-const c {sort})(assert (forall ((x {sort})) (= (* x (+ x c)) (+ (* x x) x))))");
+        assert!(accepts(&source, integer, &[("v0", sort, "1")]));
+        assert!(!accepts(&source, integer, &[("v0", sort, "2")]));
+    }
+}
+
+#[test]
+fn nonlinear_ground_queries_cannot_change_the_numeric_family() {
+    for (logic, integer) in [("QF_NRA", true), ("QF_NIA", false)] {
+        let source = format!("(set-logic {logic})(assert true)");
+        assert!(super::super::decide_ground(&source, integer, control()).is_err());
+    }
+}
+
+#[test]
 fn a_false_quantified_producer_model_is_refused_directly() {
     let source = "(set-logic QF_LRA)(declare-const a Real)(assert (forall ((y Real)) (=> (> y a) (> y 0))))(assert (< a 0))";
     let model = model(&[("v0", "Real", "(- 1.0)")]);

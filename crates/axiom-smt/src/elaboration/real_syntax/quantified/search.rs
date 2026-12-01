@@ -2,7 +2,9 @@ use std::rc::Rc;
 
 use super::checker::{self, CompositeReceipt};
 use super::*;
-use crate::elaboration::real_syntax::script::{ArithmeticScript, ScriptAnswer, ScriptModel};
+#[cfg(test)]
+use crate::elaboration::real_syntax::script::ArithmeticScript;
+use crate::elaboration::real_syntax::script::{ScriptAnswer, ScriptModel};
 use crate::engine::quantified::{substitute_with, AtomId, Incomplete, Lowering};
 use crate::reader::{ReadOutcome, SExpr, SExprKind, SExprReader};
 
@@ -924,17 +926,23 @@ fn decide(
     control: Rc<CheckControl>,
     arithmetic: bool,
 ) -> Result<(ScriptAnswer, Option<ScriptModel>), String> {
-    let mut script = ArithmeticScript::new(if integer { "QF_LIA" } else { "QF_LRA" })
-        .ok_or("ground arithmetic logic")?;
-    for form in read(source)? {
-        let syntax = Syntax::from_tree(&form);
-        script.command(syntax.root());
-    }
+    let (script, logic) = super::ground_script(source, integer, &control)?;
+    let nonlinear = matches!(logic, RealSyntaxLogic::QfNia | RealSyntaxLogic::QfNra);
+    let linear = nonlinear.then(|| script.linear_ground());
     #[cfg(test)]
     if take_producer_failure(7) {
         return Ok((ScriptAnswer::Unsat, None));
     }
-    let (answer, model) = script.check_quantified_candidate(arithmetic && !integer, control);
+    let (answer, model) = linear
+        .as_ref()
+        .unwrap_or(&script)
+        .check_quantified_candidate(arithmetic && !integer && !nonlinear, Rc::clone(&control));
+    let (answer, model) = if nonlinear && !matches!(answer, ScriptAnswer::Sat | ScriptAnswer::Unsat)
+    {
+        script.check_model(control)
+    } else {
+        (answer, model)
+    };
     #[cfg(test)]
     let model = if take_producer_failure(8) {
         model.map(|model| {
@@ -1022,18 +1030,15 @@ fn ground(
     guard: Option<usize>,
     control: &CheckControl,
 ) -> Result<Ground, String> {
+    if transport.parsed.environment().logic.is_integer() != integer {
+        return Err("arithmetic ground logic family".into());
+    }
     if transport.parsed.environment().logic.has_uf() {
         return checker::candidate(transport, roots, probes, control).map(Ground::Uf);
     }
     let mut source = format!(
         "(set-logic {})\n",
-        if integer && transport.parsed.environment().logic == RealSyntaxLogic::QfNia {
-            "QF_NIA"
-        } else if integer {
-            "QF_LIA"
-        } else {
-            "QF_LRA"
-        }
+        super::existential::ground_logic(transport.parsed.environment().logic)
     );
     for (i, symbol) in transport.parsed.environment().symbols.iter().enumerate() {
         control.poll().map_err(|e| format!("{e:?}"))?;

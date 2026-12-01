@@ -10,7 +10,7 @@ use crate::elaboration::real_syntax::{
 };
 use crate::engine::quantified::{Formula, MAX_DEPTH};
 use crate::query::{CheckLimits, Logic, QuerySnapshot, SessionConfig};
-use crate::reader::Syntax;
+use crate::reader::{NodeKind, ReadOutcome, SExprReader, Syntax, TokenKind};
 use crate::session::Session;
 use crate::term::quantified::QuantifiedOperator;
 use crate::term::{Declaration, Operator, Sort, Term};
@@ -56,7 +56,7 @@ impl Transport {
         let logic = if integer {
             RealSyntaxLogic::QfNia
         } else {
-            RealSyntaxLogic::QfLra
+            RealSyntaxLogic::QfNra
         };
         let parsed = pipe::read_integer(&mut source.as_bytes(), control, logic)
             .map_err(|e| format!("quantified reader: {e:?}"))?;
@@ -66,6 +66,7 @@ impl Transport {
                 dialect,
                 RealSyntaxLogic::QfLia
                     | RealSyntaxLogic::QfNia
+                    | RealSyntaxLogic::QfNra
                     | RealSyntaxLogic::QfLra
                     | RealSyntaxLogic::QfUflia
                     | RealSyntaxLogic::QfUflra
@@ -457,4 +458,81 @@ pub(crate) fn sort_name(ty: Ty) -> Result<&'static str, String> {
         Ty::Real => Ok("Real"),
         _ => Err("uninterpreted arithmetic sort".into()),
     }
+}
+
+fn ground_script(
+    source: &str,
+    integer: bool,
+    control: &CheckControl,
+) -> Result<(super::script::ArithmeticScript, RealSyntaxLogic), String> {
+    use super::script::ArithmeticScript;
+    let fallback = if integer { "QF_LIA" } else { "QF_LRA" };
+    let mut dialect = if integer {
+        RealSyntaxLogic::QfLia
+    } else {
+        RealSyntaxLogic::QfLra
+    };
+    let mut reader = SExprReader::new("arithmetic-ground.smt2");
+    reader
+        .feed(source.as_bytes())
+        .map_err(|e| format!("{e:?}"))?;
+    reader.finish();
+    let mut script = None;
+    loop {
+        control.poll().map_err(|e| format!("{e:?}"))?;
+        let form = match reader.next_form().map_err(|e| format!("{e:?}"))? {
+            ReadOutcome::Item(form) => form,
+            ReadOutcome::Eof => break,
+            ReadOutcome::NeedMore => return Err("unfinished arithmetic query".into()),
+        };
+        let syntax = Syntax::from_tree(&form);
+        let NodeKind::List(items) = syntax.root().kind() else {
+            return Err("arithmetic ground command".into());
+        };
+        let Some(head) = items.first() else {
+            return Err("empty arithmetic ground command".into());
+        };
+        let NodeKind::Atom(head) = head.kind() else {
+            return Err("arithmetic ground command head".into());
+        };
+        if head.kind() == TokenKind::QuotedSymbol {
+            return Err("quoted arithmetic ground command".into());
+        }
+        if head.text() == "set-logic" {
+            if script.is_some() || items.len() != 2 {
+                return Err("late arithmetic ground logic".into());
+            }
+            let name = items.iter().nth(1).ok_or("arithmetic ground logic")?;
+            let NodeKind::Atom(name) = name.kind() else {
+                return Err("arithmetic ground logic name".into());
+            };
+            if name.kind() == TokenKind::QuotedSymbol
+                || !matches!(
+                    (integer, name.text()),
+                    (true, "QF_LIA" | "QF_NIA") | (false, "QF_LRA" | "QF_NRA")
+                )
+            {
+                return Err("arithmetic ground logic family".into());
+            }
+            script = ArithmeticScript::new(name.text());
+            dialect = match name.text() {
+                "QF_NIA" => RealSyntaxLogic::QfNia,
+                "QF_NRA" => RealSyntaxLogic::QfNra,
+                "QF_LIA" => RealSyntaxLogic::QfLia,
+                "QF_LRA" => RealSyntaxLogic::QfLra,
+                _ => return Err("arithmetic ground logic family".into()),
+            };
+        } else {
+            let script = script.get_or_insert_with(|| ArithmeticScript::new(fallback).unwrap());
+            match head.text() {
+                "declare-const" | "assert" => script.command(syntax.root()),
+                "check-sat" => {}
+                _ => return Err("unsupported arithmetic ground command".into()),
+            }
+        }
+    }
+    Ok((
+        script.unwrap_or_else(|| ArithmeticScript::new(fallback).unwrap()),
+        dialect,
+    ))
 }

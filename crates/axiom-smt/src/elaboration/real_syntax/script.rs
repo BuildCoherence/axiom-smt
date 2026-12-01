@@ -74,6 +74,7 @@ enum Lane {
 
 /// One kept command printed as source, with the symbol it declares (a declaration or a
 /// definition) and every symbol it names.
+#[derive(Clone)]
 struct Kept {
     text: String,
     declares: Option<String>,
@@ -678,6 +679,16 @@ impl ArithmeticScript {
             &self.declared_constants(),
         );
         (answer, model, level)
+    }
+
+    pub(super) fn linear_ground(&self) -> Self {
+        let integer = matches!(
+            self.lane,
+            Lane::Integer(_) | Lane::Nonlinear(RealSyntaxLogic::QfNia)
+        );
+        let mut script = Self::new(if integer { "QF_LIA" } else { "QF_LRA" }).unwrap();
+        script.levels = self.levels.clone();
+        script
     }
 
     /// Ground candidates may use native search without changing refinement evidence admission.
