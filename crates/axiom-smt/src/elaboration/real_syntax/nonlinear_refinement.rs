@@ -15,7 +15,7 @@ use crate::certify::real_relaxation::refinement::{Claim, Schema};
 use crate::check_control::CheckControl;
 
 /// The value of one original node when every fresh term takes its abstract value.
-#[derive(Clone)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum Value {
     Number(Rational),
     Truth(bool),
@@ -77,147 +77,170 @@ pub(super) fn values_with_zero(
 ) -> Vec<Option<Value>> {
     let mut values: Vec<Option<Value>> = Vec::with_capacity(nodes.len());
     for (id, node) in nodes.iter().enumerate() {
-        let child = |index: usize| values[node.args[index] as usize].clone();
-        let numbers = || -> Option<Vec<Rational>> {
-            (0..node.args.len())
-                .map(|index| match child(index)? {
-                    Value::Number(value) => Some(value),
-                    Value::Truth(_) => None,
-                })
-                .collect()
-        };
-        let truths = || -> Option<Vec<bool>> {
-            (0..node.args.len())
-                .map(|index| match child(index)? {
-                    Value::Truth(value) => Some(value),
-                    Value::Number(_) => None,
-                })
-                .collect()
-        };
         let value = if fresh[id] {
-            abstract_values
-                .get(names[id].as_str())
-                .and_then(|value| value_of(value))
+            bounded_value(
+                abstract_values
+                    .get(names[id].as_str())
+                    .and_then(|value| value_of(value)),
+                bits,
+            )
         } else {
-            match node.kind {
-                K::Variable(symbol) => symbols.get(symbol as usize).and_then(value_of),
-                K::IntNumeral | K::RealNumeral => node.constant.as_ref().map(|value| {
-                    Value::Number(Rational::from((
-                        value.numerator().clone(),
-                        value.denominator().clone(),
-                    )))
-                }),
-                K::BoolLiteral(value) => Some(Value::Truth(value)),
-                K::UnaryMinus => numbers().map(|v| Value::Number(-v[0].clone())),
-                K::Sub => numbers().map(|v| match v.split_first() {
-                    Some((first, [])) => Value::Number(-first.clone()),
-                    Some((first, rest)) => {
-                        Value::Number(rest.iter().fold(first.clone(), |sum, value| sum - value))
-                    }
-                    None => Value::Number(Rational::new()),
-                }),
-                K::Add => numbers().map(|v| {
-                    Value::Number(v.iter().fold(Rational::new(), |sum, value| sum + value))
-                }),
-                K::Mul => numbers().map(|v| {
-                    Value::Number(
-                        v.iter()
-                            .fold(Rational::from(1), |product, value| product * value),
-                    )
-                }),
-                K::Div => numbers().and_then(|v| {
-                    let (first, rest) = v.split_first()?;
-                    let mut quotient = first.clone();
-                    for divisor in rest {
-                        if *divisor == 0 {
-                            quotient = zero(id, K::Div, &quotient)?;
-                        } else {
-                            quotient /= divisor;
-                        }
-                    }
-                    Some(Value::Number(quotient))
-                }),
-                K::IntDiv | K::IntMod => numbers().and_then(|v| {
-                    let numerator = v.first()?;
-                    let divisor = v.get(1)?;
-                    if *divisor == 0 {
-                        return zero(id, node.kind, numerator).map(Value::Number);
-                    }
-                    let (quotient, remainder) = euclidean(numerator, divisor)?;
-                    let value = if node.kind == K::IntDiv {
-                        quotient
-                    } else {
-                        remainder
-                    };
-                    Some(Value::Number(Rational::from(value)))
-                }),
-                K::IntAbs => numbers().map(|v| Value::Number(v[0].clone().abs())),
-                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual => {
-                    numbers().map(|v| {
-                        Value::Truth(v.windows(2).all(|pair| match node.kind {
-                            K::LessThan => pair[0] < pair[1],
-                            K::LessEqual => pair[0] <= pair[1],
-                            K::GreaterThan => pair[0] > pair[1],
-                            _ => pair[0] >= pair[1],
-                        }))
-                    })
-                }
-                K::Equal => numbers()
-                    .map(|v| Value::Truth(v.windows(2).all(|pair| pair[0] == pair[1])))
-                    .or_else(|| {
-                        truths().map(|v| Value::Truth(v.windows(2).all(|pair| pair[0] == pair[1])))
-                    }),
-                K::Distinct => numbers().map(|v| {
-                    Value::Truth(
-                        v.iter()
-                            .enumerate()
-                            .all(|(index, value)| !v[index + 1..].contains(value)),
-                    )
-                }),
-                K::Itte => match child(0) {
-                    Some(Value::Truth(true)) => child(1),
-                    Some(Value::Truth(false)) => child(2),
-                    _ => None,
-                },
-                K::Not => truths().map(|v| Value::Truth(!v[0])),
-                // A known false conjunct or true disjunct decides the node even when another is unknown.
-                K::And | K::Or => {
-                    let decisive = node.kind == K::Or;
-                    let operands: Vec<Option<bool>> = (0..node.args.len())
-                        .map(|index| match child(index) {
-                            Some(Value::Truth(value)) => Some(value),
-                            _ => None,
-                        })
-                        .collect();
-                    if operands.contains(&Some(decisive)) {
-                        Some(Value::Truth(decisive))
-                    } else if operands.iter().all(Option::is_some) {
-                        Some(Value::Truth(!decisive))
-                    } else {
-                        None
-                    }
-                }
-                K::Xor => {
-                    truths().map(|v| Value::Truth(v.iter().fold(false, |acc, value| acc ^ value)))
-                }
-                K::Implies => truths().and_then(|v| {
-                    let (last, rest) = v.split_last()?;
-                    Some(Value::Truth(
-                        rest.iter()
-                            .rev()
-                            .fold(*last, |acc, premise| !premise || acc),
-                    ))
-                }),
-                _ => None,
-            }
+            value_at_with_zero(id, node, &values, symbols, bits, zero)
         };
-        let value = value.filter(|value| match value {
-            Value::Number(number) => within(number, bits),
-            Value::Truth(_) => true,
-        });
         values.push(value);
     }
     values
+}
+
+fn bounded_value(value: Option<Value>, bits: usize) -> Option<Value> {
+    value.filter(|value| match value {
+        Value::Number(number) => within(number, bits),
+        Value::Truth(_) => true,
+    })
+}
+
+pub(super) fn value_at(
+    id: usize,
+    node: &RealNode,
+    values: &[Option<Value>],
+    symbols: &[RealEvalValue],
+    bits: usize,
+) -> Option<Value> {
+    value_at_with_zero(id, node, values, symbols, bits, &mut |_, _, _| None)
+}
+
+fn value_at_with_zero(
+    id: usize,
+    node: &RealNode,
+    values: &[Option<Value>],
+    symbols: &[RealEvalValue],
+    bits: usize,
+    zero: &mut impl FnMut(usize, K, &Rational) -> Option<Rational>,
+) -> Option<Value> {
+    let child = |index: usize| values[node.args[index] as usize].clone();
+    let numbers = || -> Option<Vec<Rational>> {
+        (0..node.args.len())
+            .map(|index| match child(index)? {
+                Value::Number(value) => Some(value),
+                Value::Truth(_) => None,
+            })
+            .collect()
+    };
+    let truths = || -> Option<Vec<bool>> {
+        (0..node.args.len())
+            .map(|index| match child(index)? {
+                Value::Truth(value) => Some(value),
+                Value::Number(_) => None,
+            })
+            .collect()
+    };
+    let value = match node.kind {
+        K::Variable(symbol) => symbols.get(symbol as usize).and_then(value_of),
+        K::IntNumeral | K::RealNumeral => node.constant.as_ref().map(|value| {
+            Value::Number(Rational::from((
+                value.numerator().clone(),
+                value.denominator().clone(),
+            )))
+        }),
+        K::BoolLiteral(value) => Some(Value::Truth(value)),
+        K::UnaryMinus => numbers().map(|v| Value::Number(-v[0].clone())),
+        K::Sub => numbers().map(|v| match v.split_first() {
+            Some((first, [])) => Value::Number(-first.clone()),
+            Some((first, rest)) => {
+                Value::Number(rest.iter().fold(first.clone(), |sum, value| sum - value))
+            }
+            None => Value::Number(Rational::new()),
+        }),
+        K::Add => numbers()
+            .map(|v| Value::Number(v.iter().fold(Rational::new(), |sum, value| sum + value))),
+        K::Mul => numbers().map(|v| {
+            Value::Number(
+                v.iter()
+                    .fold(Rational::from(1), |product, value| product * value),
+            )
+        }),
+        K::Div => numbers().and_then(|v| {
+            let (first, rest) = v.split_first()?;
+            let mut quotient = first.clone();
+            for divisor in rest {
+                if *divisor == 0 {
+                    quotient = zero(id, K::Div, &quotient)?;
+                } else {
+                    quotient /= divisor;
+                }
+            }
+            Some(Value::Number(quotient))
+        }),
+        K::IntDiv | K::IntMod => numbers().and_then(|v| {
+            let numerator = v.first()?;
+            let divisor = v.get(1)?;
+            if *divisor == 0 {
+                return zero(id, node.kind, numerator).map(Value::Number);
+            }
+            let (quotient, remainder) = euclidean(numerator, divisor)?;
+            let value = if node.kind == K::IntDiv {
+                quotient
+            } else {
+                remainder
+            };
+            Some(Value::Number(Rational::from(value)))
+        }),
+        K::IntAbs => numbers().map(|v| Value::Number(v[0].clone().abs())),
+        K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual => numbers().map(|v| {
+            Value::Truth(v.windows(2).all(|pair| match node.kind {
+                K::LessThan => pair[0] < pair[1],
+                K::LessEqual => pair[0] <= pair[1],
+                K::GreaterThan => pair[0] > pair[1],
+                _ => pair[0] >= pair[1],
+            }))
+        }),
+        K::Equal => numbers()
+            .map(|v| Value::Truth(v.windows(2).all(|pair| pair[0] == pair[1])))
+            .or_else(|| {
+                truths().map(|v| Value::Truth(v.windows(2).all(|pair| pair[0] == pair[1])))
+            }),
+        K::Distinct => numbers().map(|v| {
+            Value::Truth(
+                v.iter()
+                    .enumerate()
+                    .all(|(index, value)| !v[index + 1..].contains(value)),
+            )
+        }),
+        K::Itte => match child(0) {
+            Some(Value::Truth(true)) => child(1),
+            Some(Value::Truth(false)) => child(2),
+            _ => None,
+        },
+        K::Not => truths().map(|v| Value::Truth(!v[0])),
+        // A known false conjunct or true disjunct decides the node even when another is unknown.
+        K::And | K::Or => {
+            let decisive = node.kind == K::Or;
+            let operands: Vec<Option<bool>> = (0..node.args.len())
+                .map(|index| match child(index) {
+                    Some(Value::Truth(value)) => Some(value),
+                    _ => None,
+                })
+                .collect();
+            if operands.contains(&Some(decisive)) {
+                Some(Value::Truth(decisive))
+            } else if operands.iter().all(Option::is_some) {
+                Some(Value::Truth(!decisive))
+            } else {
+                None
+            }
+        }
+        K::Xor => truths().map(|v| Value::Truth(v.iter().fold(false, |acc, value| acc ^ value))),
+        K::Implies => truths().and_then(|v| {
+            let (last, rest) = v.split_last()?;
+            Some(Value::Truth(
+                rest.iter()
+                    .rev()
+                    .fold(*last, |acc, premise| !premise || acc),
+            ))
+        }),
+        _ => None,
+    };
+    bounded_value(value, bits)
 }
 
 pub(super) fn within(value: &Rational, bits: usize) -> bool {

@@ -9,12 +9,13 @@
 //! model is published after the exact evaluation of every assertion, and a failed search publishes
 //! nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use rug::ops::Pow;
 use rug::Rational;
 
-use super::refinement::{values, Value};
+use super::refinement::{value_at, values, Value};
 use crate::certify::real_eval::{
     RealEvalValue, RealNode, RealNodeKind as K, RealRational, RealRoot, RealSort,
 };
@@ -727,6 +728,162 @@ fn failing(space: &Space<'_>, truths: &[Option<Value>], turn: usize) -> (usize, 
     (count, beneath)
 }
 
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+enum JumpValue {
+    Real(Rational),
+    Boolean(bool),
+}
+
+struct TrialValues<'a> {
+    nodes: &'a [RealNode],
+    parents: Vec<Vec<usize>>,
+    variables: Vec<Vec<usize>>,
+    seen: Vec<u32>,
+    generation: u32,
+    pending: BinaryHeap<Reverse<usize>>,
+    affected: Vec<usize>,
+    symbol: Option<usize>,
+    working: Vec<Option<Value>>,
+    saved: Vec<(usize, Option<Value>)>,
+}
+
+impl<'a> TrialValues<'a> {
+    fn poll(control: &CheckControl, work: &mut usize) -> Option<()> {
+        if work.is_multiple_of(256) {
+            control.poll().ok()?;
+        }
+        *work += 1;
+        Some(())
+    }
+
+    fn new(
+        nodes: &'a [RealNode],
+        symbols: usize,
+        base: &[Option<Value>],
+        control: &CheckControl,
+    ) -> Option<Self> {
+        if base.len() != nodes.len() {
+            return None;
+        }
+        let mut parents = vec![Vec::new(); nodes.len()];
+        let mut variables = vec![Vec::new(); symbols];
+        let mut working = Vec::with_capacity(base.len());
+        let mut work = 0;
+        for (id, node) in nodes.iter().enumerate() {
+            Self::poll(control, &mut work)?;
+            for &child in &node.args {
+                Self::poll(control, &mut work)?;
+                if child as usize >= id {
+                    return None;
+                }
+                parents[child as usize].push(id);
+            }
+            if let K::Variable(symbol) = node.kind {
+                variables.get_mut(symbol as usize)?.push(id);
+            }
+            working.push(base[id].clone());
+        }
+        Some(Self {
+            nodes,
+            parents,
+            variables,
+            seen: vec![0; nodes.len()],
+            generation: 0,
+            pending: BinaryHeap::new(),
+            affected: Vec::new(),
+            symbol: None,
+            working,
+            saved: Vec::new(),
+        })
+    }
+
+    fn affected(&mut self, symbol: usize, control: &CheckControl) -> Option<()> {
+        if self.symbol == Some(symbol) {
+            return Some(());
+        }
+        self.symbol = None;
+        self.generation = self.generation.checked_add(1)?;
+        self.pending.clear();
+        self.affected.clear();
+        let mut work = 0;
+        for &id in self.variables.get(symbol)? {
+            Self::poll(control, &mut work)?;
+            self.seen[id] = self.generation;
+            self.pending.push(Reverse(id));
+        }
+        while let Some(Reverse(id)) = self.pending.pop() {
+            Self::poll(control, &mut work)?;
+            self.affected.push(id);
+            for &parent in &self.parents[id] {
+                Self::poll(control, &mut work)?;
+                if self.seen[parent] != self.generation {
+                    self.seen[parent] = self.generation;
+                    self.pending.push(Reverse(parent));
+                }
+            }
+        }
+        self.symbol = Some(symbol);
+        Some(())
+    }
+
+    fn restore(&mut self) {
+        for (id, value) in self.saved.drain(..) {
+            self.working[id] = value;
+        }
+    }
+
+    fn trial<T>(
+        &mut self,
+        symbol: usize,
+        assignment: &[RealEvalValue],
+        bits: usize,
+        control: &CheckControl,
+        inspect: impl FnOnce(&[Option<Value>]) -> T,
+    ) -> Option<T> {
+        self.affected(symbol, control)?;
+        let mut work = 0;
+        for position in 0..self.affected.len() {
+            if Self::poll(control, &mut work).is_none() {
+                self.restore();
+                return None;
+            }
+            let id = self.affected[position];
+            let value = value_at(id, &self.nodes[id], &self.working, assignment, bits);
+            self.saved
+                .push((id, std::mem::replace(&mut self.working[id], value)));
+        }
+        let result = inspect(&self.working);
+        self.restore();
+        Some(result)
+    }
+
+    fn commit(
+        &mut self,
+        symbol: usize,
+        base: &[Option<Value>],
+        control: &CheckControl,
+    ) -> Option<()> {
+        if base.len() != self.nodes.len() {
+            return None;
+        }
+        self.affected(symbol, control)?;
+        let mut work = 0;
+        for position in 0..self.affected.len() {
+            if Self::poll(control, &mut work).is_none() {
+                self.restore();
+                return None;
+            }
+            let id = self.affected[position];
+            self.saved.push((
+                id,
+                std::mem::replace(&mut self.working[id], base[id].clone()),
+            ));
+        }
+        self.saved.clear();
+        Some(())
+    }
+}
+
 /// A local search from the preferred values, as in cell-jump local search: each move sets one
 /// symbol of a false comparison beneath a few failing clauses to a sample point of a cell of that
 /// comparison's restriction to the symbol where it holds, or flips a Boolean symbol beneath one;
@@ -739,24 +896,27 @@ fn jump(
 ) -> Option<Vec<RealEvalValue>> {
     let fresh = vec![false; space.nodes.len()];
     let mut evaluations = 0usize;
-    let mut assess = |assignment: &[RealEvalValue]| {
+    let mut charge = || {
         if space.bounds.is_some() {
             control.poll().ok()?;
         }
         evaluations += 1;
-        (evaluations <= SEARCH_STEPS).then(|| {
-            values(
-                space.nodes,
-                &[],
-                &fresh,
-                &Default::default(),
-                assignment,
-                space.bits,
-            )
-        })
+        (evaluations <= SEARCH_STEPS).then_some(())
+    };
+    let assess = |assignment: &[RealEvalValue]| {
+        values(
+            space.nodes,
+            &[],
+            &fresh,
+            &Default::default(),
+            assignment,
+            space.bits,
+        )
     };
     let mut current = space.preferred.to_vec();
-    let mut truths = assess(&current)?;
+    charge()?;
+    let mut truths = assess(&current);
+    let mut trials = TrialValues::new(space.nodes, space.sorts.len(), &truths, control);
     let mut rested: Vec<usize> = vec![0; space.sorts.len()];
     let mut step = 0usize;
     loop {
@@ -837,6 +997,7 @@ fn jump(
         }
         let mut best: Option<(usize, usize, RealEvalValue, Vec<Option<Value>>)> = None;
         let mut next_available: Option<usize> = None;
+        let mut assessed = BTreeSet::new();
         for (symbol, value) in moves {
             if current[symbol] == value {
                 continue;
@@ -846,12 +1007,36 @@ fn jump(
                     Some(next_available.map_or(rested[symbol], |next| next.min(rested[symbol])));
                 continue;
             }
+            charge()?;
+            let key = match &value {
+                RealEvalValue::Real(_) => number(&value).map(JumpValue::Real),
+                RealEvalValue::Boolean(value) => Some(JumpValue::Boolean(*value)),
+                _ => None,
+            };
+            // The first identical move already left best at least as good as this move's score.
+            if key.is_some_and(|key| !assessed.insert((symbol, key))) {
+                continue;
+            }
             let previous = std::mem::replace(&mut current[symbol], value);
-            let moved = assess(&current);
+            let scored = match &mut trials {
+                Some(trials) => trials.trial(symbol, &current, space.bits, control, |moved| {
+                    let (left, _) = failing(space, moved, 0);
+                    best.as_ref()
+                        .is_none_or(|(fewest, ..)| left < *fewest)
+                        .then(|| (left, moved.to_vec()))
+                }),
+                None => {
+                    let moved = assess(&current);
+                    let (left, _) = failing(space, &moved, 0);
+                    Some(
+                        best.as_ref()
+                            .is_none_or(|(fewest, ..)| left < *fewest)
+                            .then_some((left, moved)),
+                    )
+                }
+            };
             let value = std::mem::replace(&mut current[symbol], previous);
-            let moved = moved?;
-            let (left, _) = failing(space, &moved, 0);
-            if best.as_ref().is_none_or(|(fewest, ..)| left < *fewest) {
+            if let Some((left, moved)) = scored? {
                 best = Some((left, symbol, value, moved));
             }
         }
@@ -861,6 +1046,9 @@ fn jump(
         };
         current[symbol] = value;
         truths = moved;
+        if let Some(trials) = &mut trials {
+            trials.commit(symbol, &truths, control)?;
+        }
         rested[symbol] = step + JUMP_TABU;
     }
 }
