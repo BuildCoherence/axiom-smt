@@ -17,6 +17,53 @@ fn accepts(source: &str, printed: &str) -> bool {
 }
 
 #[test]
+fn quantified_model_repairs_infinity_signs_and_rechecks_original_bit_constraints() {
+    for (exponent, precision) in [(8, 24), (11, 53)] {
+        let f = Format::new(exponent, precision).unwrap();
+        let width = f.width();
+        let high = width / 2;
+        let mask = (1u128 << (high - 1)) - 1;
+        let infinity = ((1u128 << exponent) - 1) << (precision - 1);
+        let prefix = infinity >> high;
+        let source = format!("(declare-const f {sort})(declare-const g {sort})(declare-const high (_ BitVec {high}))(assert (= g f))(assert (exists ((b (_ BitVec {width}))) (and (= f ((_ to_fp {exponent} {precision}) b)) (= high (bvand ((_ extract {top} {high}) b) (_ bv{mask} {high}))))))(assert (exists ((b (_ BitVec {width}))) (and (= f ((_ to_fp {exponent} {precision}) b)) (bvsge (bvand ((_ extract {top} {high}) b) (_ bv{mask} {high})) (_ bv{prefix} {high})))))(assert (not (exists ((b (_ BitVec {width}))) (and (= f ((_ to_fp {exponent} {precision}) b)) (= high ((_ extract {top} {high}) b))))))", sort=f.text(),top=width-1);
+        for positive in [false, true] {
+            let source = if positive {
+                format!("{source}(assert (fp.isPositive f))")
+            } else {
+                source.clone()
+            };
+            let commands = parse(&source).unwrap();
+            let refs = commands.iter().collect::<Vec<_>>();
+            let control = CheckControl::new(&CheckLimits {
+                timeout: Some(std::time::Duration::from_secs(10)),
+                cancellation: None,
+            });
+            let proposed = printed_model(HashMap::from([
+                ("f".into(), Value::Float(f, infinity)),
+                ("g".into(), Value::Float(f, infinity)),
+                ("high".into(), Value::Bits(high, prefix.into())),
+            ]));
+            let prepared = prepare(&refs, &control).unwrap();
+            let ground = prepared.iter().collect::<Vec<_>>();
+            let result = judge_candidate(&refs, &ground, &proposed, &control).unwrap();
+            if positive {
+                assert!(result.is_none());
+            } else {
+                let (printed, _) = result.expect("checked sign repair");
+                assert!(accepts(&source, &printed));
+                let env = judge(&refs, &printed, &control).unwrap();
+                assert_eq!(env.values["high"], Value::Bits(high, prefix.into()));
+                assert_eq!(
+                    env.values["f"],
+                    Value::Float(f, infinity | (1u128 << (width - 1)))
+                );
+                assert_eq!(env.values["f"], env.values["g"]);
+            }
+        }
+    }
+}
+
+#[test]
 fn quantified_model_search_instances_track_original_ieee_carriers() {
     let source = "(declare-const f Float32)(declare-const high (_ BitVec 8))(assert (fp.isInfinite f))(assert (exists ((b (_ BitVec 32))) (and (= f ((_ to_fp 8 24) b)) (= high (bvand ((_ extract 31 24) b) #x7f)))))(assert (not (exists ((b (_ BitVec 32))) (and (= f ((_ to_fp 8 24) b)) (= high ((_ extract 31 24) b))))))";
     let commands = parse(source).unwrap();

@@ -488,7 +488,17 @@ fn judge_candidate(
     if changed {
         candidates.push(repaired);
     }
+    let mut reflected: Option<HashMap<String, Value>> = None;
+    for name in &protected {
+        if matches!(originals.get(name), Some(Value::Float(_, _))) {
+            let values = reflected.get_or_insert_with(|| originals.clone());
+            if let Some(Value::Float(f, bits)) = values.get_mut(name) {
+                *bits ^= 1u128 << (f.width() - 1);
+            }
+        }
+    }
     candidates.push(originals);
+    candidates.extend(reflected);
     for candidate in candidates {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let printed = printed_model(candidate.clone());
