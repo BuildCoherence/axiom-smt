@@ -11,13 +11,18 @@
 <text x="48" y="72.0" text-anchor="end" fill="#8b949e">75%</text>
 <line x1="56" y1="16.0" x2="530" y2="16.0" stroke="#30363d"/>
 <text x="48" y="20.0" text-anchor="end" fill="#8b949e">100%</text>
-<text x="293.0" y="242" text-anchor="middle" fill="#8b949e">2026-11-28</text>
-<circle cx="293.0" cy="16.0" r="5" fill="#58a6ff" stroke="#58a6ff" stroke-width="2"/>
+<text x="56.0" y="242" text-anchor="middle" fill="#8b949e">2026-11-28</text>
+<text x="530.0" y="242" text-anchor="middle" fill="#8b949e">2026-12-01</text>
+<polyline points="56.0,16.0 530.0,16.0" fill="none" stroke="#58a6ff" stroke-width="2"/>
+<circle cx="56.0" cy="16.0" r="5" fill="#58a6ff" stroke="#58a6ff" stroke-width="2"/>
+<circle cx="530.0" cy="16.0" r="5" fill="#58a6ff" stroke="#58a6ff" stroke-width="2"/>
 <text x="542" y="20.0" fill="#58a6ff" font-weight="bold">QF_Equality 100%</text>
 <circle cx="61" cy="266" r="5" fill="#58a6ff"/>
 <text x="72" y="270" fill="#e6edf3">QF_Equality, against its 2026 winner (measured here)</text>
-<circle cx="293.0" cy="127.9" r="5" fill="#f778ba" stroke="#f778ba" stroke-width="2"/>
-<text x="542" y="131.9" fill="#f778ba" font-weight="bold">All divisions 46%</text>
+<polyline points="56.0,127.9 530.0,90.5" fill="none" stroke="#f778ba" stroke-width="2"/>
+<circle cx="56.0" cy="127.9" r="5" fill="#f778ba" stroke="#f778ba" stroke-width="2"/>
+<circle cx="530.0" cy="90.5" r="5" fill="#f778ba" stroke="#f778ba" stroke-width="2"/>
+<text x="542" y="94.5" fill="#f778ba" font-weight="bold">All divisions 64%</text>
 <circle cx="61" cy="284" r="5" fill="#f778ba"/>
 <text x="72" y="288" fill="#e6edf3">All divisions, against the 2026 division winners (measured here)</text>
 </svg>

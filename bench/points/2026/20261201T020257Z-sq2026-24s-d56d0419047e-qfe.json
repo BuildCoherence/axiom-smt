@@ -1,0 +1,55 @@
+{
+  "capture": {
+    "jobs": 8424
+  },
+  "compared_with": [],
+  "ended": "2026-12-01T02:11:45Z",
+  "flags": [
+    "models-unchecked"
+  ],
+  "harness": {
+    "benchexec": "3.27",
+    "launch": "direct",
+    "runner_sha256": "bc92fe64aaea0f514fff7315c569eb7cced16b63d47cb79042bd7d34e4d464a1"
+  },
+  "id": "20261201T020257Z-sq2026-24s-d56d0419047e-qfe",
+  "kind": "axiom",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": 2.67,
+    "load_start": 5.85,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 4
+  },
+  "resumes": 0,
+  "rows": {
+    "count": 8424,
+    "path": "20261201T020257Z-sq2026-24s-d56d0419047e-qfe.rows.tsv",
+    "sha256": "b38f305a2ece2534c3936b2e875e68d6c519009561ca98060f648ab0ca9647f2"
+  },
+  "same_session": [
+    "Yices2"
+  ],
+  "schema": "axiom-smt-point/1",
+  "scope": "QF_Equality",
+  "solver": {
+    "arguments": [
+      "--competition=single-query",
+      "{input}"
+    ],
+    "binary_sha256": "26621f6c1bce0337c70581459e78f09a04c16a49aaf9d32ce5e9bd5a1db47974",
+    "commit": "d56d0419047e7448d06b120f222941692039b2b4",
+    "features": [
+      "certify"
+    ],
+    "name": "axiom-smt"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-12-01T02:02:57Z"
+}

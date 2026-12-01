@@ -1,0 +1,62 @@
+{
+  "capture": {
+    "artifact_hashes_verified": 164576,
+    "jobs": 20572
+  },
+  "compared_with": [
+    "20261128T023756Z-sq2026-24s-yices2-a643da127cec",
+    "20261201T001630Z-sq2026-24s-yices2-a643da127cec"
+  ],
+  "drift_cpu_ratio": 1.0909,
+  "ended": "2026-12-01T02:02:00Z",
+  "flags": [
+    "models-unchecked",
+    "official-bridge"
+  ],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "d56d0419047e7448d06b120f222941692039b2b4",
+    "runner_sha256": "bc92fe64aaea0f514fff7315c569eb7cced16b63d47cb79042bd7d34e4d464a1"
+  },
+  "id": "20261201T001757Z-sq2026-24s-d56d0419047e",
+  "kind": "axiom",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": 14.27,
+    "load_start": 1.05,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "resumes": 0,
+  "rows": {
+    "count": 19168,
+    "path": "20261201T001757Z-sq2026-24s-d56d0419047e.rows.tsv",
+    "sha256": "5f41307978d23a3605972ba156c1caa529c00647a022d2425601a11c17962660"
+  },
+  "same_session": [
+    "Yices2"
+  ],
+  "schema": "axiom-smt-point/1",
+  "solver": {
+    "arguments": [
+      "--competition=single-query",
+      "{input}"
+    ],
+    "binary_sha256": "26621f6c1bce0337c70581459e78f09a04c16a49aaf9d32ce5e9bd5a1db47974",
+    "commit": "d56d0419047e7448d06b120f222941692039b2b4",
+    "features": [
+      "certify"
+    ],
+    "name": "axiom-smt",
+    "rustc": "rustc 1.94.0 (4a4ef493e 2026-03-02) (built from a source tarball)",
+    "source_tree": "st1:ec793dba7ec9c0dd718c5fcfa275a12faf2f1a56e16f395241fe13251e72513b"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-12-01T00:17:57Z"
+}
