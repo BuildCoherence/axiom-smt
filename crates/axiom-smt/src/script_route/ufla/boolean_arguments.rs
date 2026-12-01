@@ -44,7 +44,7 @@ fn reserved(form: &SExpr) -> Option<&str> {
     }
 }
 
-fn theory_function(name: &str, real: bool) -> bool {
+pub(super) fn theory_function(name: &str, real: bool) -> bool {
     matches!(
         name,
         "true"

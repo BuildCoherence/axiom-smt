@@ -739,6 +739,47 @@ pub(super) fn solve(
     Ok(printed)
 }
 
+pub(super) fn free_sort_model(
+    commands: &[&SExpr],
+    real: bool,
+    control: &Rc<CheckControl>,
+) -> Result<super::PrintedModel, String> {
+    let schema = Schema::read(commands)?;
+    if schema.symbols.keys().any(|name| {
+        super::boolean_arguments::theory_function(name, false)
+            || super::boolean_arguments::theory_function(name, true)
+    }) {
+        return Err("theory function shadowing".into());
+    }
+    let mode = if real { Mode::Real } else { Mode::Integer };
+    let printed = solve(commands, mode, control)?;
+    let names = schema
+        .symbols
+        .iter()
+        .filter(|(_, signature)| {
+            matches!(signature.kind, Kind::Function) && signature.arguments.is_empty()
+        })
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
+    let terms = parse(
+        &names
+            .iter()
+            .map(|name| quote(name))
+            .collect::<Vec<_>>()
+            .join(" "),
+    )?;
+    let syntax = terms
+        .iter()
+        .map(crate::reader::Syntax::from_tree)
+        .collect::<Vec<_>>();
+    let nodes = syntax
+        .iter()
+        .map(|syntax| syntax.root())
+        .collect::<Vec<_>>();
+    let constants = values(commands, &printed, &nodes, control)?;
+    Ok((printed, names.into_iter().zip(constants).collect()))
+}
+
 pub(super) fn values(
     commands: &[&SExpr],
     printed: &str,

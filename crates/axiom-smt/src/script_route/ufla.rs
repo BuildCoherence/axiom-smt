@@ -420,13 +420,28 @@ impl Driver {
             }
             control.poll().map_err(|e| format!("{e:?}"))?;
         }
-        let mut script = if self.quantified {
+        let read = if self.quantified {
             // Reachable definitions can change even when their parent level is unchanged.
             term::ReadCache::with_boolean_arguments(self.real).read(levels)
         } else {
             self.read_cache.read(levels)
-        }
-        .map_err(|r| format!("not read: {r}"))?;
+        };
+        let mut script = match read {
+            Ok(script) => script,
+            Err(reason) => {
+                let declared_sorts = commands.iter().any(|command| {
+                    term::list(command).is_some_and(|items| {
+                        items.first().and_then(term::reserved) == Some("declare-sort")
+                    })
+                });
+                if !self.quantified && !self.nonlinear && self.mixed.is_none() && declared_sorts {
+                    if let Ok(model) = datatype::free_sort_model(&commands, self.real, control) {
+                        return Ok(Ok(model));
+                    }
+                }
+                return Err(format!("not read: {reason}").into());
+            }
+        };
         #[cfg(test)]
         binding::tamper::apply(&mut script);
         if let Some(reuse) = &mut self.incremental {
