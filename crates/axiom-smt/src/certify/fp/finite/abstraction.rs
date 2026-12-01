@@ -749,10 +749,17 @@ impl<'a> Projection<'a> {
         if !self.refined {
             return self.apply_inner(name, args);
         }
-        let key = args
+        let mut key = args
             .iter()
             .map(|a| Ok((a.sort, a.term()?)))
             .collect::<Result<Vec<_>, String>>()?;
+        if matches!((name, args.len()), ("fp.add" | "fp.mul", 3) | ("fp.fma", 4))
+            && matches!(key[1].0, Sort::Float(_))
+            && key[1].0 == key[2].0
+            && key[1].1.identity_key() > key[2].1.identity_key()
+        {
+            key.swap(1, 2);
+        }
         let key = (name.to_owned(), key);
         if let Some(value) = self.applications.get(&key) {
             return Ok(value.clone());

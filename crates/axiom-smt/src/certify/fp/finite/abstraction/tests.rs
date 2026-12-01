@@ -2,6 +2,50 @@ use super::*;
 use crate::certify::fp::Float;
 
 #[test]
+fn abstract_fp_commutative_arithmetic_requires_checked_original_refutations() {
+    for mode in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
+        for (left, right) in [
+            (
+                format!("(fp.add {mode} a b)"),
+                format!("(fp.add {mode} b a)"),
+            ),
+            (
+                format!("(fp.mul {mode} a b)"),
+                format!("(fp.mul {mode} b a)"),
+            ),
+            (
+                format!("(fp.fma {mode} a b c)"),
+                format!("(fp.fma {mode} b a c)"),
+            ),
+        ] {
+            let source = format!("(declare-const a Float64)(declare-const b Float64)(declare-const c Float64)(assert (distinct {left} {right}))");
+            assert!(check(&source), "{source}");
+            EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+            assert!(!check(&source), "trusted: {source}");
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_commutative_cache_preserves_nan_modes_and_ordered_operations() {
+    for (left, right) in [
+        ("(fp.add RNE a b)", "(fp.add RTP b a)"),
+        ("(fp.mul RNE a b)", "(fp.mul RTZ b a)"),
+        ("(fp.sub RNE a b)", "(fp.sub RNE b a)"),
+        ("(fp.div RNE a b)", "(fp.div RNE b a)"),
+        ("(fp.fma RNE a b c)", "(fp.fma RNE b c a)"),
+    ] {
+        let source = format!("(declare-const a Float32)(declare-const b Float32)(declare-const c Float32)(assert (distinct {left} {right}))");
+        assert!(!check(&source), "{source}");
+    }
+    for op in ["fp.add", "fp.mul", "fp.fma"] {
+        let addend = if op == "fp.fma" { " c" } else { "" };
+        let source = format!("(declare-const a Float32)(declare-const b Float32)(declare-const c Float32)(assert (not (fp.eq ({op} RNE a b{addend}) ({op} RNE b a{addend}))))");
+        assert!(!check(&source), "{source}");
+    }
+}
+
+#[test]
 fn abstract_fp_candidate_repairs_follow_let_scopes_and_original_constraints() {
     let source = "(declare-const a Float32)(declare-const square Float32)(declare-const coefficient Float32)(declare-const output Float32)(declare-const p Bool)(assert (= a ((_ to_fp 8 24) #x3f400000)))(assert (let ((a a) (b coefficient)) (and (= square (fp.mul RNE a a)) (= output (fp.add RNE square b)))))(assert p)";
     let commands = parse(source).unwrap();
