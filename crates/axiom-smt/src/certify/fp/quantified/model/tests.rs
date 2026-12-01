@@ -17,6 +17,27 @@ fn accepts(source: &str, printed: &str) -> bool {
 }
 
 #[test]
+fn quantified_model_search_instances_track_original_ieee_carriers() {
+    let source = "(declare-const f Float32)(declare-const high (_ BitVec 8))(assert (fp.isInfinite f))(assert (exists ((b (_ BitVec 32))) (and (= f ((_ to_fp 8 24) b)) (= high (bvand ((_ extract 31 24) b) #x7f)))))(assert (not (exists ((b (_ BitVec 32))) (and (= f ((_ to_fp 8 24) b)) (= high ((_ extract 31 24) b))))))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(10)),
+        cancellation: None,
+    });
+    let (printed, _) = check_model(&refs, &control)
+        .unwrap()
+        .expect("checked carrier model");
+    assert!(accepts(source, &printed));
+    let expression = parse("(fp.isNegative f)").unwrap().remove(0);
+    let env = judge(&refs, &printed, &control).unwrap();
+    assert_eq!(
+        env.eval(&expression, &HashMap::new(), &control).unwrap(),
+        Value::Boolean(true)
+    );
+}
+
+#[test]
 fn quantified_model_truth_matches_all_tiny_original_models() {
     let f = Format::new(3, 3).unwrap();
     let control = CheckControl::new(&CheckLimits::default());

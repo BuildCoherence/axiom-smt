@@ -100,12 +100,15 @@ pub(super) fn prepare(commands: &[&SExpr], control: &CheckControl) -> Result<Vec
     prepare_inner(commands, control, None)
 }
 
-fn prepare_with_terms(
+pub(super) fn prepare_with_carriers(
     commands: &[&SExpr],
     control: &CheckControl,
-    terms: HashMap<Sort, Vec<SExpr>>,
-) -> Result<Vec<SExpr>, String> {
-    prepare_inner(commands, control, Some(terms))
+) -> Result<Option<Vec<SExpr>>, String> {
+    let terms = terms::collect(commands, control)?;
+    if terms.is_empty() {
+        return Ok(None);
+    }
+    prepare_inner(commands, control, Some(terms)).map(Some)
 }
 
 fn prepare_inner(
@@ -469,11 +472,9 @@ pub(crate) fn refute(
     if checked {
         return Ok(true);
     }
-    let terms = terms::collect(commands, &preparation)?;
-    if terms.is_empty() {
+    let Some(prepared) = prepare_with_carriers(commands, &preparation)? else {
         return Ok(false);
-    }
-    let prepared = prepare_with_terms(commands, &preparation, terms)?;
+    };
     let refs = prepared.iter().collect::<Vec<_>>();
     if exact {
         finite::abstraction::refute_exact(&refs, control)

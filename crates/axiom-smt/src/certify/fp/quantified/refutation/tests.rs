@@ -102,8 +102,7 @@ fn harvested_witness_refutation_rejects_trusted_evidence() {
     let commands = parse(source).unwrap();
     let refs = commands.iter().collect::<Vec<_>>();
     let control = CheckControl::new(&CheckLimits::default());
-    let terms = terms::collect(&refs, &control).unwrap();
-    let prepared = prepare_with_terms(&refs, &control, terms).unwrap();
+    let prepared = prepare_with_carriers(&refs, &control).unwrap().unwrap();
     finite::abstraction::force_evidence_for_test(UnsatEvidenceLevel::Trusted);
     assert!(!finite::abstraction::refute(&prepared.iter().collect::<Vec<_>>(), &control).unwrap());
 }

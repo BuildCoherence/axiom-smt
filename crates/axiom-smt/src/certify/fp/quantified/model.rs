@@ -7,7 +7,8 @@ use super::super::{
     Environment, Value,
 };
 use super::refutation::{
-    call, generated_name, has_quantifier, list, literal_choices, node, prepare, substitute,
+    call, generated_name, has_quantifier, list, literal_choices, node, prepare,
+    prepare_with_carriers, substitute,
 };
 use crate::check_control::CheckControl;
 use crate::reader::{SExpr, TokenKind};
@@ -298,11 +299,20 @@ pub(crate) fn check_model(
     control: &CheckControl,
 ) -> Result<Option<(String, Environment)>, String> {
     let preparation = control.within_work(MAX_PREPARATION);
-    let prepared = prepare(commands, &preparation)?;
-    let refs = prepared.iter().collect::<Vec<_>>();
-    for printed in finite::abstraction::propose(&refs, control)? {
-        if let Some(model) = judge_candidate(commands, &refs, &printed, control)? {
-            return Ok(Some(model));
+    for carriers in [false, true] {
+        let prepared = if carriers {
+            let Some(prepared) = prepare_with_carriers(commands, &preparation)? else {
+                break;
+            };
+            prepared
+        } else {
+            prepare(commands, &preparation)?
+        };
+        let refs = prepared.iter().collect::<Vec<_>>();
+        for printed in finite::abstraction::propose(&refs, control)? {
+            if let Some(model) = judge_candidate(commands, &refs, &printed, control)? {
+                return Ok(Some(model));
+            }
         }
     }
     Ok(None)
