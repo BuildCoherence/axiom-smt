@@ -448,6 +448,10 @@ fn nonlinear_interval_every_proof_rule_rejects_a_corrupted_claim_after_source_bi
             false,
             "(assert (<= (+ (* x y) z) (+ (* y x) 1)))(assert (> z 2))",
         ),
+        (
+            false,
+            "(assert (> (* z z) 0))(assert (<= (+ (* x y) z) (* x y)))(assert (>= (+ (* x y) z) (* x y)))",
+        ),
         (false, "(assert (< (+ (* x x x x) (* (- 2) x x) 1) 0))"),
         (true, "(assert (= (+ (* x x x) (* y y y) (* z z z)) 58))"),
         (
@@ -522,4 +526,137 @@ fn nonlinear_interval_every_proof_rule_rejects_a_corrupted_claim_after_source_bi
             "substitute"
         ])
     );
+}
+
+#[test]
+fn nonlinear_interval_multivariate_squares_replay_and_reject_corrupted_bounds() {
+    for integer in [false, true] {
+        for body in [
+            "(assert (< (+ (* x x) (* 2 x y) (* y y)) 0))",
+            "(assert (> (+ (- (* x x)) (* 2 x y) (- (* y y))) 0))",
+            "(assert (< (+ (* 2 x x) (* 4 x y) (* 3 y y) (* 2 y z) (* z z) 1) 0))",
+            "(assert (< (+ (* x x) (* 2 x y) (* y y) (* 2 x) (* 2 y) 1) 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            let original = capture(&text, logic);
+            let proof = interval_proposal::propose(&original, &control())
+                .unwrap_or_else(|| panic!("{body}"));
+            let mut source =
+                NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+            assert!(source.check_interval_proof(&original, &proof, &control()));
+            let mut corrupt = proof.clone();
+            let step = corrupt
+                .iter_mut()
+                .find(|step| step.rule == Rule::Polynomial)
+                .unwrap();
+            step.value = Domain::Empty;
+            assert!(!source.check_interval_proof(&original, &corrupt, &control()));
+            assert_eq!(
+                nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+                ScriptAnswer::Unsat
+            );
+        }
+        let (text, logic) = script(
+            integer,
+            "(assert (= x 1))(assert (= y (- 1)))(assert (< (+ (* x x) (* 3 x y) (* y y)) 0))",
+        );
+        assert_original_sat(&text, logic);
+    }
+}
+
+#[test]
+fn nonlinear_interval_higher_squares_replay_and_reject_corrupted_claims() {
+    for integer in [false, true] {
+        for body in [
+            "(assert (< (+ (* x x x x) (* (- 2) x x y y) (* y y y y)) 0))",
+            "(assert (> (- (+ (* x x y y) (* (- 2) x x y) (* x x))) 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            let original = capture(&text, logic);
+            let proof = interval_proposal::propose(&original, &control())
+                .unwrap_or_else(|| panic!("{body}"));
+            let mut source =
+                NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+            assert!(source.check_interval_proof(&original, &proof, &control()));
+            let mut corrupt = proof.clone();
+            let step = corrupt
+                .iter_mut()
+                .find(|step| {
+                    step.rule == Rule::Polynomial && matches!(step.value, Domain::Number(_))
+                })
+                .unwrap();
+            step.value = Domain::Empty;
+            assert!(!source.check_interval_proof(&original, &corrupt, &control()));
+            assert_eq!(
+                nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+                ScriptAnswer::Unsat
+            );
+        }
+        for body in [
+            "(assert (= x 1))(assert (= y 1))(assert (< (+ (* x x x x) (* (- 2) x x y y) (* y y y y) (- 1)) 0))",
+            "(assert (= x 1))(assert (= y 2))(assert (< (- (* x x x x) (* y y y y)) 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            let original = capture(&text, logic);
+            assert!(interval_proposal::propose(&original, &control()).is_none());
+            assert_original_sat(&text, logic);
+        }
+    }
+}
+
+#[test]
+fn nonlinear_interval_atan_sextic_squares_are_bound_to_the_original_source() {
+    let text = concat!(
+        "(set-logic QF_NRA)(declare-fun x1 () Real)(declare-fun x3 () Real)(declare-fun x2 () Real)",
+        "(assert (let ((x4 (* x1 2))) (and (and (and (and (and (not (<= x3 x1)) (not (<= 1 x3))) (not (<= x1 (- 1)))) (not (>= 0 x2))) ",
+        "(not (>= (+ (* x3 (+ (* x1 (- 4)) (* x3 (+ (* x1 (* x1 3)) 1)))) (+ 3 (* x1 x1))) ",
+        "(* x2 (+ (+ (* x3 (+ (* x3 x4) (+ (* x4 x1) (- 2)))) (* (- 2) x1)) ",
+        "(* (+ (* (+ (* (* (* (- 1) x1) x1) x3) x4) x3) (- 1)) x2)))))) (not (>= x3 0))))) (check-sat)"
+    );
+    let logic = RealSyntaxLogic::QfNra;
+    let original = capture(text, logic);
+    let proof = interval_proposal::propose(&original, &control()).unwrap();
+    let mut source = NonlinearSource::read(text, logic, &original.symbols, &control()).unwrap();
+    assert!(source.check_interval_proof(&original, &proof, &control()));
+    let mut corrupt = proof.clone();
+    let step = corrupt
+        .iter_mut()
+        .find(|step| step.rule == Rule::Polynomial && matches!(step.value, Domain::Number(_)))
+        .unwrap();
+    step.value = Domain::Empty;
+    assert!(!source.check_interval_proof(&original, &corrupt, &control()));
+    let changed = text.replacen("(+ 3 (* x1 x1))", "(+ 2 (* x1 x1))", 1);
+    let mut other = NonlinearSource::read(&changed, logic, &original.symbols, &control()).unwrap();
+    assert!(!other.check_interval_proof(&original, &proof, &control()));
+    assert_eq!(
+        nonlinear_abstraction::check(text, logic, Rc::new(control())).0,
+        ScriptAnswer::Unsat
+    );
+}
+
+#[test]
+fn nonlinear_interval_higher_square_completion_observes_its_work_slice() {
+    let (text, logic) = script(
+        false,
+        "(assert (< (+ (* x x x x) (* (- 2) x x y y) (* y y y y)) 0))",
+    );
+    let original = capture(&text, logic);
+    let parent = control();
+    let limited = parent.within_work(8);
+    let mut state = State::new(&original.nodes, &original.roots, &parent).unwrap();
+    let comparison = original
+        .nodes
+        .iter()
+        .position(|node| node.kind == K::LessThan)
+        .unwrap();
+    let polynomial = state.polynomials[comparison].as_ref().unwrap().clone();
+    state.control = &limited;
+    assert!(state.higher_square_interval(&polynomial).is_none());
+    assert!(limited.work_exhausted());
+    assert!(parent.poll().is_ok());
+    state.control = &parent;
+    assert!(state
+        .higher_square_interval(&polynomial)
+        .unwrap()
+        .nonnegative());
 }

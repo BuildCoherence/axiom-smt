@@ -263,6 +263,12 @@ pub(in crate::elaboration::real_syntax) enum Rule {
     PolynomialBound(u32),
 }
 
+impl Rule {
+    fn intervals_only(self) -> bool {
+        matches!(self, Self::Assertion(_) | Self::Forward | Self::Backward(_))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(in crate::elaboration::real_syntax) struct Step {
     pub node: u32,
@@ -279,10 +285,21 @@ pub(in crate::elaboration::real_syntax) struct State<'a> {
     symbols: std::collections::HashMap<u32, usize>,
     polynomials: Vec<Option<Polynomial<u32>>>,
     univariate: Vec<Option<Interval>>,
+    polynomials_prepared: bool,
 }
 
 impl<'a> State<'a> {
     pub fn new(
+        nodes: &'a [RealNode],
+        roots: &'a [RealRoot],
+        control: &'a CheckControl,
+    ) -> Option<Self> {
+        let mut state = Self::new_intervals(nodes, roots, control)?;
+        state.prepare_polynomials()?;
+        Some(state)
+    }
+
+    pub fn new_intervals(
         nodes: &'a [RealNode],
         roots: &'a [RealRoot],
         control: &'a CheckControl,
@@ -316,25 +333,15 @@ impl<'a> State<'a> {
                 }
             }
         }
-        let polynomials = polynomials(nodes, &live, control)?;
-        let univariate = nodes
-            .iter()
-            .zip(&polynomials)
-            .map(|(node, polynomial)| {
-                if node.sort != RealSort::Boolean {
-                    return None;
-                }
-                univariate_sign(polynomial.as_ref()?, control)
-            })
-            .collect();
         Some(Self {
             control,
             nodes,
             roots,
             live,
             symbols,
-            polynomials,
-            univariate,
+            polynomials: vec![None; nodes.len()],
+            univariate: vec![None; nodes.len()],
+            polynomials_prepared: false,
             domains: nodes
                 .iter()
                 .map(|node| {
@@ -346,6 +353,29 @@ impl<'a> State<'a> {
                 })
                 .collect(),
         })
+    }
+
+    pub fn prepare_polynomials(&mut self) -> Option<()> {
+        if self.polynomials_prepared {
+            return Some(());
+        }
+        let polynomials = polynomials(self.nodes, &self.live, self.control)?;
+        let univariate = self
+            .nodes
+            .iter()
+            .zip(&polynomials)
+            .map(|(node, polynomial)| {
+                if node.sort != RealSort::Boolean {
+                    return None;
+                }
+                univariate_sign(polynomial.as_ref()?, self.control)
+            })
+            .collect();
+        self.control.poll().ok()?;
+        self.polynomials = polynomials;
+        self.univariate = univariate;
+        self.polynomials_prepared = true;
+        Some(())
     }
 
     pub fn polynomial_variables(&self, id: usize) -> Vec<u32> {
@@ -487,11 +517,190 @@ impl<'a> State<'a> {
 
     fn polynomial_forward(&self, id: usize) -> Option<Domain> {
         let p = self.polynomials[id].as_ref()?;
-        let value = self.polynomial_interval(p, None)?;
+        let mut value = self.polynomial_interval(p, None)?;
+        if let Some(quadratic) = self.quadratic_interval(p) {
+            value = value.intersect(&quadratic);
+        }
+        if let Some(squares) = self.higher_square_interval(p) {
+            value = value.intersect(&squares);
+        }
         if self.nodes[id].sort != RealSort::Boolean {
             return Some(Domain::Number(value));
         }
         self.sign_truth(id, &value)
+    }
+
+    fn quadratic_interval(&self, polynomial: &Polynomial<u32>) -> Option<Interval> {
+        const MAX_VARIABLES: usize = 8;
+        if polynomial.total_degree() != 2
+            || !polynomial.terms().any(|(_, monomial)| monomial.len() == 2)
+            || !polynomial
+                .terms()
+                .any(|(_, monomial)| matches!(monomial, [(_, 2)]))
+        {
+            return None;
+        }
+        let variables = polynomial.variables();
+        if variables.len() > MAX_VARIABLES {
+            return None;
+        }
+        let one = ExactRational::from_integer(ExactInteger::from(1));
+        let two = ExactRational::from_integer(ExactInteger::from(2));
+        let mut remainder = polynomial.clone();
+        let mut value = Interval::point(Rational::new());
+        let mut completed = false;
+        for symbol in variables {
+            self.control.poll().ok()?;
+            let Some((diagonal, _)) = remainder.terms().find(|(_, m)| *m == [(symbol, 2)]) else {
+                continue;
+            };
+            let diagonal = diagonal.clone();
+            let divisor = diagonal.mul(&two);
+            let mut terms = vec![(one.clone(), vec![(symbol, 1)])];
+            for (coefficient, monomial) in remainder.terms() {
+                self.control.poll().ok()?;
+                if monomial.contains(&(symbol, 1)) {
+                    terms.push((
+                        coefficient.div(&divisor).ok()?,
+                        monomial
+                            .iter()
+                            .copied()
+                            .filter(|(v, _)| *v != symbol)
+                            .collect(),
+                    ));
+                }
+            }
+            let form = Polynomial::from_terms(&terms, &POLYNOMIAL_BUDGET, self.control).ok()?;
+            let square = form
+                .power(2, &POLYNOMIAL_BUDGET, self.control)
+                .ok()?
+                .scale(&diagonal, &POLYNOMIAL_BUDGET, self.control)
+                .ok()?;
+            remainder = remainder
+                .subtract(&square, &POLYNOMIAL_BUDGET, self.control)
+                .ok()?;
+            let interval = self
+                .polynomial_interval(&form, None)?
+                .power(2)?
+                .mul(&Interval::point(diagonal.to_rug()));
+            value = value.add(&interval);
+            if !value.bounded() {
+                return None;
+            }
+            completed = true;
+        }
+        if !completed {
+            return None;
+        }
+        value = value.add(&self.polynomial_interval(&remainder, None)?);
+        value.bounded().then_some(value)
+    }
+
+    fn higher_square_interval(&self, polynomial: &Polynomial<u32>) -> Option<Interval> {
+        const MAX_VARIABLES: usize = 8;
+        const MAX_PIVOTS: usize = 8;
+        if !(3..=DEGREE).contains(&polynomial.total_degree()) || polynomial.term_count() < 2 {
+            return None;
+        }
+        let variables = polynomial.variables();
+        if !(2..=MAX_VARIABLES).contains(&variables.len()) {
+            return None;
+        }
+        let key = |monomial: &[(u32, u32)]| -> Option<(u32, Vec<u32>)> {
+            let mut exponents = vec![0; variables.len()];
+            let mut degree = 0;
+            for &(symbol, exponent) in monomial {
+                self.control.poll().ok()?;
+                exponents[variables.binary_search(&symbol).ok()?] = exponent;
+                degree += exponent;
+            }
+            Some((degree, exponents))
+        };
+        let one = ExactRational::from_integer(ExactInteger::from(1));
+        let two = ExactRational::from_integer(ExactInteger::from(2));
+        let mut remainder = polynomial.clone();
+        let mut value = Interval::point(Rational::new());
+        let mut completed = false;
+        for _ in 0..MAX_PIVOTS {
+            self.control.poll().ok()?;
+            let mut pivot = None;
+            let mut pivot_key = None;
+            for (coefficient, monomial) in remainder.terms() {
+                self.control.poll().ok()?;
+                if monomial.is_empty() || monomial.iter().any(|(_, exponent)| exponent % 2 != 0) {
+                    continue;
+                }
+                let candidate = key(monomial)?;
+                if pivot_key
+                    .as_ref()
+                    .is_none_or(|previous| candidate > *previous)
+                {
+                    pivot = Some((coefficient, monomial));
+                    pivot_key = Some(candidate);
+                }
+            }
+            let Some((coefficient, monomial)) = pivot else {
+                break;
+            };
+            let coefficient = coefficient.clone();
+            let root: Vec<_> = monomial
+                .iter()
+                .map(|&(symbol, exponent)| (symbol, exponent / 2))
+                .collect();
+            let root_key = key(&root)?;
+            let divisor = coefficient.mul(&two);
+            let mut terms = vec![(one.clone(), root.clone())];
+            for (cross, monomial) in remainder.terms() {
+                self.control.poll().ok()?;
+                let mut quotient = monomial.to_vec();
+                let mut divisible = true;
+                for &(symbol, exponent) in &root {
+                    self.control.poll().ok()?;
+                    let Ok(index) =
+                        quotient.binary_search_by_key(&symbol, |&(variable, _)| variable)
+                    else {
+                        divisible = false;
+                        break;
+                    };
+                    if quotient[index].1 < exponent {
+                        divisible = false;
+                        break;
+                    }
+                    quotient[index].1 -= exponent;
+                }
+                if divisible {
+                    quotient.retain(|(_, exponent)| *exponent != 0);
+                    // Quotients precede the pivot in a multiplicative monomial order.
+                    if key(&quotient)? < root_key {
+                        terms.push((cross.div(&divisor).ok()?, quotient));
+                    }
+                }
+            }
+            let form = Polynomial::from_terms(&terms, &POLYNOMIAL_BUDGET, self.control).ok()?;
+            let square = form
+                .power(2, &POLYNOMIAL_BUDGET, self.control)
+                .ok()?
+                .scale(&coefficient, &POLYNOMIAL_BUDGET, self.control)
+                .ok()?;
+            remainder = remainder
+                .subtract(&square, &POLYNOMIAL_BUDGET, self.control)
+                .ok()?;
+            value = value.add(
+                &self
+                    .polynomial_interval(&form, None)?
+                    .power(2)?
+                    .mul(&Interval::point(coefficient.to_rug())),
+            );
+            if !value.bounded() {
+                return None;
+            }
+            completed = true;
+        }
+        if !completed {
+            return None;
+        }
+        value = value.add(&self.polynomial_interval(&remainder, None)?);
+        value.bounded().then_some(value)
     }
 
     fn modular(&self, id: usize, modulus: u32) -> Option<Domain> {
@@ -995,6 +1204,9 @@ impl<'a> State<'a> {
     }
 
     pub fn propose(&self, node: u32, rule: Rule) -> Option<Step> {
+        if !self.polynomials_prepared && !rule.intervals_only() {
+            return None;
+        }
         let id = node as usize;
         self.nodes.get(id)?;
         self.target(id)?;
@@ -1053,7 +1265,22 @@ pub(in crate::elaboration::real_syntax) fn check(
     proof: &[Step],
     control: &CheckControl,
 ) -> bool {
-    let Some(mut state) = State::new(nodes, roots, control) else {
+    let mut intervals_only = true;
+    for step in proof {
+        if control.poll().is_err() {
+            return false;
+        }
+        if !step.rule.intervals_only() {
+            intervals_only = false;
+            break;
+        }
+    }
+    let state = if intervals_only {
+        State::new_intervals(nodes, roots, control)
+    } else {
+        State::new(nodes, roots, control)
+    };
+    let Some(mut state) = state else {
         return false;
     };
     for (position, step) in proof.iter().enumerate() {
