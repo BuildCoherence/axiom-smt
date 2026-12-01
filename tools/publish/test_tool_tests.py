@@ -226,13 +226,14 @@ class ToolRunnerTests(unittest.TestCase):
             module.write_text(f'from pathlib import Path\nPath({str(marker)!r}).touch()\n')
             valid = {"schema": 1, "fast_max_skipped": 0, "modules": {"tools/test_probe.py": "fast"},
                      "full_inputs": []}
+            max_skipped = json.loads(Path(tool_tests.__file__).with_name("python-skips.json").read_text())["max_skipped"]
             plants = [dict(valid, modules={}),
                       dict(valid, modules={**valid["modules"], "tools/test_removed.py": "full"}),
                       dict(valid, modules={"./tools/test_probe.py": "fast"}),
                       dict(valid, modules={"tools/test_probe.py": "unknown"}),
                       dict(valid, schema=True), dict(valid, schema=2),
                       dict(valid, fast_max_skipped=True), dict(valid, fast_max_skipped=-1),
-                      dict(valid, fast_max_skipped=157), dict(valid, extra=True),
+                      dict(valid, fast_max_skipped=max_skipped + 1), dict(valid, extra=True),
                       dict(valid, modules=[]), dict(valid, full_inputs={}),
                       dict(valid, full_inputs=["/tmp/foreign.py"]),
                       dict(valid, full_inputs=["tools/../foreign.py"]),

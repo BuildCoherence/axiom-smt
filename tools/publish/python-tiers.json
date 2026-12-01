@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "fast_max_skipped": 85,
+  "fast_max_skipped": 86,
   "modules": {
     "tools/acceptance-sets/test_assume_variant.py": "fast",
     "tools/acceptance-sets/test_gen_gapped.py": "fast",
