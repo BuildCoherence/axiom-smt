@@ -293,7 +293,7 @@ def measurement(git: scan.Git, tip: str, source: str, tree: dict[str, str]) -> d
     for path, oid in tree.items():
         if re.fullmatch(r'bench/points/[^/]+/[^/]+\.json', path):
             point = json.loads(git.blob(oid))
-            if point.get('kind') == 'axiom':
+            if point.get('kind') == 'axiom' and not point.get('scope'):
                 started = timestamp(point['started'])
                 if not isinstance(point['solver']['source_tree'], str) or not isinstance(point['id'], str):
                     raise ValueError('invalid data point')
