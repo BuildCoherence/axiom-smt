@@ -79,6 +79,9 @@ impl crate::certify::bv_algebra::AlgebraView for View<'_> {
             Some(IrKind::BitVector(BvKind::Multiply)) => Opcode::Multiply,
             Some(IrKind::BitVector(BvKind::Negate)) => Opcode::Negate,
             Some(IrKind::BitVector(BvKind::Shl)) => Opcode::Shl,
+            Some(IrKind::BitVector(BvKind::And)) => Opcode::AndBits,
+            Some(IrKind::BitVector(BvKind::Or)) => Opcode::OrBits,
+            Some(IrKind::BitVector(BvKind::Xor)) => Opcode::XorBits,
             Some(
                 IrKind::Ground(Operator::Apply(_) | Operator::Distinct) | IrKind::BitVector(_),
             ) => Opcode::Atom,
