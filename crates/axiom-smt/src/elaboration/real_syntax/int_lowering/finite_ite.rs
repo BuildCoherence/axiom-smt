@@ -19,6 +19,8 @@ enum Leaves {
     Unknown,
 }
 
+const NO_NODE: u32 = u32::MAX;
+
 pub(super) fn check<'a>(
     original: &'a Originals,
     rewritten: Rewritten,
@@ -195,7 +197,8 @@ struct Builder {
     leaf_values: usize,
     leaf_limit: usize,
     cached_leaves: VecDeque<u32>,
-    keys: HashMap<u64, Vec<u32>>,
+    keys: HashMap<u64, u32>,
+    next: Vec<u32>,
     pairs: HashMap<(u32, u32), u32>,
     steps: Vec<Step>,
     changed: bool,
@@ -305,13 +308,14 @@ impl Builder {
     fn intern(&mut self, node: RealNode, meter: &mut Meter<'_>) -> Result<u32, Failure> {
         meter.take(node.args.len().checked_add(1).ok_or_else(memory)?)?;
         let hash = key(&node);
-        if let Some(ids) = self.keys.get(&hash) {
-            for &id in ids {
-                meter.take(1)?;
-                if same_node(self.node(id)?, &node) {
-                    return Ok(id);
-                }
+        let head = self.keys.get(&hash).copied().unwrap_or(NO_NODE);
+        let mut cursor = head;
+        while cursor != NO_NODE {
+            meter.take(1)?;
+            if same_node(self.node(cursor)?, &node) {
+                return Ok(cursor);
             }
+            cursor = *self.next.get(index(cursor)?).ok_or_else(invalid)?;
         }
         let leaves = if node.kind == K::IntNumeral {
             number(&node).ok_or_else(invalid)?;
@@ -328,15 +332,18 @@ impl Builder {
         } else {
             Leaves::Unknown
         };
-        let id = u32::try_from(self.arena.len()).map_err(|_| memory())?;
+        let id = u32::try_from(self.arena.len())
+            .ok()
+            .filter(|&id| id != NO_NODE)
+            .ok_or_else(memory)?;
         self.arena.try_reserve(1).map_err(|_| memory())?;
         self.keys.try_reserve(1).map_err(|_| memory())?;
-        let ids = self.keys.entry(hash).or_default();
-        ids.try_reserve(1).map_err(|_| memory())?;
+        self.next.try_reserve(1).map_err(|_| memory())?;
         self.leaves.try_reserve(1).map_err(|_| memory())?;
         self.arena.push(node);
         self.leaves.push(leaves);
-        ids.push(id);
+        self.next.push(head);
+        self.keys.insert(hash, id);
         Ok(id)
     }
 
@@ -763,6 +770,7 @@ pub(super) fn rewrite(
         leaf_limit,
         cached_leaves: VecDeque::new(),
         keys: HashMap::new(),
+        next: Vec::new(),
         pairs: HashMap::new(),
         steps: Vec::new(),
         changed: false,
