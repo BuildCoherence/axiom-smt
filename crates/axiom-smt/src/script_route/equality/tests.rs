@@ -3,6 +3,28 @@ use crate::query::{CancellationToken, CheckLimits};
 use crate::reader::{FormReader, ReadOutcome};
 
 #[test]
+fn deep_let_scopes_preserve_checked_boolean_answers() {
+    for value in [false, true] {
+        let mut body = "(not x)".to_owned();
+        for _ in 0..140 {
+            body = format!("(let ((x {value})) {body})");
+        }
+        let mut driver = Driver::new("UFNIRA").unwrap();
+        commands(&mut driver, &format!("(assert {body})"));
+        assert!(driver.prepare(&control()).is_ok());
+        #[cfg(feature = "certify")]
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            if value {
+                Decision::Unsat
+            } else {
+                Decision::Unknown
+            }
+        );
+    }
+}
+
+#[test]
 fn conversion_capture_keeps_widths_and_operator_identities_separate() {
     let (_, prepared) = prepared(
         "(declare-const a (_ BitVec 8))(declare-const b (_ BitVec 16))
