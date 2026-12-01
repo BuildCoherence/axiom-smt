@@ -9,7 +9,7 @@ use super::{poll, Result};
 
 mod operations;
 
-const MAX_DEPTH: usize = 160;
+const MAX_DEPTH: usize = 176;
 
 type Scope = Vec<(String, Meaning)>;
 

@@ -6,7 +6,7 @@ use crate::reader::{FormReader, ReadOutcome};
 fn deep_let_scopes_preserve_checked_boolean_answers() {
     for value in [false, true] {
         let mut body = "(not x)".to_owned();
-        for _ in 0..140 {
+        for _ in 0..164 {
             body = format!("(let ((x {value})) {body})");
         }
         let mut driver = Driver::new("UFNIRA").unwrap();
@@ -22,6 +22,18 @@ fn deep_let_scopes_preserve_checked_boolean_answers() {
             }
         );
     }
+}
+
+#[test]
+fn deep_definition_aliases_remain_bounded() {
+    let mut text = "(define-fun a0 () Bool true)".to_owned();
+    for index in 1..200 {
+        text.push_str(&format!("(define-fun a{index} () Bool a{})", index - 1));
+    }
+    text.push_str("(assert a199)");
+    let mut driver = Driver::new("UFNIRA").unwrap();
+    commands(&mut driver, &text);
+    assert!(driver.prepare(&control()).is_err());
 }
 
 #[test]
