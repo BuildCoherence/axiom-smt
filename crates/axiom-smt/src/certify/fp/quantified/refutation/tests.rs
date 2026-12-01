@@ -24,6 +24,9 @@ fn quantified_proxies_refute_both_polarities_with_checked_instances() {
         "(declare-const |@fp-quant0| Float32)(assert (not (exists ((x Float32)) (= x |@fp-quant0|))))",
         "(declare-const a Float32)(assert (let ((x a)) (let ((a (_ NaN 8 24)) (b x)) (not (exists ((a Float32)) (= a b))))))",
         "(assert (not (exists ((x Bool) (y Bool)) (and x y))))(assert (fp.isZero (_ +zero 3 3)))",
+        "(assert (exists ((x Bool)) (forall ((y Bool)) (= x y))))(assert (fp.isZero (_ +zero 3 3)))",
+        "(assert (forall ((x Bool)) (forall ((y Bool)) (= x y))))(assert (fp.isZero (_ +zero 3 3)))",
+        "(assert (not (forall ((x Bool)) (exists ((y Bool)) (= x y)))))(assert (fp.isZero (_ +zero 3 3)))",
     ] {
         assert!(check(source, false), "{source}");
     }
@@ -38,6 +41,9 @@ fn quantified_proxies_do_not_refute_satisfiable_originals() {
         "(assert (not (forall ((x Float32)) (fp.eq x x))))",
         "(declare-const y Float32)(assert (distinct (exists ((x Float32)) (fp.lt (fp.abs x) y)) (fp.geq y (_ +zero 8 24))))",
         "(declare-const x Float32)(assert (= x (_ +oo 8 24)))(assert (let ((x (_ -oo 8 24)) (y x)) (not (exists ((z Float32)) (fp.gt z y)))))",
+        "(assert (forall ((x Bool)) (exists ((y Bool)) (= x y))))(assert (fp.isZero (_ +zero 3 3)))",
+        "(assert (exists ((x Bool)) (exists ((y Bool)) (= x y))))(assert (fp.isZero (_ +zero 3 3)))",
+        "(assert (not (exists ((x Bool)) (forall ((y Bool)) (= x y)))))(assert (fp.isZero (_ +zero 3 3)))",
     ] {
         assert!(!check(source, false), "{source}");
     }
@@ -205,9 +211,8 @@ fn quantified_refutation_rejects_trusted_evidence_and_stopped_work() {
 }
 
 #[test]
-fn quantified_refutation_refuses_unsupported_nesting_and_shadowing() {
+fn quantified_refutation_refuses_unsupported_definitions_and_shadowing() {
     for source in [
-        "(assert (exists ((x Bool)) (forall ((y Bool)) (= x y))))",
         "(define-fun f () Bool (exists ((x Bool)) x))(assert (not f))",
         "(define-fun |=>| ((a Bool) (b Bool)) Bool false)(assert (exists ((x Float32)) (fp.isNaN x)))",
         "(define-fun |not| ((a Bool)) Bool a)(assert (exists ((x Float32)) (fp.isNaN x)))",

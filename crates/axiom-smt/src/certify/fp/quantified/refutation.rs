@@ -271,8 +271,8 @@ impl Builder<'_> {
             return Err("empty quantified FP term".into());
         };
         if reserved(head, "exists") || reserved(head, "forall") {
-            if xs.len() != 3 || has_quantifier(&xs[2], self.control)? {
-                return Err("nested quantified FP refutation is unavailable".into());
+            if xs.len() != 3 {
+                return Err("invalid quantified FP refutation".into());
             }
             self.blocks += 1;
             if self.blocks > MAX_BLOCKS {

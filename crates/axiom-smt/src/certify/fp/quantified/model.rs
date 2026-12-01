@@ -195,11 +195,8 @@ pub(crate) fn evaluate(
     control.poll().map_err(|e| format!("stopped: {e:?}"))?;
     validate_environment(env, control)?;
     let xs = items(expr)?;
-    if xs.len() != 3
-        || !(reserved(&xs[0], "exists") || reserved(&xs[0], "forall"))
-        || has_quantifier(&xs[2], control)?
-    {
-        return Err("quantified FP model requires unnested quantifiers".into());
+    if xs.len() != 3 || !(reserved(&xs[0], "exists") || reserved(&xs[0], "forall")) {
+        return Err("invalid quantified FP model expression".into());
     }
     let existential = reserved(&xs[0], "exists");
     let mut binders = Vec::new();
@@ -219,6 +216,30 @@ pub(crate) fn evaluate(
     }
     if binders.is_empty() {
         return Err("empty quantified FP model block".into());
+    }
+    if has_quantifier(&xs[2], control)? {
+        let preparation = control.within_work(MAX_PREPARATION);
+        let (mut declarations, body) = substitute(env, expr, locals, &[], &preparation)?;
+        let mut commands = fixed_commands(env, expr, &preparation)?;
+        commands.append(&mut declarations);
+        for truth in [true, false] {
+            let counterexample = if truth {
+                call(expr, "not", vec![body.clone()])
+            } else {
+                body.clone()
+            };
+            commands.push(call(expr, "assert", vec![counterexample]));
+            let refs = commands.iter().collect::<Vec<_>>();
+            let refuted = matches!(
+                finite::abstraction::check_complete(&refs, control)?,
+                Some(finite::Outcome::Unsat)
+            );
+            commands.pop();
+            if refuted {
+                return Ok(truth);
+            }
+        }
+        return Err("nested quantified FP model truth is unproved".into());
     }
     let preparation = control.within_work(MAX_PREPARATION);
     let (mut declarations, body) = substitute(env, &xs[2], locals, &binders, &preparation)?;

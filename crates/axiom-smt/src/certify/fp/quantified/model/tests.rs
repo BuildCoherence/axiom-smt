@@ -17,6 +17,120 @@ fn accepts(source: &str, printed: &str) -> bool {
 }
 
 #[test]
+fn nested_quantified_model_truth_matches_every_boolean_assignment() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for outer_exists in [false, true] {
+        for inner_exists in [false, true] {
+            for body in [
+                "(= x y)",
+                "(= x b)",
+                "(xor x y b)",
+                "(= x (= y b))",
+                "(let ((x y) (y x)) (xor x y b))",
+            ] {
+                let expression = parse(body).unwrap().remove(0);
+                for b in [false, true] {
+                    let mut env = Environment::default();
+                    env.values.insert("b".into(), Value::Boolean(b));
+                    let mut outer_values = Vec::new();
+                    for x in [false, true] {
+                        let mut inner_values = Vec::new();
+                        for y in [false, true] {
+                            let Value::Boolean(value) = env
+                                .eval(
+                                    &expression,
+                                    &HashMap::from([
+                                        ("x".into(), Value::Boolean(x)),
+                                        ("y".into(), Value::Boolean(y)),
+                                    ]),
+                                    &control,
+                                )
+                                .unwrap()
+                            else {
+                                panic!("Boolean quantified body");
+                            };
+                            inner_values.push(value);
+                        }
+                        outer_values.push(if inner_exists {
+                            inner_values.iter().any(|v| *v)
+                        } else {
+                            inner_values.iter().all(|v| *v)
+                        });
+                    }
+                    let truth = if outer_exists {
+                        outer_values.iter().any(|v| *v)
+                    } else {
+                        outer_values.iter().all(|v| *v)
+                    };
+                    let outer = if outer_exists { "exists" } else { "forall" };
+                    let inner = if inner_exists { "exists" } else { "forall" };
+                    let quantified = format!("({outer} ((x Bool)) ({inner} ((y Bool)) {body}))");
+                    for claim in [false, true] {
+                        let assertion = if claim {
+                            quantified.clone()
+                        } else {
+                            format!("(not {quantified})")
+                        };
+                        let source = format!("(declare-const b Bool)(assert {assertion})");
+                        let model = format!("((define-fun b () Bool {b}))");
+                        assert_eq!(accepts(&source, &model), truth == claim, "{source}, b={b}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn nested_quantified_model_truth_requires_checked_evidence_and_live_control() {
+    for (source, model) in [
+        (
+            "(assert (forall ((x Bool)) (exists ((y Bool)) (= x y))))",
+            "()",
+        ),
+        (
+            "(declare-const b Bool)(assert (forall ((x Bool)) (exists ((x Bool)) (= x b))))",
+            "((define-fun b () Bool true))",
+        ),
+    ] {
+        assert!(accepts(source, model));
+        finite::abstraction::force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+        assert!(!accepts(source, model));
+        let commands = parse(source).unwrap();
+        let cancellation = CancellationToken::new();
+        cancellation.cancel();
+        let control = CheckControl::new(&CheckLimits {
+            timeout: None,
+            cancellation: Some(cancellation),
+        });
+        assert!(judge(&commands.iter().collect::<Vec<_>>(), model, &control).is_err());
+    }
+}
+
+#[test]
+fn nested_quantified_models_distinguish_ieee_equality_and_nan() {
+    for sort in ["Float32", "(_ FloatingPoint 3 3)"] {
+        for (outer, inner, body, truth) in [
+            ("exists", "exists", "(fp.eq x y)", true),
+            ("forall", "forall", "(fp.eq x y)", false),
+            ("forall", "exists", "(fp.eq x y)", false),
+            ("forall", "forall", "(= (fp.abs y) (fp.abs y))", true),
+        ] {
+            let quantified = format!("({outer} ((x {sort})) ({inner} ((y {sort})) {body}))");
+            for claim in [false, true] {
+                let assertion = if claim {
+                    quantified.clone()
+                } else {
+                    format!("(not {quantified})")
+                };
+                let source = format!("(assert {assertion})");
+                assert_eq!(accepts(&source, "()"), truth == claim, "{source}");
+            }
+        }
+    }
+}
+
+#[test]
 fn quantified_model_repairs_one_nan_and_rechecks_original_constraints() {
     for (exponent, precision) in [(8, 24), (11, 53)] {
         let f = Format::new(exponent, precision).unwrap();
@@ -493,9 +607,8 @@ fn quantified_model_nan_repair_preserves_representation_inputs_and_transitive_al
 }
 
 #[test]
-fn quantified_model_refuses_nesting_bad_binders_and_generated_name_shadowing() {
+fn quantified_model_refuses_bad_binders_and_generated_name_shadowing() {
     for source in [
-        "(assert (forall ((x Bool)) (exists ((y Bool)) (= x y))))",
         "(assert (exists () true))",
         "(assert (exists ((x Bool) (x Bool)) x))",
         "(assert (exists ((x Real)) (= x x)))",
