@@ -107,6 +107,24 @@ fn mixed_quantified_blocks_combine_distinct_symbolic_constants() {
 }
 
 #[test]
+fn mixed_quantified_blocks_permute_four_symbolic_constants() {
+    let output = transcript(
+        "(set-logic UFBV)
+        (declare-fun a () (_ BitVec 32))(declare-fun b () (_ BitVec 32))
+        (declare-fun c () (_ BitVec 32))(declare-fun d () (_ BitVec 32))
+        (assert (and (distinct a b) (distinct a c) (distinct a d)
+                     (distinct b c) (distinct b d) (distinct c d)))
+        (assert (forall ((w (_ BitVec 32)) (x (_ BitVec 32))
+                         (y (_ BitVec 32)) (z (_ BitVec 32)))
+            (not (and (= w d) (= x c) (= y b) (= z a)))))(check-sat)",
+        &["--competition=single-query"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(output.stdout, b"unsat\n", "{output:?}");
+}
+
+#[test]
 fn mixed_quantified_unknown_has_no_model() {
     for logic in ["UFBV", "AUFBV"] {
         let output = transcript(

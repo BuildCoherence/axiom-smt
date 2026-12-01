@@ -726,6 +726,33 @@ fn diagonal_instances(
     Ok(())
 }
 
+fn constant_permutations(
+    lowering: &mut Lowering,
+    atom: AtomId,
+    terms: &[Formula],
+    tuple: &mut Vec<Formula>,
+    used: u8,
+    budget: usize,
+    control: &CheckControl,
+) -> Result<(), Incomplete> {
+    if tuple.len() == terms.len() {
+        return lowering.instantiate_with(atom, tuple, budget, control);
+    }
+    for (index, term) in terms.iter().enumerate() {
+        control.poll().map_err(Incomplete::Stopped)?;
+        let bit = 1 << index;
+        if used & bit == 0 {
+            super::reserve(tuple, 1, control)?;
+            tuple.push(term.copy_with(control)?);
+            let result =
+                constant_permutations(lowering, atom, terms, tuple, used | bit, budget, control);
+            tuple.pop();
+            result?;
+        }
+    }
+    Ok(())
+}
+
 /// Pair distinct symbolic constants across small blocks before chasing model-value tuples.
 /// A fixed instance allowance bounds the product; all tuples use the normal checked lowering.
 fn constant_product_instances(
@@ -735,7 +762,7 @@ fn constant_product_instances(
 ) -> Result<(), Incomplete> {
     let mut sorts = Vec::new();
     for atom in &lowering.atoms {
-        if (2..=3).contains(&atom.binders.len()) {
+        if (2..=4).contains(&atom.binders.len()) {
             for &sort in &atom.binders {
                 if !sorts.contains(&sort) {
                     super::reserve(&mut sorts, 1, control)?;
@@ -771,6 +798,25 @@ fn constant_product_instances(
                     level,
                     reached: false,
                 },
+                budget,
+                control,
+            )?;
+        }
+    }
+    // Four constants have 256 four-variable tuples, but only 24 permutations. Try that
+    // diverse subset within the same allowance, after the smaller complete products.
+    for index in 0..lowering.atoms.len() {
+        let binders = &lowering.atoms[index].binders;
+        if binders.len() != 4 || !binders.iter().all(|&sort| sort == binders[0]) {
+            continue;
+        }
+        if let Some(values) = terms.get(&binders[0]).filter(|values| values.len() == 4) {
+            constant_permutations(
+                lowering,
+                AtomId(index as u32),
+                values,
+                &mut Vec::new(),
+                0,
                 budget,
                 control,
             )?;
