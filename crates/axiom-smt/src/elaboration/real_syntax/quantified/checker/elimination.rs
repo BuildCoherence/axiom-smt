@@ -420,6 +420,58 @@ impl Elimination {
         Ok(true)
     }
 
+    fn covers(&mut self, weaker: &Clause, stronger: &Clause) -> Result<bool, String> {
+        self.charge(0)?;
+        for (name, value) in &weaker.literals {
+            self.charge(0)?;
+            if stronger.literals.get(name) != Some(value) {
+                return Ok(false);
+            }
+        }
+        for bound in &weaker.bounds {
+            let mut implied = false;
+            for other in &stronger.bounds {
+                self.charge(0)?;
+                if other.value.terms == bound.value.terms
+                    && (other.value.constant > bound.value.constant
+                        || (other.value.constant == bound.value.constant
+                            && (!bound.strict || other.strict)))
+                {
+                    implied = true;
+                    break;
+                }
+            }
+            if !implied {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn disjoin(&mut self, result: &mut Dnf, mut clause: Clause) -> Result<(), String> {
+        if !self.simplify(&mut clause)? {
+            return Ok(());
+        }
+        for previous in result.iter() {
+            if self.covers(previous, &clause)? {
+                return Ok(());
+            }
+        }
+        let mut index = 0;
+        while index < result.len() {
+            if self.covers(&clause, &result[index])? {
+                result.remove(index);
+            } else {
+                index += 1;
+            }
+        }
+        if result.len() >= super::super::INSTANCE_LIMIT {
+            return Err("elimination clause budget".into());
+        }
+        result.push(clause);
+        Ok(())
+    }
+
     fn join(&mut self, left: Dnf, right: Dnf) -> Result<Dnf, String> {
         let mut result = Vec::new();
         for a in &left {
@@ -437,12 +489,7 @@ impl Elimination {
                 let copied = self.copy_clause(b)?;
                 clause.literals.extend(copied.literals);
                 clause.bounds.extend(copied.bounds);
-                if self.simplify(&mut clause)? {
-                    if result.len() >= super::super::INSTANCE_LIMIT {
-                        return Err("elimination clause budget".into());
-                    }
-                    result.push(clause);
-                }
+                self.disjoin(&mut result, clause)?;
             }
         }
         Ok(result)
@@ -488,10 +535,9 @@ impl Elimination {
                     if conjunction {
                         result = self.join(result, next)?;
                     } else {
-                        if result.len() + next.len() > super::super::INSTANCE_LIMIT {
-                            return Err("elimination clause budget".into());
+                        for clause in next {
+                            self.disjoin(&mut result, clause)?;
                         }
-                        result.extend(next);
                     }
                 }
                 Ok(result)
@@ -567,10 +613,9 @@ impl Elimination {
                     if positive {
                         result = self.join(result, next)?;
                     } else {
-                        if result.len() + next.len() > super::super::INSTANCE_LIMIT {
-                            return Err("elimination clause budget".into());
+                        for clause in next {
+                            self.disjoin(&mut result, clause)?;
                         }
-                        result.extend(next);
                     }
                 }
                 Ok(result)
