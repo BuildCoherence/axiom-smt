@@ -488,6 +488,18 @@ fn judge_candidate(
     if changed {
         candidates.push(repaired);
     }
+    let mut individual = originals
+        .iter()
+        .filter_map(|(name, value)| {
+            let Value::Float(f, bits) = value else {
+                return None;
+            };
+            let nan = (((1u128 << f.exponent) - 1) << (f.precision - 1)) | 1;
+            (!protected.contains(name) && *bits != nan)
+                .then(|| (name.clone(), Value::Float(*f, nan)))
+        })
+        .collect::<Vec<_>>();
+    individual.sort_by(|a, b| a.0.cmp(&b.0));
     let mut reflected: Option<HashMap<String, Value>> = None;
     for name in &protected {
         if matches!(originals.get(name), Some(Value::Float(_, _))) {
@@ -497,9 +509,17 @@ fn judge_candidate(
             }
         }
     }
-    candidates.push(originals);
+    candidates.push(originals.clone());
     candidates.extend(reflected);
-    for candidate in candidates {
+    let individual = individual
+        .into_iter()
+        .take(MAX_SAMPLES)
+        .map(|(name, value)| {
+            let mut candidate = originals.clone();
+            candidate.insert(name, value);
+            candidate
+        });
+    for candidate in candidates.into_iter().chain(individual) {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let printed = printed_model(candidate.clone());
         if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {

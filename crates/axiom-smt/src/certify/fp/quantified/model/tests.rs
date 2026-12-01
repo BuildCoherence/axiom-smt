@@ -17,6 +17,43 @@ fn accepts(source: &str, printed: &str) -> bool {
 }
 
 #[test]
+fn quantified_model_repairs_one_nan_and_rechecks_original_constraints() {
+    for (exponent, precision) in [(8, 24), (11, 53)] {
+        let f = Format::new(exponent, precision).unwrap();
+        let source = format!("(declare-const x {sort})(declare-const y {sort})(declare-const z {sort})(assert (= z x))(assert (fp.isZero y))(assert (not (exists ((q {sort})) (= (fp.add RNE q x) y))))", sort=f.text());
+        for finite in [false, true] {
+            let source = if finite {
+                format!("{source}(assert (not (fp.isNaN x)))")
+            } else {
+                source.clone()
+            };
+            let commands = parse(&source).unwrap();
+            let refs = commands.iter().collect::<Vec<_>>();
+            let control = CheckControl::new(&CheckLimits {
+                timeout: Some(std::time::Duration::from_secs(10)),
+                cancellation: None,
+            });
+            let proposed = printed_model(HashMap::from([
+                ("x".into(), Value::Float(f, 0)),
+                ("y".into(), Value::Float(f, 0)),
+                ("z".into(), Value::Float(f, 0)),
+            ]));
+            let prepared = prepare(&refs, &control).unwrap();
+            let ground = prepared.iter().collect::<Vec<_>>();
+            let result = judge_candidate(&refs, &ground, &proposed, &control).unwrap();
+            if finite {
+                assert!(result.is_none());
+            } else {
+                let (printed, env) = result.expect("checked individual NaN repair");
+                assert!(accepts(&source, &printed));
+                assert_eq!(env.values["y"], Value::Float(f, 0));
+                assert_eq!(env.values["x"], env.values["z"]);
+            }
+        }
+    }
+}
+
+#[test]
 fn quantified_model_repairs_infinity_signs_and_rechecks_original_bit_constraints() {
     for (exponent, precision) in [(8, 24), (11, 53)] {
         let f = Format::new(exponent, precision).unwrap();
