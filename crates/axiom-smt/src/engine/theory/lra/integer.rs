@@ -43,6 +43,7 @@ fn prepare_inner(input: &Input, control: Option<&CheckControl>) -> Result<Prepar
     let mut prepared = FxHashMap::default();
     let mut records = BTreeMap::new();
     let mut equality_rows = 0usize;
+    let mut has_binary_inequality = false;
     for &(atom, kind) in &input.atoms {
         if let Some(work) = &mut work {
             work.tick()?;
@@ -85,6 +86,17 @@ fn prepare_inner(input: &Input, control: Option<&CheckControl>) -> Result<Prepar
                     ..
                 } if terms.len() > 1
             ));
+            has_binary_inequality |= matches!(
+                &atom,
+                super::super::lia::IntegerAtom::Atom {
+                    terms,
+                    relation: crate::engine::lra::atoms::Relation::LessEqual
+                        | crate::engine::lra::atoms::Relation::Less
+                        | crate::engine::lra::atoms::Relation::GreaterEqual
+                        | crate::engine::lra::atoms::Relation::Greater,
+                    ..
+                } if terms.len() == 2
+            );
             record_atom(&mut records, local, atom);
         }
         prepared.insert(atom, local);
@@ -93,7 +105,7 @@ fn prepare_inner(input: &Input, control: Option<&CheckControl>) -> Result<Prepar
         Some(control)
             if input.integer_branching == super::integer_join::Branching::Combinations
                 && input.branch_budget > 0
-                && equality_rows >= 2
+                && (equality_rows >= 2 || has_binary_inequality)
                 && input.integer_vars.len() == input.variables.len() =>
         {
             super::integer_combinations::candidates(&records, input.variables.len(), control)?

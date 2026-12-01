@@ -126,7 +126,116 @@ fn rows(
     Ok(rows)
 }
 
-/// Row equations choose split directions; no derived equation becomes an assertion.
+fn parallel_form(
+    terms: &[(u32, ExactRational)],
+    control: &CheckControl,
+) -> Result<Option<Vec<(u32, ExactRational)>>, StopReason> {
+    if terms.len() != 2
+        || terms.iter().any(|(_, coefficient)| {
+            coefficient.significant_bits() > MAX_BITS
+                || coefficient.denominator() != ExactInteger::from(1)
+        })
+    {
+        return Ok(None);
+    }
+    let mut first = terms[0].1.numerator();
+    let mut second = terms[1].1.numerator();
+    if first.is_zero() || second.is_zero() {
+        return Ok(None);
+    }
+    if first.is_negative() {
+        first = first.neg();
+        second = second.neg();
+    }
+    let negative = second.is_negative();
+    let original_numerator = second.abs();
+    let limit = first.clone().max(original_numerator.clone());
+    let (mut numerator, mut denominator) = (original_numerator.clone(), first.clone());
+    let (mut previous_numerator, mut current_numerator) =
+        (ExactInteger::from(0), ExactInteger::from(1));
+    let (mut previous_denominator, mut current_denominator) =
+        (ExactInteger::from(1), ExactInteger::from(0));
+    let mut best = None;
+    while !denominator.is_zero() {
+        control.poll()?;
+        let quotient = ExactInteger::from_rug(numerator.to_rug() / denominator.to_rug());
+        let remainder = numerator.sub(&quotient.mul(&denominator));
+        let next_numerator = quotient.mul(&current_numerator).add(&previous_numerator);
+        let next_denominator = quotient
+            .mul(&current_denominator)
+            .add(&previous_denominator);
+        let size = next_numerator.clone().max(next_denominator.clone());
+        if size.mul(&size) >= limit {
+            break;
+        }
+        let residual = original_numerator
+            .mul(&next_denominator)
+            .sub(&first.mul(&next_numerator))
+            .abs();
+        if !next_numerator.is_zero()
+            && residual.mul(&next_denominator).mul(&ExactInteger::from(2)) < first
+        {
+            best = Some((
+                next_denominator.clone(),
+                if negative {
+                    next_numerator.neg()
+                } else {
+                    next_numerator.clone()
+                },
+            ));
+        }
+        previous_numerator = current_numerator;
+        current_numerator = next_numerator;
+        previous_denominator = current_denominator;
+        current_denominator = next_denominator;
+        numerator = denominator;
+        denominator = remainder;
+    }
+    Ok(best.map(|(first, second)| {
+        vec![
+            (terms[0].0, rational(first)),
+            (terms[1].0, rational(second)),
+        ]
+    }))
+}
+
+fn approximate_candidates(
+    records: &BTreeMap<u32, IntegerAtom>,
+    control: &CheckControl,
+) -> Result<Vec<(IntegerAtom, IntegerAtom)>, StopReason> {
+    let mut sources = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut splits = Vec::new();
+    for atom in records.values() {
+        control.poll()?;
+        let IntegerAtom::Atom {
+            terms, relation, ..
+        } = atom
+        else {
+            continue;
+        };
+        if matches!(relation, Relation::Equal | Relation::Distinct)
+            || terms.len() != 2
+            || !sources.insert(terms.clone())
+        {
+            continue;
+        }
+        if sources.len() > MAX_ROWS {
+            break;
+        }
+        if let Some(terms) = parallel_form(terms, control)? {
+            if seen.insert(terms.clone()) {
+                splits.push(form_branch_cut(terms, &rational(ExactInteger::from(0))));
+                if splits.len() == MAX_SPLITS {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(splits)
+}
+
+/// Integer forms choose split directions; their generation asserts no equation.
 pub(super) fn candidates(
     records: &BTreeMap<u32, IntegerAtom>,
     variables: usize,
@@ -137,7 +246,7 @@ pub(super) fn candidates(
     }
     let mut rows = rows(records, variables, control)?;
     if rows.len() < 2 {
-        return Ok(Vec::new());
+        return approximate_candidates(records, control);
     }
     let mut splits = Vec::new();
     let mut seen = BTreeSet::new();
@@ -187,7 +296,11 @@ pub(super) fn candidates(
             break;
         }
     }
-    Ok(splits)
+    if splits.is_empty() {
+        approximate_candidates(records, control)
+    } else {
+        Ok(splits)
+    }
 }
 
 #[cfg(test)]
