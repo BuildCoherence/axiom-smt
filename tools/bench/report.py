@@ -1,10 +1,11 @@
-"""Render the README's generated Status regions and the share-of-best chart from committed data points."""
+"""Render the README's generated Status regions and SVG charts from committed data points."""
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
 import html
+import math
 from pathlib import Path
 import re
 import sys
@@ -17,11 +18,73 @@ REGION = re.compile(r"(<!-- generated:(\w+) -->)(\n?)(.*?)(<!-- end:\2 -->)", re
 HOLLOW_FLAGS = {"drift", "comparison-void"}
 PROBE = Path("tools") / "submission" / "participations-evidence.tsv"
 PROBE_TRACKS = (("ModelValidation", "Models"), ("UnsatCore", "Unsat cores"), ("Incremental", "Push/pop"))
+
+THEORY_FAMILIES: tuple[tuple[str, str, frozenset[str], str], ...] = (
+    ("eq_dt", "Equality & Datatypes",
+     frozenset({"QF_Equality", "QF_Datatypes", "Equality"}),
+     "QF_Equality, QF_Datatypes, Equality"),
+    ("strings", "Strings",
+     frozenset({"QF_Strings"}),
+     "QF_Strings"),
+    ("bv_fp", "Bitvec & FP",
+     frozenset({"QF_Bitvec", "QF_Equality+Bitvec", "Bitvec", "QF_FPArith", "FPArith"}),
+     "QF_Bitvec, Bitvec, QF_Equality+Bitvec, QF_FPArith, FPArith"),
+    ("lin_arith", "Linear Arith",
+     frozenset({"QF_Equality+LinearArith", "QF_LinearRealArith", "QF_LinearIntArith"}),
+     "QF_LinearRealArith, QF_LinearIntArith, QF_Equality+LinearArith"),
+    ("nl_quant", "Nonlinear & Quantified",
+     frozenset({"QF_NonLinearRealArith", "QF_NonLinearIntArith", "QF_Equality+NonLinearArith",
+                "Arith", "Equality+LinearArith", "Equality+NonLinearArith", "Equality+MachineArith"}),
+     "QF_NonLinear{Real,Int}Arith, QF_Equality+NonLinearArith, Arith, Equality+*"),
+)
+
 THEMES = {
-    "light": {"bg": "#ffffff", "grid": "#e4e3df", "text": "#24292f", "muted": "#57606a",
-              "first": "#1f6feb", "all": "#bf3989"},
-    "dark": {"bg": "#0d1117", "grid": "#30363d", "text": "#e6edf3", "muted": "#8b949e",
-             "first": "#58a6ff", "all": "#f778ba"},
+    "light": {
+        "bg": "#ffffff",
+        "zebra": "#f6f8fa",
+        "track": "#eaeef2",
+        "grid": "#d8dee4",
+        "ref100": "#6e7781",
+        "text": "#24292f",
+        "muted": "#57606a",
+        "par": "#1a7f37",
+        "par_soft": "#a7e3b7",
+        "partial": "#0969da",
+        "partial_soft": "#9ecbff",
+        "gain": "#1a7f37",
+        "loss": "#cf222e",
+        "first": "#1f6feb",
+        "all": "#bf3989",
+        "eq_dt": "#1a7f37",
+        "strings": "#0e7490",
+        "bv_fp": "#0969da",
+        "lin_arith": "#bc4c00",
+        "nl_quant": "#8250df",
+        "other": "#57606a",
+    },
+    "dark": {
+        "bg": "#0d1117",
+        "zebra": "#161b22",
+        "track": "#21262d",
+        "grid": "#30363d",
+        "ref100": "#8b949e",
+        "text": "#e6edf3",
+        "muted": "#8b949e",
+        "par": "#3fb950",
+        "par_soft": "#1f5a2d",
+        "partial": "#58a6ff",
+        "partial_soft": "#1c426e",
+        "gain": "#3fb950",
+        "loss": "#f85149",
+        "first": "#58a6ff",
+        "all": "#f778ba",
+        "eq_dt": "#3fb950",
+        "strings": "#39c5cf",
+        "bv_fp": "#58a6ff",
+        "lin_arith": "#f0883e",
+        "nl_quant": "#bc8cff",
+        "other": "#8b949e",
+    },
 }
 
 
@@ -78,10 +141,21 @@ def check_wrong_answers(point: dict, rows: list[dict], entries: list[dict]) -> N
                             + ", ".join(f"{path} ({answer})" for path, answer in missing))
 
 
-def latest_axiom(inputs: Inputs) -> tuple[dict, list[dict]] | None:
+def live_full_axioms(inputs: Inputs) -> list[tuple[dict, list[dict]]]:
     live = [(p, r) for p, r in inputs.points
             if p["kind"] == "axiom" and not p.get("scope") and p["id"] not in inputs.corrections]
-    return max(live, key=lambda item: (item[0]["started"], item[0]["id"])) if live else None
+    return sorted(live, key=lambda item: (item[0]["started"], item[0]["id"]))
+
+
+def latest_axiom(inputs: Inputs) -> tuple[dict, list[dict]] | None:
+    live = live_full_axioms(inputs)
+    return live[-1] if live else None
+
+
+def previous_axiom(inputs: Inputs, current: dict) -> tuple[dict, list[dict]] | None:
+    earlier = [(p, r) for p, r in live_full_axioms(inputs)
+               if (p["started"], p["id"]) < (current["started"], current["id"])]
+    return earlier[-1] if earlier else None
 
 
 def checked_winner(inputs: Inputs, point: dict) -> tuple[dict | None, bool]:
@@ -125,6 +199,21 @@ def references_for(inputs: Inputs, point: dict) -> list[dict]:
 
 def fmt(value: float, places: int = 2) -> str:
     return f"{value:,.{places}f}".replace("-", "−")
+
+
+def pct(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:.0%}".replace("-", "−")
+
+
+def delta_pp(current: float | None, previous: float | None) -> str:
+    if current is None or previous is None:
+        return ""
+    delta = round((current - previous) * 100)
+    if delta == 0:
+        return "0 pp"
+    return f"+{delta} pp" if delta > 0 else f"−{abs(delta)} pp"
 
 
 def seconds(value: float) -> str:
@@ -228,7 +317,7 @@ def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> 
                        "share": axiom.points / winner.points if winner.points > 0 else None,
                        "outcome": outcome, "cores": cores[winner.entry]})
     winning = {r["winner"].entry for r in result}
-    result.sort(key=lambda r: (r["division"] != "QF_Equality", -(r["share"] or 0), r["division"]))
+    result.sort(key=lambda r: (-(r["share"] or 0), r["division"]))
     paths = {p["solver"]["entry"]: p["rows"]["path"] for p, _ in winner_points}
     paths.update({p["solver"]["entry"]: p["rows"]["path"] for p, _ in inputs.points if p["id"] in point["compared_with"]})
     return {"rows": result, "total": table["total"], "winners_total": sum(r["winner"].points for r in result),
@@ -238,30 +327,19 @@ def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> 
             "winner_points": sorted((p for p, _ in winner_points), key=lambda p: p["solver"]["entry"].lower())}
 
 
-def _versus(row: dict, where: str) -> str:
-    winner, division = row["winner"], row["division"]
-    if row["outcome"] == "beats":
-        return (f"scores above the {division} winner, {winner.entry}, with {fmt(row['axiom'].points)} points to "
-                f"{fmt(winner.points)} ({where})")
-    if row["outcome"] == "trails":
-        return f"reaches {row['share']:.0%} of the {division} winner's points ({winner.entry}, {where})"
-    tail = {"ties": "", "ties on points, ahead on wall time": " and ranks ahead of it on wall time",
-            "ties on points, behind on wall time": " and ranks behind it on wall time"}[row["outcome"]]
-    return f"ties the {division} winner, {winner.entry}, on points{tail} ({where})"
-
-
 def _multi_core(sm: dict) -> str:
     wide = sorted({r["winner"].entry for r in sm["rows"] if r["cores"] != 1}, key=str.lower)
     if not wide:
         return ""
     widths = {sm["cores"][e] for e in wide}
     width = f"{widths.pop()} cores" if len(widths) == 1 else "more than one core"
-    return f"{_join(wide)} ran with {width} per run; every other solver, axiom-smt included, ran on one"
+    return f"{_join(wide)} ran with {width} per run; every other solver, including axiom-smt, ran on 1 core"
 
 
 def _winner_cell(sm: dict, row: dict) -> str:
     winner = row["winner"]
-    cell = f"{winner.entry} {fmt(winner.points)}" + (f" ({row['cores']} cores)" if row["cores"] != 1 else "")
+    details = fmt(winner.points) + (f", {row['cores']} cores" if row["cores"] != 1 else "")
+    cell = f"{winner.entry} ({details})"
     if winner.errors:
         cell += f", [{metrics.WRONG_LABEL}](bench/points/2026/{sm['rows_paths'][winner.entry]})"
     return cell
@@ -291,39 +369,113 @@ def _qf_uf_sentence(inputs: Inputs, point: dict, rows: list[dict]) -> str | None
             f"uses {seconds(theirs['cpu_s'])}.")
 
 
-def render_headline_same_machine(inputs: Inputs, point: dict, rows: list[dict], sm: dict) -> str:
-    """Headline from the same-machine view only: no official row feeds it."""
+def _sampling_clause(table: dict) -> str:
+    exact = [r["division"] for r in table["rows"] if r["score"]["exact"]]
+    sampled = [r for r in table["rows"] if not r["score"]["exact"]]
+    if not sampled:
+        return "all divisions were run in full"
+    sizes = {r["score"]["files_run"] for r in sampled}
+    sample_desc = f"fixed {next(iter(sizes)):,}-file samples" if len(sizes) == 1 else "fixed samples"
+    if not exact:
+        return f"all divisions use {sample_desc}"
+    exact_noun = "is a full division" if len(exact) == 1 else "are full divisions"
+    other_noun = "the other division uses" if len(sampled) == 1 else f"the other {len(sampled)} divisions use"
+    return f"{_join(exact)} {exact_noun}; {other_noun} {sample_desc}"
+
+
+def render_headline_same_machine(
+    inputs: Inputs,
+    point: dict,
+    rows: list[dict],
+    sm: dict,
+    table: dict,
+    prev_point: dict | None = None,
+    prev_sm: dict | None = None,
+) -> str:
+    """Crisp 3-bullet Status summary from the same-machine view only: no official row feeds it."""
     qfe = next(r for r in sm["rows"] if r["division"] == "QF_Equality")
-    where = metrics.LOCAL + (", same session" if qfe["winner"].entry in point.get("same_session", []) else "")
-    parts = ["In our runs, scored the way SMT-COMP 2026 scores Best Overall (Single Query, 24-second view) on the "
-             "SMT-COMP 2026 Single Query benchmarks, with each division's SMT-COMP 2026 winner run on our machine on "
-             f"the same files and wall-time limit, axiom-smt {_versus(qfe, where)}; it did not enter SMT-COMP 2026."]
+    qfe_where = metrics.LOCAL + (", same session" if qfe["winner"].entry in point.get("same_session", []) else "")
     qf_uf = _qf_uf_sentence(inputs, point, rows)
-    if qf_uf:
-        parts.append(qf_uf)
     _, winner_drift = checked_winner(inputs, point)
+    spec = inputs.specs.get(point["spec"]["id"])
+    if spec is None:
+        raise RenderRefused(f"{point['id']}: spec {point['spec']['id']} is not committed under bench/specs")
+
     if winner_drift:
-        parts.append(f"Across all {len(sm['rows'])} divisions, sampled outside QF_Equality and QF_Datatypes, it "
-                     f"scores an estimated {fmt(sm['total'])} points ({metrics.LOCAL}).")
-        return " ".join(parts) + "\n"
-    others = [r for r in sm["rows"] if r["division"] != "QF_Equality"]
-    above = [f"{r['division']} ({r['winner'].entry})" for r in others if r["outcome"] == "beats"]
-    level = [f"{r['division']} ({r['winner'].entry})" for r in others if r["outcome"].startswith("ties")]
-    below = [r for r in others if r["outcome"] == "trails"]
-    clauses = []
-    if above:
-        clauses.append(f"scores above the winner in {_join(above)}")
-    if level:
-        clauses.append(f"ties it on points in {_join(level)}")
-    if below:
-        clauses.append(f"trails it in {'the other ' if clauses else ''}{len(below)}")
-    parts.append(("Of the other division" if len(others) == 1 else f"Of the other {len(others)} divisions")
-                 + f", it {_join(clauses)} ({metrics.LOCAL}).")
+        tie_tail = {
+            "ties": "",
+            "ties on points, ahead on wall time": ", ahead on wall time",
+            "ties on points, behind on wall time": ", behind on wall time",
+        }.get(qfe["outcome"], "")
+        if qfe["outcome"] == "beats":
+            qfe_clause = (f"beats the QF_Equality winner, {qfe['winner'].entry} "
+                          f"({fmt(qfe['axiom'].points)} vs. {fmt(qfe['winner'].points)}, {qfe_where})")
+        elif qfe["outcome"] == "trails":
+            qfe_clause = (f"reaches {pct(qfe['share'])} of the QF_Equality winner, {qfe['winner'].entry} "
+                          f"({fmt(qfe['axiom'].points)} vs. {fmt(qfe['winner'].points)}, {qfe_where})")
+        else:
+            qfe_clause = (f"ties the QF_Equality winner, {qfe['winner'].entry}, on points "
+                          f"({fmt(qfe['axiom'].points)} vs. {fmt(qfe['winner'].points)}{tie_tail}, {qfe_where})")
+        bullets = [
+            f"- **Overall score:** an estimated {fmt(sm['total'])} points across all {len(sm['rows'])} divisions "
+            f"({metrics.LOCAL}; cross-division winner comparison withheld due to winner-check drift); "
+            "axiom-smt did not enter SMT-COMP 2026.",
+            f"- **QF_Equality:** {qfe_clause}." + (f" {qf_uf}" if qf_uf else ""),
+        ]
+        return "\n".join(bullets) + "\n"
+
+    # Bullet 1: Overall score + progress from previous full point.
+    overall_share = sm["total"] / sm["winners_total"] if sm["winners_total"] > 0 else 0.0
+    prev_clause = ""
+    if prev_point is not None and prev_sm is not None and prev_sm["winners_total"] > 0:
+        _, prev_drift = checked_winner(inputs, prev_point)
+        if not prev_drift:
+            prev_share = prev_sm["total"] / prev_sm["winners_total"]
+            prev_clause = f", up from {fmt(prev_sm['total'])} (**{pct(prev_share)}**) on {prev_point['started'][:10]}" \
+                if prev_sm["total"] <= sm["total"] else \
+                f", down from {fmt(prev_sm['total'])} (**{pct(prev_share)}**) on {prev_point['started'][:10]}"
+    div_word = "division winner" if len(sm["rows"]) == 1 else f"{len(sm['rows'])} division winners"
+    bullet1 = (f"- **Overall score:** {fmt(sm['total'])} / {fmt(sm['winners_total'])} points "
+               f"(**{pct(overall_share)}** of the {div_word} summed) under the SMT-COMP 2026 Best Overall "
+               f"(Single Query, {spec['scored_wall_seconds']}-second view) formula{prev_clause}; "
+               "axiom-smt did not enter SMT-COMP 2026.")
+
+    # Bullet 2: Division highlights.
+    on_par = inputs.headline["support"]["on_par"]
+    beats = [r for r in sm["rows"] if r["outcome"] == "beats"]
+    ties = [r for r in sm["rows"] if r["outcome"].startswith("ties")]
+    near_par = [r for r in sm["rows"] if r["outcome"] == "trails" and r["share"] is not None and r["share"] >= on_par]
+    trails_rest = [r for r in sm["rows"] if r["outcome"] == "trails" and r not in near_par]
+    highlights = []
+    for r in beats:
+        highlights.append(f"beats the 2026 winner in {r['division']} "
+                          f"({fmt(r['axiom'].points)} vs. {fmt(r['winner'].points)}, {r['winner'].entry})")
+    for r in ties:
+        tail = {"ties": "", "ties on points, ahead on wall time": ", ahead on wall time",
+                "ties on points, behind on wall time": ", behind on wall time"}[r["outcome"]]
+        highlights.append(f"ties {r['winner'].entry} on points in {r['division']} "
+                          f"({fmt(r['axiom'].points)} vs. {fmt(r['winner'].points)}{tail})")
+    for r in near_par:
+        highlights.append(f"sits at {pct(r['share'])} of {r['winner'].entry} in {r['division']} "
+                          f"({fmt(r['axiom'].points)} vs. {fmt(r['winner'].points)})")
+    if trails_rest:
+        if len(trails_rest) == 1:
+            trail_clause = "trails in the other division" if highlights else "trails in 1 division"
+        else:
+            trail_clause = f"trails in {'the other ' if highlights else ''}{len(trails_rest)} divisions"
+        summary_body = f"{_join(highlights)}; {trail_clause}" if highlights else trail_clause
+    else:
+        summary_body = _join(highlights)
+    bullet2 = f"- **Division highlights:** {summary_body}." + (f" {qf_uf}" if qf_uf else "")
+
+    # Bullet 3: Fair measurement basis stated cleanly once.
+    mem_gib = f"{spec['memory_bytes'] / 2 ** 30:g}"
     wide = _multi_core(sm)
-    parts.append(f"Across all {len(sm['rows'])} divisions, sampled outside QF_Equality and QF_Datatypes, it scores an "
-                 f"estimated {fmt(sm['total'])} points; the division winners score {fmt(sm['winners_total'])} together "
-                 f"({metrics.LOCAL})." + (f" {wide[0].upper()}{wide[1:]}." if wide else ""))
-    return " ".join(parts) + "\n"
+    core_note = f"{wide}; " if wide else f"all solvers ran on {spec['cores_per_run']} core per run; "
+    bullet3 = (f"- **Measurement basis:** every 2026 division winner below ran on the same "
+               f"{point['machine']['cpu_model']} under identical {spec['scored_wall_seconds']}-second / "
+               f"{mem_gib} GiB limits ({metrics.LOCAL}; {core_note}{_sampling_clause(table)}).")
+    return "\n".join([bullet1, bullet2, bullet3]) + "\n"
 
 
 def render_headline(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> str:
@@ -356,23 +508,47 @@ def render_headline(inputs: Inputs, point: dict, rows: list[dict], table: dict) 
     return " ".join(parts) + "\n"
 
 
-def render_chart(inputs: Inputs, point: dict, table: dict, sm: dict | None = None) -> str:
+def render_chart(
+    inputs: Inputs,
+    point: dict,
+    table: dict,
+    sm: dict | None = None,
+    prev_point: dict | None = None,
+) -> str:
     first = min(p["started"] for p, _ in inputs.points if p["kind"] == "axiom")[:10]
+    latest_date = point["started"][:10]
+    divs_pic = (
+        "<picture>\n"
+        '  <source media="(prefers-color-scheme: dark)" srcset="bench/chart/divisions-dark.svg">\n'
+        '  <img alt="axiom-smt score per division as percentage of SMT-COMP 2026 winner" '
+        'src="bench/chart/divisions-light.svg">\n'
+        "</picture>\n"
+    )
+    share_pic = (
+        "<picture>\n"
+        '  <source media="(prefers-color-scheme: dark)" srcset="bench/chart/share-dark.svg">\n'
+        '  <img alt="Progress over measured commits by theory family and overall" '
+        'src="bench/chart/share-light.svg">\n'
+        "</picture>\n"
+    )
+    if sm:
+        vs_note = (f" Solid bars show {latest_date}; hollow markers show the previous full run "
+                   f"({prev_point['started'][:10]})." if prev_point is not None else "")
+        div_caption = (f"Every division sorted by % of its SMT-COMP 2026 winner ({metrics.LOCAL}).{vs_note} "
+                       "Bars above 100% are capped at the right edge with their exact percentage labeled.")
+        share_caption = (f"One mark per measured full commit beginning on {first}. Bold line: total across all "
+                         f"{len(sm['rows'])} divisions over the summed 2026 winners ({metrics.LOCAL}). "
+                         "Thinner lines group the divisions into five theory families.")
+        return f"{divs_pic}\n{div_caption}\n\n{share_pic}\n{share_caption}\n"
     qfe = next(r for r in table["rows"] if r["division"] == "QF_Equality")
     best = table["best_single"]
-    head = ("<picture>\n"
-            '  <source media="(prefers-color-scheme: dark)" srcset="bench/chart/share-dark.svg">\n'
-            '  <img alt="Share of best per measured commit" src="bench/chart/share-light.svg">\n'
-            "</picture>\n\n"
-            f"One mark per measured commit; measurements begin on {first}. ")
-    if sm:
-        winner = next(r for r in sm["rows"] if r["division"] == "QF_Equality")["winner"]
-        return head + (f"QF_Equality: axiom-smt's points over its 2026 winner's ({winner.entry}, {metrics.LOCAL}). "
-                       f"All divisions: axiom-smt's total over the {len(sm['rows'])} division winners' points summed "
-                       f"({metrics.LOCAL}).\n")
-    return head + (f"QF_Equality: axiom-smt's points over the best compared solver's ({qfe['best'].entry}, "
-                   f"{_source_word({qfe['best'].source})}). All divisions: axiom-smt's total ({metrics.LOCAL}) over the "
-                   f"best single compared solver's ({best[0]}, {_source_word(best[2])}).\n")
+    return (
+        f"{share_pic}\n"
+        f"One mark per measured commit; measurements begin on {first}. "
+        f"QF_Equality: axiom-smt's points over the best compared solver's ({qfe['best'].entry}, "
+        f"{_source_word({qfe['best'].source})}). All divisions: axiom-smt's total ({metrics.LOCAL}) over the "
+        f"best single compared solver's ({best[0]}, {_source_word(best[2])}).\n"
+    )
 
 
 def _tie_lines(table: dict) -> list[str]:
@@ -397,67 +573,182 @@ def _measured_cell(row: dict, solver: str, link: str) -> str:
     return fmt(entry.points)
 
 
-def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict], sm: dict | None = None) -> str:
+def _format_measured_references(inputs: Inputs, point: dict) -> str:
+    references = [p for p, _ in inputs.points if p["id"] in point["compared_with"]]
+
+    def named(p: dict) -> str:
+        pin = inputs.pins.get(p["solver"].get("binary_sha256"))
+        version = f" {pin['version']} (build of {pin['build_date']})" if pin else ""
+        return f"{p['solver']['entry']}{version}"
+
+    grouped: dict[tuple[str, str], list[str]] = {}
+    for p in references:
+        key = (p["solver"]["entry"], named(p))
+        grouped.setdefault(key, []).append(p["started"][:10])
+
+    parts = []
+    for (entry, label), dates in grouped.items():
+        date_text = _join(sorted(set(dates)))
+        rerun_note = " with QF_Equality rerun in the same session" if entry in point.get("same_session", []) else ""
+        parts.append(f"{label}, the SMT-COMP 2026 submission, measured here on {date_text}{rerun_note}")
+    return ", ".join(parts)
+
+
+def render_divisions(
+    inputs: Inputs,
+    point: dict,
+    table: dict,
+    scoped: list[dict],
+    sm: dict | None = None,
+    prev_point: dict | None = None,
+    prev_sm: dict | None = None,
+) -> str:
     measured = table["measured_solvers"]
     reference_rows = next((p["rows"]["path"] for p, _ in inputs.points if p["id"] in point["compared_with"]), "")
     link = f"bench/points/2026/{reference_rows}"
-    same = ["2026 winner (measured here)", "Share of winner", "Against the winner"] if sm else []
-    head = ["Division", "Files run", "axiom-smt points", *same, *[f"{s} (measured here)" for s in measured],
-            "Best compared solver" + (" (first score)" if sm else ""), "Source of best", "Share of best", "Rank"]
-    lines = ["| " + " | ".join(head) + " |",
-             "| " + " | ".join(["---", "---:", "---:", *(["---", "---:", "---"] if sm else []),
-                                *["---:"] * len(measured), "---", "---", "---:", "---"]) + " |"]
     by_division = {r["division"]: r for r in table["rows"]}
-    for division in (r["division"] for r in sm["rows"]) if sm else by_division:
-        row = by_division[division]
-        score = row["score"]
-        best = row["best"]
-        ours = fmt(score["points"]) + ("" if score["exact"] else " (estimate)")
-        if score["errors"]:
-            ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
-        local = next(r for r in sm["rows"] if r["division"] == division) if sm else None
-        lines.append("| " + " | ".join([
-            row["division"], f"{score['files_run']:,} of {score['official_files']:,}", ours,
-            *([_winner_cell(sm, local), fmt(local["share"]) if local["share"] is not None else "",
-               local["outcome"]] if sm else []),
-            *[_measured_cell(row, s, link) for s in measured],
-            f"{best.entry} {fmt(best.points)}" if best else "none",
-            best.source if best else "",
-            fmt(row["share"]) if row["share"] is not None else "",
-            f"{metrics.ordinal(row['rank'])} of {row['field']}"
-            + (" (tied on points with an official result; order by wall time across hardware)"
-               if row["cross_source_tie"] else "")]) + " |")
-    lines += ["", "Points marked (estimate) come from the sample; the others are exact."
-              + (" 2026 winner: the division's first eligible entry in the official SMT-COMP 2026 24-second "
-                 "standings, run here on the same files as axiom-smt and scored only in the logics it entered in "
-                 "2026. Share of winner is axiom-smt's points over the winner's; against the winner compares points, "
-                 "then wall time. " + (f"{_multi_core(sm)}. " if _multi_core(sm) else "")
-                 + "The first score's columns follow: ranks place" if sm else
-                 " Ranks place")
-              + f" axiom-smt ({metrics.LOCAL}) among one entry per compared solver family; except "
-              f"{_join(measured)}, those entries are placed by {metrics.OFFICIAL}. An entry named -base is the "
-              "base solver that SMT-COMP 2026 ran beside a derived entry, outside its competitive ranking. "
-              f"\"Not in its 2026 entry\" means {_join(measured)} did not enter that division in SMT-COMP 2026.",
-              *[f"\n{r['division']}: {r['best'].entry} ({metrics.LOCAL}) scores {fmt(r['best'].points)}, above the "
-                f"winner's {fmt(r['winner'].points)}." for r in (sm["rows"] if sm else [])
-                if r["best"].entry != r["winner"].entry and r["best"].points > r["winner"].points],
-              *[f"\n{line}" for line in _tie_lines(table)]]
+
+    if sm:
+        prev_by_div = {r["division"]: r for r in prev_sm["rows"]} if prev_sm else {}
+        has_change = bool(prev_by_div and prev_point is not None)
+        head = ["Division", "Files", "axiom-smt", "2026 Winner", "% of Winner"] + (["Change"] if has_change else [])
+        align = ["---", "---:", "---:", "---", "---:"] + (["---:"] if has_change else [])
+        lines = ["| " + " | ".join(head) + " |", "| " + " | ".join(align) + " |"]
+        for local in sm["rows"]:
+            division = local["division"]
+            row = by_division[division]
+            score = row["score"]
+            ours = fmt(score["points"]) + ("" if score["exact"] else "\\*")
+            if score["errors"]:
+                ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
+            cells = [
+                division,
+                f"{score['files_run']:,} / {score['official_files']:,}",
+                ours,
+                _winner_cell(sm, local),
+                pct(local["share"]),
+            ]
+            if has_change:
+                prev_row = prev_by_div.get(division)
+                cells.append(delta_pp(local["share"], prev_row["share"] if prev_row else None))
+            lines.append("| " + " | ".join(cells) + " |")
+        total_run = sum(r["score"]["files_run"] for r in table["rows"])
+        total_official = sum(r["score"]["official_files"] for r in table["rows"])
+        total_share = sm["total"] / sm["winners_total"] if sm["winners_total"] > 0 else None
+        prev_total_share = (prev_sm["total"] / prev_sm["winners_total"]
+                            if prev_sm and prev_sm["winners_total"] > 0 else None)
+        any_sampled = any(not r["score"]["exact"] for r in table["rows"])
+        total_cells = [
+            "**Total**",
+            f"**{total_run:,} / {total_official:,}**",
+            f"**{fmt(sm['total'])}**" + (r"\*" if any_sampled else ""),
+            f"**{fmt(sm['winners_total'])}** ({len(sm['rows'])} winners)",
+            f"**{pct(total_share)}**",
+        ]
+        if has_change:
+            total_cells.append(f"**{delta_pp(total_share, prev_total_share)}**")
+        lines.append("| " + " | ".join(total_cells) + " |")
+
+        footnote_parts = []
+        if any_sampled:
+            footnote_parts.append(r"\*Estimated from the fixed sample; unmarked rows are exact full-division scores.")
+        if has_change:
+            footnote_parts.append(f"Change is the percentage-point shift in % of winner since {prev_point['started'][:10]}.")
+        footnote_parts.append(
+            "2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, "
+            "run here on the same files as axiom-smt and scored only in the logics it entered in 2026."
+        )
+        lines += ["", " ".join(footnote_parts)]
+        for r in sm["rows"]:
+            if r["best"].entry != r["winner"].entry and r["best"].points > r["winner"].points:
+                lines.append(f"\n{r['division']}: {r['best'].entry} ({metrics.LOCAL}) scores {fmt(r['best'].points)}, "
+                             f"above the winner's {fmt(r['winner'].points)}.")
+        for line in _tie_lines(table):
+            lines.append(f"\n{line}")
+
+        # Collapsed legacy "first score" indicative-rank comparison.
+        legacy_head = ["Division", "axiom-smt", *[f"{s} (measured here)" for s in measured],
+                       "Best compared solver (first score)", "Source of best", "Share of best", "Rank"]
+        legacy_align = ["---", "---:", *["---:"] * len(measured), "---", "---", "---:", "---"]
+        lines += [
+            "",
+            "<details>",
+            "<summary>Full comparison including official SMT-COMP 2026 ranks (other hardware, indicative)</summary>",
+            "",
+            "| " + " | ".join(legacy_head) + " |",
+            "| " + " | ".join(legacy_align) + " |",
+        ]
+        for local in sm["rows"]:
+            row = by_division[local["division"]]
+            score = row["score"]
+            best = row["best"]
+            ours = fmt(score["points"]) + ("" if score["exact"] else " (estimate)")
+            if score["errors"]:
+                ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
+            lines.append("| " + " | ".join([
+                row["division"],
+                ours,
+                *[_measured_cell(row, s, link) for s in measured],
+                f"{best.entry} {fmt(best.points)}" if best else "none",
+                best.source if best else "",
+                pct(row["share"]),
+                f"{metrics.ordinal(row['rank'])} of {row['field']}"
+                + (" (tied on points with an official result; order by wall time across hardware)"
+                   if row["cross_source_tie"] else ""),
+            ]) + " |")
+        best = table["best_single"]
+        lines += [
+            "",
+            f"Ranks place axiom-smt ({metrics.LOCAL}) among one entry per compared solver family; except "
+            f"{_join(measured)}, those entries are placed by {metrics.OFFICIAL}. An entry named `-base` is the "
+            "base solver that SMT-COMP 2026 ran beside a derived entry, outside its competitive ranking. "
+            f'"Not in its 2026 entry" means {_join(measured)} did not enter that division in SMT-COMP 2026.',
+            "",
+            f"**First-score totals:** best single compared solver, {best[0]}: {fmt(best[1])} "
+            f"({_source_word(best[2])}). Best compared solver in each division, summed: "
+            f"{fmt(table['per_division_best'])} ({_source_word(table['per_division_sources'])}).",
+            "",
+            "</details>",
+        ]
+    else:
+        head = ["Division", "Files run", "axiom-smt points", *[f"{s} (measured here)" for s in measured],
+                "Best compared solver", "Source of best", "Share of best", "Rank"]
+        lines = ["| " + " | ".join(head) + " |",
+                 "| " + " | ".join(["---", "---:", "---:", *["---:"] * len(measured), "---", "---", "---:", "---"]) + " |"]
+        for division, row in by_division.items():
+            score = row["score"]
+            best = row["best"]
+            ours = fmt(score["points"]) + ("" if score["exact"] else " (estimate)")
+            if score["errors"]:
+                ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
+            lines.append("| " + " | ".join([
+                row["division"], f"{score['files_run']:,} of {score['official_files']:,}", ours,
+                *[_measured_cell(row, s, link) for s in measured],
+                f"{best.entry} {fmt(best.points)}" if best else "none",
+                best.source if best else "",
+                fmt(row["share"]) if row["share"] is not None else "",
+                f"{metrics.ordinal(row['rank'])} of {row['field']}"
+                + (" (tied on points with an official result; order by wall time across hardware)"
+                   if row["cross_source_tie"] else "")]) + " |")
+        best = table["best_single"]
+        lines += ["", "Points marked (estimate) come from the sample; the others are exact. "
+                  f"Ranks place axiom-smt ({metrics.LOCAL}) among one entry per compared solver family; except "
+                  f"{_join(measured)}, those entries are placed by {metrics.OFFICIAL}. An entry named -base is the "
+                  "base solver that SMT-COMP 2026 ran beside a derived entry, outside its competitive ranking. "
+                  f"\"Not in its 2026 entry\" means {_join(measured)} did not enter that division in SMT-COMP 2026.",
+                  *[f"\n{line}" for line in _tie_lines(table)],
+                  "", f"**Total:** axiom-smt {fmt(table['total'])} (estimate, measured here). Best single compared "
+                  f"solver, {best[0]}: {fmt(best[1])} ({_source_word(best[2])}). Best compared solver in each "
+                  f"division, summed: {fmt(table['per_division_best'])} "
+                  f"({_source_word(table['per_division_sources'])})."]
+
     solver = point["solver"]
-    best = table["best_single"]
     spec = inputs.specs.get(point["spec"]["id"])
     if spec is None:
         raise RenderRefused(f"{point['id']}: spec {point['spec']['id']} is not committed under bench/specs")
     limits = (f"{spec['scored_wall_seconds']} s scored (killed at {spec['kill_wall_seconds']} s), "
               f"{spec['memory_bytes'] / 2 ** 30:g} GiB, {spec['cores_per_run']} core per run")
-    references = [p for p, _ in inputs.points if p["id"] in point["compared_with"]]
-    def named(p: dict) -> str:
-        pin = inputs.pins.get(p["solver"].get("binary_sha256"))
-        version = f" {pin['version']} (build of {pin['build_date']})" if pin else ""
-        return f"{p['solver']['entry']}{version}"
-    measured_on = ", ".join(f"{named(p)}, the SMT-COMP 2026 submission, measured here on "
-                            f"{p['started'][:10]}" + (" with QF_Equality rerun in the same session"
-                                                     if p["solver"]["entry"] in point.get("same_session", [])
-                                                     else "") for p in references)
+    measured_on = _format_measured_references(inputs, point)
     check, winner_drift = checked_winner(inputs, point)
     check_clause = ""
     if check is not None:
@@ -467,98 +758,462 @@ def render_divisions(inputs: Inputs, point: dict, table: dict, scoped: list[dict
                         f"{anchor['started'][:10]} CPU"
                         + (f", outside the {check['band'][0]:.2f}–{check['band'][1]:.2f} band"
                            if winner_drift else ""))
-    lines += ["", f"**Total:** axiom-smt {fmt(table['total'])} (estimate, measured here). "
-                  + (f"Each division's 2026 winner, summed: {fmt(sm['winners_total'])} ({metrics.LOCAL}). First "
-                     "score: best" if sm else "Best") + f" single compared "
-                  f"solver, {best[0]}: {fmt(best[1])} ({_source_word(best[2])}). Best compared solver in each "
-                  f"division, summed: {fmt(table['per_division_best'])} "
-                  f"({_source_word(table['per_division_sources'])}).",
-              "",
-              f"**Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `{point['spec']['id']}`, "
-              f"{sum(r['score']['files_run'] for r in table['rows']):,} files; {limits}; "
-              f"{point['machine']['cpu_model']}, a shared machine running "
-              f"{point['machine']['slots_held']} runs at once. axiom-smt commit `{solver['commit'][:12]}`, "
-              f"`{'`, `'.join(solver['features'])}` build, run as "
-              f"`axiom-smt {' '.join(solver.get('arguments', ['{input}'])).replace('{input}', 'FILE')}`. "
-              f"Compared: {measured_on}; "
-              + ("the division winners " + _join([p["solver"]["entry"] for p in sm["winner_points"]
-                                                   if p["solver"]["entry"] not in sm["extras"]])
-                 + (f", plus {_join(sm['extras'])}" if sm["extras"] else "") + ", each the "
-                 "SMT-COMP 2026 submission, measured here on "
-                 f"{_join(sorted({p['started'][:10] for p in sm['winner_points']}))} in a separate session, "
-                 f"{_join(sorted({str(p['machine']['slots_held']) for p in sm['winner_points']}))} runs at once, "
-                 "with the same files, wall-time and memory limits" + check_clause
-                 + "; in the first score's columns, " if sm else "")
-              + "every other solver from the "
-              "official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times "
-              "are not comparable with ours)."
-              + (" `sat` models were not checked by Dolmen in this run." if "models-unchecked" in point["flags"]
-                 else "")
-              + " Data point of "
-              f"{point['started'][:10]}" + (f", flagged {', '.join(sorted(HOLLOW_FLAGS & set(point['flags'])))}"
-                                            if HOLLOW_FLAGS & set(point["flags"]) else "") + "."
-              + "".join(f" {p['scope']} comes from the later data point of {p['started'][:10]}: commit "
-                        f"`{p['solver']['commit'][:12]}`, `{'`, `'.join(p['solver']['features'])}` build, run as "
-                        f"`axiom-smt {' '.join(p['solver']['arguments']).replace('{input}', 'FILE')}`, with "
-                        f"{_join(p.get('same_session', []))} in the same session, {p['machine']['slots_held']} runs "
-                        "at once, each solver binary started by BenchExec with no wrapper inside the measured "
-                        "time." for p in scoped)]
+    lines += [
+        "",
+        f"**Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `{point['spec']['id']}`, "
+        f"{sum(r['score']['files_run'] for r in table['rows']):,} files; {limits}; "
+        f"{point['machine']['cpu_model']}, a shared machine running "
+        f"{point['machine']['slots_held']} runs at once. axiom-smt commit `{solver['commit'][:12]}`, "
+        f"`{'`, `'.join(solver['features'])}` build, run as "
+        f"`axiom-smt {' '.join(solver.get('arguments', ['{input}'])).replace('{input}', 'FILE')}`. "
+        f"Compared: {measured_on}; "
+        + ("the division winners " + _join([p["solver"]["entry"] for p in sm["winner_points"]
+                                             if p["solver"]["entry"] not in sm["extras"]])
+           + (f", plus {_join(sm['extras'])}" if sm["extras"] else "") + ", each the "
+           "SMT-COMP 2026 submission, measured here on "
+           f"{_join(sorted({p['started'][:10] for p in sm['winner_points']}))} in a separate session, "
+           f"{_join(sorted({str(p['machine']['slots_held']) for p in sm['winner_points']}))} runs at once, "
+           "with the same files, wall-time, and memory limits" + check_clause
+           + "; in the collapsed indicative-rank table, " if sm else "")
+        + "every other solver from the "
+        "official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times "
+        "are not comparable with ours)."
+        + (" `sat` models were not checked by Dolmen in this run." if "models-unchecked" in point["flags"]
+           else "")
+        + " Data point of "
+        f"{point['started'][:10]}" + (f", flagged {', '.join(sorted(HOLLOW_FLAGS & set(point['flags'])))}"
+                                      if HOLLOW_FLAGS & set(point["flags"]) else "") + "."
+        + "".join(f" {p['scope']} comes from the later data point of {p['started'][:10]}: commit "
+                  f"`{p['solver']['commit'][:12]}`, `{'`, `'.join(p['solver']['features'])}` build, run as "
+                  f"`axiom-smt {' '.join(p['solver']['arguments']).replace('{input}', 'FILE')}`, with "
+                  f"{_join(p.get('same_session', []))} in the same session, {p['machine']['slots_held']} runs "
+                  "at once, each solver binary started by BenchExec with no wrapper inside the measured "
+                  "time." for p in scoped),
+    ]
     return "\n".join(lines) + "\n"
 
 
-def _svg(theme: str, marks: list[dict]) -> str:
+def _resolve_label_ys(anchors: list[float], min_gap: float, y_min: float, y_max: float) -> list[float]:
+    """Spread vertical label positions deterministically to avoid overlap while staying close to anchors."""
+    n = len(anchors)
+    if n == 0:
+        return []
+    if n == 1:
+        return [max(y_min, min(y_max, anchors[0]))]
+    gap = min(min_gap, (y_max - y_min) / (n - 1))
+    ys = [max(y_min, min(y_max, a)) for a in anchors]
+    for _ in range(80):
+        changed = False
+        for i in range(1, n):
+            if ys[i] - ys[i - 1] < gap - 1e-6:
+                mid = (ys[i] + ys[i - 1]) / 2.0
+                ys[i - 1] = mid - gap / 2.0
+                ys[i] = mid + gap / 2.0
+                changed = True
+        if ys[0] < y_min:
+            ys[0] = y_min
+            for i in range(1, n):
+                if ys[i] - ys[i - 1] < gap:
+                    ys[i] = ys[i - 1] + gap
+            changed = True
+        if ys[-1] > y_max:
+            ys[-1] = y_max
+            for i in range(n - 2, -1, -1):
+                if ys[i + 1] - ys[i] < gap:
+                    ys[i] = ys[i + 1] - gap
+            changed = True
+        if not changed:
+            break
+    return ys
+
+
+def _divisions_svg(
+    theme: str,
+    point: dict,
+    table: dict,
+    sm: dict | None,
+    prev_point: dict | None = None,
+    prev_sm: dict | None = None,
+    prev_table: dict | None = None,
+) -> str:
+    """Horizontal bar + previous-commit marker chart of every division sorted by % of 2026 winner."""
     colors = THEMES[theme]
-    width, height, left, right, top, bottom = 680, 300, 56, 150, 16, 76
-    plot_w, plot_h = width - left - right, height - top - bottom
+    rows = sm["rows"] if sm else sorted(table["rows"], key=lambda r: (-(r["share"] or 0), r["division"]))
+    prev_rows = (prev_sm["rows"] if prev_sm else prev_table["rows"]) if prev_point is not None else []
+    prev_by_div = {r["division"]: r["share"] for r in prev_rows}
+    has_prev = bool(prev_by_div and prev_point is not None)
+    latest_date = point["started"][:10]
+    prev_date = prev_point["started"][:10] if has_prev else None
+
+    width = 820
+    left = 208
+    plot_w = 376  # 0% to 100% -> x in [208, 584]
+    overflow_x = left + plot_w + 22  # x = 606 for >100% capped bar end
+    label_x = overflow_x + 12  # x = 618..810 (192px for right-side labels)
+    top = 64
+    row_h = 26
+    bar_h = 12
+    plot_h = len(rows) * row_h
+    bottom = 68
+    height = top + plot_h + bottom
+
+    def x_for(share: float) -> float:
+        clamped = max(0.0, min(share, 1.0))
+        return left + plot_w * clamped
+
+    title = "axiom-smt vs. SMT-COMP 2026 Division Winners" if sm else "axiom-smt Share of Best per Division"
+    subtitle = (f"Single Query 24 s view, measured on the same machine · {latest_date}"
+                + (f" vs. {prev_date}" if prev_date else ""))
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
+        f'height="{height}" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="11.5" '
+        'role="img" aria-labelledby="t">',
+        f'<title id="t">{html.escape(title)}</title>',
+        f'<rect width="{width}" height="{height}" fill="{colors["bg"]}" rx="6"/>',
+        f'<text x="20" y="27" fill="{colors["text"]}" font-size="15" font-weight="bold">{html.escape(title)}</text>',
+        f'<text x="20" y="45" fill="{colors["muted"]}" font-size="11.5">{html.escape(subtitle)}</text>',
+    ]
+
+    # Alternating subtle row backgrounds for easy horizontal scanning.
+    for idx in range(len(rows)):
+        ry = top + idx * row_h
+        if idx % 2 == 1:
+            out.append(f'<rect x="12" y="{ry:.1f}" width="{width - 24}" height="{row_h}" '
+                       f'fill="{colors["zebra"]}" rx="3"/>')
+
+    # Vertical gridlines (0%, 25%, 50%, 75%, 100%).
+    for tick in (0, 25, 50, 75, 100):
+        tx = x_for(tick / 100.0)
+        is_100 = tick == 100
+        stroke = colors["ref100"] if is_100 else colors["grid"]
+        dash = ' stroke-dasharray="4,3"' if is_100 else ""
+        sw = "1.4" if is_100 else "1"
+        out.append(f'<line x1="{tx:.1f}" y1="{top - 4}" x2="{tx:.1f}" y2="{top + plot_h + 4}" '
+                   f'stroke="{stroke}" stroke-width="{sw}"{dash}/>')
+        tick_label = "100% (winner)" if is_100 and sm else f"{tick}%"
+        anchor = "middle"
+        out.append(f'<text x="{tx:.1f}" y="{top + plot_h + 20}" text-anchor="{anchor}" '
+                   f'fill="{colors["text"] if is_100 else colors["muted"]}" '
+                   f'font-weight="{"bold" if is_100 else "normal"}" font-size="11">{tick_label}</text>')
+
+    on_par = 0.95
+    for idx, row in enumerate(rows):
+        ry = top + idx * row_h
+        cy = ry + row_h / 2.0
+        by = cy - bar_h / 2.0
+        share = row["share"] if row["share"] is not None else 0.0
+        prev_share = prev_by_div.get(row["division"])
+        is_par = share >= on_par
+        solid = colors["par"] if is_par else colors["partial"]
+        soft = colors["par_soft"] if is_par else colors["partial_soft"]
+
+        # Division name on the left.
+        out.append(f'<text x="{left - 12}" y="{cy + 4:.1f}" text-anchor="end" '
+                   f'fill="{colors["text"]}" font-size="11.5">{html.escape(row["division"])}</text>')
+
+        # Subtle background track from 0% to 100%.
+        out.append(f'<rect x="{left:.1f}" y="{by:.1f}" width="{plot_w:.1f}" height="{bar_h}" '
+                   f'fill="{colors["track"]}" rx="3"/>')
+
+        # Main bar (with overflow cap + diagonal break if share > 1.0).
+        if share > 1.0:
+            bar_end = overflow_x
+            # Pointed chevron bar extending past 100%.
+            pts = (f"{left:.1f},{by:.1f} {bar_end - 6:.1f},{by:.1f} {bar_end:.1f},{cy:.1f} "
+                   f"{bar_end - 6:.1f},{by + bar_h:.1f} {left:.1f},{by + bar_h:.1f}")
+            out.append(f'<polygon points="{pts}" fill="{solid}"/>')
+            # Diagonal break lines near the overflow boundary to denote axis cap.
+            bx = left + plot_w + 6
+            out.append(f'<line x1="{bx - 2:.1f}" y1="{by + bar_h + 1:.1f}" x2="{bx + 3:.1f}" y2="{by - 1:.1f}" '
+                       f'stroke="{colors["bg"]}" stroke-width="2.4"/>')
+            out.append(f'<line x1="{bx + 3:.1f}" y1="{by + bar_h + 1:.1f}" x2="{bx + 8:.1f}" y2="{by - 1:.1f}" '
+                       f'stroke="{colors["bg"]}" stroke-width="2.4"/>')
+        elif share > 0.0:
+            curr_x = x_for(share)
+            if has_prev and prev_share is not None and not (is_par and round((share - prev_share) * 100) <= 0):
+                # Consistent grammar: soft tint = previous baseline, vivid solid = new gain.
+                base_share = min(share, max(0.0, prev_share))
+                base_x = x_for(base_share)
+                if share > prev_share:
+                    out.append(f'<rect x="{left:.1f}" y="{by:.1f}" width="{max(1.5, curr_x - left):.1f}" '
+                               f'height="{bar_h}" fill="{solid}" rx="3"/>')
+                    if base_x - left > 2.0:
+                        out.append(f'<rect x="{left:.1f}" y="{by:.1f}" width="{base_x - left:.1f}" '
+                                   f'height="{bar_h}" fill="{soft}" rx="3"/>')
+                        if base_x - left > 5.0:
+                            out.append(f'<rect x="{base_x - 3:.1f}" y="{by:.1f}" width="3" height="{bar_h}" '
+                                       f'fill="{soft}"/>')
+                else:
+                    out.append(f'<rect x="{left:.1f}" y="{by:.1f}" width="{max(1.5, curr_x - left):.1f}" '
+                               f'height="{bar_h}" fill="{soft}" rx="3"/>')
+            else:
+                out.append(f'<rect x="{left:.1f}" y="{by:.1f}" width="{max(1.5, curr_x - left):.1f}" '
+                           f'height="{bar_h}" fill="{solid}" rx="3"/>')
+
+        # Previous-commit hollow marker dot (skip on >100% capped bar when previous was also >100%).
+        if has_prev and prev_share is not None and not (share > 1.0 and prev_share > 1.0):
+            px = x_for(prev_share)
+            if prev_share > share and share <= 1.0:
+                out.append(f'<line x1="{x_for(share):.1f}" y1="{cy:.1f}" x2="{px:.1f}" y2="{cy:.1f}" '
+                           f'stroke="{colors["loss"]}" stroke-width="1.5"/>')
+            out.append(f'<circle cx="{px:.1f}" cy="{cy:.1f}" r="3.6" fill="{colors["bg"]}" '
+                       f'stroke="{colors["text"]}" stroke-width="1.6"/>')
+
+        # Right-side numeric + delta/status label.
+        pct_str = pct(share)
+        if share > 1.0:
+            extra = " (beats winner)" if sm else " (beats best)"
+            out.append(f'<text x="{label_x:.1f}" y="{cy + 4:.1f}" fill="{solid}" font-weight="bold" '
+                       f'font-size="11.5">{html.escape(pct_str + extra)}</text>')
+        else:
+            delta_str = ""
+            delta_color = colors["muted"]
+            if has_prev and prev_share is not None:
+                d_int = round((share - prev_share) * 100)
+                if d_int > 0:
+                    delta_str = f" (+{d_int} pp)"
+                    delta_color = colors["gain"]
+                elif d_int < 0:
+                    delta_str = f" (−{abs(d_int)} pp)"
+                    delta_color = colors["loss"]
+                elif sm and row.get("outcome", "").startswith("ties"):
+                    delta_str = " (tied pts)"
+            elif sm and row.get("outcome", "").startswith("ties"):
+                delta_str = " (tied pts)"
+            out.append(
+                f'<text x="{label_x:.1f}" y="{cy + 4:.1f}" font-size="11.5">'
+                f'<tspan fill="{colors["text"]}" font-weight="bold">{html.escape(pct_str)}</tspan>'
+                + (f'<tspan fill="{delta_color}">{html.escape(delta_str)}</tspan>' if delta_str else "")
+                + "</text>"
+            )
+
+    # Bottom legend.
+    ly = height - 18
+    lx = 20
+    out.append(f'<rect x="{lx}" y="{ly - 9}" width="12" height="9" fill="{colors["par"]}" rx="2"/>')
+    out.append(f'<text x="{lx + 17}" y="{ly}" fill="{colors["muted"]}" font-size="11">≥ 95% of winner</text>')
+    lx += 136
+    out.append(f'<rect x="{lx}" y="{ly - 9}" width="12" height="9" fill="{colors["partial"]}" rx="2"/>')
+    out.append(f'<text x="{lx + 17}" y="{ly}" fill="{colors["muted"]}" font-size="11">&lt; 95% of winner</text>')
+    if has_prev:
+        lx += 136
+        out.append(f'<circle cx="{lx + 4}" cy="{ly - 4}" r="3.6" fill="{colors["bg"]}" '
+                   f'stroke="{colors["text"]}" stroke-width="1.6"/>')
+        out.append(f'<text x="{lx + 14}" y="{ly}" fill="{colors["muted"]}" font-size="11">'
+                   f'Previous run ({prev_date})</text>')
+        lx += 186
+        out.append(f'<rect x="{lx}" y="{ly - 9}" width="10" height="9" fill="{colors["partial_soft"]}" rx="1"/>')
+        out.append(f'<rect x="{lx + 10}" y="{ly - 9}" width="12" height="9" fill="{colors["partial"]}" rx="1"/>')
+        out.append(f'<text x="{lx + 27}" y="{ly}" fill="{colors["muted"]}" font-size="11">'
+                   f'Baseline → gain ({latest_date})</text>')
+    out.append("</svg>")
+    return "\n".join(out) + "\n"
+
+
+def _share_svg(theme: str, marks: list[dict]) -> str:
+    """Hill-climb time-series chart: bold All divisions curve + 5 theory-family curves."""
+    colors = THEMES[theme]
+    same = any(m.get("same_machine") for m in marks)
+    width = 820
+    left = 56
+    right = 248  # Plenty of room for collision-free right-edge labels
+    top = 62
+    bottom = 120 if same else 78
+    height = 410 if same else 330
+    plot_w = width - left - right
+    plot_h = height - top - bottom
     dates = sorted({m["date"] for m in marks})
 
+    max_share = max((m["share"] for m in marks), default=1.0)
+    y_max = max(1.0, math.ceil(max_share * 4.0) / 4.0)
+    tick_pcts = list(range(0, round(y_max * 100) + 1, 25))
+
+    pad_left = 36.0 if len(dates) <= 3 else 18.0
+    pad_right = 14.0
+
     def x(date: str) -> float:
-        return left + (plot_w / 2 if len(dates) == 1 else plot_w * dates.index(date) / (len(dates) - 1))
+        if len(dates) == 1:
+            return left + plot_w / 2.0
+        span = plot_w - pad_left - pad_right
+        return left + pad_left + span * dates.index(date) / (len(dates) - 1)
 
     def y(share: float) -> float:
-        return top + plot_h * (1 - max(0.0, min(share, 1.0)))
+        clamped = max(0.0, min(share, y_max))
+        return top + plot_h * (1.0 - clamped / y_max)
 
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
-           f'height="{height}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" role="img" '
-           'aria-labelledby="t">',
-           '<title id="t">axiom-smt share of best per measured commit</title>',
-           f'<rect width="{width}" height="{height}" fill="{colors["bg"]}"/>']
-    for tick in (0, 25, 50, 75, 100):
-        ty = y(tick / 100)
-        out.append(f'<line x1="{left}" y1="{ty:.1f}" x2="{left + plot_w}" y2="{ty:.1f}" stroke="{colors["grid"]}"/>')
-        out.append(f'<text x="{left - 8}" y="{ty + 4:.1f}" text-anchor="end" fill="{colors["muted"]}">{tick}%</text>')
+    title = "Progress Over Measured Commits"
+    subtitle = ("Share of SMT-COMP 2026 division winners' points summed (measured on the same machine)"
+                if same else "Share of best compared solver per measured commit")
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" '
+        f'height="{height}" font-family="DejaVu Sans, Arial, Helvetica, sans-serif" font-size="11.5" '
+        'role="img" aria-labelledby="t">',
+        f'<title id="t">{html.escape(title)}</title>',
+        f'<rect width="{width}" height="{height}" fill="{colors["bg"]}" rx="6"/>',
+        f'<text x="20" y="27" fill="{colors["text"]}" font-size="15" font-weight="bold">{html.escape(title)}</text>',
+        f'<text x="20" y="45" fill="{colors["muted"]}" font-size="11.5">{html.escape(subtitle)}</text>',
+    ]
+
+    # Horizontal gridlines + 100% dashed reference line.
+    for tick in tick_pcts:
+        ty = y(tick / 100.0)
+        is_100 = tick == 100
+        stroke = colors["ref100"] if is_100 else colors["grid"]
+        dash = ' stroke-dasharray="5,4"' if is_100 else ""
+        sw = "1.3" if is_100 else "1"
+        out.append(f'<line x1="{left}" y1="{ty:.1f}" x2="{left + plot_w}" y2="{ty:.1f}" '
+                   f'stroke="{stroke}" stroke-width="{sw}"{dash}/>')
+        out.append(f'<text x="{left - 8}" y="{ty + 4:.1f}" text-anchor="end" '
+                   f'fill="{colors["text"] if is_100 else colors["muted"]}" '
+                   f'font-weight="{"bold" if is_100 else "normal"}" font-size="11">{tick}%</text>')
+
+    # Vertical date guides + x-axis date ticks.
     for date in dates:
-        out.append(f'<text x="{x(date):.1f}" y="{top + plot_h + 18}" text-anchor="middle" '
-                   f'fill="{colors["muted"]}">{date}</text>')
-    if any(m.get("same_machine") for m in marks):
-        legend = {"first": ("QF_Equality", "QF_Equality, against its 2026 winner (measured here)"),
-                  "all": ("All divisions", "All divisions, against the 2026 division winners (measured here)")}
+        dx = x(date)
+        out.append(f'<line x1="{dx:.1f}" y1="{top}" x2="{dx:.1f}" y2="{top + plot_h}" '
+                   f'stroke="{colors["grid"]}" stroke-opacity="0.5" stroke-width="1"/>')
+        out.append(f'<text x="{dx:.1f}" y="{top + plot_h + 20}" text-anchor="middle" '
+                   f'fill="{colors["muted"]}" font-size="11">{date}</text>')
+
+    # Determine active series order (draw secondary families first, bold All divisions last on top).
+    present = {m["series"] for m in marks}
+    if same:
+        series_defs: list[tuple[str, str, bool]] = [
+            (key, label, False) for key, label, _, _ in THEORY_FAMILIES if key in present
+        ]
+        if "other" in present:
+            series_defs.append(("other", "Other", False))
+        if "all" in present:
+            series_defs.append(("all", "All divisions", True))
     else:
-        legend = {"first": ("QF_Equality", "QF_Equality, against the best compared solver"),
-                  "all": ("All divisions", "All divisions, against the best single solver (indicative)")}
-    for row, (series, (short, long)) in enumerate(legend.items()):
-        points = [m for m in marks if m["series"] == series]
-        color = colors[series]
-        if len(points) > 1:
-            path = " ".join(f"{x(m['date']):.1f},{y(m['share']):.1f}" for m in points)
-            out.append(f'<polyline points="{path}" fill="none" stroke="{color}" stroke-width="2"/>')
-        for m in points:
+        series_defs = [("first", "QF_Equality", False), ("all", "All divisions", True)]
+        series_defs = [item for item in series_defs if item[0] in present]
+
+    # Collect right-edge endpoints for collision-free labeling.
+    right_labels = []
+    for series, label, is_primary in series_defs:
+        pts = [m for m in marks if m["series"] == series]
+        if not pts:
+            continue
+        color = colors.get(series, colors["muted"])
+        sw = "3.2" if is_primary else "1.9"
+        radius = "5.2" if is_primary else "3.8"
+        opacity = "1" if is_primary else "0.9"
+        if len(pts) > 1:
+            path = " ".join(f"{x(m['date']):.1f},{y(m['share']):.1f}" for m in pts)
+            out.append(f'<polyline points="{path}" fill="none" stroke="{color}" '
+                       f'stroke-width="{sw}" stroke-opacity="{opacity}" stroke-linejoin="round" '
+                       'stroke-linecap="round"/>')
+        for idx, m in enumerate(pts):
+            cx, cy = x(m["date"]), y(m["share"])
             fill = colors["bg"] if m["hollow"] else color
-            out.append(f'<circle cx="{x(m["date"]):.1f}" cy="{y(m["share"]):.1f}" r="5" fill="{fill}" '
+            out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{radius}" fill="{fill}" '
                        f'stroke="{color}" stroke-width="2"/>')
-        if points:
-            last = points[-1]
-            out.append(f'<text x="{left + plot_w + 12}" y="{y(last["share"]) + 4:.1f}" fill="{color}" '
-                       f'font-weight="bold">{html.escape(short)} {last["share"] * 100:.0f}%</text>')
-        legend_y = height - 30 + 18 * row
-        out.append(f'<circle cx="{left + 5}" cy="{legend_y - 4}" r="5" fill="{color}"/>')
-        out.append(f'<text x="{left + 16}" y="{legend_y}" fill="{colors["text"]}">{html.escape(long)}</text>')
+            # Direct value labels on earlier All divisions points (latest point is labeled boldly at right edge).
+            if is_primary and len(pts) > 1 and idx < len(pts) - 1 and (len(pts) <= 6 or idx == 0):
+                pts_val = m.get("points")
+                badge = f"{pct(m['share'])} ({fmt(pts_val)})" if pts_val is not None else pct(m["share"])
+                if idx == 0:
+                    # Place cleanly to the right-below of the starting dot in open space.
+                    lx_badge, ly_badge, anchor_badge = cx + 10.0, cy + 25.0, "start"
+                else:
+                    lx_badge, ly_badge, anchor_badge = cx, cy - 12.0, "middle"
+                out.append(
+                    f'<text x="{lx_badge:.1f}" y="{ly_badge:.1f}" text-anchor="{anchor_badge}" '
+                    f'fill="{color}" font-weight="bold" font-size="11" '
+                    f'stroke="{colors["bg"]}" stroke-width="3.5" paint-order="stroke">'
+                    f'{html.escape(badge)}</text>'
+                )
+        last = pts[-1]
+        last_share = pct(last["share"])
+        if is_primary and last.get("points") is not None:
+            right_text = f"{label} {last_share} ({fmt(last['points'])})"
+        else:
+            right_text = f"{label} {last_share}"
+        right_labels.append({
+            "series": series,
+            "raw_y": y(last["share"]),
+            "end_x": x(last["date"]),
+            "text": right_text,
+            "color": color,
+            "is_primary": is_primary,
+        })
+
+    # Place right-edge labels with deterministic vertical collision avoidance.
+    right_labels.sort(key=lambda item: (item["raw_y"], not item["is_primary"], item["series"]))
+    placed_ys = _resolve_label_ys(
+        [item["raw_y"] for item in right_labels],
+        min_gap=18.0,
+        y_min=top + 6.0,
+        y_max=top + plot_h - 2.0,
+    )
+    label_x = left + plot_w + 16
+    for item, py in zip(right_labels, placed_ys):
+        if abs(py - item["raw_y"]) > 1.5 or item["end_x"] < left + plot_w - 2.0:
+            mid_x = left + plot_w + 5
+            out.append(
+                f'<polyline points="{item["end_x"] + 6:.1f},{item["raw_y"]:.1f} '
+                f'{mid_x:.1f},{item["raw_y"]:.1f} {label_x - 4:.1f},{py:.1f}" '
+                f'fill="none" stroke="{item["color"]}" stroke-opacity="0.45" stroke-width="1"/>'
+            )
+        weight = "bold" if item["is_primary"] else "normal"
+        out.append(
+            f'<text x="{label_x:.1f}" y="{py + 4:.1f}" fill="{item["color"]}" '
+            f'font-weight="{weight}" font-size="11.5">{html.escape(item["text"])}</text>'
+        )
+
+    # Bottom legend explaining the series cleanly with zero clipping.
+    if same:
+        desc_by_key = {key: f"{label}: {desc}" for key, label, _, desc in THEORY_FAMILIES}
+        legend_lines: list[list[tuple[int, str, str]]] = []
+        row1 = [(20, "all", "All divisions (bold): total over 2026 division winners (measured here)")]
+        if "eq_dt" in present:
+            row1.append((435, "eq_dt", desc_by_key["eq_dt"]))
+        legend_lines.append(row1)
+        row2 = []
+        if "strings" in present:
+            row2.append((20, "strings", desc_by_key["strings"]))
+        if "bv_fp" in present:
+            row2.append((205 if row2 else 20, "bv_fp", desc_by_key["bv_fp"]))
+        if row2:
+            legend_lines.append(row2)
+        if "lin_arith" in present:
+            legend_lines.append([(20, "lin_arith", desc_by_key["lin_arith"])])
+        if "nl_quant" in present:
+            legend_lines.append([(20, "nl_quant",
+                                  "Nonlinear & Quantified: QF_NonLinear{Real,Int}Arith, QF_Equality+NonLinearArith, "
+                                  "Arith, Equality+{Linear,NonLinear,Machine}Arith")])
+        base_y = top + plot_h + 44
+        for row_idx, items in enumerate(legend_lines):
+            ly = base_y + row_idx * 17
+            for lx, key, desc in items:
+                color = colors.get(key, colors["muted"])
+                if key == "all":
+                    out.append(f'<line x1="{lx}" y1="{ly - 4}" x2="{lx + 14}" y2="{ly - 4}" '
+                               f'stroke="{color}" stroke-width="3.2" stroke-linecap="round"/>')
+                else:
+                    out.append(f'<circle cx="{lx + 7}" cy="{ly - 4}" r="3.6" fill="{color}"/>')
+                out.append(f'<text x="{lx + 20}" y="{ly}" fill="{colors["muted"]}" font-size="10.2">'
+                           f'{html.escape(desc)}</text>')
+    else:
+        legend = [
+            ("first", "QF_Equality, against the best compared solver"),
+            ("all", "All divisions, against the best single solver (indicative)"),
+        ]
+        for row_idx, (series, desc) in enumerate(legend):
+            ly = top + plot_h + 44 + 18 * row_idx
+            color = colors[series]
+            out.append(f'<circle cx="{left + 5}" cy="{ly - 4}" r="4.5" fill="{color}"/>')
+            out.append(f'<text x="{left + 16}" y="{ly}" fill="{colors["text"]}" font-size="11">'
+                       f'{html.escape(desc)}</text>')
+
     out.append("</svg>")
     return "\n".join(out) + "\n"
 
 
 def chart_marks(inputs: Inputs) -> list[dict]:
     marks = []
+    known_divisions = {d for _, _, divs, _ in THEORY_FAMILIES for d in divs}
     for point, rows in sorted(inputs.points, key=lambda item: item[0]["started"]):
         if point["kind"] != "axiom" or point.get("scope"):
             continue
@@ -566,17 +1221,58 @@ def chart_marks(inputs: Inputs) -> list[dict]:
         sm = same_machine(inputs, point, rows, table)
         hollow = point["id"] in inputs.corrections or bool(HOLLOW_FLAGS & set(point["flags"]))
         _, winner_drift = checked_winner(inputs, point)
-        qfe = next(r for r in (sm or table)["rows"] if r["division"] == "QF_Equality")
-        marks.append({"date": point["started"][:10], "series": "first", "share": qfe["share"] or 0.0,
-                      "hollow": hollow, "same_machine": bool(sm)})
+        date = point["started"][:10]
         if sm:
+            by_div = {r["division"]: r for r in sm["rows"]}
+            same_session = set(point.get("same_session", []))
+            for key, _, divs, _ in THEORY_FAMILIES:
+                present_divs = [by_div[d] for d in divs if d in by_div]
+                if not present_divs:
+                    continue
+                winners_sum = sum(r["winner"].points for r in present_divs)
+                if winners_sum <= 0:
+                    continue
+                ours_sum = sum(r["axiom"].points for r in present_divs)
+                pure_same_session = all(r["division"] == "QF_Equality" and r["winner"].entry in same_session
+                                        for r in present_divs)
+                marks.append({
+                    "date": date,
+                    "series": key,
+                    "share": ours_sum / winners_sum,
+                    "points": ours_sum,
+                    "hollow": hollow or (winner_drift and not pure_same_session),
+                    "same_machine": True,
+                })
+            other_divs = [r for d, r in by_div.items() if d not in known_divisions]
+            if other_divs:
+                winners_sum = sum(r["winner"].points for r in other_divs)
+                if winners_sum > 0:
+                    ours_sum = sum(r["axiom"].points for r in other_divs)
+                    marks.append({
+                        "date": date,
+                        "series": "other",
+                        "share": ours_sum / winners_sum,
+                        "points": ours_sum,
+                        "hollow": hollow or winner_drift,
+                        "same_machine": True,
+                    })
             share = sm["total"] / sm["winners_total"] if sm["winners_total"] > 0 else 0.0
+            marks.append({
+                "date": date,
+                "series": "all",
+                "share": share,
+                "points": sm["total"],
+                "hollow": hollow or winner_drift,
+                "same_machine": True,
+            })
         else:
+            qfe = next(r for r in table["rows"] if r["division"] == "QF_Equality")
+            marks.append({"date": date, "series": "first", "share": qfe["share"] or 0.0,
+                          "points": qfe["axiom"].points, "hollow": hollow, "same_machine": False})
             best = table["best_single"]
             share = table["total"] / best[1] if best and best[1] > 0 else 0.0
-        marks.append({"date": point["started"][:10], "series": "all", "share": share,
-                      "hollow": hollow or winner_drift,
-                      "same_machine": bool(sm)})
+            marks.append({"date": date, "series": "all", "share": share,
+                          "points": table["total"], "hollow": hollow or winner_drift, "same_machine": False})
     return marks
 
 
@@ -653,7 +1349,11 @@ def support(inputs: Inputs, point: dict, rows: list[dict], table: dict, sm: dict
 
 
 def _join(items: list[str]) -> str:
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    if len(items) <= 1:
+        return items[0] if items else ""
+    if len(items) == 2:
+        return f"{items[0]} and {items[1]}"
+    return ", ".join(items[:-1]) + ", and " + items[-1]
 
 
 def _logics(n: int, more: bool = False) -> str:
@@ -705,14 +1405,14 @@ def render_support(inputs: Inputs, point: dict, data: dict, table: dict, sm: dic
                       f"({metrics.OFFICIAL})")
     lines = [
         "Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best compared solver on the same "
-        "files within 24 seconds; files axiom-smt did not decide (unknown, timeout, memout, crash or error; the data "
+        "files within 24 seconds; files axiom-smt did not decide (unknown, timeout, memout, crash, or error; the data "
         f"point rows give each cause); and a status. `on par`: at least {on_par:.0%} of the best compared solver's "
         "decided files; `partial`: some files decided, below that; `none yet`: no file decided; `refused`: axiom-smt "
         f"declares the logic unsupported. A division is on par when its share of "
         f"{'winner' if sm else 'best'} is at least {on_par:.0%}. The "
-        f"best compared solver is {best_words}. Models, unsat cores and push/pop come from the SMT-COMP 2026 entry "
+        f"best compared solver is {best_words}. Models, unsat cores, and push/pop come from the SMT-COMP 2026 entry "
         "check in "
-        f"`{PROBE.as_posix()}`: `yes`, it validated at least one model, unsat core or incremental answer in that "
+        f"`{PROBE.as_posix()}`: `yes`, it validated at least one model, unsat core, or incremental answer in that "
         "logic; `untested`, the logic is accepted but nothing was validated; `no`, not supported; `-`, that track "
         "has no such logic. `yes` does not mean every file is decided.", ""]
     for division in (row["division"] for row in (sm["rows"] if sm else table["rows"])):
@@ -755,16 +1455,28 @@ def render(root: Path) -> dict[Path, str]:
         point, rows, scoped = compose(inputs, *latest)
         table = division_table(inputs, point, rows)
         sm = same_machine(inputs, point, rows, table)
+        prev = previous_axiom(inputs, latest[0])
+        prev_point = prev[0] if prev else None
+        prev_table = division_table(inputs, prev[0], prev[1]) if prev else None
+        prev_sm = same_machine(inputs, prev[0], prev[1], prev_table) if prev and prev_table else None
         data = support(inputs, point, rows, table, sm)
         full_logics, scope = render_intro(data, table, sm)
-        regions = {"headline": render_headline_same_machine(inputs, point, rows, sm) if sm
-                   else render_headline(inputs, point, rows, table),
-                   "chart": render_chart(inputs, point, table, sm),
-                   "divisions": render_divisions(inputs, point, table, scoped, sm),
-                   "support": render_support(inputs, point, data, table, sm),
-                   "full_logics": full_logics, "scope": scope}
+        regions = {
+            "headline": render_headline_same_machine(inputs, point, rows, sm, table, prev_point, prev_sm)
+            if sm else render_headline(inputs, point, rows, table),
+            "chart": render_chart(inputs, point, table, sm, prev_point),
+            "divisions": render_divisions(inputs, point, table, scoped, sm, prev_point, prev_sm),
+            "support": render_support(inputs, point, data, table, sm),
+            "full_logics": full_logics,
+            "scope": scope,
+        }
         marks = chart_marks(inputs)
-        outputs = {root / "bench" / "chart" / f"share-{theme}.svg": _svg(theme, marks) for theme in THEMES}
+        outputs = {root / "bench" / "chart" / f"share-{theme}.svg": _share_svg(theme, marks) for theme in THEMES}
+        outputs.update({
+            root / "bench" / "chart" / f"divisions-{theme}.svg":
+                _divisions_svg(theme, point, table, sm, prev_point, prev_sm, prev_table)
+            for theme in THEMES
+        })
     found = set()
 
     def replace(match: re.Match) -> str:
@@ -787,7 +1499,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--check", action="store_true", help="exit nonzero if any generated file differs")
-    parser.add_argument("--preview", type=Path, help="also write the Status section and chart to this directory")
+    parser.add_argument("--preview", type=Path, help="also write the Status section and charts to this directory")
     args = parser.parse_args()
     try:
         outputs = render(args.root)

@@ -110,6 +110,9 @@ class RendererTest(unittest.TestCase):
         svg = self.root / "bench" / "chart" / "share-light.svg"
         svg.write_text(svg.read_text().replace("100%", "99%"))
         self.assertNotEqual(report.render(self.root)[svg], svg.read_text())
+        divs_svg = self.root / "bench" / "chart" / "divisions-light.svg"
+        divs_svg.write_text(divs_svg.read_text().replace("100%", "99%"))
+        self.assertNotEqual(report.render(self.root)[divs_svg], divs_svg.read_text())
         readme = self.root / "README.md"
         readme.write_text(readme.read_text().replace("first of", "second of"))
         self.assertNotEqual(report.render(self.root)[readme], readme.read_text())
@@ -232,26 +235,31 @@ class RendererTest(unittest.TestCase):
         outputs = report.render(self.root)
         text = outputs[self.root / "README.md"]
         headline = self.region(text, "headline")
-        self.assertIn("with each division's SMT-COMP 2026 winner run on our machine", headline)
-        self.assertIn("ties the QF_Equality winner, Yices2, on points and ranks ahead of it on wall time "
-                      "(measured here, same session)", headline)
-        self.assertIn("it trails it in 1 (measured here)", headline)
-        self.assertIn("it scores an estimated 0.45 points; the division winners score 0.90 together "
-                      "(measured here)", headline)
-        self.assertIn("Bitwuzla ran with 4 cores per run; every other solver, axiom-smt included, ran on one",
+        self.assertIn("- **Overall score:** 0.45 / 0.90 points (**50%** of the 2 division winners summed)", headline)
+        self.assertIn("- **Division highlights:** ties Yices2 on points in QF_Equality "
+                      "(0.30 vs. 0.30, ahead on wall time); trails in the other division.", headline)
+        self.assertIn("- **Measurement basis:** every 2026 division winner below ran on the same Test CPU", headline)
+        self.assertIn("Bitwuzla ran with 4 cores per run; every other solver, including axiom-smt, ran on 1 core",
                       headline)
         self.assertNotIn(metrics.OFFICIAL, headline)
         self.assertNotIn(metrics.OFFICIAL, self.region(text, "scope"))
-        self.assertIn("| QF_Bitvec | 2 of 4 | 0.15 (estimate) | Bitwuzla 0.60 (4 cores) | 0.25 | trails |", text)
-        self.assertIn("| 0.60 | Yices2 0.60 | measured here | 0.25 | third of 3 |", text)
-        self.assertIn("Of the other division, it trails it in 1", headline)
+        self.assertIn("| Division | Files | axiom-smt | 2026 Winner | % of Winner |", text)
+        self.assertIn("| QF_Bitvec | 2 / 4 | 0.15\\* | Bitwuzla (0.60, 4 cores) | 25% |", text)
+        self.assertIn("| **Total** | **4 / 6** | **0.45**\\* | **0.90** (2 winners) | **50%** |", text)
+        self.assertIn("<summary>Full comparison including official SMT-COMP 2026 ranks "
+                      "(other hardware, indicative)</summary>", text)
+        self.assertIn("| 0.60 | Yices2 0.60 | measured here | 25% | third of 3 |", text)
         self.assertNotIn("above the winner", text)
         self.assertIn("| QF_UF | 2 | 2 / 0 | 2 (Yices2, measured here) | 0 |", text)
         self.assertIn("| QF_BV | 2 | 0 / 1 | 2 (Bitwuzla, measured here) | 1 |", text)
-        svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
-        self.assertIn("All divisions, against the 2026 division winners (measured here)", svg)
-        self.assertIn("All divisions 50%", svg)
-
+        share_svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
+        self.assertIn("All divisions (bold): total over 2026 division winners (measured here)", share_svg)
+        self.assertIn("All divisions 50% (0.45)", share_svg)
+        divs_svg = outputs[self.root / "bench" / "chart" / "divisions-light.svg"]
+        self.assertIn("axiom-smt vs. SMT-COMP 2026 Division Winners", divs_svg)
+        self.assertIn("100% (winner)", divs_svg)
+        self.assertIn("QF_Equality", divs_svg)
+        self.assertIn("QF_Bitvec", divs_svg)
 
     def add_winner_check(self, point_id="pt", drift=False):
         path = self.points / f"{point_id}.json"
@@ -268,11 +276,11 @@ class RendererTest(unittest.TestCase):
         self.add_winner_check()
         text = self.readme()
         self.assertIn("in a separate session", text)
-        self.assertIn("with the same files, wall-time and memory limits; Bitwuzla reran alongside axiom-smt "
+        self.assertIn("with the same files, wall-time, and memory limits; Bitwuzla reran alongside axiom-smt "
                       "on 2026-11-28 on its QF_Bitvec files at 1.00 of its 2026-11-29 CPU; "
-                      "in the first score's columns", text)
-        self.assertIn("Of the other division", self.region(text, "headline"))
-        self.assertIn("the division winners score", self.region(text, "headline"))
+                      "in the collapsed indicative-rank table", text)
+        self.assertIn("- **Division highlights:**", self.region(text, "headline"))
+        self.assertIn("0.45 / 0.90 points", self.region(text, "headline"))
         self.assertNotIn("outside the 0.85–1.15 band", text)
         self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
 
@@ -283,21 +291,21 @@ class RendererTest(unittest.TestCase):
         outputs = report.render(self.root)
         text = outputs[self.root / "README.md"]
         headline = self.region(text, "headline")
-        self.assertIn("CPU, outside the 0.85–1.15 band; in the first score's columns", text)
-        self.assertNotIn("Of the other division", headline)
-        self.assertNotIn("the division winners score", headline)
+        self.assertIn("CPU, outside the 0.85–1.15 band; in the collapsed indicative-rank table", text)
+        self.assertNotIn("- **Division highlights:**", headline)
+        self.assertNotIn("0.45 / 0.90 points", headline)
         self.assertNotIn("ran with 4 cores", headline)
-        self.assertIn("scores an estimated 0.45 points (measured here)", headline)
+        self.assertIn("an estimated 0.45 points across all 2 divisions", headline)
         self.assertIn("ties the QF_Equality winner, Yices2", headline)
         self.assertIn("On QF_UF it decides all 2 files", headline)
         self.assertEqual(self.region(text, "support"), self.region(before, "support"))
         self.assertEqual(self.region(text, "divisions").split("**Measured on:**")[0],
                          self.region(before, "divisions").split("**Measured on:**")[0])
         marks = report.chart_marks(report.load_inputs(self.root))
-        self.assertEqual({m["series"]: m["hollow"] for m in marks}, {"first": False, "all": True})
+        self.assertEqual({m["series"]: m["hollow"] for m in marks}, {"eq_dt": False, "bv_fp": True, "all": True})
         svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
         self.assertRegex(svg, 'fill="#ffffff" stroke="#bf3989" stroke-width="2"')
-        self.assertRegex(svg, 'fill="#1f6feb" stroke="#1f6feb" stroke-width="2"')
+        self.assertRegex(svg, 'fill="#1a7f37" stroke="#1a7f37" stroke-width="2"')
 
     def test_scoped_check_and_drift_flag_do_not_anchor_the_full_point(self):
         for checked_base in (False, True):
@@ -313,8 +321,8 @@ class RendererTest(unittest.TestCase):
                 self.add_winner_check("scoped", drift=True)
                 text = self.readme()
                 headline = self.region(text, "headline")
-                self.assertIn("Of the other division", headline)
-                self.assertIn("the division winners score", headline)
+                self.assertIn("- **Division highlights:**", headline)
+                self.assertIn("0.45 / 0.90 points", headline)
                 self.assertNotIn("outside the 0.85–1.15 band", text)
                 self.assertEqual(text.count("reran alongside axiom-smt"), int(checked_base))
                 self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
@@ -332,10 +340,11 @@ class RendererTest(unittest.TestCase):
         text = self.readme()
         self.assertIn("in a separate session", text)
         self.assertNotIn("reran alongside", text)
-        self.assertIn("Of the other division", self.region(text, "headline"))
-        self.assertIn("the division winners score", self.region(text, "headline"))
+        self.assertIn("- **Division highlights:**", self.region(text, "headline"))
+        self.assertIn("0.45 / 0.90 points", self.region(text, "headline"))
         marks = report.chart_marks(report.load_inputs(self.root))
-        self.assertEqual([(m["date"], m["series"]) for m in marks if m["hollow"]], [("2026-11-28", "all")])
+        self.assertEqual([(m["date"], m["series"]) for m in marks if m["hollow"]],
+                         [("2026-11-28", "bv_fp"), ("2026-11-28", "all")])
 
     def test_corrected_anchor_with_replacement_ignores_the_old_check(self):
         self.with_winners()
@@ -346,12 +355,57 @@ class RendererTest(unittest.TestCase):
                     solver=old["solver"], started="2026-11-30T00:00:00Z")
         text = self.readme()
         self.assertNotIn("reran alongside", text)
-        self.assertIn("Of the other division", self.region(text, "headline"))
-        self.assertIn("the division winners score", self.region(text, "headline"))
+        self.assertIn("- **Division highlights:**", self.region(text, "headline"))
+        self.assertIn("0.45 / 0.90 points", self.region(text, "headline"))
         self.assertFalse(any(m["hollow"] for m in report.chart_marks(report.load_inputs(self.root))))
         (self.points / "replacement.json").unlink()
         with self.assertRaisesRegex(report.RenderRefused, "has no measured rows"):
             self.readme()
+
+    def test_progress_delta_and_overflow_bar_and_deduplicated_references(self):
+        self.with_winners()
+        # Make Bitwuzla only decide 1 of 2 QF_BV files so axiom-smt (2 of 2) beats the winner (400%).
+        write_point(self.points, "win-bitwuzla", "reference",
+                    [row(f, "Bitwuzla", cpu=0.1, answer="none" if f[2].endswith("d.smt2") else None) for f in FILES],
+                    role=metrics.WINNER_ROLE, started="2026-11-29T02:30:41Z",
+                    solver={"name": "Bitwuzla", "entry": "Bitwuzla", "cores_per_run": 1},
+                    machine={"cpu_model": "Test CPU", "slots_held": 18})
+        # Add a second Yices2 reference on a later date to test Measured on deduplication.
+        write_point(self.points, "ref2", "reference",
+                    [row(f, "Yices2", cpu=0.5) for f in FILES if f[0] == "QF_Equality"],
+                    started="2026-12-01T00:16:30Z")
+        # Later full point decides both QF_BV files (beats winner at 400%!).
+        later_ours = [row(f, metrics.AXIOM, rep, cpu=0.2) for rep in (1, 2, 3)
+                      for f in FILES if rep == 1 or f[0] == "QF_Equality"]
+        later_session = [row(f, "Yices2", rep, cpu=0.5) for rep in (1, 2, 3)
+                         for f in FILES if f[0] == "QF_Equality"]
+        write_point(self.points, "pt2", "axiom", later_ours + later_session,
+                    started="2026-12-01T01:00:00Z", compared_with=["ref", "ref2"], same_session=["Yices2"])
+        outputs = report.render(self.root)
+        text = outputs[self.root / "README.md"]
+        self.assertIn("up from 0.45 (**100%**) on 2026-11-28", self.region(text, "headline"))
+        self.assertIn("beats the 2026 winner in QF_Bitvec", self.region(text, "headline"))
+        self.assertIn("| Division | Files | axiom-smt | 2026 Winner | % of Winner | Change |", text)
+        self.assertIn("| QF_Bitvec | 2 / 4 | 0.60\\* | Bitwuzla (0.15) | 400% | +300 pp |", text)
+        self.assertIn("measured here on 2026-11-28 and 2026-12-01 with QF_Equality rerun in the same session", text)
+        self.assertEqual(text.count("Yices2, the SMT-COMP 2026 submission"), 1)
+        for theme in ("light", "dark"):
+            divs_svg = outputs[self.root / "bench" / "chart" / f"divisions-{theme}.svg"]
+            self.assertIn("400% (beats winner)", divs_svg)
+            self.assertIn("<polygon ", divs_svg)
+            self.assertIn("Previous run (2026-11-28)", divs_svg)
+            share_svg = outputs[self.root / "bench" / "chart" / f"share-{theme}.svg"]
+            self.assertIn("All divisions 200% (0.90)", share_svg)
+
+    def test_label_collision_avoidance_separates_crowded_anchors_within_bounds(self):
+        placed = report._resolve_label_ys([100.0, 102.0, 104.0, 106.0], min_gap=18.0, y_min=60.0, y_max=280.0)
+        self.assertEqual(len(placed), 4)
+        for prev_y, curr_y in zip(placed, placed[1:]):
+            self.assertGreaterEqual(curr_y - prev_y, 17.99)
+        self.assertGreaterEqual(placed[0], 60.0)
+        self.assertLessEqual(placed[-1], 280.0)
+        # Deterministic across repeated calls.
+        self.assertEqual(placed, report._resolve_label_ys([100.0, 102.0, 104.0, 106.0], 18.0, 60.0, 280.0))
 
     def test_winner_rerun_rows_never_replace_reference_scores(self):
         self.with_winners()

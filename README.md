@@ -1,7 +1,7 @@
 # axiom-smt
 
 axiom-smt is an SMT solver written in Rust, with its own CDCL SAT solver. It reads SMT-LIB 2.6 from a file or standard
-input and answers `sat`, `unsat` or `unknown`. It is not finished: we are hill climbing on the numbers below in the open,
+input and answers `sat`, `unsat`, or `unknown`. It is not finished: we are hill climbing on the numbers below in the open,
 and each mark on the chart is a measured commit. In the latest run, on the SMT-COMP 2026 Single Query benchmarks (every
 QF_Equality and QF_Datatypes file, a fixed sample elsewhere) with a 24-second limit,
 <!-- generated:full_logics -->it decides every QF_AX and QF_UF file; <!-- end:full_logics --><!-- generated:scope -->against the best SMT-COMP 2026 entrant measured here (each division's winner, plus QiuQi) it is on par in 8 more logics and partial in 57 logics, and it decides no file yet in 21 logics<!-- end:scope -->.
@@ -9,51 +9,90 @@ QF_Equality and QF_Datatypes file, a fixed sample elsewhere) with a 24-second li
 ## Status
 
 <!-- generated:headline -->
-In our runs, scored the way SMT-COMP 2026 scores Best Overall (Single Query, 24-second view) on the SMT-COMP 2026 Single Query benchmarks, with each division's SMT-COMP 2026 winner run on our machine on the same files and wall-time limit, axiom-smt ties the QF_Equality winner, Yices2, on points and ranks behind it on wall time (measured here, same session); it did not enter SMT-COMP 2026. Of the other 18 divisions, it scores above the winner in QF_Datatypes (Z3-Z3++) and trails it in the other 17 (measured here). Across all 19 divisions, sampled outside QF_Equality and QF_Datatypes, it scores an estimated 26.16 points; the division winners score 40.76 together (measured here). SMTInterpol and Z3-GEX ran with 4 cores per run; every other solver, axiom-smt included, ran on one.
+- **Overall score:** 26.16 / 40.76 points (**64%** of the 19 division winners summed) under the SMT-COMP 2026 Best Overall (Single Query, 24-second view) formula, up from 18.82 (**46%**) on 2026-11-28; axiom-smt did not enter SMT-COMP 2026.
+- **Division highlights:** beats the 2026 winner in QF_Datatypes (1.86 vs. 0.92, Z3-Z3++), ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time), and sits at 99% of Z3-Noodler in QF_Strings (3.43 vs. 3.48); trails in the other 16 divisions.
+- **Measurement basis:** every 2026 division winner below ran on the same AMD Ryzen Threadripper 9970X 32-Cores under identical 24-second / 8 GiB limits (measured here; SMTInterpol and Z3-GEX ran with 4 cores per run; every other solver, including axiom-smt, ran on 1 core; QF_Equality and QF_Datatypes are full divisions; the other 17 divisions use fixed 600-file samples).
 <!-- end:headline -->
 
 A division's points are (decided share)² × log10(division size), or −2 × log10(division size) after any wrong answer;
-share of best is axiom-smt's points over the best compared solver's; QF_Equality is QF_UF plus QF_AX.
+QF_Equality is QF_UF plus QF_AX.
 
 <!-- generated:chart -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="bench/chart/share-dark.svg">
-  <img alt="Share of best per measured commit" src="bench/chart/share-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="bench/chart/divisions-dark.svg">
+  <img alt="axiom-smt score per division as percentage of SMT-COMP 2026 winner" src="bench/chart/divisions-light.svg">
 </picture>
 
-One mark per measured commit; measurements begin on 2026-11-28. QF_Equality: axiom-smt's points over its 2026 winner's (Yices2, measured here). All divisions: axiom-smt's total over the 19 division winners' points summed (measured here).
+Every division sorted by % of its SMT-COMP 2026 winner (measured here). Solid bars show 2026-12-01; hollow markers show the previous full run (2026-11-28). Bars above 100% are capped at the right edge with their exact percentage labeled.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="bench/chart/share-dark.svg">
+  <img alt="Progress over measured commits by theory family and overall" src="bench/chart/share-light.svg">
+</picture>
+
+One mark per measured full commit beginning on 2026-11-28. Bold line: total across all 19 divisions over the summed 2026 winners (measured here). Thinner lines group the divisions into five theory families.
 <!-- end:chart -->
 
 <!-- generated:divisions -->
-| Division | Files run | axiom-smt points | 2026 winner (measured here) | Share of winner | Against the winner | Yices2 (measured here) | Best compared solver (first score) | Source of best | Share of best | Rank |
-| --- | ---: | ---: | --- | ---: | --- | ---: | --- | --- | ---: | --- |
-| QF_Equality | 1,404 of 1,404 | 3.15 | Yices2 3.15 | 1.00 | ties on points, behind on wall time | 3.15 | Yices2 3.15 | measured here | 1.00 | second of 7 |
-| QF_Datatypes | 544 of 544 | 1.86 | Z3-Z3++ 0.92 | 2.02 | beats | not in its 2026 entry | Z3-Z3++ 0.87 | official result, other hardware, indicative | 2.14 | first of 6 |
-| QF_Strings | 600 of 7,633 | 3.43 (estimate) | Z3-Noodler 3.48 | 0.99 | trails | not in its 2026 entry | Z3-Noodler 3.46 | official result, other hardware, indicative | 0.99 | second of 6 |
-| QF_Bitvec | 600 of 2,540 | 2.81 (estimate) | Bitwuzla-MachBV 3.20 | 0.88 | trails | −6.81, [wrong answer (official rules applied)](bench/points/2026/20261128T023756Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | Bitwuzla 3.00 | official result, other hardware, indicative | 0.94 | fourth of 13 |
-| QF_Equality+LinearArith | 600 of 1,874 | 1.96 (estimate) | SMTInterpol 2.69 (4 cores) | 0.73 | trails | 2.56 | z3-BooledASS-base 2.67 | official result, other hardware, indicative | 0.73 | sixth of 6 |
-| QF_Equality+Bitvec | 600 of 2,617 | 1.91 (estimate) | Bitwuzla 2.76 | 0.69 | trails | 2.56 | bitwuzla-dandelion-base 2.64 | official result, other hardware, indicative | 0.72 | fifth of 8 |
-| FPArith | 600 of 1,178 | 1.76 (estimate) | Bitwuzla 2.58 | 0.68 | trails | not in its 2026 entry | Bitwuzla 2.52 | official result, other hardware, indicative | 0.70 | third of 7 |
-| QF_FPArith | 600 of 1,476 | 1.76 (estimate) | Bitwuzla 2.72 | 0.65 | trails | not in its 2026 entry | bitwuzla-dandelion-base 2.66 | official result, other hardware, indicative | 0.66 | fourth of 7 |
-| Bitvec | 600 of 608 | 1.44 (estimate) | Bitwuzla 2.24 | 0.64 | trails | not in its 2026 entry | Bitwuzla 2.20 | official result, other hardware, indicative | 0.66 | fourth of 8 |
-| QF_LinearRealArith | 600 of 766 | 1.18 (estimate) | Yices2 2.01 | 0.59 | trails | 2.01 | Yices2 2.01 | measured here | 0.59 | sixth of 8 |
-| QF_LinearIntArith | 600 of 1,965 | 1.20 (estimate) | Yices2 2.26 | 0.53 | trails | 2.26 | Yices2 2.26 | measured here | 0.53 | eighth of 10 |
-| Equality | 600 of 1,684 | 0.07 (estimate) | cvc5-cvc5-xyz 0.15 | 0.47 | trails | 0.01 | cvc5 0.16 | official result, other hardware, indicative | 0.44 | second of 6 |
-| QF_NonLinearRealArith | 600 of 1,020 | 1.04 (estimate) | Z3-GEX 2.41 (4 cores) | 0.43 | trails | 2.15 | Z3-GEX 2.31 | official result, other hardware, indicative | 0.45 | eighth of 10 |
-| QF_Equality+NonLinearArith | 600 of 631 | 0.44 (estimate) | Z3-alpha2 1.34 | 0.32 | trails | 1.20 | Z3-alpha2 1.24 | official result, other hardware, indicative | 0.35 | fifth of 7 |
-| Arith | 600 of 1,255 | 0.67 (estimate) | Z3-GEX 2.31 (4 cores) | 0.29 | trails | not in its 2026 entry | Z3-GEX 2.08 | official result, other hardware, indicative | 0.32 | seventh of 10 |
-| Equality+LinearArith | 600 of 6,438 | 0.59 (estimate) | cvc5 2.04 | 0.29 | trails | not in its 2026 entry | z3-BooledASS-base 2.08 | official result, other hardware, indicative | 0.28 | fourth of 5 |
-| QF_NonLinearIntArith | 600 of 2,857 | 0.53 (estimate) | Z3-GEX 2.18 (4 cores) | 0.24 | trails | 1.85 | Z3-GEX 1.94 | official result, other hardware, indicative | 0.27 | eighth of 10 |
-| Equality+NonLinearArith | 600 of 4,152 | 0.30 (estimate) | cvc5 1.35 | 0.22 | trails | not in its 2026 entry | z3-BooledASS-base 1.46 | official result, other hardware, indicative | 0.21 | fourth of 5 |
-| Equality+MachineArith | 600 of 5,179 | 0.07 (estimate) | cvc5 0.96 | 0.08 | trails | not in its 2026 entry | z3-BooledASS-base 0.95 | official result, other hardware, indicative | 0.08 | fifth of 7 |
+| Division | Files | axiom-smt | 2026 Winner | % of Winner | Change |
+| --- | ---: | ---: | --- | ---: | ---: |
+| QF_Datatypes | 544 / 544 | 1.86 | Z3-Z3++ (0.92) | 202% | +2 pp |
+| QF_Equality | 1,404 / 1,404 | 3.15 | Yices2 (3.15) | 100% | 0 pp |
+| QF_Strings | 600 / 7,633 | 3.43\* | Z3-Noodler (3.48) | 99% | +55 pp |
+| QF_Bitvec | 600 / 2,540 | 2.81\* | Bitwuzla-MachBV (3.20) | 88% | +25 pp |
+| QF_Equality+LinearArith | 600 / 1,874 | 1.96\* | SMTInterpol (2.69, 4 cores) | 73% | 0 pp |
+| QF_Equality+Bitvec | 600 / 2,617 | 1.91\* | Bitwuzla (2.76) | 69% | +4 pp |
+| FPArith | 600 / 1,178 | 1.76\* | Bitwuzla (2.58) | 68% | +68 pp |
+| QF_FPArith | 600 / 1,476 | 1.76\* | Bitwuzla (2.72) | 65% | +51 pp |
+| Bitvec | 600 / 608 | 1.44\* | Bitwuzla (2.24) | 64% | +11 pp |
+| QF_LinearRealArith | 600 / 766 | 1.18\* | Yices2 (2.01) | 59% | +8 pp |
+| QF_LinearIntArith | 600 / 1,965 | 1.20\* | Yices2 (2.26) | 53% | +11 pp |
+| Equality | 600 / 1,684 | 0.07\* | cvc5-cvc5-xyz (0.15) | 47% | −1 pp |
+| QF_NonLinearRealArith | 600 / 1,020 | 1.04\* | Z3-GEX (2.41, 4 cores) | 43% | +9 pp |
+| QF_Equality+NonLinearArith | 600 / 631 | 0.44\* | Z3-alpha2 (1.34) | 32% | +1 pp |
+| Arith | 600 / 1,255 | 0.67\* | Z3-GEX (2.31, 4 cores) | 29% | +12 pp |
+| Equality+LinearArith | 600 / 6,438 | 0.59\* | cvc5 (2.04) | 29% | 0 pp |
+| QF_NonLinearIntArith | 600 / 2,857 | 0.53\* | Z3-GEX (2.18, 4 cores) | 24% | +8 pp |
+| Equality+NonLinearArith | 600 / 4,152 | 0.30\* | cvc5 (1.35) | 22% | 0 pp |
+| Equality+MachineArith | 600 / 5,179 | 0.07\* | cvc5 (0.96) | 8% | 0 pp |
+| **Total** | **12,148 / 45,821** | **26.16**\* | **40.76** (19 winners) | **64%** | **+18 pp** |
 
-Points marked (estimate) come from the sample; the others are exact. 2026 winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026. Share of winner is axiom-smt's points over the winner's; against the winner compares points, then wall time. SMTInterpol and Z3-GEX ran with 4 cores per run; every other solver, axiom-smt included, ran on one. The first score's columns follow: ranks place axiom-smt (measured here) among one entry per compared solver family; except Yices2, those entries are placed by official result, other hardware, indicative. An entry named -base is the base solver that SMT-COMP 2026 ran beside a derived entry, outside its competitive ranking. "Not in its 2026 entry" means Yices2 did not enter that division in SMT-COMP 2026.
+\*Estimated from the fixed sample; unmarked rows are exact full-division scores. Change is the percentage-point shift in % of winner since 2026-11-28. 2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026.
 
 QF_Equality: tied on points with Yices2 (measured here, same session); Yices2 ranks ahead on wall time: Yices2 21.0 s wall and 19.3 s CPU, axiom-smt 31.3 s wall and 29.5 s CPU, over the files decided within 24 seconds.
 
-**Total:** axiom-smt 26.16 (estimate, measured here). Each division's 2026 winner, summed: 40.76 (measured here). First score: best single compared solver, z3-BooledASS-base: 29.57 (official result, other hardware, indicative). Best compared solver in each division, summed: 39.65 (mixed: measured here where noted, otherwise official result, other hardware, indicative).
+<details>
+<summary>Full comparison including official SMT-COMP 2026 ranks (other hardware, indicative)</summary>
 
-**Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `sq2026-24s`, 12,148 files; 24 s scored (killed at 25 s), 8 GiB, 1 core per run; AMD Ryzen Threadripper 9970X 32-Cores, a shared machine running 18 runs at once. axiom-smt commit `d56d0419047e`, `certify` build, run as `axiom-smt --competition=single-query FILE`. Compared: Yices2 2.7.0 (build of 2026-06-08), the SMT-COMP 2026 submission, measured here on 2026-11-28 with QF_Equality rerun in the same session, Yices2 2.7.0 (build of 2026-06-08), the SMT-COMP 2026 submission, measured here on 2026-12-01 with QF_Equality rerun in the same session; the division winners Bitwuzla, Bitwuzla-MachBV, cvc5, cvc5-cvc5-xyz, SMTInterpol, Z3-alpha2, Z3-GEX, Z3-Noodler and Z3-Z3++, plus QiuQi, each the SMT-COMP 2026 submission, measured here on 2026-11-29 in a separate session, 18 runs at once, with the same files, wall-time and memory limits; in the first score's columns, every other solver from the official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times are not comparable with ours). `sat` models were not checked by Dolmen in this run. Data point of 2026-12-01. QF_Equality comes from the later data point of 2026-12-01: commit `d56d0419047e`, `certify` build, run as `axiom-smt --competition=single-query FILE`, with Yices2 in the same session, 4 runs at once, each solver binary started by BenchExec with no wrapper inside the measured time.
+| Division | axiom-smt | Yices2 (measured here) | Best compared solver (first score) | Source of best | Share of best | Rank |
+| --- | ---: | ---: | --- | --- | ---: | --- |
+| QF_Datatypes | 1.86 | not in its 2026 entry | Z3-Z3++ 0.87 | official result, other hardware, indicative | 214% | first of 6 |
+| QF_Equality | 3.15 | 3.15 | Yices2 3.15 | measured here | 100% | second of 7 |
+| QF_Strings | 3.43 (estimate) | not in its 2026 entry | Z3-Noodler 3.46 | official result, other hardware, indicative | 99% | second of 6 |
+| QF_Bitvec | 2.81 (estimate) | −6.81, [wrong answer (official rules applied)](bench/points/2026/20261128T023756Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | Bitwuzla 3.00 | official result, other hardware, indicative | 94% | fourth of 13 |
+| QF_Equality+LinearArith | 1.96 (estimate) | 2.56 | z3-BooledASS-base 2.67 | official result, other hardware, indicative | 73% | sixth of 6 |
+| QF_Equality+Bitvec | 1.91 (estimate) | 2.56 | bitwuzla-dandelion-base 2.64 | official result, other hardware, indicative | 72% | fifth of 8 |
+| FPArith | 1.76 (estimate) | not in its 2026 entry | Bitwuzla 2.52 | official result, other hardware, indicative | 70% | third of 7 |
+| QF_FPArith | 1.76 (estimate) | not in its 2026 entry | bitwuzla-dandelion-base 2.66 | official result, other hardware, indicative | 66% | fourth of 7 |
+| Bitvec | 1.44 (estimate) | not in its 2026 entry | Bitwuzla 2.20 | official result, other hardware, indicative | 66% | fourth of 8 |
+| QF_LinearRealArith | 1.18 (estimate) | 2.01 | Yices2 2.01 | measured here | 59% | sixth of 8 |
+| QF_LinearIntArith | 1.20 (estimate) | 2.26 | Yices2 2.26 | measured here | 53% | eighth of 10 |
+| Equality | 0.07 (estimate) | 0.01 | cvc5 0.16 | official result, other hardware, indicative | 44% | second of 6 |
+| QF_NonLinearRealArith | 1.04 (estimate) | 2.15 | Z3-GEX 2.31 | official result, other hardware, indicative | 45% | eighth of 10 |
+| QF_Equality+NonLinearArith | 0.44 (estimate) | 1.20 | Z3-alpha2 1.24 | official result, other hardware, indicative | 35% | fifth of 7 |
+| Arith | 0.67 (estimate) | not in its 2026 entry | Z3-GEX 2.08 | official result, other hardware, indicative | 32% | seventh of 10 |
+| Equality+LinearArith | 0.59 (estimate) | not in its 2026 entry | z3-BooledASS-base 2.08 | official result, other hardware, indicative | 28% | fourth of 5 |
+| QF_NonLinearIntArith | 0.53 (estimate) | 1.85 | Z3-GEX 1.94 | official result, other hardware, indicative | 27% | eighth of 10 |
+| Equality+NonLinearArith | 0.30 (estimate) | not in its 2026 entry | z3-BooledASS-base 1.46 | official result, other hardware, indicative | 21% | fourth of 5 |
+| Equality+MachineArith | 0.07 (estimate) | not in its 2026 entry | z3-BooledASS-base 0.95 | official result, other hardware, indicative | 8% | fifth of 7 |
+
+Ranks place axiom-smt (measured here) among one entry per compared solver family; except Yices2, those entries are placed by official result, other hardware, indicative. An entry named `-base` is the base solver that SMT-COMP 2026 ran beside a derived entry, outside its competitive ranking. "Not in its 2026 entry" means Yices2 did not enter that division in SMT-COMP 2026.
+
+**First-score totals:** best single compared solver, z3-BooledASS-base: 29.57 (official result, other hardware, indicative). Best compared solver in each division, summed: 39.65 (mixed: measured here where noted, otherwise official result, other hardware, indicative).
+
+</details>
+
+**Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `sq2026-24s`, 12,148 files; 24 s scored (killed at 25 s), 8 GiB, 1 core per run; AMD Ryzen Threadripper 9970X 32-Cores, a shared machine running 18 runs at once. axiom-smt commit `d56d0419047e`, `certify` build, run as `axiom-smt --competition=single-query FILE`. Compared: Yices2 2.7.0 (build of 2026-06-08), the SMT-COMP 2026 submission, measured here on 2026-11-28 and 2026-12-01 with QF_Equality rerun in the same session; the division winners Bitwuzla, Bitwuzla-MachBV, cvc5, cvc5-cvc5-xyz, SMTInterpol, Z3-alpha2, Z3-GEX, Z3-Noodler, and Z3-Z3++, plus QiuQi, each the SMT-COMP 2026 submission, measured here on 2026-11-29 in a separate session, 18 runs at once, with the same files, wall-time, and memory limits; in the collapsed indicative-rank table, every other solver from the official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times are not comparable with ours). `sat` models were not checked by Dolmen in this run. Data point of 2026-12-01. QF_Equality comes from the later data point of 2026-12-01: commit `d56d0419047e`, `certify` build, run as `axiom-smt --competition=single-query FILE`, with Yices2 in the same session, 4 runs at once, each solver binary started by BenchExec with no wrapper inside the measured time.
 <!-- end:divisions -->
 
 ## How answers are checked
@@ -82,17 +121,8 @@ For security problems, see [SECURITY.md](SECURITY.md).
 ## Support by logic
 
 <!-- generated:support -->
-Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best compared solver on the same files within 24 seconds; files axiom-smt did not decide (unknown, timeout, memout, crash or error; the data point rows give each cause); and a status. `on par`: at least 95% of the best compared solver's decided files; `partial`: some files decided, below that; `none yet`: no file decided; `refused`: axiom-smt declares the logic unsupported. A division is on par when its share of winner is at least 95%. The best compared solver is the SMT-COMP 2026 entrant measured here that decides the most files in that logic among those that entered it in 2026: each division's winner, plus QiuQi. Models, unsat cores and push/pop come from the SMT-COMP 2026 entry check in `tools/submission/participations-evidence.tsv`: `yes`, it validated at least one model, unsat core or incremental answer in that logic; `untested`, the logic is accepted but nothing was validated; `no`, not supported; `-`, that track has no such logic. `yes` does not mean every file is decided.
+Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best compared solver on the same files within 24 seconds; files axiom-smt did not decide (unknown, timeout, memout, crash, or error; the data point rows give each cause); and a status. `on par`: at least 95% of the best compared solver's decided files; `partial`: some files decided, below that; `none yet`: no file decided; `refused`: axiom-smt declares the logic unsupported. A division is on par when its share of winner is at least 95%. The best compared solver is the SMT-COMP 2026 entrant measured here that decides the most files in that logic among those that entered it in 2026: each division's winner, plus QiuQi. Models, unsat cores, and push/pop come from the SMT-COMP 2026 entry check in `tools/submission/participations-evidence.tsv`: `yes`, it validated at least one model, unsat core, or incremental answer in that logic; `untested`, the logic is accepted but nothing was validated; `no`, not supported; `-`, that track has no such logic. `yes` does not mean every file is decided.
 
-<details open>
-<summary><b>QF_Equality</b> (2 logics): on par</summary>
-
-| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
-| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_AX | 300 | 142 / 158 | 300 (Yices2, measured here) | 0 | yes | yes | - | on par |
-| QF_UF | 1,104 | 467 / 637 | 1,104 (Yices2, measured here) | 0 | yes | yes | yes | on par |
-
-</details>
 <details>
 <summary><b>QF_Datatypes</b> (2 logics): on par</summary>
 
@@ -100,6 +130,15 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
 | QF_DT | 344 | 55 / 194 | 315 (Z3-Z3++, measured here) | 95 | yes | yes | - | partial |
 | QF_UFDT | 200 | 99 / 100 | 29 (cvc5-cvc5-xyz, measured here) | 1 | yes | yes | - | on par |
+
+</details>
+<details open>
+<summary><b>QF_Equality</b> (2 logics): on par</summary>
+
+| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
+| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
+| QF_AX | 300 | 142 / 158 | 300 (Yices2, measured here) | 0 | yes | yes | - | on par |
+| QF_UF | 1,104 | 467 / 637 | 1,104 (Yices2, measured here) | 0 | yes | yes | yes | on par |
 
 </details>
 <details>
@@ -400,7 +439,7 @@ point in `bench/points/` names the measured commit and build, the measured compa
 and the spec, which holds the limits (`bench/specs/sq2026-24s.toml`) and the file list with input hashes
 (`bench/specs/sq2026-24s.tsv`); its rows hold every run's answer and times. `bench/official/2026/` holds the official
 results used, pinned by hash. `python3 tools/bench/report.py --check` (Python 3.11 or later) recomputes every generated
-number in this README and the chart from those files and fails if any differs. Re-running the solvers also needs the
+number in this README and the charts from those files and fails if any differs. Re-running the solvers also needs the
 benchmark inputs and pinned solver packages; see [benchmark methods and reproduction](docs/benchmarks.md).
 
 ## What we are improving next
