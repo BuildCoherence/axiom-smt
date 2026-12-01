@@ -1128,7 +1128,11 @@ fn decide_ground(
             .and_then(|originals| {
                 let mut binding =
                     NonlinearSource::read(source, logic, &originals.symbols, &control).ok()?;
-                nonlinear_abstraction::refute_interval(&mut binding, &originals, &control)
+                binding.matches(&originals, &control).ok()?;
+                control.account_work(binding.originals.nodes.len());
+                control.poll().ok()?;
+                let canonical = binding.originals.clone();
+                nonlinear_abstraction::refute_interval(&mut binding, &canonical, &control)
                     .then_some(())
             })
             .is_some();

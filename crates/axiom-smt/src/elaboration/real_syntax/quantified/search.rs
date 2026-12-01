@@ -320,6 +320,13 @@ fn search(
     }
     let uf = transport.parsed.environment().logic.has_uf();
     let eager_progress = quantifier_depth(lowering, control)? < ROUND_LIMIT;
+    let match_nonlinear_terms = matches!(
+        transport.parsed.environment().logic,
+        RealSyntaxLogic::QfNia | RealSyntaxLogic::QfNra
+    ) && !transport
+        .meanings
+        .values()
+        .any(|meaning| matches!(meaning, Meaning::Operation(Op::IntegerDiv | Op::Mod, ..)));
     let mut rounds = 0;
     let mut fallback_rounds = 0;
     let mut seeded = std::collections::HashSet::new();
@@ -378,7 +385,8 @@ fn search(
             Ok::<_, String>((query, representatives, probes))
         };
         let (mut text, mut representatives, mut probes) = prepare(lowering)?;
-        if !force_triggers && text.requires_refinement() {
+        if !force_triggers && ((match_nonlinear_terms && rounds == 0) || text.requires_refinement())
+        {
             let added = trigger_round(lowering, control)?;
             if !charge(budget, added) {
                 return finish(transport, lowering, integer, control);

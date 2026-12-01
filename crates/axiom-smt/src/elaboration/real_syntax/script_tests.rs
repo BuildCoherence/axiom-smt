@@ -69,6 +69,14 @@ fn quantified_polynomial_subproblems_preserve_the_nonlinear_logic() {
 }
 
 #[test]
+fn quantified_polynomial_instances_reuse_symbolic_ground_terms() {
+    for (logic, sort) in [("NIA", "Int"), ("NRA", "Real")] {
+        let source = format!("(set-logic {logic})(declare-const a {sort})(declare-const b {sort})(assert (forall ((x {sort})) (> (* (- x a) (- x a)) 0)))(assert (<= (* (- b a) (- b a)) 0))(check-sat)");
+        assert_eq!(one(&source), ScriptAnswer::Unsat, "{source}");
+    }
+}
+
+#[test]
 fn quantified_constant_division_uses_checked_integer_elimination() {
     for (body, expected) in [
         ("(assert (forall ((x Int)) (and (<= 0 (mod x (- 5))) (< (mod x (- 5)) 5))))", ScriptAnswer::Sat),
