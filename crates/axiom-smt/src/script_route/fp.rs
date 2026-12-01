@@ -422,7 +422,7 @@ impl ScriptDriver for Driver {
             )]
             let model_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
-                None => control.within(std::time::Duration::from_secs(2)),
+                None => control.within(std::time::Duration::from_secs(3)),
             };
             if let Ok(Some((text, env))) = fp::quantified::check_model(&commands, &model_control) {
                 return Ok(self.accept_model(text, env, &control));
