@@ -109,9 +109,10 @@ impl ArithmeticScript {
     #[cfg(any(test, feature = "certify"))]
     pub(crate) fn refute_projection(
         source: &str,
+        integer: bool,
         control: Rc<CheckControl>,
     ) -> Result<Option<ProjectedRefutation>, String> {
-        Ok(super::quantified::check_with_model(source, true, control)?.0)
+        Ok(super::quantified::check_with_model(source, integer, control)?.0)
     }
 
     /// The script of `logic`, if the arithmetic family answers it.

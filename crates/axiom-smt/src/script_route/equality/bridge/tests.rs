@@ -60,8 +60,6 @@ fn real_integrality_and_casts_remain_uninterpreted() {
          (assert (forall ((x Int)) (= x x)))",
         "(declare-const r Real)(assert (< 0 r))(assert (< r 1))
          (assert (forall ((x Real)) (= x x)))",
-        "(declare-const r Real)(assert (forall ((i Int)) (> r 0.0)))
-         (assert (< r 0.0))",
         "(declare-const r Real)(declare-const i Int)
          (assert (= i (to_int r)))(assert (not (= (to_real i) r)))
          (assert (forall ((x Int)) (=> (= x i) (>= x 0))))",
@@ -308,10 +306,10 @@ fn many_private_sort_declarations_keep_their_original_order() {
 }
 
 fn rejected_image(source: Rc<Snapshot>, text: String) {
-    let accepted = ArithmeticScript::refute_projection(&text, control()).unwrap();
+    let accepted = ArithmeticScript::refute_projection(&text, true, control()).unwrap();
     let accepted = accepted.expect("mutated image must have its own checked private refutation");
     assert!(accepted.matches(&text));
-    assert!(binding::bind(source, text, accepted, &control()).is_err());
+    assert!(binding::bind(source, text, accepted, Arithmetic::Integer, &control()).is_err());
 }
 
 #[test]
@@ -320,7 +318,7 @@ fn altered_private_roots_values_order_and_receipts_are_rejected() {
         "(declare-const x Int)(assert (= x (- 10 3 2)))
          (assert (forall ((z Int)) (< z z)))",
     );
-    let text = Projection::new(&prepared.source, &control())
+    let text = Projection::new(&prepared.source, Arithmetic::Integer, &control())
         .unwrap()
         .emit()
         .unwrap();
@@ -333,11 +331,12 @@ fn altered_private_roots_values_order_and_receipts_are_rejected() {
         Rc::clone(&prepared.source),
         format!("{}{}", &text[..cut], &text[end + 1..]),
     );
-    let accepted = ArithmeticScript::refute_projection(&text, control()).unwrap();
+    let accepted = ArithmeticScript::refute_projection(&text, true, control()).unwrap();
     assert!(binding::bind(
         prepared.source,
         format!("{text}\n"),
         accepted.unwrap(),
+        Arithmetic::Integer,
         &control()
     )
     .is_err());
@@ -349,7 +348,7 @@ fn reordered_subtraction_children_are_rejected_even_when_the_value_agrees() {
         "(declare-const x Int)(assert (= x (- 10 3 2)))
          (assert (forall ((z Int)) (< z z)))",
     );
-    let text = Projection::new(&prepared.source, &control())
+    let text = Projection::new(&prepared.source, Arithmetic::Integer, &control())
         .unwrap()
         .emit()
         .unwrap();
@@ -368,7 +367,7 @@ fn merged_sorts_heads_and_changed_boolean_binders_are_rejected() {
          (assert (forall ((b Bool)) (= b b)))
          (assert (forall ((z Int)) (< z z)))",
     );
-    let text = Projection::new(&prepared.source, &control())
+    let text = Projection::new(&prepared.source, Arithmetic::Integer, &control())
         .unwrap()
         .emit()
         .unwrap();
@@ -377,7 +376,7 @@ fn merged_sorts_heads_and_changed_boolean_binders_are_rejected() {
         .replace("u1", "u0");
     assert_ne!(text, sorts);
     rejected_image(Rc::clone(&prepared.source), sorts);
-    let functions = Projection::new(&prepared.source, &control())
+    let functions = Projection::new(&prepared.source, Arithmetic::Integer, &control())
         .unwrap()
         .functions;
     let ids = functions
@@ -419,7 +418,7 @@ fn abstract_real_sort_cannot_be_replaced_by_integers() {
         "(declare-const r Real)(assert (< 0 r))(assert (< r 1))
          (assert (forall ((z Int)) (< z z)))",
     );
-    let text = Projection::new(&prepared.source, &control())
+    let text = Projection::new(&prepared.source, Arithmetic::Integer, &control())
         .unwrap()
         .emit()
         .unwrap();
@@ -436,7 +435,7 @@ fn planted_refutations_of_satisfiable_sources_are_rejected() {
         "(declare-const x Int)(assert (= x 1))(assert (not (= x 0)))
          (assert (forall ((y Int)) (= y y)))",
     );
-    let text = Projection::new(&original.source, &control())
+    let text = Projection::new(&original.source, Arithmetic::Integer, &control())
         .unwrap()
         .emit()
         .unwrap();
@@ -460,7 +459,7 @@ fn planted_refutations_of_satisfiable_sources_are_rejected() {
         "(declare-fun f (Bool) Int)(assert (= (f true) 0))(assert (= (f false) 1))
          (assert (forall ((b Bool)) (= b b)))",
     );
-    let text = Projection::new(&original.source, &control())
+    let text = Projection::new(&original.source, Arithmetic::Integer, &control())
         .unwrap()
         .emit()
         .unwrap();
@@ -475,7 +474,7 @@ fn globally_reused_binders_are_rejected() {
         "(assert (forall ((x Int)) (= x x)))
          (assert (forall ((y Int)) (< y y)))",
     );
-    let text = Projection::new(&prepared.source, &control())
+    let text = Projection::new(&prepared.source, Arithmetic::Integer, &control())
         .unwrap()
         .emit()
         .unwrap();
@@ -654,4 +653,81 @@ fn original_core_subsets_are_rebuilt_and_private_names_are_rejected() {
         .unwrap()
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn real_linear_projection_refutes_only_checked_typed_originals() {
+    for text in [
+        "(assert (forall ((x Real)) (= (+ x 1.0) x)))",
+        "(declare-fun f (Real) Real)
+         (assert (forall ((x Real)) (= (f x) (* 2.0 x))))
+         (assert (not (forall ((x Real)) (= (+ (f x) (f x)) (* 4.0 x)))))",
+        "(declare-fun f (Bool Real) Real)
+         (assert (forall ((x Real)) (= (f true x) (+ x 1.0))))
+         (assert (<= (f true 2.0) 2.0))",
+        "(declare-const r Real)(assert (forall ((i Int)) (> r 0.0)))
+         (assert (< r 0.0))",
+    ] {
+        let (driver, prepared) = prepared(text);
+        let receipt = refute(Rc::clone(&prepared.source), &control())
+            .unwrap_or_else(|error| panic!("{text}: {error}"))
+            .unwrap_or_else(|| panic!("{text}: no checked real refutation"));
+        assert!(receipt.current(&prepared.source, &driver.owner, driver.revision, &control()));
+        assert!(!receipt.current(
+            &prepared.source,
+            &driver.owner,
+            driver.revision + 1,
+            &control()
+        ));
+    }
+}
+
+#[test]
+fn real_projection_preserves_open_intervals_and_integer_domains() {
+    for text in [
+        "(declare-const r Real)(assert (> r 0.0))(assert (< r 1.0))
+         (assert (forall ((x Real)) (= x x)))",
+        "(declare-const r Real)(assert (> r 0.25))(assert (< r 0.5))
+         (assert (forall ((i Int)) (= i i)))",
+        "(declare-fun f (Bool Real) Real)
+         (assert (forall ((x Real)) (= (f true x) x)))
+         (assert (not (= (f true 0.25) (f true 0.5))))",
+    ] {
+        never_refutes(text);
+    }
+}
+
+#[test]
+fn real_projection_rejects_changed_literals_and_integer_sort_images() {
+    let (_, prepared) = prepared(
+        "(declare-const r Real)(assert (= r 0.25))
+         (assert (forall ((x Real)) (< x x)))",
+    );
+    let text = Projection::new(&prepared.source, Arithmetic::Real, &control())
+        .unwrap()
+        .emit()
+        .unwrap();
+    let changed = text.replace("0.25", "0.5");
+    let accepted = ArithmeticScript::refute_projection(&changed, false, control())
+        .unwrap()
+        .expect("changed image has its own checked refutation");
+    assert!(binding::bind(
+        Rc::clone(&prepared.source),
+        changed,
+        accepted,
+        Arithmetic::Real,
+        &control()
+    )
+    .is_err());
+    let accepted = ArithmeticScript::refute_projection(&text, false, control())
+        .unwrap()
+        .expect("real image is refuted");
+    assert!(binding::bind(
+        prepared.source,
+        text,
+        accepted,
+        Arithmetic::Integer,
+        &control()
+    )
+    .is_err());
 }

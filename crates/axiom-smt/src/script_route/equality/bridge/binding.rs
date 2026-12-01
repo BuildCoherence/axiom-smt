@@ -11,6 +11,7 @@ use crate::check_control::CheckControl;
 use super::super::erase::Key;
 use super::super::source::{signature, Operator, Signature, Snapshot, Sort};
 use super::super::{poll, Result};
+use super::Arithmetic;
 
 pub(crate) struct BridgedUnsat {
     source: Rc<Snapshot>,
@@ -39,6 +40,7 @@ enum Expected {
     Unused,
     Boolean(bool),
     Number(rug::Integer),
+    RealNumber(String),
     Core(Op),
     Function(usize),
     Bound(usize),
@@ -47,16 +49,32 @@ enum Expected {
 
 struct Image<'a> {
     source: &'a Snapshot,
+    arithmetic: Arithmetic,
     nodes: Vec<Expected>,
     sorts: Vec<Sort>,
     functions: Vec<Key>,
 }
 
 impl Image<'_> {
+    fn native(&self, sort: &Sort) -> bool {
+        matches!(
+            (self.arithmetic, sort),
+            (Arithmetic::Integer, Sort::Int) | (Arithmetic::Real, Sort::Real)
+        )
+    }
+
+    fn number_type(&self) -> Ty {
+        match self.arithmetic {
+            Arithmetic::Integer => Ty::Integer,
+            Arithmetic::Real => Ty::Real,
+        }
+    }
+
     fn sort(&self, sort: &Sort) -> Result<Ty> {
         match sort {
             Sort::Bool => Ok(Ty::Boolean),
-            Sort::Int => Ok(Ty::Integer),
+            Sort::Int if self.arithmetic == Arithmetic::Integer => Ok(Ty::Integer),
+            Sort::Real if self.arithmetic == Arithmetic::Real => Ok(Ty::Real),
             _ => self
                 .sorts
                 .iter()
@@ -87,7 +105,7 @@ impl Image<'_> {
                 .iter()
                 .map(|sort| {
                     if *sort == Sort::Bool {
-                        Ok(Ty::Integer)
+                        Ok(self.number_type())
                     } else {
                         self.sort(sort)
                     }
@@ -140,6 +158,11 @@ impl Image<'_> {
                     {
                         Vec::new()
                     }
+                    (Expected::RealNumber(expected), Node::Literal { spelling, .. })
+                        if expected == spelling.as_ref() =>
+                    {
+                        Vec::new()
+                    }
                     (
                         Expected::Core(expected),
                         Node::Application {
@@ -164,15 +187,16 @@ impl Image<'_> {
                                 let Some(Node::Application {
                                     operator: Op::Ite,
                                     children: code,
-                                    sort: Ty::Integer,
+                                    sort,
                                     ..
                                 }) = graph.nodes.get(new)
                                 else {
                                     return Err("missing Boolean bridge code".into());
                                 };
-                                if code.len() != 3
-                                    || !integer(graph, code[1], 1)
-                                    || !integer(graph, code[2], 0)
+                                if *sort != self.number_type()
+                                    || code.len() != 3
+                                    || !number(graph, code[1], 1, self.number_type())
+                                    || !number(graph, code[2], 0, self.number_type())
                                 {
                                     return Err("changed Boolean bridge code".into());
                                 }
@@ -224,8 +248,12 @@ impl Image<'_> {
     }
 }
 
-fn integer(graph: &Graph, id: usize, expected: i32) -> bool {
-    matches!(graph.nodes.get(id), Some(Node::IntegerLiteral { value, .. }) if value.to_rug() == expected)
+fn number(graph: &Graph, id: usize, expected: i32, sort: Ty) -> bool {
+    match (sort, graph.nodes.get(id)) {
+        (Ty::Integer, Some(Node::IntegerLiteral { value, .. })) => value.to_rug() == expected,
+        (Ty::Real, Some(Node::Literal { value, .. })) => value.to_rug() == expected,
+        _ => false,
+    }
 }
 
 fn core(name: &str) -> Result<Op> {
@@ -249,7 +277,11 @@ fn core(name: &str) -> Result<Op> {
     })
 }
 
-fn expected<'a>(source: &'a Snapshot, control: &CheckControl) -> Result<Image<'a>> {
+fn expected<'a>(
+    source: &'a Snapshot,
+    arithmetic: Arithmetic,
+    control: &CheckControl,
+) -> Result<Image<'a>> {
     let mut live = HashSet::new();
     let mut pending = source
         .assertions
@@ -270,6 +302,7 @@ fn expected<'a>(source: &'a Snapshot, control: &CheckControl) -> Result<Image<'a
     }
     let mut image = Image {
         source,
+        arithmetic,
         nodes: Vec::new(),
         sorts: Vec::new(),
         functions: Vec::new(),
@@ -291,7 +324,8 @@ fn expected<'a>(source: &'a Snapshot, control: &CheckControl) -> Result<Image<'a
             .iter()
             .map(|&child| source.terms[child].sort.clone())
             .collect::<Vec<_>>();
-        if !matches!(term.sort, Sort::Bool | Sort::Int) && !image.sorts.contains(&term.sort) {
+        if term.sort != Sort::Bool && !image.native(&term.sort) && !image.sorts.contains(&term.sort)
+        {
             image.sorts.push(term.sort.clone());
         }
         let mut closed = false;
@@ -308,7 +342,7 @@ fn expected<'a>(source: &'a Snapshot, control: &CheckControl) -> Result<Image<'a
                     if owners.insert(*binder, id).is_some() {
                         return Err("bridge binder has multiple owners".into());
                     }
-                    if !matches!(sort, Sort::Bool | Sort::Int) && !image.sorts.contains(sort) {
+                    if *sort != Sort::Bool && !image.native(sort) && !image.sorts.contains(sort) {
                         image.sorts.push(sort.clone());
                     }
                 }
@@ -322,12 +356,19 @@ fn expected<'a>(source: &'a Snapshot, control: &CheckControl) -> Result<Image<'a
                 Expected::Core(core(name)?)
             }
             Operator::Literal(value)
-                if term.sort == Sort::Int
+                if arithmetic == Arithmetic::Integer
+                    && term.sort == Sort::Int
                     && !value.is_empty()
                     && value.bytes().all(|byte| byte.is_ascii_digit()) =>
             {
                 closed = true;
                 Expected::Number(value.parse().map_err(|_| "invalid original integer")?)
+            }
+            Operator::Literal(value)
+                if arithmetic == Arithmetic::Real && term.sort == Sort::Real =>
+            {
+                closed = true;
+                Expected::RealNumber(value.clone())
             }
             operator => {
                 let mut retained = None;
@@ -340,10 +381,10 @@ fn expected<'a>(source: &'a Snapshot, control: &CheckControl) -> Result<Image<'a
                     if is_core || result != term.sort {
                         return Err("invalid original bridge theory signature".into());
                     }
-                    if indices.is_empty() && arguments.iter().all(|sort| *sort == Sort::Int) {
+                    if indices.is_empty() && arguments.iter().all(|sort| image.native(sort)) {
                         match name.as_str() {
-                            "+" | "-" if term.sort == Sort::Int => retained = Some(core(name)?),
-                            "*" if term.sort == Sort::Int
+                            "+" | "-" if image.native(&term.sort) => retained = Some(core(name)?),
+                            "*" if image.native(&term.sort)
                                 && term
                                     .arguments
                                     .iter()
@@ -360,7 +401,7 @@ fn expected<'a>(source: &'a Snapshot, control: &CheckControl) -> Result<Image<'a
                             }
                             _ => {}
                         }
-                        closed = term.sort == Sort::Int
+                        closed = image.native(&term.sort)
                             && matches!(name.as_str(), "+" | "-" | "*")
                             && term.arguments.iter().all(|&child| constant[child]);
                     }
@@ -404,6 +445,7 @@ pub(super) fn bind(
     source: Rc<Snapshot>,
     text: String,
     accepted: Accepted,
+    arithmetic: Arithmetic,
     control: &CheckControl,
 ) -> Result<BridgedUnsat> {
     if !accepted.matches(&text) {
@@ -411,7 +453,7 @@ pub(super) fn bind(
     }
     let erased = super::super::erase::erase(&source, control)?;
     super::super::binding::bind(&source, erased, control)?;
-    let image = expected(&source, control)?;
+    let image = expected(&source, arithmetic, control)?;
     let (environment, graphs) = accepted.prepared_source();
     image.declarations(environment, control)?;
     image.compare(graphs, control)?;
