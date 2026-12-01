@@ -726,6 +726,59 @@ fn diagonal_instances(
     Ok(())
 }
 
+/// Pair distinct symbolic constants across small blocks before chasing model-value tuples.
+/// A fixed instance allowance bounds the product; all tuples use the normal checked lowering.
+fn constant_product_instances(
+    lowering: &mut Lowering,
+    lemma_budget: usize,
+    control: &CheckControl,
+) -> Result<(), Incomplete> {
+    let mut sorts = Vec::new();
+    for atom in &lowering.atoms {
+        if (2..=3).contains(&atom.binders.len()) {
+            for &sort in &atom.binders {
+                if !sorts.contains(&sort) {
+                    super::reserve(&mut sorts, 1, control)?;
+                    sorts.push(sort);
+                }
+            }
+        }
+    }
+    let mut terms = lowering.ground_term_prefixes_with(&sorts, INITIAL_TERMS_PER_SORT, control)?;
+    for values in terms.values_mut() {
+        values.retain(|term| {
+            matches!(term, Formula::Ground {
+                operator: Operator::Apply(_) | Operator::BoolConst(_),
+                arguments, ..
+            } if arguments.is_empty())
+        });
+        values.truncate(4);
+    }
+    let budget = lowering.instances.saturating_add(64).min(lemma_budget);
+    let levels = terms.values().map(Vec::len).max().unwrap_or(0);
+    for level in 0..levels {
+        for index in 0..lowering.atoms.len() {
+            if !(2..=3).contains(&lowering.atoms[index].binders.len()) {
+                continue;
+            }
+            let sorts = super::copied_values(&lowering.atoms[index].binders, control)?;
+            lowering.instantiate_level(
+                AtomId(index as u32),
+                &sorts,
+                &terms,
+                &mut Vec::new(),
+                super::Level {
+                    level,
+                    reached: false,
+                },
+                budget,
+                control,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 type AlterSteps = fn(&mut Vec<crate::certify::quantified::QuantifiedStep>) -> bool;
 
 pub(crate) fn solve(
@@ -811,6 +864,9 @@ fn solve_inner_with_ground_nodes(
                     )?;
                 }
             }
+        }
+        if uf_arrays {
+            constant_product_instances(&mut lowering, lemma_budget, control)?;
         }
         Ok(())
     })();

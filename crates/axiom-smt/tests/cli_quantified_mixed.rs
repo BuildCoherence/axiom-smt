@@ -85,6 +85,28 @@ fn quantified_abv_incomplete_replay_never_publishes_a_partial_model() {
 }
 
 #[test]
+fn mixed_quantified_blocks_combine_distinct_symbolic_constants() {
+    for logic in ["UFBV", "AUFBV"] {
+        for unused in ["", "(unused Bool)"] {
+            let output = transcript(
+                &format!(
+                    "(set-logic {logic})
+                    (declare-fun left () (_ BitVec 32))
+                    (declare-fun right () (_ BitVec 32))
+                    (assert (distinct left right))
+                    (assert (forall ({unused} (x (_ BitVec 32)) (y (_ BitVec 32)))
+                        (not (and (= x left) (= y right)))))(check-sat)"
+                ),
+                &["--competition=single-query"],
+            );
+            assert!(output.status.success(), "{logic}: {output:?}");
+            assert!(output.stderr.is_empty(), "{logic}: {output:?}");
+            assert_eq!(output.stdout, b"unsat\n", "{logic}: {output:?}");
+        }
+    }
+}
+
+#[test]
 fn mixed_quantified_unknown_has_no_model() {
     for logic in ["UFBV", "AUFBV"] {
         let output = transcript(
