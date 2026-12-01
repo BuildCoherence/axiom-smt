@@ -2,7 +2,7 @@ use super::interval::{Rule, State, Step};
 use super::*;
 
 // A failed contraction attempt must leave the existing refinement budget available.
-const WORK: usize = 100_000;
+const WORK: usize = 2_000_000;
 const ROUNDS: usize = 32;
 const MODULI: [u32; 7] = [2, 3, 4, 5, 8, 9, 16];
 const SEED_WORK: usize = WORK / 16;

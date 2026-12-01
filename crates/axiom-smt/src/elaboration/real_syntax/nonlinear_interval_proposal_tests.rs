@@ -138,7 +138,7 @@ fn nonlinear_interval_proposal_large_boolean_nodes_keep_the_existing_forward_ref
 
 #[test]
 fn nonlinear_interval_proposal_replays_a_large_sign_proof_with_its_own_allowance() {
-    for terms in [192, 224, 240, 512] {
+    for terms in [192, 224, 240, 512, 8192] {
         let mut script = String::from("(set-logic QF_NRA)");
         for id in 0..6 {
             write!(script, "(declare-const x{id} Real)").unwrap();
@@ -149,6 +149,10 @@ fn nonlinear_interval_proposal_replays_a_large_sign_proof_with_its_own_allowance
         }
         script.push_str("(= (+");
         for term in 1..=terms {
+            if term % 3usize.pow(6) == 0 {
+                write!(script, " {term}").unwrap();
+                continue;
+            }
             write!(script, "(* {term}").unwrap();
             let mut powers = term;
             for id in 0..6 {
