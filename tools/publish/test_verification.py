@@ -282,6 +282,37 @@ class PolicyTests(unittest.TestCase):
             bad["runs"][-1]["jobs"].pop()
             with self.assertRaises(v.VerificationError): v.require_ci_run(bad, self.repo, TIP, 30, now=NOW)
 
+    def test_selected_ci_reuse_accepts_unexpanded_skipped_clippy_name(self):
+        reused = reused_entry()
+        clippy = next(job for job in reused["jobs"] if job["name"] == "clippy")
+        clippy["name"] = "clippy (${{ matrix.feature }})"
+        result = v.require_ci_run(snapshot(entry(), reused), self.repo, TIP, 30, branch="relay/12", now=NOW)
+        self.assertEqual(result["mode"], "reuse")
+        self.assertEqual(result["proof"]["sha"], BASE)
+        self.assertEqual(result["proof"]["run_id"], 20)
+
+    def test_selected_ci_reuse_rejects_unknown_or_non_skipped_clippy_names(self):
+        for name, conclusion in (("clippy (bogus)", "skipped"),
+                                 ("clippy (${{ matrix.bogus }})", "skipped"),
+                                 *(("clippy (${{ matrix.feature }})", conclusion)
+                                   for conclusion in ("success", "failure", "cancelled"))):
+            with self.subTest(name=name, conclusion=conclusion):
+                reused = reused_entry()
+                clippy = next(job for job in reused["jobs"] if job["name"] == "clippy")
+                clippy.update(name=name, conclusion=conclusion)
+                with self.assertRaisesRegex(v.VerificationError, "unexpected heavy skips"):
+                    v.require_ci_run(snapshot(entry(), reused), self.repo, TIP, 30, now=NOW)
+
+    def test_selected_ci_reuse_rejects_unexpanded_clippy_mixed_with_other_names(self):
+        for expanded in (False, True):
+            with self.subTest(expanded=expanded):
+                reused = reused_entry(expanded=expanded)
+                clippy = copy.deepcopy(next(job for job in reused["jobs"] if job["name"].startswith("clippy")))
+                clippy.update(id=3999, name="clippy (${{ matrix.feature }})", conclusion="skipped")
+                reused["jobs"].append(clippy)
+                with self.assertRaisesRegex(v.VerificationError, "unexpected heavy skips"):
+                    v.require_ci_run(snapshot(entry(), reused), self.repo, TIP, 30, now=NOW)
+
     def test_selected_ci_full_strengthens_reuse_but_markerless_or_other_branch_fails(self):
         data = snapshot(entry(), entry(30, TIP, branch="relay/full-12"))
         self.assertEqual(v.require_ci_run(data, self.repo, TIP, 30, branch="relay/full-12", now=NOW)["mode"], "full")
@@ -568,12 +599,12 @@ class ReaderTests(unittest.TestCase):
 
 class EnvironmentSuiteTests(unittest.TestCase):
     def test_suite_under_full_normal_and_unset_runner_refs(self):
-        classes = sorted(name for name, value in globals().items()
-                         if isinstance(value, type) and issubclass(value, unittest.TestCase)
-                         and value.__module__ == __name__ and value is not type(self))
+        suites = unittest.defaultTestLoader.loadTestsFromName(__name__)
+        cases = [case for suite in suites for case in suite
+                 if type(case).__module__ == __name__ and type(case) is not type(self)]
+        classes = sorted({type(case).__name__ for case in cases})
         self.assertTrue(classes)
-        expected = sum(unittest.defaultTestLoader.loadTestsFromTestCase(globals()[name]).countTestCases()
-                       for name in classes)
+        expected = len(cases)
         command = [sys.executable, "-m", "unittest", *["test_verification." + name for name in classes]]
         for branch in ("relay/full-13", "relay/13", None):
             with self.subTest(branch=branch), tempfile.TemporaryDirectory() as temp:

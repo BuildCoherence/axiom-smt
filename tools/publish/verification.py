@@ -664,7 +664,10 @@ def require_ci_run(snapshot: dict, repo: Path, tip: str, run_id: int, run_attemp
     for family in HEAVY_FAMILIES:
         expanded = {name for name in FULL_JOB_NAMES if name == family or name.startswith(family + " (")}
         present = {name for name in jobs if name == family or name.startswith(family + " (")}
-        if present not in ({family}, expanded) or any(jobs[name].get("conclusion") != "skipped" for name in present):
+        allowed = ({family}, expanded)
+        if family == "clippy":
+            allowed += ({"clippy (${{ matrix.feature }})"},)
+        if present not in allowed or any(jobs[name].get("conclusion") != "skipped" for name in present):
             raise VerificationError("reused CI run has unexpected heavy skips")
         expected.update(present)
     if set(jobs) != expected:
