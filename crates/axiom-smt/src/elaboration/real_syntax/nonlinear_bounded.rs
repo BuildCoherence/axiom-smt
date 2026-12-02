@@ -39,6 +39,9 @@ const DIVISION_PROBE_TIME: Duration = Duration::from_secs(3);
 const NUMERAL_PROBE_TIME: Duration = Duration::from_secs(3);
 
 #[allow(clippy::disallowed_methods, reason = "L B069")]
+const LARGE_NUMERAL_ENCODE_TIME: Duration = Duration::from_secs(1);
+
+#[allow(clippy::disallowed_methods, reason = "L B069")]
 const WIDE_PROBE_TIME: Duration = Duration::from_secs(6);
 const WIDE_PROBE_SYMBOLS: usize = 64;
 
@@ -161,6 +164,7 @@ fn numeral_probe(
 ) -> Option<RealModel> {
     let active = control.within(NUMERAL_PROBE_TIME.min(time));
     let mut width = WIDTHS[0];
+    let mut division = false;
     for node in &originals.nodes {
         active.poll().ok()?;
         if node.kind == K::IntNumeral {
@@ -175,14 +179,22 @@ fn numeral_probe(
                 return None;
             }
             width = width.max(bits);
+        } else if matches!(node.kind, K::IntDiv | K::IntMod) {
+            division = true;
         }
     }
     if width == WIDTHS[0] {
         return None;
     }
+    let encode_guard = if width > WIDTHS[2] && !division {
+        Some(active.within(LARGE_NUMERAL_ENCODE_TIME))
+    } else {
+        None
+    };
+    let active = encode_guard.as_ref().unwrap_or(&active);
     loop {
         active.poll().ok()?;
-        let model = model_at_controlled(originals, width, ARITHMETIC_FACTOR * width, &active);
+        let model = model_at_controlled(originals, width, ARITHMETIC_FACTOR * width, active);
         active.poll().ok()?;
         if model.is_some() {
             return model;
