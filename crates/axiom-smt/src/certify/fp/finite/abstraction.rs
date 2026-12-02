@@ -35,6 +35,8 @@ impl Typed {
 enum Origin {
     Promoted(Typed),
     Product(Typed, Typed),
+    Sum(Typed, Typed),
+    Average(Typed, Typed),
 }
 
 fn wide_product_guard(source: Format, wide: Format) -> bool {
@@ -148,6 +150,43 @@ impl<'a> Projection<'a> {
             }
             _ => None,
         }
+    }
+
+    fn average_guard(&mut self, f: Format, a: &Typed, b: &Typed) -> Result<Term, String> {
+        let lower = self.bits(2u128 << (f.precision - 1), f.width())?;
+        let mut guards = Vec::new();
+        for value in [a, b] {
+            let nan = self.classification(f, value.term()?, "fp.isNaN")?;
+            let inf = self.classification(f, value.term()?, "fp.isInfinite")?;
+            let exceptional = self.op(Op::Or, &[nan, inf])?;
+            let finite = self.op(Op::Not, &[exceptional])?;
+            let below = self.less(f, value.term()?, lower)?;
+            let at_least = self.op(Op::Not, &[below])?;
+            guards.push(self.and(&[finite, at_least])?);
+        }
+        self.and(&guards)
+    }
+
+    fn narrowed_average(
+        &mut self,
+        f: Format,
+        mode: &Typed,
+        wide: &Typed,
+        a: Typed,
+        b: Typed,
+    ) -> Result<Typed, String> {
+        let old = self.converted("to_fp", Sort::Float(f), mode, wide)?;
+        let guard = self.average_guard(f, &a, &b)?;
+        let two = self.literal(Value::Float(f, 1u128 << (f.width() - 2)))?;
+        let half_a = self.apply("fp.div", &[mode.clone(), a, two.clone()])?;
+        let half_b = self.apply("fp.div", &[mode.clone(), b, two])?;
+        let direct = self.apply("fp.add", &[mode.clone(), half_a, half_b])?;
+        let term = self.op(Op::Ite, &[guard, direct.term()?, old.term()?])?;
+        Ok(Typed {
+            sort: Sort::Float(f),
+            term: Some(term),
+            value: None,
+        })
     }
 
     fn op(&mut self, op: Op, args: &[Term]) -> Result<Term, String> {
@@ -557,10 +596,22 @@ impl<'a> Projection<'a> {
         }
         if self.refined && from.precision <= 64 && f.precision <= 64 {
             if let Some(origin) = a.term().ok().and_then(|term| self.origin((from, term))) {
-                if let Origin::Product(source_a, source_b) = origin {
-                    if source_a.sort == Sort::Float(f) && source_b.sort == Sort::Float(f) {
+                match origin {
+                    Origin::Product(source_a, source_b)
+                        if source_a.sort == Sort::Float(f) && source_b.sort == Sort::Float(f) =>
+                    {
                         return self.apply("fp.mul", &[mode.clone(), source_a, source_b]);
                     }
+                    Origin::Average(source_a, source_b)
+                        if source_a.sort == Sort::Float(f)
+                            && source_b.sort == Sort::Float(f)
+                            && from.precision >= 2 * f.precision + 3
+                            && wide_product_guard(f, from)
+                            && mode.value == Some(Value::Rounding(0)) =>
+                    {
+                        return self.narrowed_average(f, mode, a, source_a, source_b);
+                    }
+                    _ => {}
                 }
             }
             return self.converted("to_fp", Sort::Float(f), mode, a);
@@ -1010,6 +1061,41 @@ impl<'a> Projection<'a> {
                             term: Some(term),
                             value: None,
                         });
+                    }
+                    if self.origins.is_some() && mode.value == Some(Value::Rounding(0)) {
+                        if name == "fp.add" {
+                            if let Some((source_a, source_b)) = self.promotion_pair(f, a, b) {
+                                let Sort::Float(source) = source_a.sort else {
+                                    unreachable!();
+                                };
+                                if f.precision >= 2 * source.precision + 3 {
+                                    let result = self.bounded_arithmetic(
+                                        name,
+                                        mode,
+                                        &[a.clone(), b.clone()],
+                                    )?;
+                                    self.record_origin(
+                                        (f, result.term()?),
+                                        Origin::Sum(source_a, source_b),
+                                    );
+                                    return Ok(result);
+                                }
+                            }
+                        } else if name == "fp.div"
+                            && b.value == Some(Value::Float(f, 1u128 << (f.width() - 2)))
+                        {
+                            if let Some(Origin::Sum(source_a, source_b)) =
+                                self.origin((f, a.term()?))
+                            {
+                                let result =
+                                    self.bounded_arithmetic(name, mode, &[a.clone(), b.clone()])?;
+                                self.record_origin(
+                                    (f, result.term()?),
+                                    Origin::Average(source_a, source_b),
+                                );
+                                return Ok(result);
+                            }
+                        }
                     }
                     if name == "fp.mul" {
                         let promotables = self.promotion_pair(f, a, b);

@@ -1286,3 +1286,103 @@ fn fp_abstraction_diagnose() {
     })();
     eprintln!("projection: {result:?}");
 }
+
+fn promoted_average_fixture(
+    e: u32,
+    p: u32,
+    wide_e: u32,
+    wide_p: u32,
+    pinned: Option<(u128, u128)>,
+    guarded: bool,
+) -> String {
+    let width = e + p;
+    let source = format!("(_ FloatingPoint {e} {p})");
+    let wide = format!("(_ FloatingPoint {wide_e} {wide_p})");
+    let two = 1u128 << (width - 2);
+    let lower = 2u128 << (p - 1);
+    let mut text = format!(
+        "(declare-const x {source})(declare-const y {source})\
+         (define-fun two () {source} ((_ to_fp {e} {p}) (_ bv{two} {width})))"
+    );
+    if let Some((x, y)) = pinned {
+        text.push_str(&format!(
+            "(assert (= x ((_ to_fp {e} {p}) (_ bv{x} {width}))))\
+             (assert (= y ((_ to_fp {e} {p}) (_ bv{y} {width}))))"
+        ));
+    }
+    if guarded {
+        for name in ["x", "y"] {
+            text.push_str(&format!(
+                "(assert (not (fp.isNaN {name})))(assert (not (fp.isInfinite {name})))\
+                 (assert (fp.geq {name} ((_ to_fp {e} {p}) (_ bv{lower} {width}))))"
+            ));
+        }
+    }
+    text.push_str(&format!(
+        "(define-fun half_x () {source} (fp.div RNE x two))\
+         (define-fun half_y () {source} (fp.div RNE y two))\
+         (define-fun average_left () {source} (fp.add RNE half_x half_y))\
+         (define-fun wide_sum () {wide} (fp.add RNE ((_ to_fp {wide_e} {wide_p}) RNE x) ((_ to_fp {wide_e} {wide_p}) RNE y)))\
+         (define-fun average_right () {source} ((_ to_fp {e} {p}) RNE (fp.div RNE wide_sum ((_ to_fp {wide_e} {wide_p}) RNE two))))\
+         (assert (not (fp.eq average_left average_right)))"
+    ));
+    text
+}
+
+fn promoted_average_original_sat(source: &str) {
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+        panic!("missing original average SAT model: {source}");
+    };
+    assert!(super::super::super::judge(&refs, &printed, &control).is_ok());
+    assert!(!check(source), "refuted a satisfiable average: {source}");
+}
+
+#[test]
+fn abstract_fp_promoted_average_requires_checked_guarded_refutations() {
+    for (e, p, we, wp) in [(8, 24, 11, 53), (4, 3, 6, 9)] {
+        let source = promoted_average_fixture(e, p, we, wp, None, true);
+        assert!(check(&source), "{source}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(&source), "trusted evidence: {source}");
+    }
+}
+
+#[test]
+fn abstract_fp_promoted_average_keeps_let_and_nullary_aliases() {
+    let source = promoted_average_fixture(4, 3, 6, 9, None, true).replace(
+        "(assert (not (fp.eq average_left average_right)))",
+        "(assert (let ((left average_left) (right average_right)) (not (fp.eq left right))))",
+    );
+    assert!(check(&source), "{source}");
+}
+
+#[test]
+fn abstract_fp_promoted_average_failed_precision_and_halving_guards_are_sat() {
+    // With only 2p wide bits the first rounding hits a source midpoint:
+    // direct average = 1.25; promoted average = 1.5.
+    promoted_average_original_sat(&promoted_average_fixture(4, 3, 6, 6, Some((33, 19)), true));
+    // RNE halves of two minsubnormals are zero, but their wide average is minsub.
+    promoted_average_original_sat(&promoted_average_fixture(3, 3, 6, 9, Some((1, 1)), false));
+}
+
+#[test]
+fn abstract_fp_promoted_average_admits_nan_and_preserves_signed_zeros() {
+    promoted_average_original_sat(&promoted_average_fixture(4, 3, 6, 9, Some((61, 32)), false));
+    for (x, y, zero) in [
+        (64, 64, "-zero"),
+        (64, 0, "+zero"),
+        (0, 64, "+zero"),
+        (0, 0, "+zero"),
+    ] {
+        let source = promoted_average_fixture(4, 3, 6, 9, Some((x, y)), false).replace(
+            "(assert (not (fp.eq average_left average_right)))",
+            &format!(
+                "(assert (= average_left (_ {zero} 4 3)))(assert (= average_right (_ {zero} 4 3)))"
+            ),
+        );
+        promoted_average_original_sat(&source);
+    }
+}
