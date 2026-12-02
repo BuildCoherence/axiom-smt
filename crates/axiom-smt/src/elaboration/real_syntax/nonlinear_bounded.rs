@@ -313,6 +313,35 @@ fn model_at_polled(
     mut poll: impl FnMut() -> Option<()>,
     timeout: impl FnOnce() -> Option<Duration>,
 ) -> Option<RealModel> {
+    poll()?;
+    let mut division = false;
+    for node in &originals.nodes {
+        poll()?;
+        if matches!(node.kind, K::IntDiv | K::IntMod) {
+            division = true;
+            break;
+        }
+    }
+    // Division by zero has arbitrary total values. Its auxiliary domains depend on the
+    // legacy operand widths, so preserve the whole established encoding on div/mod sources.
+    let widths = if division {
+        vec![width; originals.symbols.len()]
+    } else {
+        let limits = Limits::corpus();
+        super::nonlinear_abstraction::bounded_variable_widths(
+            originals,
+            width,
+            &mut Meter {
+                control,
+                used: 0,
+                bound: limits.work,
+                bits: limits.bits,
+            },
+        )
+        .unwrap_or_else(|_| vec![width; originals.symbols.len()])
+    };
+    // Range analysis is optional; its refusal must not swallow a global stop.
+    control.poll().ok()?;
     let config = SessionConfig {
         logic: Logic::QfBv,
         ..SessionConfig::default()
@@ -323,7 +352,7 @@ fn model_at_polled(
     };
     let mut encoder = Encoder {
         session: session.ok()?,
-        width,
+        widths,
         cap,
         variables: vec![None; originals.symbols.len()],
         divisions: Vec::new(),
@@ -359,7 +388,7 @@ struct Division {
 
 struct Encoder {
     session: Session,
-    width: u32,
+    widths: Vec<u32>,
     cap: u32,
     variables: Vec<Option<Term>>,
     divisions: Vec<Division>,
@@ -426,14 +455,14 @@ impl Encoder {
         let width = if sort == RealSort::Boolean {
             0
         } else {
-            self.width
+            self.widths[symbol as usize]
         };
         if let Some(term) = self.variables[symbol as usize] {
             return Some((term, width));
         }
         let sort = match sort {
             RealSort::Boolean => self.session.bool_sort(),
-            RealSort::Int => self.session.bit_vector_sort(self.width).ok()?,
+            RealSort::Int => self.session.bit_vector_sort(width).ok()?,
             _ => return None,
         };
         let declaration = self.session.declare(format!("v{symbol}"), &[], sort).ok()?;
@@ -607,7 +636,12 @@ impl Encoder {
     /// zero or false.
     fn decode(&self, originals: &Originals, model: &FiniteModel) -> Option<RealModel> {
         let mut values = Vec::with_capacity(originals.symbols.len());
-        for (symbol, variable) in originals.symbols.iter().zip(&self.variables) {
+        for ((symbol, variable), &width) in originals
+            .symbols
+            .iter()
+            .zip(&self.variables)
+            .zip(&self.widths)
+        {
             let value = match (symbol.result_sort, variable) {
                 (RealSort::Boolean, None) => RealEvalValue::Boolean(false),
                 (RealSort::Int, None) => RealEvalValue::Int(0.into()),
@@ -622,7 +656,7 @@ impl Encoder {
                         crate::model_eval::evaluate_current_term(model, &self.session, *term)
                             .ok()?;
                     let value = model.bit_vector_text(value).ok()??;
-                    RealEvalValue::Int(signed(&value, self.width)?)
+                    RealEvalValue::Int(signed(&value, width)?)
                 }
                 _ => return None,
             };

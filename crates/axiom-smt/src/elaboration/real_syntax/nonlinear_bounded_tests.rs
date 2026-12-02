@@ -574,3 +574,83 @@ fn factor_probe_respects_the_remaining_check_share() {
         Duration::ZERO
     );
 }
+
+/// A signed SMT-LIB literal: `N` or `(- N)`.
+fn bounded_literal(value: i64) -> String {
+    if value < 0 {
+        format!("(- {})", -value)
+    } else {
+        format!("{value}")
+    }
+}
+
+/// Mixed-width native validation: the table value is enforced only through the product.
+#[test]
+fn bounded_coefficients_mixed_width_native_model_validation() {
+    let rows: [(i64, i64, i64); 10] = [
+        (-2, 2, -2),
+        (-2, 2, -1),
+        (-2, 2, 0),
+        (-2, 2, 1),
+        (-2, 2, 2),
+        (-128, 127, -128),
+        (-128, 127, 127),
+        (0, 1, 1),
+        (-1, 0, -1),
+        (0, 0, 0),
+    ];
+    for (index, (low, high, c_witness)) in rows.iter().enumerate() {
+        let bounds = if index % 2 == 1 {
+            format!(
+                "(assert (>= {} c))(assert (<= {} c))",
+                bounded_literal(*high),
+                bounded_literal(*low)
+            )
+        } else {
+            format!(
+                "(assert (>= c {}))(assert (<= c {}))",
+                bounded_literal(*low),
+                bounded_literal(*high)
+            )
+        };
+        let body = format!(
+            "(declare-const c Int)(declare-const y Int)(declare-const w Int)(declare-const b Bool)\
+            {bounds}(assert (= y 1000))(assert (= w (+ y 2)))\
+            (assert (= (* c y) (* {} 1000)))(assert b)",
+            bounded_literal(*c_witness)
+        );
+        let originals = originals(&body);
+        let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+        assert_eq!(integer(&model, "c"), *c_witness);
+        assert_eq!(integer(&model, "y"), 1000);
+        assert_eq!(integer(&model, "w"), 1002);
+        let b = model.symbols.iter().position(|s| s.name == "b").unwrap();
+        assert!(matches!(
+            model.values[model.symbol_values[b].unwrap() as usize],
+            RealEvalValue::Boolean(true)
+        ));
+        assert!(published(&originals, model, &control()).is_some());
+    }
+}
+
+/// A disjunctive bound must not restrict `c` globally: `c = 1000` is a legal value.
+#[test]
+fn bounded_coefficients_disjunctive_bounds_do_not_restrict_c_globally() {
+    let body = "(declare-const c Int)\
+        (assert (or (<= c 1) (>= c 1000)))(assert (> c 0))\
+        (assert (= (* c c) 1000000))";
+    let originals = originals(&body);
+    let model = model_at(&originals, 12, 24, None, &control()).unwrap();
+    assert_eq!(integer(&model, "c"), 1000);
+    assert!(published(&originals, model, &control()).is_some());
+}
+
+#[test]
+fn bounded_coefficients_keep_zero_divisor_auxiliary_values() {
+    let body = "(declare-const x Int)(assert (= x 0))\
+        (assert (= (div x 0) 6))(assert (= (mod x 0) (- 5)))";
+    let originals = originals(body);
+    let model = model_at(&originals, 4, 8, None, &control()).unwrap();
+    assert_eq!(integer(&model, "x"), 0);
+    assert!(published(&originals, model, &control()).is_some());
+}

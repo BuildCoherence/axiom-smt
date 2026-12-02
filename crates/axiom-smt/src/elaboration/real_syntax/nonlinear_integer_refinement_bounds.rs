@@ -110,6 +110,29 @@ pub(in super::super) fn intervals(
     variable_intervals(original, &constants, meter)
 }
 
+/// Signed widths covering unconditional integer bounds, capped by the current model probe.
+pub(in crate::elaboration::real_syntax) fn variable_widths(
+    original: &Originals,
+    maximum: u32,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<u32>, String> {
+    intervals(original, meter)?
+        .into_iter()
+        .map(|(low, high)| {
+            meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+            Ok(match (low, high) {
+                (Some(low), Some(high)) if low <= high => maximum.min(
+                    low.numer()
+                        .signed_bits()
+                        .max(high.numer().signed_bits())
+                        .max(1),
+                ),
+                _ => maximum,
+            })
+        })
+        .collect()
+}
+
 pub(super) fn node_intervals(
     original: &Originals,
     meter: &mut Meter<'_>,
