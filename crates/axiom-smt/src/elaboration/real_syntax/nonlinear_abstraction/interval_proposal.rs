@@ -1,3 +1,4 @@
+use super::super::lowering::{positive_sum_candidate, PositiveSumSearch};
 use super::interval::{Rule, State, Step};
 use super::*;
 
@@ -100,6 +101,7 @@ pub(super) fn propose(original: &Originals, control: &CheckControl) -> Option<Ve
         }
     }
     state.prepare_polynomials()?;
+    let mut positive_sum = PositiveSumSearch::default();
     for _ in 0..ROUNDS {
         let before = proof.len();
         for (equation, variable) in state.equations() {
@@ -167,6 +169,15 @@ pub(super) fn propose(original: &Originals, control: &CheckControl) -> Option<Ve
                     )? {
                         return Some(proof);
                     }
+                }
+            }
+        }
+        if proof.len() == before {
+            if let Some((target, rule)) =
+                positive_sum_candidate(&original.nodes, &state, &mut positive_sum, control)
+            {
+                if apply(target, rule, &mut state, &mut proof, control)? {
+                    return Some(proof);
                 }
             }
         }

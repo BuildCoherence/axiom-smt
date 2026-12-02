@@ -5,6 +5,7 @@ use crate::certify::real_eval::{
 use crate::check_control::CheckControl;
 use crate::elaboration::real_syntax::int_lowering::original::Originals;
 use crate::elaboration::real_syntax::lowering::pipe::{self, Parsed};
+use crate::elaboration::real_syntax::nonlinear_abstraction::interval::{Rule, State};
 use crate::elaboration::real_syntax::{RealSyntaxLogic, RealSyntaxSort};
 use crate::engine::hash::FxHashMap;
 use crate::exact::ExactRational;
@@ -344,4 +345,72 @@ impl Source {
         }
         Ok(())
     }
+}
+
+const POSITIVE_SUM_COMPARISONS: usize = 32;
+
+/// The attempt bound spans every contraction round of one proof search.
+const POSITIVE_SUM_ATTEMPTS: usize = 128;
+
+#[derive(Default)]
+pub(in crate::elaboration::real_syntax) struct PositiveSumSearch {
+    attempts: usize,
+}
+
+impl PositiveSumSearch {
+    fn exhausted(&self) -> bool {
+        self.attempts >= POSITIVE_SUM_ATTEMPTS
+    }
+
+    fn attempt(&mut self) {
+        self.attempts = self.attempts.saturating_add(1);
+    }
+}
+
+/// The checker re-derives each candidate's factor truth, orientation and identity.
+pub(in crate::elaboration::real_syntax) fn positive_sum_candidate(
+    nodes: &[RealNode],
+    state: &State,
+    search: &mut PositiveSumSearch,
+    control: &CheckControl,
+) -> Option<(u32, Rule)> {
+    if search.exhausted() {
+        return None;
+    }
+    let mut comparisons = Vec::new();
+    for (id, node) in nodes.iter().enumerate() {
+        control.poll().ok()?;
+        if node.sort == RealSort::Boolean
+            && node.args.len() == 2
+            && matches!(
+                node.kind,
+                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
+            )
+        {
+            comparisons.push(id as u32);
+            if comparisons.len() == POSITIVE_SUM_COMPARISONS {
+                break;
+            }
+        }
+    }
+    for &target in &comparisons {
+        for &first in &comparisons {
+            for &second in &comparisons {
+                if second < first {
+                    continue;
+                }
+                if control.poll().is_err() || search.exhausted() {
+                    return None;
+                }
+                search.attempt();
+                if state
+                    .propose(target, Rule::PositiveSum { first, second })
+                    .is_some()
+                {
+                    return Some((target, Rule::PositiveSum { first, second }));
+                }
+            }
+        }
+    }
+    None
 }

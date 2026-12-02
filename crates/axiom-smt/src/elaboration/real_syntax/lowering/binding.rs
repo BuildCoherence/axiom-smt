@@ -26,7 +26,9 @@ mod integer;
 mod nonlinear;
 mod typed;
 
-pub(in crate::elaboration::real_syntax) use nonlinear::Source as NonlinearSource;
+pub(in crate::elaboration::real_syntax) use nonlinear::{
+    positive_sum_candidate, PositiveSumSearch, Source as NonlinearSource,
+};
 
 pub(in crate::elaboration::real_syntax) use integer::{
     bind as bind_integer, bind_refinement as bind_integer_refinement,

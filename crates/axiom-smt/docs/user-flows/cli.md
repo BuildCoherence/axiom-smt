@@ -967,7 +967,9 @@ time-shared candidate search. Its bit-vector part seeks a model whose variables 
 the time those two leave, encoded as bit-vectors on which every operation is exact and every numeral fits 64 signed
 bits, for at most 45 seconds (`SEARCH_TIME`), or half the check's remaining time; a memory stop or cancellation of the
 check also stops a width's search. It prints `sat` only when the original assertions all evaluate true on the decoded
-model; a search that finds none answers nothing, and the check continues as follows. Each check solves a linear
+model; a search that finds none answers nothing, and the check continues as follows. An interval proof bound to the
+parsed assertions can also establish `unsat` before model search. Its replay verifies any polynomial identity used to
+combine nonnegative comparisons. Each check solves a linear
 abstraction that shares one fresh constant per distinct nonlinear term. Incremental status checks on `QF_NIA` may retain
 the first abstraction's lowering and backend preparation. Every check rebuilds current roots, independently binds the
 current source, and evaluates the current nonlinear assertions before publishing a model. Later refinement rounds use

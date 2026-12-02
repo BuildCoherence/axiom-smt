@@ -261,6 +261,7 @@ pub(in crate::elaboration::real_syntax) enum Rule {
     Modular(u32),
     Substitute { equation: u32, variable: u32 },
     PolynomialBound(u32),
+    PositiveSum { first: u32, second: u32 },
 }
 
 impl Rule {
@@ -829,6 +830,111 @@ impl<'a> State<'a> {
         ))
     }
 
+    /// A true comparison oriented to a nonnegative polynomial, with its strictness.
+    fn positive_factor(&self, id: u32) -> Option<(Polynomial<u32>, bool)> {
+        let node = self.nodes.get(id as usize)?;
+        if !self.live.get(id as usize).copied()? {
+            return None;
+        }
+        if node.sort != RealSort::Boolean || node.args.len() != 2 {
+            return None;
+        }
+        if self.truth(id as usize) != Some(true) {
+            return None;
+        }
+        let polynomial = self.polynomials.get(id as usize)?.as_ref()?;
+        Some(match node.kind {
+            K::GreaterThan => (polynomial.clone(), true),
+            K::GreaterEqual => (polynomial.clone(), false),
+            K::LessThan => (polynomial.negate(), true),
+            K::LessEqual => (polynomial.negate(), false),
+            _ => return None,
+        })
+    }
+
+    /// The target's identity and every factor's sign are re-derived from checked state.
+    fn positive_sum(&self, target: usize, first: u32, second: u32) -> Option<Domain> {
+        let (a, a_strict) = self.positive_factor(first)?;
+        let (b, b_strict) = self.positive_factor(second)?;
+        let sum = a.add(&b, &POLYNOMIAL_BUDGET, self.control).ok()?;
+        if sum.is_zero() {
+            return None;
+        }
+        let node = &self.nodes[target];
+        if node.sort != RealSort::Boolean
+            || node.args.len() != 2
+            || !matches!(
+                node.kind,
+                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
+            )
+        {
+            return None;
+        }
+        let target_polynomial = self.polynomials.get(target)?.as_ref()?;
+        let variable = sum
+            .variables()
+            .first()
+            .copied()
+            .or_else(|| target_polynomial.variables().first().copied())
+            .unwrap_or(0);
+        let quotient = target_polynomial
+            .exact_division(&sum, variable, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?;
+        let product = quotient
+            .multiply(&sum, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?;
+        if !product
+            .subtract(target_polynomial, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?
+            .is_zero()
+        {
+            return None;
+        }
+        let multiplier = self.polynomial_interval(&quotient, None)?;
+        let zero = |open: bool| Bound {
+            value: Rational::new(),
+            open,
+        };
+        let value = if a_strict || b_strict {
+            if multiplier.positive() {
+                Interval {
+                    low: Some(zero(true)),
+                    high: None,
+                }
+            } else if multiplier.nonnegative() {
+                Interval {
+                    low: Some(zero(false)),
+                    high: None,
+                }
+            } else if multiplier.neg().positive() {
+                Interval {
+                    low: None,
+                    high: Some(zero(true)),
+                }
+            } else if multiplier.neg().nonnegative() {
+                Interval {
+                    low: None,
+                    high: Some(zero(false)),
+                }
+            } else {
+                return None;
+            }
+        } else if multiplier.nonnegative() {
+            Interval {
+                low: Some(zero(false)),
+                high: None,
+            }
+        } else if multiplier.neg().nonnegative() {
+            Interval {
+                low: None,
+                high: Some(zero(false)),
+            }
+        } else {
+            return None;
+        };
+        self.sign_truth(target, &value)
+    }
+
     fn number(&self, id: usize) -> Option<&Interval> {
         match self.domain(id)? {
             Domain::Number(v) => Some(v),
@@ -1233,6 +1339,7 @@ impl<'a> State<'a> {
             Rule::PolynomialBound(variable) => {
                 (variable as usize, self.polynomial_bound(id, variable)?)
             }
+            Rule::PositiveSum { first, second } => (id, self.positive_sum(id, first, second)?),
             Rule::Substitute { .. } => unreachable!(),
         };
         let value = self.intersect(target, value)?;

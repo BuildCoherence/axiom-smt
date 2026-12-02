@@ -453,6 +453,7 @@ fn nonlinear_interval_every_proof_rule_rejects_a_corrupted_claim_after_source_bi
             "(assert (> (* z z) 0))(assert (<= (+ (* x y) z) (* x y)))(assert (>= (+ (* x y) z) (* x y)))",
         ),
         (false, "(assert (< (+ (* x x x x) (* (- 2) x x) 1) 0))"),
+        (false, positive_sum_body()),
         (true, "(assert (= (+ (* x x x) (* y y y) (* z z z)) 58))"),
         (
             false,
@@ -477,6 +478,7 @@ fn nonlinear_interval_every_proof_rule_rejects_a_corrupted_claim_after_source_bi
                 Rule::Univariate => "univariate",
                 Rule::Modular(_) => "modular",
                 Rule::Substitute { .. } => "substitute",
+                Rule::PositiveSum { .. } => "positive-sum",
             };
             if !covered.insert(label) {
                 continue;
@@ -523,7 +525,8 @@ fn nonlinear_interval_every_proof_rule_rejects_a_corrupted_claim_after_source_bi
             "polynomial-bound",
             "univariate",
             "modular",
-            "substitute"
+            "substitute",
+            "positive-sum"
         ])
     );
 }
@@ -659,4 +662,248 @@ fn nonlinear_interval_higher_square_completion_observes_its_work_slice() {
         .higher_square_interval(&polynomial)
         .unwrap()
         .nonnegative());
+}
+
+// (z + 1) * ((z + 2)xy - x) = z^2xy + 3zxy + 2xy - zx - x, with t = xy and
+// P = (z + 1)xy - x, so the target is (z + 1) * (P + t).
+fn positive_sum_body() -> &'static str {
+    "(assert (> (* x y) 0))\
+     (assert (> (+ (* z (* x y)) (* x y) (* (- 1) x)) 0))\
+     (assert (>= z 2))\
+     (assert (<= (+ (* (* z z) x y) (* 3 (* z x y)) (* 2 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))"
+}
+
+#[test]
+fn nonlinear_interval_positive_sum_replays_checked_positive_identities() {
+    for integer in [false, true] {
+        for body in [
+            positive_sum_body(),
+            "(assert (> (* x y) 0))(assert (> (+ (* 2 z (* x y)) (* 2 (* x y)) (* (- 1) x)) 0))(assert (>= z 2))(assert (<= (+ (* 2 (* z z) x y) (* 5 (* z x y)) (* 3 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            let original = capture(&text, logic);
+            let proof = interval_proposal::propose(&original, &control())
+                .unwrap_or_else(|| panic!("{body}"));
+            let step = proof
+                .iter()
+                .find(|step| matches!(step.rule, Rule::PositiveSum { .. }))
+                .unwrap_or_else(|| panic!("the refutation uses the positive-sum rule: {body}"));
+            assert_eq!(step.value, Domain::Empty);
+            assert!(check(&original.nodes, &original.roots, &proof, &control()), "{body}");
+            let mut source =
+                NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+            assert!(source.check_interval_proof(&original, &proof, &control()), "{body}");
+            assert_eq!(
+                nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+                ScriptAnswer::Unsat,
+                "{body}"
+            );
+            if integer {
+                assert_eq!(
+                    nonlinear_abstraction::check_integer_refinement(&text, logic, Rc::new(control())).0,
+                    ScriptAnswer::Unsat,
+                    "{body}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn nonlinear_interval_positive_sum_keeps_inadmissible_orientations_sat() {
+    for integer in [false, true] {
+        for body in [
+            // Both factors non-strict: the sum is only non-strict, which Q <= 0 admits.
+            "(assert (>= (* x y) 0))(assert (>= (+ (* z (* x y)) (* x y) (* (- 1) x)) 0))(assert (>= z 2))(assert (<= (+ (* (* z z) x y) (* 3 (* z x y)) (* 2 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))",
+            // The multiplier z + 1 can be zero.
+            "(assert (> (* x y) 0))(assert (> (+ (* z (* x y)) (* x y) (* (- 1) x)) 0))(assert (>= z (- 1)))(assert (<= (+ (* (* z z) x y) (* 3 (* z x y)) (* 2 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))",
+            // The target faces the other way: Q >= 0 holds strictly.
+            "(assert (> (* x y) 0))(assert (> (+ (* z (* x y)) (* x y) (* (- 1) x)) 0))(assert (>= z 2))(assert (>= (+ (* (* z z) x y) (* 3 (* z x y)) (* 2 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            assert!(
+                interval_proposal::propose(&capture(&text, logic), &control()).is_none(),
+                "{text}"
+            );
+            assert_original_sat(&text, logic);
+        }
+    }
+}
+
+#[test]
+fn nonlinear_interval_positive_sum_refuses_an_unproven_factor_and_keeps_the_model() {
+    for integer in [false, true] {
+        // The t > 0 factor sits behind a disjunction, so no checked truth exists for it.
+        let body = "(assert (>= z 2))(assert (> (+ (* z (* x y)) (* x y) (* (- 1) x)) 0))(assert (or (> (* x y) 0) (<= x 0)))(assert (<= (+ (* (* z z) x y) (* 3 (* z x y)) (* 2 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))";
+        let (text, logic) = script(integer, body);
+        let original = capture(&text, logic);
+        assert!(
+            interval_proposal::propose(&original, &control()).is_none(),
+            "{text}"
+        );
+        let active = control();
+        let mut state = State::new(&original.nodes, &original.roots, &active).unwrap();
+        for (position, root) in original.roots.iter().enumerate() {
+            let step = state.propose(root.node, Rule::Assertion(position)).unwrap();
+            state.apply(&step).unwrap();
+        }
+        let target = original.roots.last().expect("the target assertion").node;
+        let t_node = original
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|&(_, node)| node.sort == RealSort::Boolean && node.kind == K::GreaterThan)
+            .map(|(id, _)| id as u32)
+            .find(|&id| original.nodes[original.nodes[id as usize].args[0] as usize].kind == K::Mul)
+            .unwrap();
+        let p_node = original.roots[1].node;
+        assert_eq!(state.truth(target as usize), Some(true));
+        assert_eq!(state.truth(t_node as usize), None);
+        assert!(
+            state
+                .propose(
+                    target,
+                    Rule::PositiveSum {
+                        first: t_node,
+                        second: p_node
+                    }
+                )
+                .is_none(),
+            "an unproven factor must be refused"
+        );
+        // The integer variant admits no model; only the real one is checked SAT.
+        if !integer {
+            assert_original_sat(&text, logic);
+        }
+    }
+}
+
+#[test]
+fn nonlinear_interval_positive_sum_rejects_forged_references_and_identities() {
+    let body = positive_sum_body();
+    let (text, logic) = script(false, body);
+    let original = capture(&text, logic);
+    let proof =
+        interval_proposal::propose(&original, &control()).unwrap_or_else(|| panic!("{body}"));
+    let position = proof
+        .iter()
+        .position(|step| matches!(step.rule, Rule::PositiveSum { .. }))
+        .expect("the refutation uses the positive-sum rule");
+    let Rule::PositiveSum { first, second } = proof[position].rule else {
+        unreachable!()
+    };
+    let mut source = NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+    assert!(source.check_interval_proof(&original, &proof, &control()));
+
+    // A forged factor reference: a different proven comparison whose sum with
+    // the other factor does not divide the target, or a missing node.
+    let mut corrupt = proof.clone();
+    corrupt[position].rule = Rule::PositiveSum {
+        first: original.roots[2].node,
+        second,
+    };
+    assert!(!source.check_interval_proof(&original, &corrupt, &control()));
+    let mut corrupt = proof.clone();
+    corrupt[position].rule = Rule::PositiveSum {
+        first,
+        second: u32::MAX,
+    };
+    assert!(!source.check_interval_proof(&original, &corrupt, &control()));
+
+    // A forged target: a comparison whose polynomial is not a multiple of the sum.
+    let mut corrupt = proof.clone();
+    corrupt[position].node = original.roots[1].node;
+    assert!(!source.check_interval_proof(&original, &corrupt, &control()));
+
+    // A forged identity: the target gains a term, so it no longer divides.
+    let other = text.replace("(* 2 (* x y))", "(* 3 (* x y))");
+    let other_original = capture(&other, logic);
+    let other_proof = interval_proposal::propose(&other_original, &control());
+    assert!(
+        other_proof.is_none(),
+        "the altered instance admits no interval proof"
+    );
+    let mut source = NonlinearSource::read(&other, logic, &original.symbols, &control()).unwrap();
+    let forged = proof.clone();
+    assert!(!source.check_interval_proof(&original, &forged, &control()));
+
+    // A stopped control refuses the replay.
+    let parent = control();
+    let stopped = parent.within_work(0);
+    assert!(!check(&original.nodes, &original.roots, &proof, &stopped));
+    assert!(parent.poll().is_ok());
+}
+
+// Negative multiplier, strict factors: the sum is strictly positive, so the
+// target is strictly negative, which contradicts a non-negative target.
+#[test]
+fn nonlinear_interval_positive_sum_refutes_a_negative_strict_multiplier_against_a_nonnegative_target(
+) {
+    for integer in [false, true] {
+        let body = "(assert (> (* x y) 0))\
+                   (assert (> (+ (* z (* x y)) (* x y) (* (- 1) x)) 0))\
+                   (assert (< z (- 1)))\
+                   (assert (>= (+ (* (* z z) x y) (* 3 (* z x y)) (* 2 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))";
+        let (text, logic) = script(integer, body);
+        let original = capture(&text, logic);
+        let proof =
+            interval_proposal::propose(&original, &control()).unwrap_or_else(|| panic!("{body}"));
+        let step = proof
+            .iter()
+            .find(|step| matches!(step.rule, Rule::PositiveSum { .. }))
+            .unwrap_or_else(|| panic!("the refutation uses the positive-sum rule: {body}"));
+        assert_eq!(step.value, Domain::Empty, "{body}");
+        assert!(
+            check(&original.nodes, &original.roots, &proof, &control()),
+            "{body}"
+        );
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(
+            source.check_interval_proof(&original, &proof, &control()),
+            "{body}"
+        );
+        assert_eq!(
+            nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+            ScriptAnswer::Unsat,
+            "{body}"
+        );
+        if integer {
+            assert_eq!(
+                nonlinear_abstraction::check_integer_refinement(&text, logic, Rc::new(control())).0,
+                ScriptAnswer::Unsat,
+                "{body}"
+            );
+        }
+    }
+}
+
+// Same receipt, different multiplier bound: the bound is weakened from z >= 2
+// (strictly positive multiplier) to z >= -1 (multiplier may be zero), which
+// must make the existing PositiveSum step refuse to replay.
+#[test]
+fn nonlinear_interval_positive_sum_receipt_does_not_replay_under_a_weaker_multiplier_bound() {
+    let body = positive_sum_body();
+    let (text, logic) = script(false, body);
+    let original = capture(&text, logic);
+    let proof =
+        interval_proposal::propose(&original, &control()).unwrap_or_else(|| panic!("{body}"));
+    let mut source = NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+    assert!(source.check_interval_proof(&original, &proof, &control()));
+
+    let other_body = body.replace("(>= z 2)", "(>= z (- 1))");
+    assert_ne!(other_body, body);
+    let (other_text, other_logic) = script(false, &other_body);
+    let other_original = capture(&other_text, other_logic);
+    let mut other_source = NonlinearSource::read(
+        &other_text,
+        other_logic,
+        &other_original.symbols,
+        &control(),
+    )
+    .unwrap();
+    assert!(
+        !other_source.check_interval_proof(&other_original, &proof, &control()),
+        "the receipt must not replay against a weakened multiplier bound"
+    );
 }
