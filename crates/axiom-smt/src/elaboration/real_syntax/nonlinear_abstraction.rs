@@ -429,7 +429,11 @@ fn initial_point(
         .collect::<Option<Vec<_>>>()?;
     let preferred = model_of(originals, values);
     if search::substitution::has_nonlinear_definition(&originals.nodes, &originals.roots, &active) {
-        if let Some(model) = substituted_model(originals, roots, &preferred, limits, &active) {
+        // Leave the initial algebraic construction a chance when rational substitution stalls.
+        const SUBSTITUTION_TIME: std::time::Duration = std::time::Duration::from_millis(100);
+        let substitution = active.within(SUBSTITUTION_TIME);
+        if let Some(model) = substituted_model(originals, roots, &preferred, limits, &substitution)
+        {
             control.poll().ok()?;
             return Some((model, None));
         }

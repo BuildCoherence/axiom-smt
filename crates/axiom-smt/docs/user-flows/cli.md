@@ -975,7 +975,9 @@ combine nonnegative comparisons. Each check solves a linear
 abstraction that shares one fresh constant per distinct nonlinear term. Incremental status checks on `QF_NIA` may retain
 the first abstraction's lowering and backend preparation. Every check rebuilds current roots, independently binds the
 current source, and evaluates the current nonlinear assertions before publishing a model. Later refinement rounds use
-fresh preparation. Single Query and Model Validation retain their existing nonlinear search. On `QF_NRA` the abstraction
+fresh preparation. Single Query and Model Validation retain their existing nonlinear search. During early Real model
+search, optional rational substitution gets a 100 millisecond child deadline within the shared budget. Algebraic
+construction can still try if substitution finds no model. On `QF_NRA` the abstraction
 prints each constant composite term as its value. The route prints `sat` only when the original assertions all evaluate
 true with exact products and divisions on the resulting model. At a zero divisor, nonlinear arithmetic chooses total
 interpretations for division and modulus from the candidate, sharing a value for equal numerator values. Inactive
