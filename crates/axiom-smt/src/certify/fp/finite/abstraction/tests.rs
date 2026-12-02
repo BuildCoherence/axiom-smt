@@ -182,6 +182,36 @@ fn remainder_abstraction_admits_every_tiny_ieee_result() {
 }
 
 #[test]
+fn remainder_half_divisor_bounds_keep_subnormals_and_zero_signs() {
+    for (exponent, precision) in [(2, 3), (3, 5), (8, 24), (11, 53)] {
+        let f = Format::new(exponent, precision).unwrap();
+        let literal = |bits| {
+            format!(
+                "((_ to_fp {exponent} {precision}) #b{bits:0width$b})",
+                width = f.width() as usize
+            )
+        };
+        let declarations = format!("(declare-const x (_ FloatingPoint {exponent} {precision}))(declare-const y (_ FloatingPoint {exponent} {precision}))");
+        for bits in [1, (1u128 << (f.width() - 1)) | 1] {
+            let minimum = literal(bits);
+            let source = format!("{declarations}(assert (= y {minimum}))(assert (not (fp.isNaN x)))(assert (not (fp.isInfinite x)))(assert (not (fp.isZero (fp.rem x y))))");
+            assert!(check(&source), "{source}");
+            let source = format!("{declarations}(assert (= x {minimum}))(assert (not (fp.isNaN y)))(assert (not (fp.isZero y)))(assert (distinct (fp.abs y) {}))(assert (distinct (fp.rem x y) x))", literal(1));
+            assert!(check(&source), "{source}");
+        }
+        let source = format!("{declarations}(assert (= x {}))(assert (= y {}))(assert (= (fp.rem x y) (_ -zero {exponent} {precision})))", literal((1u128 << (f.width() - 1)) | 1), literal(1));
+        assert!(!check(&source), "{source}");
+        let source = format!(
+            "{declarations}(assert (= x {}))(assert (= y {}))(assert (= (fp.rem x y) {}))",
+            literal(3),
+            literal(2),
+            literal((1u128 << (f.width() - 1)) | 1)
+        );
+        assert!(!check(&source), "{source}");
+    }
+}
+
+#[test]
 fn remainder_refutations_require_checked_evidence_and_keep_signed_zeros() {
     let source =
         "(declare-const x Float32)(declare-const y Float32)(assert (fp.isInfinite (fp.rem x y)))";

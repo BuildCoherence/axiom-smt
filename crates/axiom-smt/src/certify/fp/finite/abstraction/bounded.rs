@@ -66,6 +66,21 @@ impl Projection<'_> {
         let zm = self.op(Op::AndBits, &[z, mask])?;
         let bounded = self.op(Op::Ule, &[zm, xm])?;
         self.implies(valid, bounded)?;
+        let ym = self.op(Op::AndBits, &[y, mask])?;
+        let leading = self.bits(1u128 << (f.precision - 1), f.width())?;
+        let threshold = self.bits(2u128 << (f.precision - 1), f.width())?;
+        let normal_half = self.op(Op::Uge, &[ym, threshold])?;
+        let decremented = self.op(Op::Subtract, &[ym, leading])?;
+        let one = self.bits(1, f.width())?;
+        let shifted = self.op(Op::Lshr, &[ym, one])?;
+        let half = self.op(Op::Ite, &[normal_half, decremented, shifted])?;
+        let finite_divisor = self.op(Op::Not, &[yi])?;
+        let finite_valid = self.op(Op::And, &[valid, finite_divisor])?;
+        let bounded = self.op(Op::Ule, &[zm, half])?;
+        self.implies(finite_valid, bounded)?;
+        let small_dividend = self.op(Op::Ule, &[xm, half])?;
+        let identity = self.op(Op::And, &[finite_valid, small_dividend])?;
+        self.implies(identity, same)?;
         Ok(output)
     }
 
