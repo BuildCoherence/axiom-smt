@@ -381,22 +381,24 @@ impl Originals {
         };
         use RealNodeKind as K;
         use RealSyntaxOperator as P;
-        if matches!(operator, P::IntegerDiv | P::Div) {
+        if matches!(operator, P::IntegerDiv | P::Div)
+            || operator == P::Mul && sort == RealSort::Int && args.len() > 2
+        {
             if args.len() < 2 {
                 return Err(Failure::Defect("division arity".into()));
             }
             let mut value = args[0];
-            for &divisor in &args[1..] {
+            for &right in &args[1..] {
                 meter.take(1)?;
                 value = self.push(
                     RealNode {
-                        kind: if operator == P::Div {
-                            K::Div
-                        } else {
-                            K::IntDiv
+                        kind: match operator {
+                            P::Mul => K::Mul,
+                            P::Div => K::Div,
+                            _ => K::IntDiv,
                         },
                         sort,
-                        args: vec![value, divisor].into(),
+                        args: vec![value, right].into(),
                         constant: None,
                     },
                     meter,

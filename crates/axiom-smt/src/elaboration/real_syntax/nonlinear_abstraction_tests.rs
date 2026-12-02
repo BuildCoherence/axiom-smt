@@ -215,6 +215,8 @@ fn partial_assignment_covers_nary_repeated_and_composite_factors() {
         "(declare-const x Real)(declare-const y Real)(declare-const z Real)\
          (assert (= (* x y z) 12))(assert (> z 0))",
         "(declare-const x Real)(declare-const y Real)(assert (= (* x x y) 12))",
+        "(declare-const x Real)(declare-const y Real)(declare-const z Real)\
+         (assert (= (* (* x y) z) 12))(assert (>= y 10))(assert (> z 0))",
         "(declare-const x Real)(declare-const y Real)(assert (= (* (+ x 1) (+ y 1)) 6))",
     ] {
         assert!(partial_assignment_candidate(RealSyntaxLogic::QfNra, body, Some(0)).is_some());

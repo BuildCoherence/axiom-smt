@@ -292,7 +292,7 @@ fn integer_planes_leave_oversized_focused_coefficients_unclaimed() {
 }
 
 #[test]
-fn integer_planes_keep_nary_products_out_of_the_focused_batch() {
+fn integer_planes_refine_left_associated_products() {
     let (original, abstraction, reachable, narrow) = narrow_domains(
         "(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (= x 1))(assert (= (* x y z) 2))",
     );
@@ -325,7 +325,31 @@ fn integer_planes_keep_nary_products_out_of_the_focused_batch() {
         &mut meter,
     )
     .unwrap();
-    assert!(generated.is_empty());
+    assert!(!generated.is_empty());
+    let (texts, claims): (Vec<_>, Vec<_>) = generated.into_iter().unzip();
+    let refined = super::super::tests::originals_of(
+        &abstraction.with_lemmas(&texts).replace("QF_LIA", "QF_NIA"),
+        RealSyntaxLogic::QfNia,
+        &control,
+    );
+    use crate::certify::real_relaxation::{refinement as schemas, RealGraph};
+    assert!(schemas::check(
+        &RealGraph {
+            nodes: &original.nodes,
+            roots: &original.roots,
+            symbols: &original.symbols,
+        },
+        &RealGraph {
+            nodes: &refined.nodes,
+            roots: &refined.roots,
+            symbols: &refined.symbols,
+        },
+        &claims,
+        100_000,
+        4096,
+        &control,
+    )
+    .is_ok());
 }
 
 fn narrow_domains(body: &str) -> (Originals, Abstraction, Vec<bool>, Vec<bool>) {
@@ -1067,6 +1091,25 @@ fn integer_model_linearization_stops_without_new_admitted_guidance() {
 }
 
 #[test]
+fn integer_general_refinement_refutes_nary_positive_products() {
+    let text = script(
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)\
+        (assert (>= x 1))(assert (>= y 1))(assert (>= z 1))\
+        (assert (< (* x y z) 1))",
+    );
+    let (answer, model) = check_with_strategy(
+        &text,
+        RealSyntaxLogic::QfNia,
+        control(),
+        Limits::corpus().work,
+        PAIRS,
+        Strategy::General,
+    );
+    assert_eq!(answer, ScriptAnswer::Unsat);
+    assert!(model.is_none());
+}
+
+#[test]
 fn integer_model_linearization_exhaustion_leaves_the_parent_available() {
     let parent = control();
     let text = script("(declare-const x Int)(assert (= (* x x) 2))");
@@ -1142,7 +1185,7 @@ fn integer_finite_domains_cover_both_factor_orientations_and_shifted_intervals()
 }
 
 #[test]
-fn integer_finite_domains_require_a_narrow_unconditional_binary_factor() {
+fn integer_finite_domains_require_a_narrow_unconditional_factor() {
     for constraints in [
         "(assert (<= x 2))",
         "(assert (>= x (- 2)))",
@@ -1162,7 +1205,7 @@ fn integer_finite_domains_require_a_narrow_unconditional_binary_factor() {
         );
     }
     let body = "(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (= x 1))(assert (= (* x y z) 1))";
-    assert!(finite_planes_at(body, PAIRS, 4096, usize::MAX)
+    assert!(!finite_planes_at(body, PAIRS, 4096, usize::MAX)
         .unwrap()
         .is_empty());
 }
@@ -1239,8 +1282,13 @@ fn integer_finite_domain_batches_pass_independent_schema_admission() {
         "(* x 1)",
         "(* (- 1) x)",
     ] {
-        for product in [format!("(* {term} y)"), format!("(* y {term})")] {
-            let body = format!("(declare-const x Int)(declare-const y Int)(assert (>= x 5))(assert (<= x 7))(assert (= {product} 1))");
+        for product in [
+            format!("(* {term} y)"),
+            format!("(* y {term})"),
+            format!("(* {term} y z)"),
+            format!("(* z {term} y)"),
+        ] {
+            let body = format!("(declare-const x Int)(declare-const y Int)(declare-const z Int)(assert (>= x 5))(assert (<= x 7))(assert (= {product} 1))");
             let (original, abstraction, reachable) = capture(&body);
             let held = control();
             let mut meter = Meter {

@@ -134,12 +134,16 @@ impl ReadStore for Nodes<'_> {
             "+" if numeric && count >= 1 => (K::Add, number),
             "-" if numeric && count == 1 => (K::UnaryMinus, number),
             "-" if numeric && count >= 2 => (K::Sub, number),
-            "*" if numeric && count >= 2 => (K::Mul, number),
-            "/" | "div" if numeric && count >= 2 => {
-                let kind = if head == "/" { K::Div } else { K::IntDiv };
+            "*" if numeric && count >= 2 && !self.integer => (K::Mul, number),
+            "*" | "/" | "div" if numeric && count >= 2 => {
+                let kind = match head {
+                    "*" => K::Mul,
+                    "/" => K::Div,
+                    _ => K::IntDiv,
+                };
                 let mut value = args[0];
-                for &divisor in &args[1..] {
-                    value = self.operation(kind, number, &[value, divisor])?;
+                for &right in &args[1..] {
+                    value = self.operation(kind, number, &[value, right])?;
                 }
                 return Ok(Some(value));
             }

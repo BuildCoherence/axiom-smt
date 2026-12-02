@@ -143,7 +143,7 @@ fn factor_cases_group_products_within_the_case_budget() {
 }
 
 #[test]
-fn factor_cases_leave_missing_wide_and_nary_domains_available() {
+fn factor_cases_respect_bounds_after_product_expansion() {
     for bounds in ["(>= x 0)", "(and (>= x 0) (<= x 5))"] {
         let body = format!(
             "(declare-const x Int)(declare-const y Int)(assert {bounds})(assert (> (* x y) 0))"
@@ -154,7 +154,7 @@ fn factor_cases_leave_missing_wide_and_nary_domains_available() {
         "(declare-const x Int)(declare-const y Int)(declare-const z Int)\
          (assert (and (>= x 0) (<= x 2) (> (* x y z) 0)))",
     )
-    .is_none());
+    .is_some());
 }
 
 #[test]
