@@ -7,6 +7,13 @@ const PARAMETER_CELL_DEGREE: usize = 8;
 pub(super) const PARAMETER_SYMBOLS: usize = 40;
 const PARAMETER_ROOT_REFINEMENTS: usize = 16;
 
+#[derive(Clone, Copy)]
+enum Strategy {
+    Definitions,
+    Bounds,
+    Grid,
+}
+
 fn order(definitions: &[Option<Polynomial>]) -> Option<Vec<usize>> {
     let mut order: Vec<usize> = definitions
         .iter()
@@ -127,14 +134,14 @@ pub(in super::super) fn search(
     accept: &dyn Fn(&[RealEvalValue]) -> bool,
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
-    search_with_bounds(
+    search_with_strategy(
         (nodes, roots),
         sorts,
         preferred,
         bits,
         accept,
         control,
-        false,
+        Strategy::Definitions,
     )
 }
 
@@ -147,26 +154,49 @@ pub(in super::super) fn search_bounds(
     accept: &dyn Fn(&[RealEvalValue]) -> bool,
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
-    search_with_bounds(
+    search_with_strategy(
         (nodes, roots),
         sorts,
         preferred,
         bits,
         accept,
         control,
-        true,
+        Strategy::Bounds,
     )
 }
 
-fn search_with_bounds(
+/// A bounded parameter grid, including when no rational coordinate can be completed.
+/// Algebraic callers reconstruct their coordinates in `accept` before judging the originals.
+pub(in super::super) fn search_grid(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    sorts: &[RealSort],
+    preferred: &[RealEvalValue],
+    bits: usize,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    search_with_strategy(
+        (nodes, roots),
+        sorts,
+        preferred,
+        bits,
+        accept,
+        control,
+        Strategy::Grid,
+    )
+}
+
+fn search_with_strategy(
     originals: (&[RealNode], &[RealRoot]),
     sorts: &[RealSort],
     preferred: &[RealEvalValue],
     bits: usize,
     accept: &dyn Fn(&[RealEvalValue]) -> bool,
     control: &CheckControl,
-    bounded: bool,
+    strategy: Strategy,
 ) -> Option<Vec<RealEvalValue>> {
+    let bounded = !matches!(strategy, Strategy::Definitions);
     let (nodes, roots) = originals;
     if sorts.is_empty()
         || sorts.len() > PARAMETER_SYMBOLS
@@ -239,10 +269,10 @@ fn search_with_bounds(
             .collect::<Vec<_>>()
     };
     let accept = |values: &[RealEvalValue]| accept(&restore(values));
-    let found = if bounded && completion.iter().all(Option::is_none) {
+    let found = if matches!(strategy, Strategy::Bounds) && completion.iter().all(Option::is_none) {
         jump(&space, &accept, control)
     } else {
-        descend(&space, false, &accept, control)
+        descend(&space, matches!(strategy, Strategy::Grid), &accept, control)
     }?;
     Some(restore(&found))
 }
@@ -308,6 +338,7 @@ pub(super) fn candidates(
     completion: &[Option<Polynomial>],
     level: usize,
     assigned: &[RealEvalValue],
+    widened: bool,
     control: &CheckControl,
 ) -> Vec<RealEvalValue> {
     let propose = || -> Option<Vec<Rational>> {
@@ -337,14 +368,16 @@ pub(super) fn candidates(
             let p = univariate(atom, level as u32, &numbers, space.bits, control)?;
             points.extend(rational_roots(&p));
             if space.bounds.is_some() {
-                points.extend(samples(space, &p));
+                points.extend(samples(space, &p, widened.then_some(control)));
             }
             if p.len() > 1 && together.len() + p.len() - 2 <= PARAMETER_CELL_DEGREE {
                 together = product(&together, &p);
             }
         }
         for denominator in 1..=PARAMETER_DENOMINATOR {
-            for numerator in 1..=denominator {
+            // The fallback also samples between one and the existing outer anchor, two.
+            let upper = denominator * if widened { 2 } else { 1 };
+            for numerator in 1..=upper {
                 let q = Rational::from((numerator, denominator));
                 for value in [q.clone(), Rational::from(&q * &q)] {
                     points.push(value.clone());
@@ -356,7 +389,7 @@ pub(super) fn candidates(
         if let Some(range) = &range {
             points.extend(range.refinements());
         }
-        points.extend(samples(space, &together));
+        points.extend(samples(space, &together, widened.then_some(control)));
         if let Some(range) = &range {
             points.retain(|point| range.contains(point));
         }
@@ -403,7 +436,11 @@ pub(super) fn restriction(
     }
 }
 
-pub(super) fn samples(space: &Space<'_>, p: &[Rational]) -> Vec<Rational> {
+pub(super) fn samples(
+    space: &Space<'_>,
+    p: &[Rational],
+    control: Option<&CheckControl>,
+) -> Vec<Rational> {
     if space.bounds.is_some()
         && (p.len() > PARAMETER_CELL_DEGREE + 1
             || p.iter().any(|q| {
@@ -413,11 +450,12 @@ pub(super) fn samples(space: &Space<'_>, p: &[Rational]) -> Vec<Rational> {
     {
         return Vec::new();
     }
-    if space.bounds.is_some() {
-        cell_samples_refined(p, space.bits, PARAMETER_ROOT_REFINEMENTS).unwrap_or_default()
+    let refinements = if space.bounds.is_some() {
+        PARAMETER_ROOT_REFINEMENTS
     } else {
-        cell_samples(p, space.bits).unwrap_or_default()
-    }
+        0
+    };
+    cell_samples_inner(p, space.bits, refinements, control).unwrap_or_default()
 }
 
 #[path = "nonlinear_model_bounds.rs"]

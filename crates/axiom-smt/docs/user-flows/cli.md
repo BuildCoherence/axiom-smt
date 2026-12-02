@@ -996,7 +996,9 @@ root itself, each comparison decided by the exact sign of a polynomial at the ro
 conjuncts over that symbol alone as true; the exact guard re-decides them at the root. When one root does not suffice, a
 bounded search tries combinations for at most eight algebraic coordinates, including coordinates defined linearly from
 the nonlinear roots. If the first orientation finds no point, it can try other existing orientations within the same
-work allowance; each coordinate is selected at most once. Each later coordinate comes from eliminating the earlier
+work allowance; each coordinate is selected at most once. When all those attempts fail, a parameter grid can try more
+free-coordinate values within 100 milliseconds and 100,000 work units, capped by the remaining shared budget. Its root
+reconstruction and original-assertion checks share those limits. Each later coordinate comes from eliminating the earlier
 roots from its equality, and every original assertion is decided again at the selected combination. A sign uses exact rational interval bounds; exact zero
 uses a resultant identity and a proven bound excluding nonzero roots. An unresolved sign or a cap refuses the proposal.
 Each algebraic model value prints independently as `(root-of-with-interval (coeffs c0 ... cn) a b)` with integer

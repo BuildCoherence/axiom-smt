@@ -764,6 +764,7 @@ fn multiple_algebraic_point(
         &selected,
         &equalities,
         &extensions,
+        CoordinateSearch::Cells,
     ) {
         return Some(result);
     }
@@ -772,6 +773,7 @@ fn multiple_algebraic_point(
     // selection for the other equality on the same clause and retry once, spending the remaining
     // budget this same child control already holds.
     let alternates = alternate_orientation(&selected, &ordered);
+    let mut tried = Vec::new();
     for alternative in alternates {
         let Some(alternative) = point::ordered(alternative, control) else {
             continue;
@@ -785,7 +787,36 @@ fn multiple_algebraic_point(
             &alternative,
             &equalities,
             &extensions,
+            CoordinateSearch::Cells,
         ) {
+            return Some(result);
+        }
+        tried.push(alternative);
+    }
+    // Keep every existing orientation ahead of the incomplete parameter grid. Its samples
+    // supply only free coordinates; the same exact guard must reconstruct and check the roots.
+    const GRID_WORK: usize = 100_000;
+    const GRID_TIME: std::time::Duration = std::time::Duration::from_millis(100);
+    let active = control.within(GRID_TIME).within_work(GRID_WORK);
+    let attempts = tried.len() + 1;
+    for selection in std::iter::once(&selected).chain(tried.iter()) {
+        active.poll().ok()?;
+        let attempt = active
+            .within(GRID_TIME / attempts as u32)
+            .within_work(GRID_WORK / attempts);
+        if let Some(result) = orientation_search(
+            originals,
+            sorts,
+            last,
+            limits,
+            &attempt,
+            selection,
+            &equalities,
+            &extensions,
+            CoordinateSearch::ParameterGrid,
+        ) {
+            attempt.poll().ok()?;
+            active.poll().ok()?;
             return Some(result);
         }
     }
@@ -828,6 +859,12 @@ fn alternate_orientation<'a>(
     alternates
 }
 
+#[derive(Clone, Copy)]
+enum CoordinateSearch {
+    Cells,
+    ParameterGrid,
+}
+
 /// One coordinate cascade search at a fixed cascade: relax the equalities the cascade names,
 /// run the relaxed search, and publish a model from any originals that evaluates exactly.
 /// The caller reuses the same child control, so the fallback spends the budget the failed
@@ -841,6 +878,7 @@ fn orientation_search(
     selected: &[&algebraic::Equality],
     equalities: &[algebraic::Equality],
     extensions: &[algebraic::Equality],
+    strategy: CoordinateSearch,
 ) -> Option<(Vec<RealEvalValue>, Printed)> {
     use algebraic::point;
     let mut relaxed = originals.nodes.clone();
@@ -879,7 +917,11 @@ fn orientation_search(
         *found.borrow_mut() = kept;
         accepted
     };
-    let mut values = search::search(
+    let search = match strategy {
+        CoordinateSearch::Cells => search::search,
+        CoordinateSearch::ParameterGrid => search::parameter::search_grid,
+    };
+    let mut values = search(
         &relaxed,
         &originals.roots,
         sorts,

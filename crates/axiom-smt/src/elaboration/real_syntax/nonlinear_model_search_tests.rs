@@ -69,6 +69,41 @@ fn cell_sampler_controlled_stops_inside_arithmetic_without_stopping_its_parent()
 }
 
 #[test]
+fn parameter_samples_stop_inside_refined_cell_arithmetic_without_stopping_its_parent() {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    let elapsed = Rc::new(Cell::new(Duration::ZERO));
+    let clock = Rc::clone(&elapsed);
+    let parent = CheckControl::with_test_clock(&CheckLimits::default(), move || {
+        let now = clock.get();
+        clock.set(now + Duration::from_millis(1));
+        now
+    });
+    let original = originals("(declare-const x Real)(assert (> x 0.0))");
+    let sorts = sorts(&original.symbols);
+    let preferred =
+        vec![RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into())); sorts.len()];
+    let mut space = jump_space(&original, &sorts, &preferred, &parent);
+    space.bounds = Some(vec![(K::GreaterThan, Polynomial::symbol(0))]);
+    // One clock tick per poll: the deadline lands past the root-isolation pass, inside the
+    // sixteen refinements of each of x^8 - 1's two isolated roots.
+    let child = parent.within(Duration::from_millis(160));
+    let mut polynomial = vec![q(0, 1); 9];
+    polynomial[0] = q(-1, 1);
+    polynomial[8] = q(1, 1);
+    let stopped = super::parameter::samples(&space, &polynomial, Some(&child));
+    assert!(stopped.is_empty());
+    assert_eq!(
+        child.poll(),
+        Err(crate::check_control::StopReason::TimedOut)
+    );
+    assert!(parent.poll().is_ok());
+    let exhausted = parent.within_work(0);
+    let stopped = super::parameter::samples(&space, &polynomial, Some(&exhausted));
+    assert!(stopped.is_empty());
+    assert!(parent.poll().is_ok());
+}
+
+#[test]
 fn proportional_restrictions_contribute_one_cell_boundary_polynomial() {
     let control = CheckControl::new(&CheckLimits::default());
     let quadratic = vec![q(-2, 1), q(0, 1), q(1, 1)];

@@ -1021,7 +1021,7 @@ fn jump(
                     else {
                         continue;
                     };
-                    let samples = parameter::samples(space, &restricted);
+                    let samples = parameter::samples(space, &restricted, None);
                     // A negated comparison may need to become false.
                     let kept = samples.into_iter().filter(|sample| {
                         !binary
@@ -1046,7 +1046,7 @@ fn jump(
                 parameter::restriction(space, atom, symbol as u32, &numbers, control)
             });
             let together = cell_polynomial(restrictions, parameter::cell_degree(space), control)?;
-            for sample in parameter::samples(space, &together) {
+            for sample in parameter::samples(space, &together, None) {
                 let (numerator, denominator) = sample.into_numer_denom();
                 moves.push((
                     symbol,
@@ -1133,7 +1133,9 @@ fn descend(
                     .map_or_else(
                         || candidates(space, level, &assigned, widened, control),
                         |completion| {
-                            parameter::candidates(space, completion, level, &assigned, control)
+                            parameter::candidates(
+                                space, completion, level, &assigned, widened, control,
+                            )
                         },
                     )
                     .into_iter()

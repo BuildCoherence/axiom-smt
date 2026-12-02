@@ -140,6 +140,26 @@ fn lift(body: &str) -> Option<Printed> {
 }
 
 #[test]
+fn bounded_parameter_cells_reconstruct_roots_and_reject_false_constraints() {
+    for assertions in [
+        "(assert (= (* x x) (+ 1.0 (* y y))))(assert (> x 2.0))(assert (> y 1.0))(assert (< y 2.0))",
+        "(assert (> y 1.0))(assert (< y 2.0))(assert (> x 2.0))(assert (= (* x x) (+ 1.0 (* y y))))",
+    ] {
+        let body = format!(
+            "(declare-const x Real)(declare-const y Real){assertions}"
+        );
+        assert!(
+            lift(&body).is_some(),
+            "a reconstructed point inside the open parameter bounds: {body}"
+        );
+        assert!(
+            lift(&body.replace("(> x 2.0)", "(> x 3.0)")).is_none(),
+            "rational stand-ins cannot justify a false algebraic constraint"
+        );
+    }
+}
+
+#[test]
 fn polynomial_definitions_reconstruct_a_coupled_rational_point() {
     let originals = originals(
         "(declare-const x Real)(declare-const y Real)\
