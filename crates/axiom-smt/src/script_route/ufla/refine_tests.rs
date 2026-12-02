@@ -38,8 +38,7 @@ fn admitted_lane_refutation_the_interval_refuter_declines_stays_unknown() {
     }
     let (answer, _) = lane.check_model(control.clone());
     assert!(matches!(answer, ScriptAnswer::Unsat), "{answer:?}");
-    use crate::elaboration::real_syntax::RealSyntaxLogic;
-    assert!(checked_interval_refutation(text, RealSyntaxLogic::QfNia, &control).is_err());
+    assert!(checked_interval_refutation(text, "QF_NIA", &control).is_err());
     assert!(matches!(
         nonlinear_candidate(
             text,

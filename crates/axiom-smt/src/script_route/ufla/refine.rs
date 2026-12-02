@@ -634,9 +634,8 @@ fn nonlinear_candidate(
         ScriptAnswer::Unsat
             if admitted.as_ref().is_some_and(|round| round.text == text) && !real =>
         {
-            use crate::elaboration::real_syntax::RealSyntaxLogic;
             let receipt: Option<NiaIntervalReceipt<'_>> =
-                checked_interval_refutation(text, RealSyntaxLogic::QfNia, control).ok();
+                checked_interval_refutation(text, "QF_NIA", control).ok();
             match receipt {
                 Some(receipt) if receipt.verifies(text, control) => {
                     Err(Outcome::Unsat(UnsatEvidenceLevel::Lemma))

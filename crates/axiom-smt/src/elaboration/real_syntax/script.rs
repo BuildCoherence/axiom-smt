@@ -87,12 +87,15 @@ impl<'text> NiaIntervalReceipt<'text> {
 /// does not refute all deny the receipt; only a verified proof returns one.
 pub(crate) fn checked_interval_refutation<'text>(
     text: &'text str,
-    logic: RealSyntaxLogic,
+    logic: &str,
     control: &CheckControl,
 ) -> Result<NiaIntervalReceipt<'text>, String> {
-    if !logic.is_integer() {
-        return Err("interval refutation requires an integer logic".into());
-    }
+    let (lane, _) = lane_for_logic(logic)
+        .ok_or_else(|| format!("interval refutation: unknown logic `{logic}`"))?;
+    let logic = match lane {
+        Lane::Integer(logic) | Lane::Nonlinear(logic) if logic.is_integer() => logic,
+        _ => return Err("interval refutation requires an integer logic".into()),
+    };
     let Some(original) = super::nonlinear_bounded::read_originals(text, logic, control) else {
         return Err("interval refutation preparation refused".into());
     };
@@ -113,6 +116,21 @@ enum Lane {
     Real,
     Integer(RealSyntaxLogic),
     Nonlinear(RealSyntaxLogic),
+}
+
+fn lane_for_logic(logic: &str) -> Option<(Lane, &'static str)> {
+    Some(match logic {
+        "QF_LRA" | "LRA" => (Lane::Real, "QF_LRA"),
+        "QF_RDL" => (Lane::Real, "QF_RDL"),
+        "QF_NIA" | "NIA" => (Lane::Nonlinear(RealSyntaxLogic::QfNia), "QF_NIA"),
+        "QF_NRA" | "NRA" => (Lane::Nonlinear(RealSyntaxLogic::QfNra), "QF_NRA"),
+        "QF_LIA" | "LIA" => (Lane::Integer(RealSyntaxLogic::QfLia), "QF_LIA"),
+        "QF_IDL" => (Lane::Integer(RealSyntaxLogic::QfIdl), "QF_IDL"),
+        "UFLIA" => (Lane::Integer(RealSyntaxLogic::QfUflia), "QF_UFLIA"),
+        "UFIDL" => (Lane::Integer(RealSyntaxLogic::QfUfidl), "QF_UFIDL"),
+        "UFLRA" => (Lane::Real, "QF_UFLRA"),
+        _ => return None,
+    })
 }
 
 /// One kept command printed as source, with the symbol it declares (a declaration or a
@@ -164,18 +182,7 @@ impl ArithmeticScript {
             "LIA" | "LRA" | "NIA" | "NRA" | "UFLIA" | "UFLRA" | "UFIDL"
         );
         let uf = matches!(logic, "UFLIA" | "UFLRA" | "UFIDL");
-        let (lane, logic) = match logic {
-            "QF_LRA" | "LRA" => (Lane::Real, "QF_LRA"),
-            "QF_RDL" => (Lane::Real, "QF_RDL"),
-            "QF_NIA" | "NIA" => (Lane::Nonlinear(RealSyntaxLogic::QfNia), "QF_NIA"),
-            "QF_NRA" | "NRA" => (Lane::Nonlinear(RealSyntaxLogic::QfNra), "QF_NRA"),
-            "QF_LIA" | "LIA" => (Lane::Integer(RealSyntaxLogic::QfLia), "QF_LIA"),
-            "QF_IDL" => (Lane::Integer(RealSyntaxLogic::QfIdl), "QF_IDL"),
-            "UFLIA" => (Lane::Integer(RealSyntaxLogic::QfUflia), "QF_UFLIA"),
-            "UFIDL" => (Lane::Integer(RealSyntaxLogic::QfUfidl), "QF_UFIDL"),
-            "UFLRA" => (Lane::Real, "QF_UFLRA"),
-            _ => return None,
-        };
+        let (lane, logic) = lane_for_logic(logic)?;
         Some(Self {
             lane,
             logic: logic.to_owned(),

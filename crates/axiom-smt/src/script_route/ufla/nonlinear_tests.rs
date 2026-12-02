@@ -242,28 +242,31 @@ fn undeclared_symbol_in_the_round_text_keeps_the_nia_refutation_unpublished() {
 
 #[test]
 fn interval_receipts_require_integer_logic_live_control_and_the_exact_text() {
-    use crate::elaboration::real_syntax::RealSyntaxLogic;
     use crate::script_route::arithmetic::checked_interval_refutation;
     let text = "(set-logic QF_NIA)(declare-const x Int)(declare-const a Int)\
         (assert (>= x 0))(assert (<= x 1))(assert (>= a 0))(assert (<= a 1))\
         (assert (> (* a x) 1))";
     let control = CheckControl::new(&CheckLimits::default());
     assert!(
-        checked_interval_refutation(text, RealSyntaxLogic::QfNra, &control).is_err(),
+        checked_interval_refutation(text, "FOL", &control).is_err(),
+        "an unknown logic name must deny the receipt"
+    );
+    assert!(
+        checked_interval_refutation(text, "QF_NRA", &control).is_err(),
         "an unsupported Real logic must deny the receipt"
     );
     let stopped = control.within_work(0);
     assert!(
-        checked_interval_refutation(text, RealSyntaxLogic::QfNia, &stopped).is_err(),
+        checked_interval_refutation(text, "QF_NIA", &stopped).is_err(),
         "a stopped control must deny the receipt"
     );
     let open = "(set-logic QF_NIA)(declare-const x Int)(declare-const a Int)\
         (assert (> (* a x) 1))";
     assert!(
-        checked_interval_refutation(open, RealSyntaxLogic::QfNia, &control).is_err(),
+        checked_interval_refutation(open, "QF_NIA", &control).is_err(),
         "an unrefuted text must deny the receipt"
     );
-    let receipt = checked_interval_refutation(text, RealSyntaxLogic::QfNia, &control)
+    let receipt = checked_interval_refutation(text, "QF_NIA", &control)
         .expect("the bounded product is refuted by a verified interval proof");
     assert!(receipt.verifies(text, &control));
     assert!(!receipt.verifies(text, &stopped));
