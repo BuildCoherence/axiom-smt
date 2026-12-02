@@ -540,7 +540,27 @@ fn judge_candidate(
             candidate.insert(name, value);
             candidate
         });
-    for candidate in candidates.into_iter().chain(individual) {
+    let mut infinity = Vec::new();
+    for (name, value) in &originals {
+        let Value::Float(f, bits) = value else {
+            continue;
+        };
+        let pos_inf = ((1u128 << f.exponent) - 1) << (f.precision - 1);
+        let neg_inf = pos_inf | (1u128 << (f.width() - 1));
+        if *bits != pos_inf {
+            infinity.push((name.clone(), Value::Float(*f, pos_inf)));
+        }
+        if *bits != neg_inf {
+            infinity.push((name.clone(), Value::Float(*f, neg_inf)));
+        }
+    }
+    infinity.sort_by(|a, b| a.0.cmp(&b.0));
+    let infinity = infinity.into_iter().take(MAX_SAMPLES).map(|(name, value)| {
+        let mut candidate = originals.clone();
+        candidate.insert(name, value);
+        candidate
+    });
+    for candidate in candidates.into_iter().chain(individual).chain(infinity) {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let printed = printed_model(candidate.clone());
         if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {

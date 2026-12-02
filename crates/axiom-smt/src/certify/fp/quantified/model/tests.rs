@@ -131,15 +131,20 @@ fn nested_quantified_models_distinguish_ieee_equality_and_nan() {
 }
 
 #[test]
-fn quantified_model_repairs_one_nan_and_rechecks_original_constraints() {
+fn quantified_model_repairs_exceptional_values_and_rechecks_original_constraints() {
     for (exponent, precision) in [(8, 24), (11, 53)] {
         let f = Format::new(exponent, precision).unwrap();
         let source = format!("(declare-const x {sort})(declare-const y {sort})(declare-const z {sort})(assert (= z x))(assert (fp.isZero y))(assert (not (exists ((q {sort})) (= (fp.add RNE q x) y))))", sort=f.text());
-        for finite in [false, true] {
-            let source = if finite {
+        for case in 0..3 {
+            let source = if case != 0 {
                 format!("{source}(assert (not (fp.isNaN x)))")
             } else {
                 source.clone()
+            };
+            let source = if case == 2 {
+                format!("{source}(assert (not (fp.isInfinite x)))(assert (= y (_ +zero {exponent} {precision})))")
+            } else {
+                source
             };
             let commands = parse(&source).unwrap();
             let refs = commands.iter().collect::<Vec<_>>();
@@ -155,13 +160,66 @@ fn quantified_model_repairs_one_nan_and_rechecks_original_constraints() {
             let prepared = prepare(&refs, &control).unwrap();
             let ground = prepared.iter().collect::<Vec<_>>();
             let result = judge_candidate(&refs, &ground, &proposed, &control).unwrap();
-            if finite {
+            if case == 2 {
                 assert!(result.is_none());
             } else {
-                let (printed, env) = result.expect("checked individual NaN repair");
+                let (printed, env) = result.expect("checked exceptional-value repair");
                 assert!(accepts(&source, &printed));
                 assert_eq!(env.values["y"], Value::Float(f, 0));
                 assert_eq!(env.values["x"], env.values["z"]);
+                if case == 1 {
+                    let expression = parse("(fp.isInfinite x)").unwrap().remove(0);
+                    assert_eq!(
+                        env.eval(&expression, &HashMap::new(), &control).unwrap(),
+                        Value::Boolean(true)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn quantified_infinity_repair_checks_original_models() {
+    for (exponent, precision) in [(8, 24), (11, 53)] {
+        let f = Format::new(exponent, precision).unwrap();
+        let width = f.width();
+        for negative in [false, true] {
+            let sign = if negative {
+                "fp.isNegative"
+            } else {
+                "fp.isPositive"
+            };
+            let source = format!("(declare-const f {sort})(declare-const z {sort})(assert (= z (_ +zero {exponent} {precision})))(assert (fp.isInfinite f))(assert ({sign} f))(assert (forall ((b (_ BitVec {width}))) (=> (= f ((_ to_fp {exponent} {precision}) b)) (fp.isInfinite f))))", sort=f.text());
+            for contradiction in [
+                "".to_owned(),
+                "(assert (not (fp.isInfinite f)))".to_owned(),
+                format!("(assert (= f (_ +zero {exponent} {precision})))"),
+            ] {
+                let source = format!("{source}{contradiction}");
+                let commands = parse(&source).unwrap();
+                let refs = commands.iter().collect::<Vec<_>>();
+                let control = CheckControl::new(&CheckLimits {
+                    timeout: Some(std::time::Duration::from_secs(10)),
+                    cancellation: None,
+                });
+                let proposed = printed_model(HashMap::from([
+                    ("f".into(), Value::Float(f, 0)),
+                    ("z".into(), Value::Float(f, 0)),
+                ]));
+                let prepared = prepare(&refs, &control).unwrap();
+                let ground = prepared.iter().collect::<Vec<_>>();
+                let result = judge_candidate(&refs, &ground, &proposed, &control).unwrap();
+                if contradiction.is_empty() {
+                    let (printed, env) = result.expect("checked infinity repair");
+                    assert!(accepts(&source, &printed));
+                    assert_eq!(env.values["z"], Value::Float(f, 0));
+                    let infinity = ((1u128 << exponent) - 1) << (precision - 1);
+                    let sign = if negative { 1u128 << (width - 1) } else { 0 };
+                    assert_eq!(env.values["f"], Value::Float(f, infinity | sign));
+                } else {
+                    assert!(result.is_none(), "{source}");
+                }
             }
         }
     }
