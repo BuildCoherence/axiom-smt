@@ -401,12 +401,14 @@ pub(super) fn lemmas(
     fresh: &[bool],
     values: &[Option<Value>],
     integer: bool,
+    zero_anchor_planes: bool,
 ) -> Vec<(String, Option<Claim>)> {
     let number = |id: u32| match &values[id as usize] {
         Some(Value::Number(value)) => Some(value.clone()),
         _ => None,
     };
     let mut lemmas = Vec::new();
+    let mut zero_planes = Vec::new();
     for (id, node) in nodes.iter().enumerate() {
         let &[left, right] = &node.args[..] else {
             continue;
@@ -432,6 +434,29 @@ pub(super) fn lemmas(
                 let product = Rational::from(&a * &b);
                 if abstract_value == product {
                     continue;
+                }
+                // Keep the existing lemma prefix. A violated closed sign bound adds a cheap cut
+                // without putting every zero-anchor plane into every linear query.
+                if zero_anchor_planes && !integer && (anchor_a != 0 || anchor_b != 0) {
+                    let same_sign =
+                        (anchor_a >= 0 && anchor_b >= 0) || (anchor_a <= 0 && anchor_b <= 0);
+                    let opposite_sign =
+                        (anchor_a >= 0 && anchor_b <= 0) || (anchor_a <= 0 && anchor_b >= 0);
+                    for (lower, violated) in [
+                        (true, same_sign && abstract_value < 0),
+                        (false, opposite_sign && abstract_value > 0),
+                    ] {
+                        if violated {
+                            zero_planes.push((
+                                plane(x, y, t, "0.0", "0.0", "0.0", lower),
+                                claim(Schema::ProductPlane {
+                                    lower,
+                                    a: Rational::new(),
+                                    b: Rational::new(),
+                                }),
+                            ));
+                        }
+                    }
                 }
                 let (Some(a), Some(b), Some(product)) = (
                     numeral(integer, &a),
@@ -490,5 +515,6 @@ pub(super) fn lemmas(
             _ => {}
         }
     }
+    lemmas.extend(zero_planes);
     lemmas
 }

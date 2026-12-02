@@ -1321,6 +1321,9 @@ fn refinement_lemmas(
         &abstraction.fresh,
         &values,
         integer,
+        // Preserve the existing small/medium model-search regime. Extra cuts serve problems
+        // above the source-size limits of both cell sampling and early substitution.
+        originals.symbols.len() > search::SUBSTITUTION_SOURCE_SYMBOLS,
     )
 }
 

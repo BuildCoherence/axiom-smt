@@ -22,7 +22,10 @@ use crate::certify::real_eval::{
 use crate::check_control::CheckControl;
 
 /// Symbols the search assigns at most; beyond it the cells multiply past use.
-const SEARCH_SYMBOLS: usize = 8;
+pub(super) const SEARCH_SYMBOLS: usize = 8;
+/// Largest source table inspected by the bounded early substitution pass.
+pub(super) const SUBSTITUTION_SOURCE_SYMBOLS: usize =
+    SEARCH_SYMBOLS + substitution::SUBSTITUTION_DEFINITIONS;
 /// Partial assignments one cylindrical search pass evaluates at most, and full ones the jump
 /// pass evaluates.
 const SEARCH_STEPS: usize = 4_096;
@@ -636,7 +639,7 @@ pub(super) fn search_substitution(
     accept: &dyn Fn(&[RealEvalValue]) -> bool,
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
-    if sorts.len() > SEARCH_SYMBOLS + substitution::SUBSTITUTION_DEFINITIONS {
+    if sorts.len() > SUBSTITUTION_SOURCE_SYMBOLS {
         return None;
     }
     let active = control.within_work(EARLY_SUBSTITUTION_WORK);
