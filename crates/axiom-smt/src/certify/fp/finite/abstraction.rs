@@ -966,7 +966,7 @@ impl<'a> Projection<'a> {
                     let Sort::Float(f) = a.sort else {
                         unreachable!()
                     };
-                    return self.fused(f, &[a.clone(), b.clone(), c.clone()]);
+                    return self.fused(f, mode, &[a.clone(), b.clone(), c.clone()]);
                 }
                 return self.fresh(a.sort);
             }

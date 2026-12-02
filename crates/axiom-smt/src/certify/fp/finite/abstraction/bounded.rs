@@ -1,7 +1,12 @@
 use super::*;
 
 impl Projection<'_> {
-    pub(super) fn fused(&mut self, f: Format, args: &[Typed]) -> Result<Typed, String> {
+    pub(super) fn fused(
+        &mut self,
+        f: Format,
+        mode: &Typed,
+        args: &[Typed],
+    ) -> Result<Typed, String> {
         let (x, y, z) = (args[0].term()?, args[1].term()?, args[2].term()?);
         let mut nan = self.classification(f, z, "fp.isNaN")?;
         for term in [x, y] {
@@ -21,15 +26,43 @@ impl Projection<'_> {
         let ys = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[y])?;
         let zs = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[z])?;
         let product_sign = self.op(Op::XorBits, &[xs, ys])?;
-        let same = self.op(Op::Equal, &[product_sign, zs])?;
-        let opposite = self.op(Op::Not, &[same])?;
+        let matching_signs = self.op(Op::Equal, &[product_sign, zs])?;
+        let opposite = self.op(Op::Not, &[matching_signs])?;
         let product_inf = self.op(Op::Or, &[xi, yi])?;
         let cancellation = self.and(&[product_inf, zi, opposite])?;
         nan = self.op(Op::Or, &[nan, cancellation])?;
         let output = self.fresh(Sort::Float(f))?;
-        let output_nan = self.classification(f, output.term()?, "fp.isNaN")?;
+        let result = output.term()?;
+        let output_nan = self.classification(f, result, "fp.isNaN")?;
         let same = self.op(Op::Equal, &[output_nan, nan])?;
         self.constrain(same)?;
+        let valid = self.op(Op::Not, &[output_nan])?;
+        // Only input infinities classify the unrounded product as infinite.
+        let output_inf = self.classification(f, result, "fp.isInfinite")?;
+        let output_sign = self.op(Op::Extract(f.width() - 1, f.width() - 1), &[result])?;
+        let product_infinite = self.op(Op::And, &[valid, product_inf])?;
+        self.implies(product_infinite, output_inf)?;
+        let sign = self.op(Op::Equal, &[output_sign, product_sign])?;
+        self.implies(product_infinite, sign)?;
+        let same_addend = self.op(Op::Equal, &[result, z])?;
+        let infinite_addend = self.op(Op::And, &[valid, zi])?;
+        self.implies(infinite_addend, same_addend)?;
+        let product_zero = self.op(Op::Or, &[xz, yz])?;
+        let addend_zero = self.classification(f, z, "fp.isZero")?;
+        let nonzero_addend = self.op(Op::Not, &[addend_zero])?;
+        let identity = self.and(&[valid, product_zero, nonzero_addend])?;
+        self.implies(identity, same_addend)?;
+        let both_zero = self.and(&[valid, product_zero, addend_zero])?;
+        let output_zero = self.classification(f, result, "fp.isZero")?;
+        self.implies(both_zero, output_zero)?;
+        let rtn = self.bits(3, 3)?;
+        let down = self.op(Op::Equal, &[mode.term()?, rtn])?;
+        let one = self.bits(1, 1)?;
+        let zero = self.bits(0, 1)?;
+        let cancellation_sign = self.op(Op::Ite, &[down, one, zero])?;
+        let zero_sign = self.op(Op::Ite, &[matching_signs, zs, cancellation_sign])?;
+        let sign = self.op(Op::Equal, &[output_sign, zero_sign])?;
+        self.implies(both_zero, sign)?;
         Ok(output)
     }
 

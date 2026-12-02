@@ -103,37 +103,48 @@ fn abstract_fp_candidate_repairs_follow_boolean_definitions_and_large_dependenci
 }
 
 #[test]
-fn fused_nan_abstraction_admits_every_tiny_fma_result() {
+fn fused_abstraction_admits_every_tiny_fma_result() {
     let f = Format::new(2, 2).unwrap();
-    let control = CheckControl::new(&CheckLimits::default());
-    let source = Analysis::read(&[], &control).unwrap();
-    let mut projection = Projection::new(&source, &control).unwrap();
-    for x in 0..1u128 << f.width() {
-        for y in 0..1u128 << f.width() {
-            for z in 0..1u128 << f.width() {
-                let values = [x, y, z].map(|bits| Value::Float(f, bits));
-                let expected = Float { format: f, bits: x }
-                    .fma(
-                        0,
-                        Float { format: f, bits: y },
-                        Float { format: f, bits: z },
-                    )
-                    .unwrap();
-                let args = values.map(|value| projection.literal(value).unwrap());
-                let actual = projection.fused(f, &args).unwrap();
-                agrees(&mut projection, &actual, Value::Float(f, expected.bits));
+    for rm in 0..5 {
+        let control = CheckControl::new(&CheckLimits::default());
+        let source = Analysis::read(&[], &control).unwrap();
+        let mut projection = Projection::new(&source, &control).unwrap();
+        let mode = projection.fresh(Sort::Rounding).unwrap();
+        agrees(&mut projection, &mode, Value::Rounding(rm));
+        for x in 0..1u128 << f.width() {
+            for y in 0..1u128 << f.width() {
+                for z in 0..1u128 << f.width() {
+                    let values = [x, y, z].map(|bits| Value::Float(f, bits));
+                    let expected = Float { format: f, bits: x }
+                        .fma(
+                            rm,
+                            Float { format: f, bits: y },
+                            Float { format: f, bits: z },
+                        )
+                        .unwrap();
+                    let args = values.map(|value| projection.literal(value).unwrap());
+                    let actual = projection.fused(f, &mode, &args).unwrap();
+                    agrees(&mut projection, &actual, Value::Float(f, expected.bits));
+                }
             }
         }
+        satisfiable(&mut projection);
     }
-    satisfiable(&mut projection);
 }
 
 #[test]
-fn fused_nan_abstraction_uses_unrounded_product_and_checked_evidence() {
-    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.fma RNE x y z))))";
-    assert!(check(source));
-    force_evidence_for_test(UnsatEvidenceLevel::Trusted);
-    assert!(!check(source));
+fn fused_abstraction_uses_unrounded_product_and_checked_evidence() {
+    for source in [
+        "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.fma RNE x y z))))",
+        "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(define-fun r () Float32 (fp.fma RNE x y z))(assert (fp.isInfinite x))(assert (not (fp.isNaN r)))(assert (not (fp.isInfinite r)))",
+        "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(define-fun r () Float32 (fp.fma RNE x y z))(assert (fp.isZero x))(assert (not (fp.isZero z)))(assert (not (fp.isNaN r)))(assert (distinct r z))",
+        "(declare-const m RoundingMode)(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (= m RTN))(assert (= x (_ +zero 8 24)))(assert (= y (_ -zero 8 24)))(assert (= z (_ +zero 8 24)))(assert (fp.isPositive (fp.fma m x y z)))",
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x7f7fffff)))(assert (not (fp.isNegative (fp.fma RNE x x (_ -oo 8 24)))))",
+    ] {
+        assert!(check(source), "{source}");
+        force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+        assert!(!check(source), "{source}");
+    }
     assert!(!check("(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x7f7fffff)))(assert (not (fp.isNaN (fp.fma RNE x x (_ -oo 8 24)))))"));
 }
 
