@@ -227,14 +227,18 @@ impl Input {
                     .constants
                     .iter()
                     .find_map(|(n, sort, _)| (n == name).then_some(*sort))
-                    .filter(|sort| *sort == Sort::Real || matches!(sort, Sort::Float(_)))
+                    .filter(|sort| matches!(sort, Sort::Real | Sort::Float(_) | Sort::Rounding))
                 else {
                     continue;
                 };
+                if sort == Sort::Rounding && !atom(right).is_some_and(|n| rounding(n).is_some()) {
+                    continue;
+                }
                 let value = input.term(right, &HashMap::new(), control)?;
                 if value.sort == sort
                     && (input.blast.real_value(value.id).is_some()
-                        || matches!(sort, Sort::Float(_)) && input.blast.is_literal(value.id))
+                        || matches!(sort, Sort::Float(_) | Sort::Rounding)
+                            && input.blast.is_literal(value.id))
                 {
                     input.symbols.insert(name.into(), value);
                     for (n, _, id) in &mut input.constants {

@@ -184,6 +184,66 @@ fn fp_conditional_store_index_preserves_a_possible_hit() {
 }
 
 #[test]
+fn fp_real_rounding_literal_bindings_preserve_models_and_scopes() {
+    let mut reader = SExprReader::new("rounding model values");
+    reader.feed(b"mode out").unwrap();
+    reader.finish();
+    let ReadOutcome::Item(mode) = reader.next_form().unwrap() else {
+        panic!("missing mode term");
+    };
+    let ReadOutcome::Item(out) = reader.next_form().unwrap() else {
+        panic!("missing output term");
+    };
+    for (tag, names) in [
+        ["RNE", "roundNearestTiesToEven"],
+        ["RNA", "roundNearestTiesToAway"],
+        ["RTP", "roundTowardPositive"],
+        ["RTN", "roundTowardNegative"],
+        ["RTZ", "roundTowardZero"],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (order, name) in names.into_iter().enumerate() {
+            let expected = if matches!(tag, 1 | 2) {
+                0x3f800001
+            } else {
+                0x3f800000
+            };
+            let binding = if order == 0 {
+                format!("(= mode {name})")
+            } else {
+                format!("(= {name} mode)")
+            };
+            let source = format!("(declare-const mode RoundingMode)(declare-const out Float32)(define-fun sum () Float32 (fp.add mode ((_ to_fp 8 24) #x3f800000) ((_ to_fp 8 24) #x33800000)))(assert (= out sum))(assert {binding})(assert (= out ((_ to_fp 8 24) #x{expected:08x})))");
+            let mut driver = Driver::with_reals();
+            command(&mut driver, &source, false);
+            let control = CheckControl::new(&CheckLimits::default());
+            let (_, model) = driver.decide(&control).unwrap();
+            assert!(
+                matches!(model.eval(&mode, &Default::default(), &control), Ok(fp::Value::Rounding(found)) if found == tag as u8)
+            );
+            assert!(
+                matches!(model.eval(&out, &Default::default(), &control), Ok(fp::Value::Float(_, bits)) if bits == expected)
+            );
+            driver.push(Some(1)).unwrap().unwrap();
+            let conflicting = if tag == 0 { "RNA" } else { "RNE" };
+            command(
+                &mut driver,
+                &format!("(assert (= mode {conflicting}))"),
+                false,
+            );
+            assert!(driver.decide(&control).is_err());
+            driver.pop(Some(1)).unwrap().unwrap();
+            let (_, restored) = driver.decide(&control).unwrap();
+            assert!(
+                matches!(restored.eval(&mode, &Default::default(), &control), Ok(fp::Value::Rounding(found)) if found == tag as u8)
+            );
+        }
+    }
+}
+
+#[test]
 fn fp_retained_whole_query_real_and_quantified_preparation_stays_fresh() {
     let mut driver = Driver::with_reals();
     command(
