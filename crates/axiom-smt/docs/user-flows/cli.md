@@ -964,8 +964,10 @@ declarations, nonzero arities and repeated sort names are refused without changi
 `QF_NIA` and `QF_NRA` use the arithmetic script route with the same scoped declarations, definitions, assertions,
 `push`, `pop`, and model commands. On `QF_NIA`, the first check of a script that has opened no level enters a
 time-shared candidate search. Its bit-vector part seeks a model whose variables fit 4, then 8 signed bits, then 16 in
-the time those two leave, encoded as bit-vectors on which every operation is exact and every numeral fits 64 signed
-bits, for at most 45 seconds (`SEARCH_TIME`), or half the check's remaining time; a memory stop or cancellation of the
+the time those two leave. After an unsuccessful 4-bit attempt, a source with at most 64 symbols and no `div` or `mod`
+also gets one 16-bit model attempt of at most six seconds before the 8-bit attempt, within the same time share.
+The encoding keeps every operation exact and permits numerals of at most 64 signed bits, for at most 45 seconds
+(`SEARCH_TIME`), or half the check's remaining time; a memory stop or cancellation of the
 check also stops a width's search. It prints `sat` only when the original assertions all evaluate true on the decoded
 model; a search that finds none answers nothing, and the check continues as follows. An interval proof bound to the
 parsed assertions can also establish `unsat` before model search. Its replay verifies any polynomial identity used to

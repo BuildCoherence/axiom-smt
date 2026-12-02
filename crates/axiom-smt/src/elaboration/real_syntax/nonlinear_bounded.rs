@@ -38,6 +38,10 @@ const DIVISION_PROBE_TIME: Duration = Duration::from_secs(3);
 #[allow(clippy::disallowed_methods, reason = "L B069")]
 const NUMERAL_PROBE_TIME: Duration = Duration::from_secs(3);
 
+#[allow(clippy::disallowed_methods, reason = "L B069")]
+const WIDE_PROBE_TIME: Duration = Duration::from_secs(6);
+const WIDE_PROBE_SYMBOLS: usize = 64;
+
 #[allow(clippy::disallowed_methods, reason = "R B072")]
 const FACTOR_PROBE_TIME: Duration = Duration::from_secs(3);
 
@@ -118,6 +122,20 @@ pub(super) fn search(
         let active = control.within(time);
         if let Some(model) = model_at_controlled(&originals, width, cap, &active) {
             return published(&source.originals, model, control);
+        }
+        if index == 0 && !division && originals.symbols.len() <= WIDE_PROBE_SYMBOLS {
+            let active = control.within(WIDE_PROBE_TIME.min(remaining()));
+            let wide = WIDTHS[2];
+            if let Some(model) =
+                model_at_controlled(&originals, wide, ARITHMETIC_FACTOR * wide, &active)
+            {
+                if active.poll().is_ok() {
+                    if let Some(model) = published(&source.originals, model, control) {
+                        return Some(model);
+                    }
+                }
+            }
+            control.poll().ok()?;
         }
     }
     // Factor cases keep their own slice after the established width attempts have spent theirs.
