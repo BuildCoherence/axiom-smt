@@ -31,6 +31,26 @@ impl Typed {
     }
 }
 
+#[derive(Clone)]
+enum Origin {
+    Promoted(Typed),
+    Product(Typed, Typed),
+}
+
+fn wide_product_guard(source: Format, wide: Format) -> bool {
+    let source_bias = source.bias();
+    let wide_bias = wide.bias();
+    let source_precision = source.precision as i32;
+    let wide_precision = wide.precision as i32;
+    let emin_source = 1 - source_bias;
+    let emin_wide = 1 - wide_bias;
+    let emax_source = source_bias;
+    let emax_wide = wide_bias;
+    wide_precision >= 2 * source_precision
+        && emin_wide <= 2 * (emin_source - (source_precision - 1))
+        && emax_wide >= 2 * emax_source + 2
+}
+
 struct Projection<'a> {
     source: &'a Analysis<'a>,
     control: &'a CheckControl,
@@ -41,6 +61,7 @@ struct Projection<'a> {
     refined: bool,
     exact: bool,
     applications: HashMap<(String, Vec<(Sort, Term)>), Typed>,
+    origins: Option<HashMap<(Format, Term), Origin>>,
 }
 
 impl<'a> Projection<'a> {
@@ -75,6 +96,7 @@ impl<'a> Projection<'a> {
             refined: true,
             exact: false,
             applications: HashMap::new(),
+            origins: None,
         };
         for (name, sort) in &source.declarations {
             let value = result.fresh(*sort)?;
@@ -89,6 +111,43 @@ impl<'a> Projection<'a> {
             result.symbols.insert(name.clone(), value);
         }
         Ok(result)
+    }
+
+    fn origin(&self, key: (Format, Term)) -> Option<Origin> {
+        self.origins
+            .as_ref()
+            .and_then(|origins| origins.get(&key))
+            .cloned()
+    }
+
+    fn record_origin(&mut self, key: (Format, Term), origin: Origin) {
+        self.origins
+            .get_or_insert_with(HashMap::new)
+            .insert(key, origin);
+    }
+
+    fn promotion_pair(&self, wide: Format, a: &Typed, b: &Typed) -> Option<(Typed, Typed)> {
+        let origins = self.origins.as_ref()?;
+        let source_a = a
+            .term
+            .as_ref()
+            .and_then(|term| origins.get(&(wide, *term)).cloned())?;
+        let source_b = b
+            .term
+            .as_ref()
+            .and_then(|term| origins.get(&(wide, *term)).cloned())?;
+        match (source_a, source_b) {
+            (Origin::Promoted(source_a), Origin::Promoted(source_b))
+                if matches!(
+                    (source_a.sort, source_b.sort),
+                    (Sort::Float(source), Sort::Float(other))
+                        if source == other && wide_product_guard(source, wide)
+                ) =>
+            {
+                Some((source_a, source_b))
+            }
+            _ => None,
+        }
     }
 
     fn op(&mut self, op: Op, args: &[Term]) -> Result<Term, String> {
@@ -477,6 +536,38 @@ impl<'a> Projection<'a> {
         let sign = self.op(Op::Shl, &[sign, shift])?;
         self.op(Op::OrBits, &[magnitude, sign])
     }
+    // Keep conversion temporaries out of the recursive term translator's frame.
+    fn float_conversion(
+        &mut self,
+        from: Format,
+        f: Format,
+        mode: &Typed,
+        a: &Typed,
+    ) -> Result<Typed, String> {
+        if self.refined && f.exponent >= from.exponent && f.precision >= from.precision {
+            let term = self.widen(from, f, a.term()?)?;
+            if wide_product_guard(from, f) {
+                self.record_origin((f, term), Origin::Promoted(a.clone()));
+            }
+            return Ok(Typed {
+                sort: Sort::Float(f),
+                term: Some(term),
+                value: None,
+            });
+        }
+        if self.refined && from.precision <= 64 && f.precision <= 64 {
+            if let Some(origin) = a.term().ok().and_then(|term| self.origin((from, term))) {
+                if let Origin::Product(source_a, source_b) = origin {
+                    if source_a.sort == Sort::Float(f) && source_b.sort == Sort::Float(f) {
+                        return self.apply("fp.mul", &[mode.clone(), source_a, source_b]);
+                    }
+                }
+            }
+            return self.converted("to_fp", Sort::Float(f), mode, a);
+        }
+        self.fresh(Sort::Float(f))
+    }
+
     fn bv(&mut self, op: Op, args: &[Typed]) -> Result<Typed, String> {
         let (minimum, maximum) = op.arity();
         if args.len() < minimum || maximum.is_some_and(|maximum| args.len() > maximum) {
@@ -699,21 +790,7 @@ impl<'a> Projection<'a> {
                 }
                 if let Sort::Float(from) = a.sort {
                     if name == "to_fp" {
-                        if self.refined
-                            && f.exponent >= from.exponent
-                            && f.precision >= from.precision
-                        {
-                            let term = self.widen(from, f, a.term()?)?;
-                            return Ok(Typed {
-                                sort: Sort::Float(f),
-                                term: Some(term),
-                                value: None,
-                            });
-                        }
-                        if self.refined && from.precision <= 64 && f.precision <= 64 {
-                            return self.converted(name, Sort::Float(f), mode, a);
-                        }
-                        return self.fresh(Sort::Float(f));
+                        return self.float_conversion(from, f, mode, a);
                     }
                 }
             }
@@ -933,6 +1010,17 @@ impl<'a> Projection<'a> {
                             term: Some(term),
                             value: None,
                         });
+                    }
+                    if name == "fp.mul" {
+                        let promotables = self.promotion_pair(f, a, b);
+                        let result =
+                            self.bounded_arithmetic(name, mode, &[a.clone(), b.clone()])?;
+                        if let Some((source_a, source_b)) = promotables {
+                            if let Some(term) = result.term {
+                                self.record_origin((f, term), Origin::Product(source_a, source_b));
+                            }
+                        }
+                        return Ok(result);
                     }
                     return self.bounded_arithmetic(name, mode, &[a.clone(), b.clone()]);
                 }

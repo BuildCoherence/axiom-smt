@@ -1096,6 +1096,51 @@ fn abstract_fp_widening_covers_standard_and_maximum_width_boundaries() {
 }
 
 #[test]
+fn abstract_fp_wide_product_promotion_proves_narrowed_mul_identity() {
+    let source = "(declare-const x (_ FloatingPoint 2 3))(declare-const y (_ FloatingPoint 2 3))(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(assert (let ((wx ((_ to_fp 4 6) pw x)) (wy ((_ to_fp 4 6) qw y))) (not (= ((_ to_fp 2 3) n (fp.mul m wx wy)) (fp.mul n x y)))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_with_nullary_alias_proves_identity() {
+    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(define-fun product () Float64 (fp.mul m ((_ to_fp 11 53) pw x) ((_ to_fp 11 53) qw y)))(assert (not (= ((_ to_fp 8 24) n product) (fp.mul n x y))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_with_fp_eq_finite_premises_proves_identity() {
+    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(assert (not (fp.isNaN x)))(assert (not (fp.isInfinite x)))(assert (not (fp.isNaN y)))(assert (not (fp.isInfinite y)))(assert (not (fp.eq ((_ to_fp 8 24) n (fp.mul m ((_ to_fp 11 53) pw x) ((_ to_fp 11 53) qw y))) (fp.mul n x y))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_preserves_signed_zero_product_signs() {
+    let source = "(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(assert (not (= ((_ to_fp 8 24) n (fp.mul m ((_ to_fp 11 53) pw (_ -zero 8 24)) ((_ to_fp 11 53) qw (_ +zero 8 24)))) (fp.mul n (_ -zero 8 24) (_ +zero 8 24)))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_rejects_failed_guards() {
+    for source in [
+        "(declare-const x (_ FloatingPoint 2 3))(declare-const y (_ FloatingPoint 2 3))(assert (= x ((_ to_fp 2 3) #b00111)))(assert (= y ((_ to_fp 2 3) #b00111)))(assert (not (= ((_ to_fp 2 3) RTP (fp.mul RTN ((_ to_fp 4 5) RTN x) ((_ to_fp 4 5) RTN y))) (fp.mul RTP x y))))",
+        "(declare-const x (_ FloatingPoint 4 4))(declare-const y (_ FloatingPoint 4 4))(assert (= x ((_ to_fp 4 4) #b00000001)))(assert (= y ((_ to_fp 4 4) #b00110001)))(assert (not (= ((_ to_fp 4 4) RNE (fp.mul RTN ((_ to_fp 3 8) RNE x) ((_ to_fp 3 8) RNE y))) (fp.mul RNE x y))))",
+        "(declare-const x (_ FloatingPoint 4 4))(declare-const y (_ FloatingPoint 4 4))(assert (= x ((_ to_fp 4 4) #b00000001)))(assert (= y ((_ to_fp 4 4) #b00000001)))(assert (not (= ((_ to_fp 4 4) RTP (fp.mul RNE ((_ to_fp 4 8) RNE x) ((_ to_fp 4 8) RNE y))) (fp.mul RTP x y))))",
+    ] {
+        let commands = parse(source).unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        let control = CheckControl::new(&CheckLimits::default());
+        let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+            panic!("missing original SAT model: {source}");
+        };
+        assert!(
+            super::super::super::judge(&refs, &printed, &control).is_ok(),
+            "invalid original SAT model: {source}"
+        );
+        assert!(!check(source), "refuted despite failed guard: {source}");
+    }
+}
+
+#[test]
 fn abstract_fp_new_projections_reject_planted_faults_with_checked_evidence() {
     for body in [
         "(declare-const x Float32)(assert (fp.lt x (_ +zero 8 24)))(assert (fp.geq x (_ -zero 8 24)))",
