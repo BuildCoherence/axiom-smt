@@ -530,8 +530,27 @@ fn judge_candidate(
             }
         }
     }
-    candidates.push(originals.clone());
-    candidates.extend(reflected);
+    let mut zero = originals
+        .iter()
+        .filter_map(|(name, value)| {
+            let Value::Float(f, bits) = value else {
+                return None;
+            };
+            let sign = 1u128 << (f.width() - 1);
+            let magnitude = bits & !sign;
+            (!protected.contains(name)
+                && magnitude != 0
+                && magnitude < (1u128 << (f.precision - 1)))
+                .then(|| (name.clone(), Value::Float(*f, bits & sign)))
+        })
+        .collect::<Vec<_>>();
+    zero.sort_by(|a, b| a.0.cmp(&b.0));
+    let zero = zero.into_iter().take(MAX_SAMPLES).map(|(name, value)| {
+        let mut candidate = originals.clone();
+        candidate.insert(name, value);
+        candidate
+    });
+    let original = std::iter::once(originals.clone()).chain(reflected);
     let individual = individual
         .into_iter()
         .take(MAX_SAMPLES)
@@ -560,7 +579,13 @@ fn judge_candidate(
         candidate.insert(name, value);
         candidate
     });
-    for candidate in candidates.into_iter().chain(individual).chain(infinity) {
+    for candidate in candidates
+        .into_iter()
+        .chain(zero)
+        .chain(original)
+        .chain(individual)
+        .chain(infinity)
+    {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let printed = printed_model(candidate.clone());
         if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {

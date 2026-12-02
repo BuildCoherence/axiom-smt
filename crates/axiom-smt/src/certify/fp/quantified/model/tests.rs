@@ -736,3 +736,42 @@ const POLYNOMIAL_WITH_SYMBOLIC_ROUNDING: &str = r#"(set-option :print-success fa
 (check-sat)
 (exit)
 "#;
+
+#[test]
+fn quantified_candidate_checks_signed_zero_repairs_and_retains_subnormals() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for (e, p) in [(3, 5), (8, 24), (11, 53)] {
+        let f = Format::new(e, p).unwrap();
+        for negative in [false, true] {
+            let sign = u128::from(negative) << (f.width() - 1);
+            let printed = printed_model(HashMap::from([("y".into(), Value::Float(f, sign | 1))]));
+            let polarity = if negative {
+                "fp.isNegative"
+            } else {
+                "fp.isPositive"
+            };
+            let source = format!("(declare-const y (_ FloatingPoint {e} {p}))(assert (and (fp.isZero y) ({polarity} y)))");
+            let commands = parse(&source).unwrap();
+            let refs = commands.iter().collect::<Vec<_>>();
+            let (repaired, _) = repair_candidate(&refs, &printed, &control)
+                .unwrap()
+                .expect("signed zero proposal");
+            assert!(judge(&refs, &repaired, &control).is_ok());
+            assert_eq!(
+                model_values(&repaired, &control).unwrap()["y"],
+                Value::Float(f, sign)
+            );
+            let source =
+                format!("(declare-const y (_ FloatingPoint {e} {p}))(assert (fp.isSubnormal y))");
+            let commands = parse(&source).unwrap();
+            let (retained, _) =
+                repair_candidate(&commands.iter().collect::<Vec<_>>(), &printed, &control)
+                    .unwrap()
+                    .expect("original subnormal remains available");
+            assert_eq!(
+                model_values(&retained, &control).unwrap()["y"],
+                Value::Float(f, sign | 1)
+            );
+        }
+    }
+}
