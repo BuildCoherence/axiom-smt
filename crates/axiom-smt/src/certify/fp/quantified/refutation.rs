@@ -310,7 +310,15 @@ impl Builder<'_> {
             let proxy = self.fresh(expr, Sort::Bool)?;
             let mut inner = locals.clone();
             for (name, sort, _) in &binders {
-                inner.insert(name.clone(), Rc::new(self.fresh(expr, *sort)?));
+                let value = self.fresh(expr, *sort)?;
+                if self.reflected && matches!(sort, Sort::Float(_)) {
+                    // Later blocks may instantiate at earlier witnesses; these
+                    // are ground terms, not equalities between the witnesses.
+                    let pool = self.candidates.entry(*sort).or_default();
+                    pool.push(value.clone());
+                    pool.push(call(expr, "fp.neg", vec![value.clone()]));
+                }
+                inner.insert(name.clone(), Rc::new(value));
             }
             let body = self.term(&xs[2], &inner, depth + 1)?;
             let existential = reserved(head, "exists");

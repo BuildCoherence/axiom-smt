@@ -241,6 +241,87 @@ fn check_reflected(source: &str) -> bool {
 }
 
 #[test]
+fn quantified_reflected_witnesses_cover_opposite_square_images() {
+    let source = "(define-sort F () (_ FloatingPoint 3 3))(declare-const image F)(assert (exists ((a F)) (and (fp.gt a (_ +zero 3 3)) (fp.lt a (_ +oo 3 3)) (= image (fp.mul RNE a a)))))(assert (not (exists ((b F)) (and (fp.lt b (_ -zero 3 3)) (fp.gt b (_ -oo 3 3)) (= image (fp.mul RNE b b))))))";
+    assert!(check_reflected(source));
+    for source in [
+        "(define-sort F () (_ FloatingPoint 3 3))(assert (or true (exists ((a F)) (fp.gt a (_ +oo 3 3)))))(assert (exists ((b F)) (fp.isNaN b)))",
+        "(define-sort F () (_ FloatingPoint 3 3))(declare-const image F)(assert (exists ((a F)) (and (fp.gt a (_ +zero 3 3)) (fp.lt a (_ +oo 3 3)) (= image (fp.mul RNE a a)))))(assert (exists ((b F)) (and (fp.lt b (_ -zero 3 3)) (fp.gt b (_ -oo 3 3)) (distinct image (fp.mul RNE b b)))))",
+    ] {
+        assert!(!check_reflected(source), "satisfiable independent witnesses");
+    }
+}
+
+#[test]
+fn quantified_reflected_witnesses_extend_all_tiny_square_models() {
+    let f = Format::new(2, 2).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let bodies = [
+        ("a", "(= image (fp.mul RNE a a))"),
+        (
+            "b",
+            "(and (fp.isNegative b) (distinct image (fp.mul RNE b b)))",
+        ),
+    ];
+    let source = format!("(declare-const image (_ FloatingPoint 2 2))(declare-const left Bool)(declare-const right Bool)(assert (= left (exists ((a (_ FloatingPoint 2 2))) {})))(assert (= right (exists ((b (_ FloatingPoint 2 2))) {})))", bodies[0].1, bodies[1].1);
+    let commands = parse(&source).unwrap();
+    let prepared = prepare_with_reflected(&commands.iter().collect::<Vec<_>>(), &control)
+        .unwrap()
+        .unwrap();
+    let sort_env = Environment::default();
+    for image in 0..16 {
+        let mut env = Environment::default();
+        env.values.insert("image".into(), Value::Float(f, image));
+        let mut truths = Vec::new();
+        let mut witnesses = Vec::new();
+        for (variable, text) in bodies {
+            let body = parse(text).unwrap().remove(0);
+            let values = (0..16)
+                .map(|bits| {
+                    env.eval(
+                        &body,
+                        &HashMap::from([(variable.into(), Value::Float(f, bits))]),
+                        &control,
+                    )
+                    .unwrap()
+                })
+                .collect::<Vec<_>>();
+            let witness = values.iter().position(|v| *v == Value::Boolean(true));
+            truths.push(witness.is_some());
+            witnesses.push(Value::Float(f, witness.unwrap_or(0) as u128));
+        }
+        env.values.insert("left".into(), Value::Boolean(truths[0]));
+        env.values.insert("right".into(), Value::Boolean(truths[1]));
+        let mut proxies = truths.into_iter();
+        let mut witnesses = witnesses.into_iter();
+        for command in &prepared {
+            let xs = items(command).unwrap();
+            if xs.len() == 3 && atom(&xs[0]) == Some("declare-const") {
+                let name = symbol(&xs[1]).unwrap();
+                if name.starts_with("@fp-quant") {
+                    let value = match sort_env.read_sort(&xs[2]).unwrap() {
+                        Sort::Bool => Value::Boolean(proxies.next().unwrap()),
+                        Sort::Float(_) => witnesses.next().unwrap(),
+                        _ => panic!("unexpected witness sort"),
+                    };
+                    env.values.insert(name.into(), value);
+                }
+            }
+        }
+        for command in &prepared {
+            let xs = items(command).unwrap();
+            if xs.len() == 2 && atom(&xs[0]) == Some("assert") {
+                assert_eq!(
+                    env.eval(&xs[1], &HashMap::new(), &control).unwrap(),
+                    Value::Boolean(true),
+                    "source model image={image} must extend to every ground instance"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn quantified_reflected_instances_cover_finite_cancellation() {
     for (e, p, modes) in [
         (3, 5, &ROUNDING_NAMES[..]),
