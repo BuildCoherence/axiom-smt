@@ -25,9 +25,9 @@ impl Sort {
             return Err("an array index sort other than Int".into());
         }
         let admitted = match &element {
-            Sort::Int => true,
+            Sort::Int | Sort::Bool => true,
             Sort::Array(_, inner) => **inner == Sort::Int,
-            Sort::Bool | Sort::Real | Sort::BitVec(_) => false,
+            Sort::Real | Sort::BitVec(_) => false,
         };
         if !admitted {
             return Err(format!("an array element sort {}", element.text()));

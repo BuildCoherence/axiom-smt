@@ -1872,7 +1872,8 @@ impl Finder<'_> {
             return Ok(());
         }
         // Distinct defaults per family: arrays of different families differ at an index nobody
-        // reads.
+        // reads; a two-valued element sort keeps one default, so distinct families can share a
+        // value and fall back to the extensionality lemmas below.
         let mut bound = Rational::from(1);
         for value in self.vals.iter().flatten() {
             if let Value::Number(n) = value {
@@ -1894,6 +1895,7 @@ impl Finder<'_> {
             let fresh = Value::Number(bound.clone() + Rational::from(ordinal));
             let default = match &element {
                 Sort::Array(_, _) => Value::Array(Rc::new(ArrayValue::constant(fresh))),
+                Sort::Bool => Value::Bool(false),
                 _ => fresh,
             };
             self.arrays.defaults.insert(class, default);
