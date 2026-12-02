@@ -753,6 +753,94 @@ fn multiple_algebraic_point(
         return None;
     }
     let selected = point::ordered(selected, control)?;
+    if let Some(result) = orientation_search(
+        originals,
+        sorts,
+        last,
+        limits,
+        control,
+        &selected,
+        &equalities,
+        &extensions,
+    ) {
+        return Some(result);
+    }
+    // Bounded fallback: with no other selector than the current one, an equality chosen for the
+    // wrong reason on the same clause may leave a root that does not exist; swap each binary
+    // selection for the other equality on the same clause and retry once, spending the remaining
+    // budget this same child control already holds.
+    let alternates = alternate_orientation(&selected, &ordered);
+    for alternative in alternates {
+        let Some(alternative) = point::ordered(alternative, control) else {
+            continue;
+        };
+        if let Some(result) = orientation_search(
+            originals,
+            sorts,
+            last,
+            limits,
+            control,
+            &alternative,
+            &equalities,
+            &extensions,
+        ) {
+            return Some(result);
+        }
+    }
+    None
+}
+
+/// The equality orientations the greedy selection could not have reached: one candidate per
+/// non-univariate slot, swapping in the other equality on the same clause. Each candidate is
+/// distinct from the current selection, so no orientation repeats.
+fn alternate_orientation<'a>(
+    selected: &[&'a algebraic::Equality],
+    ordered: &[&'a algebraic::Equality],
+) -> Vec<Vec<&'a algebraic::Equality>> {
+    let mut alternates = Vec::new();
+    for (index, &chosen) in selected.iter().enumerate() {
+        if chosen.univariate() {
+            continue;
+        }
+        let Some(other) = ordered.iter().copied().find(|equality| {
+            equality.clause == chosen.clause
+                && equality.symbol != chosen.symbol
+                && !selected.iter().any(|s| s.symbol == equality.symbol)
+        }) else {
+            continue;
+        };
+        let mut alternative = selected.to_vec();
+        alternative[index] = other;
+        let repeats = alternates.iter().any(|seen: &Vec<&algebraic::Equality>| {
+            seen.len() == alternative.len()
+                && seen.iter().all(|picked| {
+                    alternative
+                        .iter()
+                        .any(|s| s.clause == picked.clause && s.symbol == picked.symbol)
+                })
+        });
+        if !repeats {
+            alternates.push(alternative);
+        }
+    }
+    alternates
+}
+
+/// One coordinate cascade search at a fixed cascade: relax the equalities the cascade names,
+/// run the relaxed search, and publish a model from any originals that evaluates exactly.
+/// The caller reuses the same child control, so the fallback spends the budget the failed
+/// primary path already burned through.
+fn orientation_search(
+    originals: &Originals,
+    sorts: &[RealSort],
+    last: &RealModel,
+    limits: &Limits,
+    control: &CheckControl,
+    selected: &[&algebraic::Equality],
+    equalities: &[algebraic::Equality],
+    extensions: &[algebraic::Equality],
+) -> Option<(Vec<RealEvalValue>, Printed)> {
+    use algebraic::point;
     let mut relaxed = originals.nodes.clone();
     for equality in equalities
         .iter()
@@ -772,7 +860,7 @@ fn multiple_algebraic_point(
     let found = std::cell::RefCell::new(None);
     let accept = |values: &[RealEvalValue]| {
         *found.borrow_mut() = None;
-        let Some(pending) = point::combinations(&selected, values, control) else {
+        let Some(pending) = point::combinations(selected, values, control) else {
             return false;
         };
         let kept = pending.into_iter().find(|roots| {
