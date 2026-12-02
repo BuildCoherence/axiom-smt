@@ -262,6 +262,7 @@ pub(in crate::elaboration::real_syntax) enum Rule {
     Substitute { equation: u32, variable: u32 },
     PolynomialBound(u32),
     PositiveSum { first: u32, second: u32 },
+    PolynomialInequality { comparison: u32, variable: u32 },
 }
 
 impl Rule {
@@ -935,6 +936,84 @@ impl<'a> State<'a> {
         self.sign_truth(target, &value)
     }
 
+    fn polynomial_inequality(
+        &self,
+        target: usize,
+        comparison: u32,
+        variable: u32,
+    ) -> Option<Domain> {
+        let K::Variable(symbol) = self.nodes.get(variable as usize)?.kind else {
+            return None;
+        };
+        let node = self.nodes.get(target)?;
+        if node.args.len() != 2
+            || !matches!(
+                node.kind,
+                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
+            )
+        {
+            return None;
+        }
+        let (source, strict) = self.positive_factor(comparison)?;
+        let source_view = source.view(symbol, &POLYNOMIAL_BUDGET, self.control).ok()?;
+        let target_polynomial = self.polynomials.get(target)?.as_ref()?;
+        let target_view = target_polynomial
+            .view(symbol, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?;
+        if source_view.degree() != 1 || target_view.degree() != 1 {
+            return None;
+        }
+        let (_, coefficient) = source_view
+            .coefficients()
+            .iter()
+            .find(|(degree, _)| *degree == 1)?;
+        let mut terms = coefficient.terms();
+        let (coefficient, monomial) = terms.next()?;
+        if !monomial.is_empty() || terms.next().is_some() || coefficient.numerator().is_zero() {
+            return None;
+        }
+        let (_, numerator) = target_view
+            .coefficients()
+            .iter()
+            .find(|(degree, _)| *degree == 1)?;
+        let scale = ExactRational::from_integer(ExactInteger::from(1))
+            .div(coefficient)
+            .ok()?;
+        let quotient = numerator
+            .scale(&scale, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?;
+        let product = quotient
+            .multiply(&source, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?;
+        let remainder = target_polynomial
+            .subtract(&product, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?;
+        if !product
+            .add(&remainder, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?
+            .subtract(target_polynomial, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?
+            .is_zero()
+        {
+            return None;
+        }
+        let source_interval = Interval {
+            low: Some(Bound {
+                value: Rational::new(),
+                open: strict,
+            }),
+            high: None,
+        };
+        let value = source_interval
+            .mul(&self.polynomial_interval(&quotient, None)?)
+            .add(&self.polynomial_interval(&remainder, None)?);
+        if !value.bounded() {
+            return None;
+        }
+        self.control.poll().ok()?;
+        self.sign_truth(target, &value)
+    }
+
     fn number(&self, id: usize) -> Option<&Interval> {
         match self.domain(id)? {
             Domain::Number(v) => Some(v),
@@ -1340,6 +1419,10 @@ impl<'a> State<'a> {
                 (variable as usize, self.polynomial_bound(id, variable)?)
             }
             Rule::PositiveSum { first, second } => (id, self.positive_sum(id, first, second)?),
+            Rule::PolynomialInequality {
+                comparison,
+                variable,
+            } => (id, self.polynomial_inequality(id, comparison, variable)?),
             Rule::Substitute { .. } => unreachable!(),
         };
         let value = self.intersect(target, value)?;

@@ -27,7 +27,8 @@ mod nonlinear;
 mod typed;
 
 pub(in crate::elaboration::real_syntax) use nonlinear::{
-    positive_sum_candidate, PositiveSumSearch, Source as NonlinearSource,
+    polynomial_inequality_candidate, positive_sum_candidate, PolynomialInequalitySearch,
+    PositiveSumSearch, Source as NonlinearSource,
 };
 
 pub(in crate::elaboration::real_syntax) use integer::{

@@ -479,6 +479,7 @@ fn nonlinear_interval_every_proof_rule_rejects_a_corrupted_claim_after_source_bi
                 Rule::Modular(_) => "modular",
                 Rule::Substitute { .. } => "substitute",
                 Rule::PositiveSum { .. } => "positive-sum",
+                Rule::PolynomialInequality { .. } => "polynomial-inequality",
             };
             if !covered.insert(label) {
                 continue;
@@ -906,4 +907,106 @@ fn nonlinear_interval_positive_sum_receipt_does_not_replay_under_a_weaker_multip
         !other_source.check_interval_proof(&other_original, &proof, &control()),
         "the receipt must not replay against a weakened multiplier bound"
     );
+}
+
+#[test]
+fn nonlinear_interval_polynomial_inequality_checks_the_nonzero_remainder() {
+    let body = "(assert (> x 0))(assert (> y 0))\
+        (assert (>= (* x x x x) z))\
+        (assert (> (* (+ (* y y y y y) (* x z) (* y z)) (+ x y))\
+            (* (+ x y) (+ x y) (+ x y) (+ x y) (+ x y) (+ x y))))";
+    for integer in [false, true] {
+        let (text, logic) = script(integer, body);
+        let original = capture(&text, logic);
+        let proof = interval_proposal::propose(&original, &control()).expect("positive remainder");
+        let position = proof
+            .iter()
+            .position(|step| matches!(step.rule, Rule::PolynomialInequality { .. }))
+            .expect("symbolic inequality refutation");
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(source.check_interval_proof(&original, &proof, &control()));
+        assert_eq!(
+            nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+            ScriptAnswer::Unsat
+        );
+        let Rule::PolynomialInequality {
+            comparison,
+            variable,
+        } = proof[position].rule
+        else {
+            unreachable!()
+        };
+        for rule in [
+            Rule::PolynomialInequality {
+                comparison: u32::MAX,
+                variable,
+            },
+            Rule::PolynomialInequality {
+                comparison,
+                variable: u32::MAX,
+            },
+        ] {
+            let mut forged = proof.clone();
+            forged[position].rule = rule;
+            assert!(!source.check_interval_proof(&original, &forged, &control()));
+        }
+        let mut forged = proof.clone();
+        forged[position].value = Domain::Truth(Some(true));
+        assert!(!source.check_interval_proof(&original, &forged, &control()));
+        let other = text.replace("(>= (* x x x x) z)", "(<= (* x x x x) z)");
+        let changed = capture(&other, logic);
+        assert!(!source.check_interval_proof(&changed, &proof, &control()));
+        assert!(!check(
+            &original.nodes,
+            &original.roots,
+            &proof,
+            &control().within_work(0)
+        ));
+    }
+}
+
+#[test]
+fn nonlinear_interval_polynomial_inequality_preserves_reversed_and_missing_bounds() {
+    for integer in [false, true] {
+        for bound in ["(assert (>= z (* x x x x)))", ""] {
+            let body = format!(
+                "(assert (= x 1))(assert (= y 1))(assert (= z 17)){bound}\
+                (assert (> (* (+ (* y y y y y) (* x z) (* y z)) (+ x y))\
+                    (* (+ x y) (+ x y) (+ x y) (+ x y) (+ x y) (+ x y))))"
+            );
+            let (text, logic) = script(integer, &body);
+            let original = capture(&text, logic);
+            assert!(interval_proposal::propose(&original, &control()).is_none());
+            assert_original_sat(&text, logic);
+        }
+    }
+}
+
+#[test]
+fn nonlinear_interval_polynomial_inequality_keeps_strict_and_zero_boundaries() {
+    for integer in [false, true] {
+        let (text, logic) = script(
+            integer,
+            "(assert (> (+ (* x x) (- z)) 0))(assert (>= (+ (* (- 2) x x) (* 2 z)) 0))",
+        );
+        let original = capture(&text, logic);
+        let proof = interval_proposal::propose(&original, &control()).expect("negative multiplier");
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(source.check_interval_proof(&original, &proof, &control()));
+        assert_eq!(
+            nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+            ScriptAnswer::Unsat
+        );
+        for body in [
+            "(assert (>= (+ (* x x) (- z)) 0))(assert (>= (+ (* (- 2) x x) (* 2 z)) 0))(assert (= x 1))(assert (= z 1))",
+            "(assert (> (+ (* x x) (- z)) 0))(assert (>= (+ (* y x x) (* (- 1) y z)) 0))(assert (= x 1))(assert (= z 0))(assert (= y 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            let original = capture(&text, logic);
+            assert!(interval_proposal::propose(&original, &control()).is_none());
+            assert_original_sat(&text, logic);
+        }
+    }
 }

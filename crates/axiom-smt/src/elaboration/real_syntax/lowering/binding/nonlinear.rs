@@ -414,3 +414,57 @@ pub(in crate::elaboration::real_syntax) fn positive_sum_candidate(
     }
     None
 }
+
+#[derive(Default)]
+pub(in crate::elaboration::real_syntax) struct PolynomialInequalitySearch {
+    attempts: usize,
+}
+
+pub(in crate::elaboration::real_syntax) fn polynomial_inequality_candidate(
+    nodes: &[RealNode],
+    state: &State,
+    search: &mut PolynomialInequalitySearch,
+    control: &CheckControl,
+) -> Option<(u32, Rule)> {
+    const ATTEMPTS: usize = 128;
+    if search.attempts >= ATTEMPTS {
+        return None;
+    }
+    let mut comparisons = Vec::new();
+    for (id, node) in nodes.iter().enumerate() {
+        control.poll().ok()?;
+        if node.sort == RealSort::Boolean
+            && node.args.len() == 2
+            && matches!(
+                node.kind,
+                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
+            )
+        {
+            comparisons.push(id as u32);
+            if comparisons.len() == POSITIVE_SUM_COMPARISONS {
+                break;
+            }
+        }
+    }
+    for &comparison in &comparisons {
+        for variable in state.polynomial_variables(comparison as usize) {
+            for &target in &comparisons {
+                if target == comparison {
+                    continue;
+                }
+                if control.poll().is_err() || search.attempts >= ATTEMPTS {
+                    return None;
+                }
+                search.attempts += 1;
+                let rule = Rule::PolynomialInequality {
+                    comparison,
+                    variable,
+                };
+                if state.propose(target, rule).is_some() {
+                    return Some((target, rule));
+                }
+            }
+        }
+    }
+    None
+}
