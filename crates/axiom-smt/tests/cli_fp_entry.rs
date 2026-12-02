@@ -119,6 +119,10 @@ fn fp_refutations_prune_only_unreferenced_declarations() {
         ),
         (format!("{unused}{floating}(check-sat)"), "unknown\n"),
         (
+            "(declare-sort U 0)(declare-const n Float64)(declare-const d Float64)(assert (and (not (fp.isNaN n)) (not (fp.isInfinite n)) (not (fp.isNaN d)) (not (fp.isInfinite d)) (fp.geq (fp.abs d) ((_ to_fp 11 53) #x3ff0000000000000)) (or (fp.isNaN (fp.div RNE n d)) (fp.isInfinite (fp.div RNE n d)))))(check-sat)".to_owned(),
+            "unsat\n",
+        ),
+        (
             format!("(declare-sort U 0)(declare-datatypes ((D 0) (E 0)) (((makeD (fieldD U))) ((makeE (fieldE U))))){floating}(assert (not (fp.isNaN x)))(check-sat)"),
             "unsat\n",
         ),

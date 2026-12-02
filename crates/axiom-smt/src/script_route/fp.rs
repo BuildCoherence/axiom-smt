@@ -462,14 +462,8 @@ impl ScriptDriver for Driver {
                     {
                         return Ok(Decision::Unsat);
                     }
-                    if let Ok(Some(needed)) =
-                        fp::finite::unused::refutation_commands(&commands, &exact_control)
-                    {
-                        if fp::finite::abstraction::refute_exact(&needed, &exact_control)
-                            .unwrap_or(false)
-                        {
-                            return Ok(Decision::Unsat);
-                        }
+                    if fp::finite::unused::refute(&commands, &exact_control).unwrap_or(false) {
+                        return Ok(Decision::Unsat);
                     }
                 }
                 self.reason = Some(reason);

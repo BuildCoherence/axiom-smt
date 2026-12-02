@@ -172,3 +172,18 @@ pub(crate) fn refutation_commands<'a>(
     }
     Ok((result.len() != commands.len()).then_some(result))
 }
+
+pub(crate) fn refute(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
+    let Some(needed) = refutation_commands(commands, control)? else {
+        return Ok(false);
+    };
+    if super::has_fp(&needed, control)? {
+        // Keep the FP admission guard while trying inexpensive bounds before
+        // exact circuits. A checked model of the smaller signature is ignored.
+        return Ok(matches!(
+            super::abstraction::check_complete(&needed, control)?,
+            Some(super::Outcome::Unsat)
+        ));
+    }
+    super::abstraction::refute_exact(&needed, control)
+}
