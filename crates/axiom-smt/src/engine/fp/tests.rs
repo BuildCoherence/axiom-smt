@@ -707,3 +707,175 @@ fn fp_integer_conversion_wide_boundaries_and_invalid_rounding() {
         CheckStatus::Unsat
     );
 }
+
+#[test]
+fn fp_wordblast_standard_formats_arithmetic_circuits_match_oracle_boundaries_and_modes() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for (e, p) in [(8, 24), (11, 53)] {
+        let f = Format::new(e, p).unwrap();
+        let sign = 1u128 << (f.width() - 1);
+        let bias = f.bias() as u128;
+        let one = bias << (p - 1);
+        let two = (bias + 1) << (p - 1);
+        let half = (bias - 1) << (p - 1);
+        let min_normal = 1u128 << (p - 1);
+        let min_subnormal = 1u128;
+        let inf = ((1u128 << e) - 1) << (p - 1);
+        let nan = inf | (1u128 << (p - 2));
+        let max_finite = inf - 1;
+        let pairs = [
+            (0u128, 0u128),
+            (0u128, one),
+            (sign, one),
+            (one, sign | one),
+            (min_normal, min_subnormal),
+            (sign | min_subnormal, min_subnormal),
+            (min_normal, min_normal),
+            (min_normal, one),
+            (two, half),
+            (one, one),
+            (max_finite, one),
+            (max_finite, two),
+            (max_finite, max_finite),
+            (max_finite, 0u128),
+            (sign | max_finite, max_finite),
+            (one, inf),
+            (inf, inf),
+            (nan, one),
+            (nan, nan),
+            (inf, sign | inf),
+        ];
+        let blast = blast::Blast::default();
+        blast.skip_constant_folding.set(true);
+        let mut roots = Vec::new();
+        for rm in 0..5u8 {
+            for name in ["fp.add", "fp.sub", "fp.mul", "fp.div"] {
+                for (a, b) in pairs {
+                    let mode = blast.literal(u128::from(rm), 3);
+                    let result = blast.arithmetic(
+                        f,
+                        name,
+                        mode,
+                        blast.literal(a, f.width()),
+                        blast.literal(b, f.width()),
+                    );
+                    let expected = crate::certify::fp::arithmetic_value(f, name, rm, a, b);
+                    roots.push(blast.equal(f, result, blast.literal(expected, f.width()), false));
+                }
+            }
+        }
+        blast.skip_constant_folding.set(false);
+        let (mut session, _) = blast.lower(&roots, &control).unwrap();
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            CheckStatus::Sat,
+            "format={e}/{p}"
+        );
+    }
+}
+
+#[test]
+fn fp_wordblast_standard_arithmetic_xorshift_sample_and_boundaries_match_oracle() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for (e, p) in [(8u32, 24u32), (11u32, 53u32)] {
+        let f = Format::new(e, p).unwrap();
+        let w = f.width();
+        let sign = 1u128 << (w - 1);
+        let bias = f.bias() as u128;
+        let zero = 0u128;
+        let neg_zero = sign;
+        let min_sub = 1u128;
+        let neg_min_sub = sign | min_sub;
+        let max_sub = (1u128 << (p - 1)) - 1;
+        let neg_max_sub = sign | max_sub;
+        let min_normal = 1u128 << (p - 1);
+        let neg_min_normal = sign | min_normal;
+        let one = bias << (p - 1);
+        let two = (bias + 1) << (p - 1);
+        let half = (bias - 1) << (p - 1);
+        let exp_hi = ((1u128 << e) - 2) << (p - 1);
+        let exp_lo = min_normal;
+        let max_finite = (((1u128 << e) - 2) << (p - 1)) | ((1u128 << (p - 1)) - 1);
+        let neg_max_finite = sign | max_finite;
+        let inf = ((1u128 << e) - 1) << (p - 1);
+        let neg_inf = sign | inf;
+        let nan = inf | 1;
+        let boundary: Vec<(u128, u128)> = vec![
+            (zero, zero),
+            (zero, neg_zero),
+            (neg_zero, zero),
+            (neg_zero, neg_zero),
+            (min_sub, min_sub),
+            (neg_min_sub, min_sub),
+            (max_sub, max_sub),
+            (neg_max_sub, max_sub),
+            (min_sub, max_sub),
+            (max_sub, min_sub),
+            (min_normal, min_normal),
+            (neg_min_normal, min_normal),
+            (min_normal, one),
+            (one, min_normal),
+            (one, one),
+            (one, two),
+            (two, half),
+            (half, one),
+            (exp_hi, exp_lo),
+            (exp_lo, exp_hi),
+            (exp_hi, exp_hi),
+            (exp_lo, exp_lo),
+            (max_finite, one),
+            (max_finite, two),
+            (max_finite, max_finite),
+            (neg_max_finite, max_finite),
+            (max_finite, zero),
+            (one, inf),
+            (inf, inf),
+            (inf, neg_inf),
+            (neg_inf, one),
+            (min_sub, inf),
+            (nan, nan),
+            (nan, one),
+            (one, nan),
+            (nan, inf),
+        ];
+        let mut state = 0x9E3779B97F4A7C15u64 ^ (e as u64).wrapping_mul(0x9E3779B97F4A7C15);
+        let mut sampled: Vec<(u128, u128)> = Vec::new();
+        for _ in 0..64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let a = ((state as u128) >> (64 - w)) & ((1u128 << w) - 1);
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let b = ((state as u128) >> (64 - w)) & ((1u128 << w) - 1);
+            sampled.push((a, b));
+        }
+        let pairs: Vec<(u128, u128)> = boundary
+            .iter()
+            .copied()
+            .chain(sampled.iter().copied())
+            .collect();
+        let blast = blast::Blast::default();
+        blast.skip_constant_folding.set(true);
+        let mut roots = Vec::new();
+        for rm in 0..5u8 {
+            for name in ["fp.add", "fp.sub", "fp.mul", "fp.div"] {
+                let mode = blast.literal(u128::from(rm), 3);
+                for (a, b) in pairs.iter() {
+                    let result =
+                        blast.arithmetic(f, name, mode, blast.literal(*a, w), blast.literal(*b, w));
+                    let expected = crate::certify::fp::arithmetic_value(f, name, rm, *a, *b);
+                    roots.push(blast.equal(f, result, blast.literal(expected, w), false));
+                }
+            }
+        }
+        blast.skip_constant_folding.set(false);
+        let (mut session, _) = blast.lower(&roots, &control).unwrap();
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            CheckStatus::Sat,
+            "format={e}/{p}"
+        );
+    }
+}

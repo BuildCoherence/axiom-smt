@@ -303,6 +303,15 @@ impl Blast {
     fn exp_width(_f: Format) -> u32 {
         18
     }
+
+    fn arithmetic_exp_width(f: Format) -> u32 {
+        // Bounds include raw exceptional exponents, normalization and rounding carries.
+        match (f.exponent, f.precision) {
+            (8, 24) => 10,
+            (11, 53) => 13,
+            _ => Self::exp_width(f),
+        }
+    }
     fn signed(&self, n: i32, width: u32) -> Id {
         self.literal((n as i128 as u128) & ((1u128 << width) - 1), width)
     }
@@ -378,7 +387,10 @@ impl Blast {
     }
 
     fn unpack(&self, f: Format, a: Id) -> Unpacked {
-        let ew = Self::exp_width(f);
+        self.unpack_with_width(f, a, Self::exp_width(f))
+    }
+
+    fn unpack_with_width(&self, f: Format, a: Id, ew: u32) -> Unpacked {
         let raw_exp = self.ext(a, f.width() - 2, f.precision - 1);
         let normal = self.nonzero(raw_exp);
         let mut exp = self.sub(
@@ -457,7 +469,7 @@ impl Blast {
     }
 
     fn round(&self, f: Format, rm: Id, sign: Id, mut exp: Id, mut sig: Id) -> Id {
-        let ew = Self::exp_width(f);
+        let ew = exp.width.unwrap();
         let width = f.precision + 4;
         debug_assert_eq!(sig.width, Some(width));
         let carry = self.bit(sig, width - 1);
@@ -701,9 +713,13 @@ impl Blast {
         } else {
             b
         };
-        let x = self.unpack(f, a);
-        let y = self.unpack(f, b);
-        let ew = Self::exp_width(f);
+        let ew = if name == "fp.div" {
+            Self::exp_width(f)
+        } else {
+            Self::arithmetic_exp_width(f)
+        };
+        let x = self.unpack_with_width(f, a, ew);
+        let y = self.unpack_with_width(f, b, ew);
         let p = f.precision;
         let width = p + 4;
         let sign_xor = self.op(Op::Xor, &[x.sign, y.sign]);
