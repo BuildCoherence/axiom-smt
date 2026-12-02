@@ -599,6 +599,61 @@ fn quantified_model_repairs_dependent_outputs_and_rechecks_every_equality() {
 }
 
 #[test]
+fn quantified_candidate_repairs_guarded_witness_outputs_and_rechecks_originals() {
+    let source = "(declare-const output Float32)(declare-const bits (_ BitVec 32))(assert (exists ((mode RoundingMode)) (and (= mode RTP) (= output (fp.add mode ((_ to_fp 8 24) #x3f800000) ((_ to_fp 8 24) #x33800000))))))";
+    let control = CheckControl::new(&CheckLimits::default());
+    let f = Format::new(8, 24).unwrap();
+    for (constraint, proxy, initial, expected) in [
+        ("", true, 1, Some(0x3f800001)),
+        ("", false, 1, None),
+        ("(assert (fp.isZero output))", true, 1, None),
+        (
+            "(assert (= output ((_ to_fp 8 24) bits)))",
+            true,
+            0x3f800000,
+            None,
+        ),
+    ] {
+        let commands = parse(&format!("{source}{constraint}")).unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        let prepared = prepare(&refs, &control).unwrap();
+        let ground = prepared.iter().collect::<Vec<_>>();
+        let mut values = HashMap::from([
+            ("output".into(), Value::Float(f, initial)),
+            ("bits".into(), Value::Bits(32, 0x3f800000u32.into())),
+        ]);
+        for command in &prepared {
+            let xs = items(command).unwrap();
+            if xs.len() == 3 && atom(&xs[0]) == Some("declare-const") {
+                let name = symbol(&xs[1]).unwrap();
+                match atom(&xs[2]) {
+                    Some("Bool") => {
+                        values.insert(name.into(), Value::Boolean(proxy));
+                    }
+                    Some("RoundingMode") => {
+                        values.insert(name.into(), Value::Rounding(2));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let result = judge_candidate(&refs, &ground, &printed_model(values), &control).unwrap();
+        if let Some(bits) = expected {
+            let (printed, _) = result.expect("checked guarded witness repair");
+            let values = model_values(&printed, &control).unwrap();
+            assert_eq!(values.len(), 2, "private witness symbols must be stripped");
+            assert_eq!(values["output"], Value::Float(f, bits));
+            assert!(judge(&refs, &printed, &control).is_ok());
+        } else {
+            assert!(
+                result.is_none(),
+                "original constraint must reject the repair"
+            );
+        }
+    }
+}
+
+#[test]
 fn quantified_candidate_repair_rechecks_separate_original_constraints() {
     let source = "(declare-const a Float32)(declare-const square Float32)(assert (= a ((_ to_fp 8 24) #x3f400000)))(assert (= square (fp.mul RNE a a)))";
     let printed = "((define-fun a () Float32 ((_ to_fp 8 24) #x3f400000))(define-fun square () Float32 (_ +zero 8 24)))";

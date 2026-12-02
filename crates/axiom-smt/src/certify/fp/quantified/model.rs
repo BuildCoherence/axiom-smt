@@ -569,11 +569,12 @@ fn judge_candidate(
             }
         }
     }
-    let mut proposals = values.into_iter().collect::<Vec<_>>();
+    let auxiliaries = values;
+    let mut proposals = auxiliaries.iter().collect::<Vec<_>>();
     proposals.sort_by(|a, b| a.0.cmp(&b.0));
     let proposals = proposals
         .into_iter()
-        .map(|(_, value)| value)
+        .map(|(_, value)| value.clone())
         .collect::<Vec<_>>();
     let protection_control = control.within_work(MAX_PREPARATION);
     let protected = protected_globals(prepared, &originals, &protection_control)?;
@@ -684,6 +685,23 @@ fn judge_candidate(
             return Ok(Some((printed, env)));
         }
     }
+    // Private witness values guide this last proposal only. Acceptance still
+    // checks every original assertion without any private model symbols.
+    if !auxiliaries.is_empty() {
+        if let Some(repaired) = repair_equalities_with_witnesses(
+            commands,
+            prepared,
+            originals,
+            &protected,
+            Some(&auxiliaries),
+            control,
+        )? {
+            let printed = printed_model(repaired);
+            if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {
+                return Ok(Some((printed, env)));
+            }
+        }
+    }
     Ok(None)
 }
 
@@ -692,6 +710,17 @@ fn repair_equalities(
     prepared: &[&SExpr],
     values: HashMap<String, Value>,
     protected: &HashSet<String>,
+    control: &CheckControl,
+) -> Result<Option<HashMap<String, Value>>, String> {
+    repair_equalities_with_witnesses(commands, prepared, values, protected, None, control)
+}
+
+fn repair_equalities_with_witnesses(
+    commands: &[&SExpr],
+    prepared: &[&SExpr],
+    values: HashMap<String, Value>,
+    protected: &HashSet<String>,
+    witnesses: Option<&HashMap<String, Value>>,
     control: &CheckControl,
 ) -> Result<Option<HashMap<String, Value>>, String> {
     let preparation = control.within_work(MAX_PREPARATION);
@@ -704,6 +733,10 @@ fn repair_equalities(
         })
         .collect::<Vec<_>>();
     let mut env = super::super::judge(&declarations, &printed_model(values), control)?;
+    let originals = witnesses.map(|_| env.values.keys().cloned().collect::<HashSet<_>>());
+    if let Some(witnesses) = witnesses {
+        env.values.extend(witnesses.clone());
+    }
     let bodies = prepared
         .iter()
         .filter_map(|command| {
@@ -727,10 +760,23 @@ fn repair_equalities(
             Some("and") if !env.functions.contains_key("and") => {
                 pending.extend(xs.iter().skip(1).rev())
             }
+            Some("=>")
+                if witnesses.is_some() && xs.len() == 3 && !env.functions.contains_key("=>") =>
+            {
+                if matches!(
+                    env.eval(&xs[1], &HashMap::new(), control),
+                    Ok(Value::Boolean(true))
+                ) {
+                    pending.push(&xs[2]);
+                }
+            }
             Some("=") if xs.len() == 3 && !env.functions.contains_key("=") => {
                 for (variable, expression) in [(&xs[1], &xs[2]), (&xs[2], &xs[1])] {
                     let Some(name) = atom(variable) else { continue };
-                    if !matches!(env.values.get(name), Some(Value::Float(_, _)))
+                    if originals
+                        .as_ref()
+                        .is_some_and(|originals| !originals.contains(name))
+                        || !matches!(env.values.get(name), Some(Value::Float(_, _)))
                         || protected.contains(name)
                     {
                         continue;
@@ -758,6 +804,9 @@ fn repair_equalities(
         if !changed {
             break;
         }
+    }
+    if let Some(originals) = &originals {
+        env.values.retain(|name, _| originals.contains(name));
     }
     Ok(repaired.then_some(env.values))
 }
