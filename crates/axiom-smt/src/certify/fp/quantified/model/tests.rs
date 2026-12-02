@@ -775,3 +775,22 @@ fn quantified_candidate_checks_signed_zero_repairs_and_retains_subnormals() {
         }
     }
 }
+
+#[test]
+fn quantified_model_refines_bounded_image_proposals_before_expensive_rechecks() {
+    let source = "(declare-const a Float32)(declare-const b Float32)(declare-const positive Float32)(declare-const output Float32)
+(assert (not (and (fp.geq a (fp.neg ((_ to_fp 8 24) RNE 1)))
+    (exists ((x Float32)) (and (= output (fp.add RNE (fp.mul RNE ((_ to_fp 8 24) RNE 0.2) x) (fp.add RNE (fp.mul RNE x ((_ to_fp 8 24) RNE 0.5)) (fp.mul RNE ((_ to_fp 8 24) RNE 0.3) x)))) (fp.leq (fp.neg ((_ to_fp 8 24) RNE 1)) x) (fp.geq ((_ to_fp 8 24) RNE 1) x)))
+    (fp.geq ((_ to_fp 8 24) RNE 1) a) (fp.gt positive (_ +zero 8 24)))))
+(assert (and (fp.geq ((_ to_fp 8 24) RNE 1) b) (fp.gt positive (_ +zero 8 24)) (fp.leq (fp.neg ((_ to_fp 8 24) RNE 1)) a) (fp.leq (fp.neg ((_ to_fp 8 24) RNE 1)) b) (fp.geq ((_ to_fp 8 24) RNE 1) a)))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(5)),
+        cancellation: None,
+    });
+    let (printed, _) = check_model(&refs, &control)
+        .unwrap()
+        .expect("a refined model is checked within the production search window");
+    assert!(judge(&refs, &printed, &control).is_ok());
+}

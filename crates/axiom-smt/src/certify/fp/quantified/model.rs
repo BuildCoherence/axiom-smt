@@ -315,12 +315,84 @@ pub(crate) fn evaluate(
     Err("quantified FP model truth is unproved".into())
 }
 
+// A false necessary bound only prioritizes refinement; original assertions
+// remain the authority for every accepted model.
+fn coarse_bound_is_false(
+    commands: &[&SExpr],
+    printed: &str,
+    control: &CheckControl,
+) -> Result<bool, String> {
+    let bounded = control.within_work(MAX_PREPARATION);
+    let mut declarations = Vec::new();
+    let mut names = HashSet::new();
+    let mut pending = Vec::new();
+    for command in commands {
+        bounded.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let xs = items(command)?;
+        let head = xs.first().and_then(atom);
+        if head == Some("assert") && xs.len() == 2 {
+            pending.push(&xs[1]);
+        } else {
+            declarations.push(*command);
+            if matches!(head, Some("declare-const" | "declare-fun" | "define-fun"))
+                && xs.get(1).is_some_and(|n| symbol(n).ok() == Some("and"))
+            {
+                return Ok(false);
+            }
+            if matches!(head, Some("declare-const" | "declare-fun")) {
+                names.insert(symbol(&xs[1])?.to_owned());
+            }
+        }
+    }
+    let mut bounds = Vec::new();
+    while let Some(body) = pending.pop() {
+        bounded.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let Ok(xs) = items(body) else { continue };
+        if xs.first().and_then(atom) == Some("and") {
+            pending.extend(xs.iter().skip(1));
+        } else if xs.len() == 3
+            && matches!(
+                xs.first().and_then(atom),
+                Some("fp.lt" | "fp.leq" | "fp.gt" | "fp.geq")
+            )
+            && xs[1..]
+                .iter()
+                .any(|arg| atom(arg).is_some_and(|name| names.contains(name)))
+            && !has_quantifier(body, &bounded)?
+        {
+            bounds.push(body);
+        }
+    }
+    if bounds.is_empty() {
+        return Ok(false);
+    }
+    let values = model_values(printed, &bounded)?
+        .into_iter()
+        .filter(|(name, _)| names.contains(name))
+        .collect();
+    let env = super::super::judge(&declarations, &printed_model(values), &bounded)?;
+    for bound in bounds {
+        if matches!(
+            env.eval(bound, &HashMap::new(), &bounded),
+            Ok(Value::Boolean(false))
+        ) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn check_model(
     commands: &[&SExpr],
     control: &CheckControl,
 ) -> Result<Option<(String, Environment)>, String> {
     let preparation = control.within_work(MAX_PREPARATION);
+    let mut refined_tried = [false; 2];
     for (carriers, refined_only) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mode = usize::from(carriers);
+        if refined_only && refined_tried[mode] {
+            continue;
+        }
         let prepared = if carriers {
             let Some(prepared) = prepare_with_carriers(commands, &preparation)? else {
                 continue;
@@ -331,6 +403,18 @@ pub(crate) fn check_model(
         };
         let refs = prepared.iter().collect::<Vec<_>>();
         for printed in finite::abstraction::propose(&refs, control, refined_only)? {
+            if !refined_only && coarse_bound_is_false(commands, &printed, control).unwrap_or(false)
+            {
+                if let Ok(candidates) = finite::abstraction::propose(&refs, control, true) {
+                    refined_tried[mode] = true;
+                    for refined in candidates {
+                        if let Ok(Some(model)) = judge_candidate(commands, &refs, &refined, control)
+                        {
+                            return Ok(Some(model));
+                        }
+                    }
+                }
+            }
             if let Some(model) = judge_candidate(commands, &refs, &printed, control)? {
                 return Ok(Some(model));
             }
