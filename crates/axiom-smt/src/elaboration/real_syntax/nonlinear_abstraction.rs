@@ -798,12 +798,28 @@ fn multiple_algebraic_point(
     const GRID_WORK: usize = 100_000;
     const GRID_TIME: std::time::Duration = std::time::Duration::from_millis(100);
     let active = control.within(GRID_TIME).within_work(GRID_WORK);
-    let attempts = tried.len() + 1;
+    let mut attempts = Vec::new();
     for selection in std::iter::once(&selected).chain(tried.iter()) {
         active.poll().ok()?;
+        attempts.push((selection, None));
+        for equality in selection {
+            active.poll().ok()?;
+            let degrees = equality.difference.degrees();
+            let mut linear = degrees.iter().filter(|(_, degree)| **degree == 1);
+            let Some((&parameter, _)) = linear.next() else {
+                continue;
+            };
+            if linear.next().is_none() && !selection.iter().any(|root| root.symbol == parameter) {
+                attempts.push((selection, Some(equality.clause)));
+            }
+        }
+    }
+    let count = attempts.len();
+    for (selection, retained) in attempts {
+        active.poll().ok()?;
         let attempt = active
-            .within(GRID_TIME / attempts as u32)
-            .within_work(GRID_WORK / attempts);
+            .within(GRID_TIME / count as u32)
+            .within_work(GRID_WORK / count);
         if let Some(result) = orientation_search(
             originals,
             sorts,
@@ -813,7 +829,7 @@ fn multiple_algebraic_point(
             selection,
             &equalities,
             &extensions,
-            CoordinateSearch::ParameterGrid,
+            CoordinateSearch::ParameterGrid(retained),
         ) {
             attempt.poll().ok()?;
             active.poll().ok()?;
@@ -862,7 +878,7 @@ fn alternate_orientation<'a>(
 #[derive(Clone, Copy)]
 enum CoordinateSearch {
     Cells,
-    ParameterGrid,
+    ParameterGrid(Option<usize>),
 }
 
 /// One coordinate cascade search at a fixed cascade: relax the equalities the cascade names,
@@ -881,6 +897,10 @@ fn orientation_search(
     strategy: CoordinateSearch,
 ) -> Option<(Vec<RealEvalValue>, Printed)> {
     use algebraic::point;
+    let retained = match strategy {
+        CoordinateSearch::Cells => None,
+        CoordinateSearch::ParameterGrid(retained) => retained,
+    };
     let mut relaxed = originals.nodes.clone();
     for equality in equalities
         .iter()
@@ -890,6 +910,9 @@ fn orientation_search(
                 .any(|chosen| chosen.clause == equality.clause && chosen.symbol == equality.symbol)
         }))
     {
+        if retained == Some(equality.clause) {
+            continue;
+        }
         relaxed[equality.clause] = crate::certify::real_eval::RealNode {
             kind: K::BoolLiteral(true),
             sort: RealSort::Boolean,
@@ -919,7 +942,7 @@ fn orientation_search(
     };
     let search = match strategy {
         CoordinateSearch::Cells => search::search,
-        CoordinateSearch::ParameterGrid => search::parameter::search_grid,
+        CoordinateSearch::ParameterGrid(_) => search::parameter::search_grid,
     };
     let mut values = search(
         &relaxed,

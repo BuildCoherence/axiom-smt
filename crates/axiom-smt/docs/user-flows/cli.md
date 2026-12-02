@@ -998,8 +998,10 @@ bounded search tries combinations for at most eight algebraic coordinates, inclu
 the nonlinear roots. If the first orientation finds no point, it can try other existing orientations within the same
 work allowance; each coordinate is selected at most once. When all those attempts fail, a parameter grid can try more
 free-coordinate values within 100 milliseconds and 100,000 work units, capped by the remaining shared budget. Its root
-reconstruction and original-assertion checks share those limits. Each later coordinate comes from eliminating the earlier
-roots from its equality, and every original assertion is decided again at the selected combination. A sign uses exact rational interval bounds; exact zero
+reconstruction and original-assertion checks share those limits. The grid can retain a defining equality that is linear
+in a free parameter, completing that parameter from sampled coordinates before reconstructing the roots. Each later
+coordinate comes from eliminating the earlier roots from its equality, and every original assertion is decided again at
+the selected combination. A sign uses exact rational interval bounds; exact zero
 uses a resultant identity and a proven bound excluding nonzero roots. An unresolved sign or a cap refuses the proposal.
 Each algebraic model value prints independently as `(root-of-with-interval (coeffs c0 ... cn) a b)` with integer
 coefficients by ascending degree and integer bounds, divided by a power of two `(/ ... d)` when the root's integer

@@ -160,6 +160,24 @@ fn bounded_parameter_cells_reconstruct_roots_and_reject_false_constraints() {
 }
 
 #[test]
+fn guided_parameter_definition_reconstructs_nearby_distance_roots() {
+    let body = "(declare-const r Real)(declare-const c Real)\
+        (declare-const x Real)(declare-const z Real)\
+        (assert (> r 0.0))(assert (< r (/ 1.0 100.0)))(assert (> c 0.0))\
+        (assert (> x 0.0))(assert (> z 0.0))\
+        (assert (= (* r r) c))(assert (= (* x x) (+ c 1.0)))\
+        (assert (= (* z z) (+ c 2.0)))";
+    assert!(
+        lift(body).is_some(),
+        "the narrow rational parameter completes c before root reconstruction"
+    );
+    assert!(
+        lift(&format!("{body}(assert (< x 1.0))")).is_none(),
+        "every assertion must still hold at the reconstructed roots"
+    );
+}
+
+#[test]
 fn polynomial_definitions_reconstruct_a_coupled_rational_point() {
     let originals = originals(
         "(declare-const x Real)(declare-const y Real)\
