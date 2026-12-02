@@ -376,7 +376,8 @@ fn nearby_rational_point(
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
     const WORK: usize = 1_000;
-    let active = control.within_work(WORK);
+    const TIME: std::time::Duration = std::time::Duration::from_millis(100);
+    let active = control.within(TIME).within_work(WORK);
     let accept = |values: &[RealEvalValue]| {
         satisfies(
             originals,

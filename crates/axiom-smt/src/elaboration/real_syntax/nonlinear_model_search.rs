@@ -365,59 +365,90 @@ fn cell_polynomial(
     Some(together)
 }
 
+fn cell_poll(control: Option<&CheckControl>) -> Option<()> {
+    if let Some(control) = control {
+        control.poll().ok()?;
+    }
+    Some(())
+}
+
 /// The remainder of `dividend` by a nonzero `divisor`.
-fn remainder(dividend: &[Rational], divisor: &[Rational]) -> Vec<Rational> {
+fn remainder(
+    dividend: &[Rational],
+    divisor: &[Rational],
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
     let mut rest = trimmed(dividend.to_vec());
     let lead = divisor.last().expect("nonzero divisor");
     while rest.len() >= divisor.len() && !rest.is_empty() {
+        cell_poll(control)?;
         let factor = Rational::from(rest.last().expect("nonempty") / lead);
         let shift = rest.len() - divisor.len();
         for (degree, coefficient) in divisor.iter().enumerate() {
+            cell_poll(control)?;
             rest[shift + degree] -= Rational::from(coefficient * &factor);
         }
         rest = trimmed(rest);
     }
-    rest
+    Some(rest)
 }
 
-fn quotient(dividend: &[Rational], divisor: &[Rational]) -> Vec<Rational> {
+fn quotient(
+    dividend: &[Rational],
+    divisor: &[Rational],
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
     let mut rest = trimmed(dividend.to_vec());
     let lead = divisor.last().expect("nonzero divisor");
     let mut out = vec![Rational::new(); rest.len().saturating_sub(divisor.len()) + 1];
     while rest.len() >= divisor.len() && !rest.is_empty() {
+        cell_poll(control)?;
         let factor = Rational::from(rest.last().expect("nonempty") / lead);
         let shift = rest.len() - divisor.len();
         for (degree, coefficient) in divisor.iter().enumerate() {
+            cell_poll(control)?;
             rest[shift + degree] -= Rational::from(coefficient * &factor);
         }
         out[shift] = factor;
         rest = trimmed(rest);
     }
-    trimmed(out)
+    Some(trimmed(out))
 }
 
-fn gcd(left: &[Rational], right: &[Rational]) -> Vec<Rational> {
+fn gcd(
+    left: &[Rational],
+    right: &[Rational],
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
     let (mut a, mut b) = (trimmed(left.to_vec()), trimmed(right.to_vec()));
     while !b.is_empty() {
-        let r = remainder(&a, &b);
+        cell_poll(control)?;
+        let r = remainder(&a, &b, control)?;
         a = b;
         b = r;
     }
-    a
+    Some(a)
 }
 
 /// The sign changes of the Sturm sequence at `point`.
-fn changes(sequence: &[Vec<Rational>], point: &Rational) -> usize {
-    let signs: Vec<i32> = sequence
-        .iter()
-        .map(|p| match evaluate(p, point).cmp0() {
+fn changes(
+    sequence: &[Vec<Rational>],
+    point: &Rational,
+    control: Option<&CheckControl>,
+) -> Option<usize> {
+    let mut signs = Vec::new();
+    for p in sequence {
+        cell_poll(control)?;
+        let sign = match evaluate(p, point).cmp0() {
             std::cmp::Ordering::Less => -1,
             std::cmp::Ordering::Equal => 0,
             std::cmp::Ordering::Greater => 1,
-        })
-        .filter(|sign| *sign != 0)
-        .collect();
-    signs.windows(2).filter(|pair| pair[0] != pair[1]).count()
+        };
+        if sign != 0 {
+            signs.push(sign);
+        }
+    }
+    Some(signs.windows(2).filter(|pair| pair[0] != pair[1]).count())
 }
 
 /// Dyadic sample points of the cells that the real roots of `coefficients` cut, and every dyadic
@@ -426,11 +457,29 @@ fn cell_samples(coefficients: &[Rational], bits: usize) -> Option<Vec<Rational>>
     cell_samples_refined(coefficients, bits, 0)
 }
 
+fn cell_samples_controlled(
+    coefficients: &[Rational],
+    bits: usize,
+    control: &CheckControl,
+) -> Option<Vec<Rational>> {
+    cell_samples_inner(coefficients, bits, 0, Some(control))
+}
+
 fn cell_samples_refined(
     coefficients: &[Rational],
     bits: usize,
     refinements: usize,
 ) -> Option<Vec<Rational>> {
+    cell_samples_inner(coefficients, bits, refinements, None)
+}
+
+fn cell_samples_inner(
+    coefficients: &[Rational],
+    bits: usize,
+    refinements: usize,
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
+    cell_poll(control)?;
     let p = trimmed(coefficients.to_vec());
     if p.len() <= 1 {
         return Some(vec![Rational::new()]);
@@ -444,10 +493,11 @@ fn cell_samples_refined(
             Rational::from(&root + 1u32),
         ]);
     }
-    let p = quotient(&p, &gcd(&p, &derivative(&p)));
+    let p = quotient(&p, &gcd(&p, &derivative(&p), control)?, control)?;
     let mut sequence = vec![p.clone(), derivative(&p)];
     while let Some(last) = sequence.last().filter(|last| !last.is_empty()) {
-        let next: Vec<Rational> = remainder(&sequence[sequence.len() - 2], last)
+        cell_poll(control)?;
+        let next: Vec<Rational> = remainder(&sequence[sequence.len() - 2], last, control)?
             .into_iter()
             .map(|c| -c)
             .collect();
@@ -472,17 +522,19 @@ fn cell_samples_refined(
         + 1u32;
     let mut limit = Rational::from(1);
     while limit < bound {
+        cell_poll(control)?;
         limit *= 2u32;
     }
     let roots_in = |low: &Rational, high: &Rational| {
-        changes(&sequence, low).saturating_sub(changes(&sequence, high))
+        Some(changes(&sequence, low, control)?.saturating_sub(changes(&sequence, high, control)?))
     };
     // Isolate: every interval (low, high] holds exactly one root.
     let mut pending = vec![(Rational::from(-&limit), limit.clone())];
     let mut isolated: Vec<(Rational, Rational)> = Vec::new();
     let mut halvings = 0;
     while let Some((low, high)) = pending.pop() {
-        match roots_in(&low, &high) {
+        cell_poll(control)?;
+        match roots_in(&low, &high)? {
             0 => {}
             1 => isolated.push((low, high)),
             _ => {
@@ -500,6 +552,7 @@ fn cell_samples_refined(
     // Narrow touching neighbours until a gap separates every pair.
     for index in 1..isolated.len() {
         while isolated[index - 1].1 >= isolated[index].0 {
+            cell_poll(control)?;
             halvings += 1;
             if halvings > SEARCH_HALVINGS {
                 return None;
@@ -507,7 +560,7 @@ fn cell_samples_refined(
             for side in [index - 1, index] {
                 let (low, high) = isolated[side].clone();
                 let middle = Rational::from(&low + &high) / 2u32;
-                isolated[side] = if roots_in(&low, &middle) == 1 {
+                isolated[side] = if roots_in(&low, &middle)? == 1 {
                     (low, middle)
                 } else {
                     (middle, high)
@@ -519,12 +572,13 @@ fn cell_samples_refined(
     if refinements > 0 {
         for (low, high) in &mut isolated {
             for _ in 0..refinements {
+                cell_poll(control)?;
                 halvings += 1;
                 if halvings > SEARCH_HALVINGS {
                     return None;
                 }
                 let middle = Rational::from(&*low + &*high) / 2u32;
-                if roots_in(low, &middle) == 1 {
+                if roots_in(low, &middle)? == 1 {
                     *high = middle;
                 } else {
                     *low = middle;
@@ -545,6 +599,7 @@ fn cell_samples_refined(
         samples.push(Rational::from(high + 1u32));
     }
     for (_, high) in &isolated {
+        cell_poll(control)?;
         if evaluate(&p, high) == 0 {
             samples.push(high.clone());
         }
@@ -552,6 +607,7 @@ fn cell_samples_refined(
     if isolated.is_empty() {
         samples.push(Rational::new());
     }
+    cell_poll(control)?;
     Some(samples)
 }
 
@@ -1170,7 +1226,7 @@ fn candidates(
         let Some(together) = cell_polynomial(restricted, usize::MAX, control) else {
             return Vec::new();
         };
-        if let Some(samples) = cell_samples(&together, bits) {
+        if let Some(samples) = cell_samples_controlled(&together, bits, control) {
             let anchor = points.first().cloned().unwrap_or_default();
             let mut samples = samples;
             samples.sort_by(|a, b| {

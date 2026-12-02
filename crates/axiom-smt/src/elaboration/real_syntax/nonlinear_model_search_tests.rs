@@ -20,6 +20,55 @@ fn q(numerator: i64, denominator: i64) -> Rational {
 }
 
 #[test]
+fn cell_sampler_controlled_covers_each_known_root_cell() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for (coefficients, roots) in [
+        (
+            vec![q(-6, 1), q(11, 1), q(-6, 1), q(1, 1)],
+            vec![q(1, 1), q(2, 1), q(3, 1)],
+        ),
+        (
+            vec![q(2, 1), q(-3, 1), q(0, 1), q(1, 1)],
+            vec![q(-2, 1), q(1, 1)],
+        ),
+    ] {
+        let samples = cell_samples_controlled(&coefficients, 4096, &control).unwrap();
+        assert!(samples.iter().any(|sample| sample < &roots[0]));
+        assert!(samples.iter().any(|sample| sample > roots.last().unwrap()));
+        for pair in roots.windows(2) {
+            assert!(samples
+                .iter()
+                .any(|sample| sample > &pair[0] && sample < &pair[1]));
+        }
+    }
+}
+
+#[test]
+fn cell_sampler_controlled_stops_inside_arithmetic_without_stopping_its_parent() {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    let elapsed = Rc::new(Cell::new(Duration::ZERO));
+    let clock = Rc::clone(&elapsed);
+    let parent = CheckControl::with_test_clock(&CheckLimits::default(), move || {
+        let now = clock.get();
+        clock.set(now + Duration::from_millis(1));
+        now
+    });
+    let child = parent.within(Duration::from_millis(20));
+    let mut polynomial = vec![q(0, 1); 9];
+    polynomial[0] = q(-1, 1);
+    polynomial[8] = q(1, 1);
+    assert!(cell_samples_controlled(&polynomial, 4096, &child).is_none());
+    assert_eq!(
+        child.poll(),
+        Err(crate::check_control::StopReason::TimedOut)
+    );
+    assert!(parent.poll().is_ok());
+    let exhausted = parent.within_work(0);
+    assert!(cell_samples_controlled(&polynomial, 4096, &exhausted).is_none());
+    assert!(parent.poll().is_ok());
+}
+
+#[test]
 fn proportional_restrictions_contribute_one_cell_boundary_polynomial() {
     let control = CheckControl::new(&CheckLimits::default());
     let quadratic = vec![q(-2, 1), q(0, 1), q(1, 1)];
