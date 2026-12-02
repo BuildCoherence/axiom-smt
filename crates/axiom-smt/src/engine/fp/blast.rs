@@ -607,6 +607,7 @@ impl Blast {
     }
 
     pub(crate) fn fma(&self, f: Format, rm: Id, a: Id, b: Id, c: Id) -> Id {
+        let (a, b) = if a.index > b.index { (b, a) } else { (a, b) };
         let x = self.unpack(f, a);
         let y = self.unpack(f, b);
         let z = self.unpack(f, c);
@@ -687,6 +688,11 @@ impl Blast {
     }
 
     pub(crate) fn arithmetic(&self, f: Format, name: &str, rm: Id, a: Id, b: Id) -> Id {
+        let (a, b) = if matches!(name, "fp.add" | "fp.mul") && a.index > b.index {
+            (b, a)
+        } else {
+            (a, b)
+        };
         let b = if name == "fp.sub" {
             self.op(
                 Op::XorBits,

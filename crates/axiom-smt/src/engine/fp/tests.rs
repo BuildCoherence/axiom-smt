@@ -6,6 +6,58 @@ use crate::session::CheckStatus;
 use crate::term::floating_point::Format;
 
 #[test]
+fn fp_wordblast_commuted_arithmetic_matches_every_rounding_mode() {
+    for sort in ["(_ FloatingPoint 3 4)", "Float32", "Float64"] {
+        for rm in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
+            let declarations =
+                format!("(declare-const a {sort})(declare-const b {sort})(declare-const c {sort})");
+            for (first, second) in [
+                (format!("(fp.add {rm} a b)"), format!("(fp.add {rm} b a)")),
+                (format!("(fp.mul {rm} a b)"), format!("(fp.mul {rm} b a)")),
+                (
+                    format!("(fp.fma {rm} a b c)"),
+                    format!("(fp.fma {rm} b a c)"),
+                ),
+            ] {
+                let script = format!("{declarations}(assert (distinct {first} {second}))");
+                assert_eq!(
+                    input_for_array_conflict(&script),
+                    CheckStatus::Unsat,
+                    "{script}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn fp_wordblast_keeps_nan_modes_and_noncommutative_operands_distinct() {
+    let declarations = "(declare-const a (_ FloatingPoint 3 4))(declare-const b (_ FloatingPoint 3 4))(declare-const c (_ FloatingPoint 3 4))";
+    let values = "(assert (= a ((_ to_fp 3 4) #b0100000)))(assert (= b ((_ to_fp 3 4) #b0011000)))(assert (= c (_ +zero 3 4)))";
+    for rm in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
+        for (first, second) in [
+            (format!("(fp.sub {rm} a b)"), format!("(fp.sub {rm} b a)")),
+            (format!("(fp.div {rm} a b)"), format!("(fp.div {rm} b a)")),
+            (
+                format!("(fp.fma {rm} a b c)"),
+                format!("(fp.fma {rm} a c b)"),
+            ),
+        ] {
+            let script = format!("{declarations}{values}(assert (distinct {first} {second}))");
+            assert_eq!(
+                input_for_array_conflict(&script),
+                CheckStatus::Sat,
+                "{script}"
+            );
+        }
+        let nan = format!("{declarations}(assert (fp.isNaN a))(assert (not (fp.eq (fp.add {rm} a b) (fp.add {rm} b a))))");
+        assert_eq!(input_for_array_conflict(&nan), CheckStatus::Sat, "{nan}");
+    }
+    let modes = format!("{declarations}(assert (= a ((_ to_fp 3 4) #b0011000)))(assert (= b ((_ to_fp 3 4) #b0000001)))(assert (distinct (fp.add RNE a b) (fp.add RTP a b)))");
+    assert_eq!(input_for_array_conflict(&modes), CheckStatus::Sat);
+}
+
+#[test]
 fn fp_fma_front_checks_arity_sorts_and_name() {
     for expression in [
         "(fp.fma RNE (_ +zero 8 24) (_ +zero 8 24))",
