@@ -109,6 +109,47 @@ fn fp_nonliteral_refutations_keep_unsupported_wrappers_unknown() {
 }
 
 #[test]
+fn fp_refutations_prune_only_unreferenced_declarations() {
+    let unused = "(declare-sort U 0)(declare-datatype D ((make (field U))))(declare-fun f (U) U)(define-fun unused ((u U)) U (f u))";
+    let floating = "(declare-const x Float32)(assert (fp.isNaN x))";
+    for (source, expected) in [
+        (
+            format!("{unused}{floating}(assert (not (fp.isNaN x)))(check-sat)"),
+            "unsat\n",
+        ),
+        (format!("{unused}{floating}(check-sat)"), "unknown\n"),
+        (
+            format!("(declare-sort U 0)(declare-datatypes ((D 0) (E 0)) (((makeD (fieldD U))) ((makeE (fieldE U))))){floating}(assert (not (fp.isNaN x)))(check-sat)"),
+            "unsat\n",
+        ),
+        (
+            format!("(declare-datatypes ((D 0)) ()){floating}(assert (not (fp.isNaN x)))(check-sat)"),
+            "unknown\n",
+        ),
+        (
+            format!("{unused}(declare-const u U){floating}(assert (= (field (make u)) u))(assert (not (fp.isNaN x)))(check-sat)"),
+            "unknown\n",
+        ),
+        (
+            "(declare-sort U 0)(define-sort F () Float32)(declare-const x F)(define-fun isN ((q F)) Bool (fp.isNaN q))(define-fun |my flag| () Bool (isN x))(assert |my flag|)(assert (not |my flag|))(check-sat)".to_owned(),
+            "unsat\n",
+        ),
+        (
+            format!("{unused}{floating}(push 1)(assert (not (fp.isNaN x)))(check-sat)(pop 1)(check-sat)"),
+            "unsat\nunknown\n",
+        ),
+    ] {
+        let out = run(
+            &format!("(set-logic QF_UFFPDTNIRA){source}"),
+            &[],
+        );
+        assert!(out.status.success(), "{source}: {out:?}");
+        assert_eq!(out.stdout, expected.as_bytes(), "{source}: {out:?}");
+        assert!(out.stderr.is_empty(), "{source}: {out:?}");
+    }
+}
+
+#[test]
 fn fp_false_names_do_not_supply_a_literal_refutation() {
     for (source, expected) in [
         ("(declare-const false Bool)(assert false)", "unknown\n"),

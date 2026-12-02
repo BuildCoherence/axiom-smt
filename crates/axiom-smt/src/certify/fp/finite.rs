@@ -13,6 +13,7 @@ const MAX_DEPTH: usize = 128;
 
 pub(crate) mod abstraction;
 mod sampling;
+pub(crate) mod unused;
 
 fn constant_call(
     env: &Environment,
