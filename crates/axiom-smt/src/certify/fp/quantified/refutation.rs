@@ -43,6 +43,17 @@ pub(super) fn generated_name(name: &str) -> bool {
     )
 }
 
+#[derive(Clone)]
+struct FlatTemplate {
+    proxy: SExpr,
+    binder: (String, Sort),
+    body: Rc<SExpr>,
+    locals: HashMap<String, Rc<SExpr>>,
+    existential: bool,
+    depth: usize,
+    remaining: usize,
+}
+
 struct Builder<'a> {
     control: &'a CheckControl,
     env: Environment,
@@ -54,6 +65,7 @@ struct Builder<'a> {
     generated: Vec<SExpr>,
     ordinal: usize,
     blocks: usize,
+    flat: Vec<FlatTemplate>,
 }
 
 pub(super) fn node(template: &SExpr, text: &str, kind: TokenKind) -> SExpr {
@@ -136,6 +148,7 @@ fn prepare_inner(
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
+        flat: Vec::new(),
     };
     let mut pending = commands.to_vec();
     let mut quantified = false;
@@ -314,9 +327,14 @@ impl Builder<'_> {
                 if self.reflected && matches!(sort, Sort::Float(_)) {
                     // Later blocks may instantiate at earlier witnesses; these
                     // are ground terms, not equalities between the witnesses.
-                    let pool = self.candidates.entry(*sort).or_default();
-                    pool.push(value.clone());
-                    pool.push(call(expr, "fp.neg", vec![value.clone()]));
+                    let negation = call(expr, "fp.neg", vec![value.clone()]);
+                    {
+                        let pool = self.candidates.entry(*sort).or_default();
+                        pool.push(value.clone());
+                        pool.push(negation.clone());
+                    }
+                    self.backfill_at(expr, *sort, &negation)?;
+                    self.backfill_at(expr, *sort, &value)?;
                 }
                 inner.insert(name.clone(), Rc::new(value));
             }
@@ -331,6 +349,24 @@ impl Builder<'_> {
                 )
             };
             self.assert(expr, call(expr, "=>", vec![premise, consequence]));
+            let mut flat_index = None;
+            if self.reflected
+                && binders.len() == 1
+                && matches!(binders[0].1, Sort::Float(_))
+                && !has_quantifier(&xs[2], self.control)?
+            {
+                let body_copy = self.copy(&xs[2])?;
+                flat_index = Some(self.flat.len());
+                self.flat.push(FlatTemplate {
+                    proxy: proxy.clone(),
+                    binder: (binders[0].0.clone(), binders[0].1),
+                    body: Rc::new(body_copy),
+                    locals: locals.clone(),
+                    existential,
+                    depth,
+                    remaining: MAX_INSTANCES,
+                });
+            }
             let mut indices = vec![0; binders.len()];
             for _ in 0..MAX_INSTANCES {
                 let mut inner = locals.clone();
@@ -344,6 +380,11 @@ impl Builder<'_> {
                     (proxy.clone(), body)
                 };
                 self.assert(expr, call(expr, "=>", vec![premise, consequence]));
+                if let Some(index) = flat_index {
+                    if let Some(template) = self.flat.get_mut(index) {
+                        template.remaining = template.remaining.saturating_sub(1);
+                    }
+                }
                 let mut position = indices.len();
                 loop {
                     if position == 0 {
@@ -386,6 +427,36 @@ impl Builder<'_> {
             children.push(self.term(child, locals, depth + 1)?);
         }
         Ok(list(expr, children))
+    }
+
+    // Flat bodies create no fresh witnesses while adding these ground instances.
+    fn backfill_at(
+        &mut self,
+        expr: &SExpr,
+        sort: Sort,
+        instantiation: &SExpr,
+    ) -> Result<(), String> {
+        if self.flat.is_empty() {
+            return Ok(());
+        }
+        let count = self.flat.len();
+        for index in 0..count {
+            if self.flat[index].remaining == 0 || self.flat[index].binder.1 != sort {
+                continue;
+            }
+            let template = self.flat[index].clone();
+            let mut inner = template.locals.clone();
+            inner.insert(template.binder.0.clone(), Rc::new(instantiation.clone()));
+            let body = self.term(&template.body, &inner, template.depth + 1)?;
+            let (premise, consequence) = if template.existential {
+                (body, template.proxy.clone())
+            } else {
+                (template.proxy.clone(), body)
+            };
+            self.assert(expr, call(expr, "=>", vec![premise, consequence]));
+            self.flat[index].remaining -= 1;
+        }
+        Ok(())
     }
 }
 
@@ -466,6 +537,7 @@ pub(super) fn substitute(
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
+        flat: Vec::new(),
     };
     let mut replacements = locals
         .iter()
