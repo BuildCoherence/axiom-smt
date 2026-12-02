@@ -1351,6 +1351,8 @@ mod patching;
 
 #[path = "nonlinear_integer_refinement.rs"]
 mod integer_refinement;
+pub(super) use integer_refinement::bounds::bounded_offsets;
+pub(super) use integer_refinement::bounds::unsigned_offset_width;
 pub(super) use integer_refinement::bounds::variable_widths as bounded_variable_widths;
 
 #[path = "nonlinear_model_search.rs"]

@@ -654,3 +654,197 @@ fn bounded_coefficients_keep_zero_divisor_auxiliary_values() {
     assert_eq!(integer(&model, "x"), 0);
     assert!(published(&originals, model, &control()).is_some());
 }
+
+/// The bounded unsigned offset encoding decodes both endpoints of a four-value interval exactly.
+#[test]
+fn offset_interval_decodes_exact_endpoints() {
+    for value in [1000, 1003] {
+        let body = format!(
+            "(declare-const x Int)(assert (>= x 1000))(assert (<= x 1003))(assert (= x {value}))"
+        );
+        let originals = originals(&body);
+        let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+        assert_eq!(integer(&model, "x"), value);
+        assert!(published(&originals, model, &control()).is_some());
+    }
+}
+
+/// A derived value on an offset symbol keeps the in-range decode while the result computes exactly.
+#[test]
+fn offset_interval_decodes_in_range_with_a_derived_value() {
+    let body = "(declare-const x Int)(declare-const y Int)\
+        (assert (>= x 1000))(assert (<= x 1003))\
+        (assert (= y (+ x 1)))";
+    let originals = originals(body);
+    let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+    let xv = integer(&model, "x");
+    let yv = integer(&model, "y");
+    assert!(xv >= 1000 && xv <= 1003);
+    assert_eq!(yv, xv + 1);
+    assert!(published(&originals, model, &control()).is_some());
+}
+
+/// A negative interval decodes exactly through the bounded unsigned offset term.
+#[test]
+fn offset_interval_decodes_negative_interval() {
+    let body = "(declare-const x Int)(declare-const y Int)\
+        (assert (>= x (- 4)))(assert (<= x (- 1)))\
+        (assert (= y (+ x 1)))";
+    let originals = originals(body);
+    let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+    let xv = integer(&model, "x");
+    let yv = integer(&model, "y");
+    assert!(xv >= -4 && xv <= -1);
+    assert_eq!(yv, xv + 1);
+    assert!(published(&originals, model, &control()).is_some());
+}
+
+/// A non-power-of-two range constrained by the original roots decodes in range.
+#[test]
+fn offset_interval_decodes_nonpower_two_range_constrained_by_original_roots() {
+    let body = "(declare-const x Int)(declare-const y Int)\
+        (assert (>= x 99))(assert (<= x 104))\
+        (assert (= y (+ x 1)))";
+    let originals = originals(body);
+    let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+    let xv = integer(&model, "x");
+    let yv = integer(&model, "y");
+    assert!(xv >= 99 && xv <= 104);
+    assert_eq!(yv, xv + 1);
+    assert!(published(&originals, model, &control()).is_some());
+}
+
+/// A missing or contradictory bound falls back to the legacy encoding; nothing publishes for the
+/// contradictory range.
+#[test]
+fn offset_fallback_when_bounds_are_missing_or_contradictory() {
+    let missing = "(declare-const x Int)(assert (= (* x 3) 6))";
+    let missing_originals = originals(missing);
+    let model = model_at(&missing_originals, 16, 32, None, &control()).unwrap();
+    assert_eq!(integer(&model, "x"), 2);
+    assert!(published(&missing_originals, model, &control()).is_some());
+    let contradictory = "(declare-const x Int)(assert (>= x 1000))(assert (<= x 500))";
+
+    let contradictory_originals = originals(contradictory);
+    assert!(model_at(&contradictory_originals, 16, 32, None, &control()).is_none());
+}
+
+/// A disjunctive bound must keep the legacy width term; nothing may be published through an
+/// offset the originals never constrain.
+#[test]
+fn offset_never_uses_disjunctive_bounds() {
+    let body = "(declare-const c Int)\
+        (assert (or (<= c 1) (>= c 1000)))(assert (> c 0))\
+        (assert (= (* c c) 1000000))";
+    let originals = originals(body);
+    let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+    assert_eq!(integer(&model, "c"), 1000);
+    assert!(published(&originals, model, &control()).is_some());
+}
+
+/// A div/mod source keeps the whole legacy encoding even with bounded interval symbols.
+#[test]
+fn div_mod_source_keeps_whole_legacy_encoding() {
+    let body = "(declare-const x Int)\
+        (assert (>= x 1000))(assert (<= x 1003))\
+        (assert (= (mod x 0) (mod x 0)))";
+    let originals = originals(body);
+    let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+    let xv = integer(&model, "x");
+    assert!(xv >= 1000 && xv <= 1003);
+    assert!(published(&originals, model, &control()).is_some());
+}
+
+/// A parent cancellation ends the offset search inside a width.
+fn offset_pigeons() -> String {
+    let names: Vec<String> = (0..17).map(|index| format!("x{index}")).collect();
+    let mut body: String = names
+        .iter()
+        .map(|name| format!("(declare-const {name} Int)"))
+        .collect();
+    body.push_str(&format!("(assert (distinct {}))", names.join(" ")));
+    let bounds: String = names
+        .iter()
+        .map(|name| format!("(assert (>= {name} 1000))(assert (<= {name} 1003))"))
+        .collect();
+    body.push_str(&bounds);
+    query(&body)
+}
+
+#[test]
+fn a_parent_cancellation_ends_the_offset_search_inside_a_width() {
+    let token = crate::query::CancellationToken::new();
+    let control = CheckControl::new(&CheckLimits {
+        cancellation: Some(token.clone()),
+        ..CheckLimits::default()
+    });
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        token.cancel();
+    });
+    let started = Instant::now();
+    let model = search(&offset_pigeons(), RealSyntaxLogic::QfNia, &control);
+    let elapsed = started.elapsed();
+    stopper.join().unwrap();
+    assert!(model.is_none());
+    assert!(elapsed < Duration::from_secs(4), "{elapsed:?}");
+}
+
+/// The common unsigned offset width helper matches the required ranges.
+#[test]
+fn unsigned_offset_width_matches_required_ranges() {
+    use super::super::nonlinear_abstraction::unsigned_offset_width;
+
+    assert_eq!(unsigned_offset_width(1), 1); // [0,0]
+    assert_eq!(unsigned_offset_width(2), 1); // [0,1]
+    assert_eq!(unsigned_offset_width(3), 2); // [0,2]
+    assert_eq!(unsigned_offset_width(4), 2); // [0,3]
+    assert_eq!(unsigned_offset_width(6), 3); // [99,104]
+    assert_eq!(unsigned_offset_width(7), 3); // [0,6]
+    assert_eq!(unsigned_offset_width(8), 3); // [0,7]
+    assert_eq!(unsigned_offset_width(9), 4); // [0,8]
+}
+
+/// A fresh bit-vector is declared at exactly the helper width, narrower than the legacy term.
+#[test]
+fn actual_fresh_bv_width_matches_helper_and_is_narrower() {
+    let body = "(declare-const x Int)(assert (>= x 1000))(assert (<= x 1003))";
+    let originals = originals(body);
+    let symbol = originals
+        .symbols
+        .iter()
+        .position(|s| s.name == "x")
+        .expect("x symbol");
+    let mut poll = || Some(());
+    let mut encoder =
+        build_encoder(&originals, 16, 32, &control(), &mut poll).expect("offset encoding");
+    let terms = encoder
+        .encode_polled(&originals, &mut poll)
+        .expect("offset encoding");
+    assert!(!terms.is_empty());
+    assert_eq!(encoder.fresh_bv_width(symbol), Some(2));
+}
+
+/// An offset symbol whose whole range collapses to a single value ([0,0]) still encodes.
+#[test]
+fn offset_single_value_range_decodes_exactly() {
+    let body = "(declare-const x Int)(assert (>= x 7))(assert (<= x 7))(assert (= x 7))";
+    let originals = originals(body);
+    let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+    assert_eq!(integer(&model, "x"), 7);
+    assert!(published(&originals, model, &control()).is_some());
+}
+
+/// The [0,1] range decodes both endpoints through the one-bit fresh encoding.
+#[test]
+fn offset_zero_one_range_decodes_both_endpoints() {
+    for value in [0, 1] {
+        let body = format!(
+            "(declare-const x Int)(assert (>= x 0))(assert (<= x 1))(assert (= x {value}))"
+        );
+        let originals = originals(&body);
+        let model = model_at(&originals, 16, 32, None, &control()).unwrap();
+        assert_eq!(integer(&model, "x"), value);
+        assert!(published(&originals, model, &control()).is_some());
+    }
+}
