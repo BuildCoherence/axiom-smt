@@ -375,7 +375,8 @@ fn nearby_rational_point(
     limits: &Limits,
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
-    let active = control.within_work(10_000);
+    const WORK: usize = 1_000;
+    let active = control.within_work(WORK);
     let accept = |values: &[RealEvalValue]| {
         satisfies(
             originals,
