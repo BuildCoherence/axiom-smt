@@ -1334,6 +1334,7 @@ pub(super) mod interval;
 
 #[path = "nonlinear_abstraction/interval_proposal.rs"]
 mod interval_proposal;
+pub(super) use interval_proposal::refutes as interval_refutes;
 
 #[path = "nonlinear_partial_assignment.rs"]
 mod partial_assignment;

@@ -931,8 +931,10 @@ refutation falls through to the existing refinement; the trial publishes only `s
 `QF_UFNIA`, `QF_UFNRA`, `QF_ANIA`, and `QF_AUFNIA` use the same UF/array route. An inconclusive linear round tries the
 existing nonlinear arithmetic model search over the complete abstraction, including its refinement lemmas. Integer
 logics use `QF_NIA`; `QF_UFNRA` uses `QF_NRA`. Products are evaluated exactly by the original printed-model judge, with
-functions read through their tables and arrays compared by value. The nonlinear search supplies model candidates only:
-its refutations return `unknown`. A linear round can still publish an existing checked refutation. The same scoped
+functions read through their tables and arrays compared by value. Integer nonlinear refutations can publish `unsat`
+when an independent interval proof refutes the exact admitted abstraction text and satisfies the requested evidence
+level. Refused admission, a missing interval proof, or a stopped check leaves that refutation `unknown`; Real nonlinear
+refutations also remain `unknown`. A linear round can still publish an existing checked refutation. The same scoped
 aliases, assertions, model commands, and model invalidation apply. Unsupported shapes and algebraic values the UF/array
 judge cannot read exactly return `unknown`.
 
@@ -1478,8 +1480,9 @@ and valid unsupported arithmetic, while preserving the organizers' bare headers.
 The `cli-uf-nonlinear` [CLI tests](../../tests/cli_uf_nonlinear.rs) cover the four nonlinear UF/array logic names on
 Single Query and Model Validation tracks, scoped aliases and assertions on Incremental, and model retirement after an
 inconclusive nonlinear check. [Driver tests](../../src/script_route/ufla/nonlinear_tests.rs) cover exact function and
-array candidates, withheld nonlinear refutations, preserved checked linear refutations, linear-logic refusal of
-nonlinear search, cancellation, and false products or function tables rejected by the original judge.
+array candidates, checked integer interval refutations, withheld unsupported or forged nonlinear refutations,
+requested evidence levels, preserved checked linear refutations, linear-logic refusal of nonlinear search,
+cancellation, and false products or function tables rejected by the original judge.
 
 ## Admit QF_BVLRA input
 

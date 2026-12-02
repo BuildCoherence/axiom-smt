@@ -127,7 +127,7 @@ fn nonlinear_aliases_and_assertions_follow_incremental_scopes() {
             &["--competition=incremental"],
         );
         assert!(output.status.success(), "{logic}: {output:?}");
-        assert_eq!(output.stdout, b"success\nsuccess\nsuccess\nsuccess\nsuccess\nsuccess\nsat\nsuccess\nsuccess\nunknown\nsuccess\nsat\nsuccess\n", "{logic}");
+        assert_eq!(output.stdout, b"success\nsuccess\nsuccess\nsuccess\nsuccess\nsuccess\nsat\nsuccess\nsuccess\nunsat\nsuccess\nsat\nsuccess\n", "{logic}");
         assert!(output.stderr.is_empty());
     }
 }
