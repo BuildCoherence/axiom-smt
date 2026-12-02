@@ -1,7 +1,7 @@
 use super::*;
 use crate::certify::UnsatEvidenceLevel;
 use crate::query::{CancellationToken, CheckLimits};
-use crate::term::floating_point::Format;
+use crate::term::floating_point::{Format, ROUNDING_NAMES};
 
 fn check(source: &str, exact: bool) -> bool {
     let commands = parse(source).unwrap();
@@ -228,5 +228,134 @@ fn quantified_refutation_refuses_unsupported_definitions_and_shadowing() {
         let commands = parse(source).unwrap();
         let control = CheckControl::new(&CheckLimits::default());
         assert!(prepare(&commands.iter().collect::<Vec<_>>(), &control).is_err(), "{source}");
+    }
+}
+
+fn check_reflected(source: &str) -> bool {
+    let commands = parse(source).unwrap();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: Some(std::time::Duration::from_secs(10)),
+        cancellation: None,
+    });
+    refute_reflected(&commands.iter().collect::<Vec<_>>(), &control, true).unwrap_or(false)
+}
+
+#[test]
+fn quantified_reflected_instances_cover_finite_cancellation() {
+    for (e, p, modes) in [
+        (3, 5, &ROUNDING_NAMES[..]),
+        (8, 24, &ROUNDING_NAMES[2..3]),
+        (11, 53, &ROUNDING_NAMES[3..4]),
+    ] {
+        for mode in modes {
+            let source = format!("(declare-const y (_ FloatingPoint {e} {p}))(assert (distinct (and (not (fp.isNaN y)) (not (fp.isInfinite y))) (exists ((x (_ FloatingPoint {e} {p}))) (fp.isZero (fp.add {mode} y x)))))");
+            assert!(check_reflected(&source), "{source}");
+        }
+    }
+}
+
+#[test]
+fn quantified_reflected_refutation_preserves_ieee_classifications() {
+    for source in [
+        "(declare-const y (_ FloatingPoint 3 5))(assert (exists ((x (_ FloatingPoint 3 5))) (fp.isNegative (fp.abs x))))",
+        "(declare-const y (_ FloatingPoint 3 5))(assert (exists ((x (_ FloatingPoint 3 5))) (fp.isNegative (fp.abs (fp.rem x y)))))",
+        "(declare-const y (_ FloatingPoint 3 5))(assert (not (exists ((x (_ FloatingPoint 3 5))) (fp.isNaN (fp.rem x y)))))",
+    ] {
+        assert!(check_reflected(source), "refuted: {source}");
+    }
+    for source in [
+        "(declare-const y (_ FloatingPoint 3 5))(assert (exists ((x (_ FloatingPoint 3 5))) (fp.isNaN (fp.rem x y))))",
+        "(declare-const y (_ FloatingPoint 3 5))(assert (exists ((x (_ FloatingPoint 3 5))) (= x y)))",
+    ] {
+        assert!(!check_reflected(source), "refused: {source}");
+    }
+}
+
+#[test]
+fn quantified_reflected_refutation_rejects_trusted_evidence_and_stopped_work() {
+    let source = "(declare-const y (_ FloatingPoint 3 5))(assert (not (exists ((x (_ FloatingPoint 3 5))) (fp.isNaN x))))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let control = CheckControl::new(&CheckLimits {
+        timeout: None,
+        cancellation: Some(cancellation),
+    });
+    assert!(!refute_reflected(&refs, &control, true).unwrap_or(false));
+    let control = CheckControl::new(&CheckLimits::default()).within_work(2);
+    assert!(!refute_reflected(&refs, &control, true).unwrap_or(false));
+    assert!(check_reflected(source));
+    finite::abstraction::force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+    assert!(!check_reflected(source));
+}
+
+#[test]
+fn quantified_reflected_instances_extend_every_tiny_model() {
+    let f = Format::new(3, 3).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    for (quantifier, body_text) in [
+        ("exists", "(fp.lt (fp.abs x) y)"),
+        ("forall", "(or (fp.isNaN x) (fp.leq (fp.abs x) (fp.abs y)))"),
+    ] {
+        let source = format!("(declare-const y (_ FloatingPoint 3 3))(declare-const b Bool)(assert (= b ({quantifier} ((x (_ FloatingPoint 3 3))) {body_text})))");
+        let commands = parse(&source).unwrap();
+        let prepared = prepare_with_reflected(&commands.iter().collect::<Vec<_>>(), &control)
+            .unwrap()
+            .unwrap();
+        let body = parse(body_text).unwrap().remove(0);
+        let sort_env = Environment::default();
+        for y in 0..64 {
+            let mut env = Environment::default();
+            env.values.insert("y".into(), Value::Float(f, y as u128));
+            let mut values = Vec::new();
+            for x in 0..64 {
+                let Value::Boolean(value) = env
+                    .eval(
+                        &body,
+                        &HashMap::from([("x".into(), Value::Float(f, x as u128))]),
+                        &control,
+                    )
+                    .unwrap()
+                else {
+                    panic!("Boolean quantifier body");
+                };
+                values.push(value);
+            }
+            let truth = if quantifier == "exists" {
+                values.iter().any(|v| *v)
+            } else {
+                values.iter().all(|v| *v)
+            };
+            let witness = values.iter().position(|v| *v == truth).unwrap_or(0);
+            env.values.insert("b".into(), Value::Boolean(truth));
+            for command in &prepared {
+                let xs = items(command).unwrap();
+                if xs.first().and_then(atom) == Some("declare-const") && xs.len() == 3 {
+                    let name = symbol(&xs[1]).unwrap().to_string();
+                    if name.starts_with("@fp-quant") {
+                        let sort = sort_env.read_sort(&xs[2]).unwrap();
+                        env.values.insert(
+                            name,
+                            match sort {
+                                Sort::Bool => Value::Boolean(truth),
+                                Sort::Float(f) => Value::Float(f, witness as u128),
+                                _ => panic!("unexpected generated sort"),
+                            },
+                        );
+                    }
+                }
+            }
+            for command in &prepared {
+                let xs = items(command).unwrap();
+                if xs.first().and_then(atom) == Some("assert") {
+                    assert_eq!(
+                        env.eval(&xs[1], &HashMap::new(), &control).unwrap(),
+                        Value::Boolean(true),
+                        "{quantifier}: y={y}"
+                    );
+                }
+            }
+        }
     }
 }

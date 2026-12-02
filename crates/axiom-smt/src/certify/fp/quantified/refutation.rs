@@ -50,6 +50,7 @@ struct Builder<'a> {
     candidates: HashMap<Sort, Vec<SExpr>>,
     terms: HashMap<Sort, Vec<SExpr>>,
     carriers: bool,
+    reflected: bool,
     generated: Vec<SExpr>,
     ordinal: usize,
     blocks: usize,
@@ -97,7 +98,7 @@ pub(super) fn has_quantifier(expr: &SExpr, control: &CheckControl) -> Result<boo
 }
 
 pub(super) fn prepare(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<SExpr>, String> {
-    prepare_inner(commands, control, None)
+    prepare_inner(commands, control, None, false)
 }
 
 pub(super) fn prepare_with_carriers(
@@ -108,13 +109,21 @@ pub(super) fn prepare_with_carriers(
     if terms.is_empty() {
         return Ok(None);
     }
-    prepare_inner(commands, control, Some(terms)).map(Some)
+    prepare_inner(commands, control, Some(terms), false).map(Some)
+}
+
+pub(super) fn prepare_with_reflected(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Vec<SExpr>>, String> {
+    prepare_inner(commands, control, None, true).map(Some)
 }
 
 fn prepare_inner(
     commands: &[&SExpr],
     control: &CheckControl,
     terms: Option<HashMap<Sort, Vec<SExpr>>>,
+    reflected: bool,
 ) -> Result<Vec<SExpr>, String> {
     let mut builder = Builder {
         control,
@@ -122,6 +131,7 @@ fn prepare_inner(
         used: HashSet::new(),
         candidates: HashMap::new(),
         carriers: terms.is_some(),
+        reflected,
         terms: terms.unwrap_or_default(),
         generated: Vec::new(),
         ordinal: 0,
@@ -162,6 +172,11 @@ fn prepare_inner(
                         .entry(sort)
                         .or_default()
                         .push(xs[1].clone());
+                    if builder.reflected && matches!(sort, Sort::Float(_)) {
+                        let pool = builder.terms.entry(sort).or_default();
+                        pool.insert(0, call(command, "fp.neg", vec![xs[1].clone()]));
+                        pool.truncate(MAX_INSTANCES);
+                    }
                     if builder.carriers {
                         if let Sort::Float(format) = sort {
                             let bits = builder.fresh(command, Sort::Bits(format.width()))?;
@@ -439,6 +454,7 @@ pub(super) fn substitute(
         candidates: HashMap::new(),
         terms: HashMap::new(),
         carriers: false,
+        reflected: false,
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
@@ -481,6 +497,28 @@ pub(crate) fn refute(
     } else {
         finite::abstraction::refute(&refs, control)
     }
+}
+
+pub(crate) fn refute_reflected(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    exact: bool,
+) -> Result<bool, String> {
+    let preparation = control.within_work(MAX_PREPARATION);
+    let Some(prepared) = prepare_with_reflected(commands, &preparation)? else {
+        return Ok(false);
+    };
+    let refs = prepared.iter().collect::<Vec<_>>();
+    if !exact {
+        return finite::abstraction::refute(&refs, control);
+    }
+    if finite::has_fp(&refs, control)? {
+        return Ok(matches!(
+            finite::abstraction::check_complete(&refs, control)?,
+            Some(finite::Outcome::Unsat)
+        ));
+    }
+    finite::abstraction::refute_exact(&refs, control)
 }
 
 #[cfg(test)]

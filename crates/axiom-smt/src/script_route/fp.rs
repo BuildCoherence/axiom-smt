@@ -405,6 +405,11 @@ impl ScriptDriver for Driver {
             if fp::quantified::refute(&commands, &abstraction_control, false).unwrap_or(false) {
                 return Ok(Decision::Unsat);
             }
+            if fp::quantified::refute_reflected(&commands, &abstraction_control, false)
+                .unwrap_or(false)
+            {
+                return Ok(Decision::Unsat);
+            }
             #[allow(
                 clippy::disallowed_methods,
                 reason = "L: bounded untimed FP search fallback; explicit caller deadlines use remaining time"
@@ -445,6 +450,11 @@ impl ScriptDriver for Driver {
                         None => control.within(std::time::Duration::from_secs(18)),
                     };
                     if fp::quantified::refute(&commands, &exact_control, true).unwrap_or(false) {
+                        return Ok(Decision::Unsat);
+                    }
+                    if fp::quantified::refute_reflected(&commands, &exact_control, true)
+                        .unwrap_or(false)
+                    {
                         return Ok(Decision::Unsat);
                     }
                 } else if !exact_first {

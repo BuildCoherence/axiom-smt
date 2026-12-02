@@ -485,7 +485,7 @@ fn assignment(domains: &[Bound], mut ordinal: usize) -> Option<HashMap<Leaf, Int
     Some(values)
 }
 
-fn has_fp(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
+pub(super) fn has_fp(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
     let mut pending = commands.to_vec();
     let mut floating_point = false;
     while let Some(expr) = pending.pop() {
