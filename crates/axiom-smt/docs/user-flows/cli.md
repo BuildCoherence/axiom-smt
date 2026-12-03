@@ -974,7 +974,8 @@ The encoding keeps every operation exact and permits numerals of at most 64 sign
 check also stops a width's search. It prints `sat` only when the original assertions all evaluate true on the decoded
 model; a search that finds none answers nothing, and the check continues as follows. An interval proof bound to the
 parsed assertions can also establish `unsat` before model search. Its replay verifies any polynomial identity used to
-combine nonnegative comparisons. Each check solves a linear
+combine nonnegative comparisons. Replay also checks any univariate sign inferred over established finite bounds,
+including endpoint strictness. Each check solves a linear
 abstraction that shares one fresh constant per distinct nonlinear term. Incremental status checks on `QF_NIA` may retain
 the first abstraction's lowering and backend preparation. Every check rebuilds current roots, independently binds the
 current source, and evaluates the current nonlinear assertions before publishing a model. Later refinement rounds use

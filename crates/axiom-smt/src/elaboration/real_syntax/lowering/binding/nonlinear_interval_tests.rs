@@ -255,6 +255,76 @@ fn nonlinear_interval_univariate_sign_checks_even_multiplicities_and_cancellatio
 }
 
 #[test]
+fn nonlinear_interval_univariate_sign_uses_checked_finite_bounds() {
+    for integer in [false, true] {
+        for body in [
+            "(assert (>= x 0))(assert (<= x 1))(assert (<= (+ (* 1000 x x x) (* (- 2000) x x) (* 1000 x) 1) 0))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (>= (- (+ (* 1000 x x x) (* (- 2000) x x) (* 1000 x) 1)) 0))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (= (+ (* 1000 x x x) (* (- 2000) x x) (* 1000 x) 1) 0))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (not (distinct (+ (* 1000 x x x) (* (- 2000) x x) (* 1000 x) 1) 0)))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (<= (+ (* x x x) (- x) 1) 0))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (>= (- (+ (* x x x) (- x) 1)) 0))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (<= (* (+ (* x x x) (- x) 1) (+ (* x x x) (- x) 1)) 0))",
+            "(assert (> x 0))(assert (<= (* 2 x) 1))(assert (>= (- (* x x x) x) 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            let original = capture(&text, logic);
+            let proof = interval_proposal::propose(&original, &control())
+                .unwrap_or_else(|| panic!("bounded univariate sign: {text}"));
+            let mut source =
+                NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+            assert!(source.check_interval_proof(&original, &proof, &control()));
+            assert!(!source.check_interval_proof(&original, &proof, &control().within_work(0)));
+            assert_eq!(
+                nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+                ScriptAnswer::Unsat,
+                "{text}"
+            );
+            let mut changed = proof.clone();
+            changed.last_mut().unwrap().value = Domain::Truth(None);
+            assert!(!check(&original.nodes, &original.roots, &changed, &control()));
+        }
+    }
+    let (text, logic) = script(
+        false,
+        "(assert (>= x 0))(assert (<= x 1))(assert (<= (+ (* x x x) (- x) 1) 0))",
+    );
+    let original = capture(&text, logic);
+    let proof = interval_proposal::propose(&original, &control()).unwrap();
+    let changed = text.replace("(>= x 0)", "(>= x (- 2))");
+    let original = capture(&changed, logic);
+    let mut source = NonlinearSource::read(&changed, logic, &original.symbols, &control()).unwrap();
+    assert!(!source.check_interval_proof(&original, &proof, &control()));
+    assert_original_sat(&changed, logic);
+}
+
+#[test]
+fn nonlinear_interval_univariate_sign_keeps_closed_boundary_and_repeated_roots() {
+    for integer in [false, true] {
+        for body in [
+            "(assert (>= x 0))(assert (<= x 1))(assert (>= (- (* x x x) x) 0))",
+            "(assert (>= x 0))(assert (<= (* 2 x) 1))(assert (>= (- (* x x x) x) 0))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (>= (+ (* x x x) (* (- 3) x x) (* 3 x) (- 1)) 0))",
+            "(assert (>= x 0))(assert (<= x 1))(assert (<= (* x x (- x 1) (- x 1)) 0))",
+        ] {
+            let (text, logic) = script(integer, body);
+            let original = capture(&text, logic);
+            assert!(interval_proposal::propose(&original, &control()).is_none(), "{text}");
+            assert_original_sat(&text, logic);
+        }
+    }
+    for body in [
+        "(assert (> x 0))(assert (< x 1))(assert (<= (* (- (* 2 x) 1) (- (* 2 x) 1) (+ x 1) (+ x 1)) 0))",
+        "(assert (>= x 0))(assert (<= x 1))(assert (< (- (* x x x) x) 0))",
+    ] {
+        let (text, logic) = script(false, body);
+        let original = capture(&text, logic);
+        assert!(interval_proposal::propose(&original, &control()).is_none());
+        assert_original_sat(&text, logic);
+    }
+}
+
+#[test]
 fn nonlinear_interval_equality_elimination_is_checked_and_requires_a_true_equation() {
     for integer in [false, true] {
         let (text, logic) = script(

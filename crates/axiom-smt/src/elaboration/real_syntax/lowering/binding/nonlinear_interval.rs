@@ -4,7 +4,9 @@ use rug::{ops::Pow, Rational};
 
 use crate::certify::real_eval::{RealNode, RealNodeKind as K, RealRoot, RealSort};
 use crate::check_control::CheckControl;
-use crate::engine::num::univariate::{real_root_count, square_free_decomposition, NumBudget};
+use crate::engine::num::univariate::{
+    real_root_count, real_roots_in, square_free_decomposition, NumBudget,
+};
 use crate::exact::{
     polynomial::{PolyBudget, Polynomial},
     ExactInteger, ExactRational,
@@ -781,6 +783,100 @@ impl<'a> State<'a> {
         Some(Domain::Truth(Some(value)))
     }
 
+    fn univariate_truth(&self, id: usize) -> Option<Domain> {
+        if let Some(value) = self.univariate[id].as_ref() {
+            if let Some(truth) = self.sign_truth(id, value) {
+                return Some(truth);
+            }
+        }
+        let node = &self.nodes[id];
+        if node.sort != RealSort::Boolean || node.args.len() != 2 {
+            return None;
+        }
+        let polynomial = self.polynomials[id].as_ref()?;
+        if !(3..=DEGREE).contains(&polynomial.total_degree()) {
+            return None;
+        }
+        let variables = polynomial.variables();
+        let &[symbol] = variables.as_slice() else {
+            return None;
+        };
+        let domain = self.number(*self.symbols.get(&symbol)?)?;
+        let (Some(low), Some(high)) = (&domain.low, &domain.high) else {
+            return None;
+        };
+        if low.value >= high.value {
+            return None;
+        }
+        let exact = |value: &Rational| {
+            ExactRational::new(
+                ExactInteger::from_rug(value.numer().clone()),
+                ExactInteger::from_rug(value.denom().clone()),
+            )
+            .ok()
+        };
+        let lower = exact(&low.value)?;
+        let upper = exact(&high.value)?;
+        let primitive = polynomial
+            .primitive_form(&POLYNOMIAL_BUDGET, self.control)
+            .ok()?;
+        // The counter excludes the lower endpoint and includes the upper endpoint.
+        if real_roots_in(
+            self.control,
+            &ROOT_BUDGET,
+            primitive.primitive(),
+            &lower,
+            &upper,
+        )
+        .ok()?
+            != 0
+        {
+            return None;
+        }
+        let mut assignment = std::collections::BTreeMap::from([(symbol, upper)]);
+        let sign = polynomial
+            .evaluate(&assignment, &POLYNOMIAL_BUDGET, self.control)
+            .ok()?
+            .numerator()
+            .sign();
+        if sign == 0 {
+            return None;
+        }
+        let strict = if low.open {
+            true
+        } else {
+            assignment.insert(symbol, lower);
+            let lower_sign = polynomial
+                .evaluate(&assignment, &POLYNOMIAL_BUDGET, self.control)
+                .ok()?
+                .numerator()
+                .sign();
+            if lower_sign != 0 && lower_sign != sign {
+                return None;
+            }
+            lower_sign != 0
+        };
+        self.control.poll().ok()?;
+        let zero = Some(Bound {
+            value: Rational::new(),
+            open: strict,
+        });
+        self.sign_truth(
+            id,
+            &if sign > 0 {
+                Interval {
+                    low: zero,
+                    high: None,
+                }
+            } else {
+                Interval {
+                    low: None,
+                    high: zero,
+                }
+            },
+        )
+    }
+
     fn polynomial_bound(&self, id: usize, variable: u32) -> Option<Domain> {
         let K::Variable(symbol) = self.nodes.get(variable as usize)?.kind else {
             return None;
@@ -1413,7 +1509,7 @@ impl<'a> State<'a> {
             Rule::Forward => (id, self.forward(id)?),
             Rule::Backward(slot) => self.backward(id, slot)?,
             Rule::Polynomial => (id, self.polynomial_forward(id)?),
-            Rule::Univariate => (id, self.sign_truth(id, self.univariate[id].as_ref()?)?),
+            Rule::Univariate => (id, self.univariate_truth(id)?),
             Rule::Modular(modulus) => (id, self.modular(id, modulus)?),
             Rule::PolynomialBound(variable) => {
                 (variable as usize, self.polynomial_bound(id, variable)?)
