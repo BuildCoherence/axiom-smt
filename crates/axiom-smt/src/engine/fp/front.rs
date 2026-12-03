@@ -231,7 +231,7 @@ impl Input {
                 else {
                     continue;
                 };
-                if sort == Sort::Rounding && !atom(right).is_some_and(|n| rounding(n).is_some()) {
+                if sort == Sort::Rounding && atom(right).is_none_or(|n| rounding(n).is_none()) {
                     continue;
                 }
                 let value = input.term(right, &HashMap::new(), control)?;

@@ -685,7 +685,7 @@ fn a_refused_binding_leaves_a_refutation_unknown() {
 }
 
 #[test]
-fn integer_candidate_search_exhaustion_withholds_a_model() {
+fn near_parallel_integer_bands_publish_a_checked_refutation_without_a_model() {
     let (answer, model) = run(
         RealSyntaxLogic::QfNia,
         "(declare-const x Int)(declare-const y Int)\
@@ -694,28 +694,35 @@ fn integer_candidate_search_exhaustion_withholds_a_model() {
           (<= 1 (- (* 273001 x) (* 245000 y)))\
           (<= (- (* 273001 x) (* 245000 y)) 1000)))",
     );
-    assert!(
-        matches!(&answer, ScriptAnswer::Unknown(reason) if reason.contains("integer-branches") && reason.contains("bound: 256")),
-        "{answer:?}"
-    );
+    assert_eq!(answer, ScriptAnswer::Unsat);
     assert!(model.is_none());
 }
 
 #[test]
-fn a_satisfiable_script_that_spends_the_branch_budget_is_unknown() {
-    let (answer, model) = run(
-        RealSyntaxLogic::QfNia,
-        "(declare-const x Int)(declare-const y Int)\
+fn near_parallel_integer_bands_publish_a_model_checked_against_every_original() {
+    let body = "(declare-const x Int)(declare-const y Int)\
          (assert (and (<= 0 (- (* 273000 x) (* 245001 y)))\
           (<= (- (* 273000 x) (* 245001 y)) 999)\
           (<= 1 (- (* 273001 x) (* 245000 y)))\
-          (<= (- (* 273001 x) (* 245000 y)) 100000)))",
-    );
-    assert!(
-        matches!(&answer, ScriptAnswer::Unknown(reason) if reason.contains("integer-branches") && reason.contains("bound: 256")),
-        "{answer:?}"
-    );
-    assert!(model.is_none());
+          (<= (- (* 273001 x) (* 245000 y)) 100000)))";
+    let (answer, model) = run(RealSyntaxLogic::QfNia, body);
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let control = CheckControl::new(&CheckLimits::default());
+    let script = format!("(set-logic QF_NIA){body}(check-sat)");
+    let originals =
+        super::super::nonlinear_bounded::read_originals(&script, RealSyntaxLogic::QfNia, &control)
+            .unwrap();
+    let roots = RealRoots {
+        assertions: originals.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    assert!(satisfies(
+        &originals,
+        &roots,
+        &model.unwrap(),
+        &Limits::corpus(),
+        &control,
+    ));
 }
 
 #[test]

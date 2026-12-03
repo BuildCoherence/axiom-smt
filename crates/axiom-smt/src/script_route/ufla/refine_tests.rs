@@ -64,9 +64,11 @@ fn refused_preparation_clears_a_prior_round_admission() {
         false,
         None,
         &control,
-        None,
-        None,
-        &mut admitted,
+        PreparedSearch {
+            limits: None,
+            preparation: None,
+            admitted: &mut admitted,
+        },
     );
     assert!(matches!(result, Err(Outcome::Unknown(_))));
     assert!(admitted.is_none());

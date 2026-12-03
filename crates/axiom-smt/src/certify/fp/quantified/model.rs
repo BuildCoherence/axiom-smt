@@ -571,7 +571,7 @@ fn judge_candidate(
     }
     let auxiliaries = values;
     let mut proposals = auxiliaries.iter().collect::<Vec<_>>();
-    proposals.sort_by(|a, b| a.0.cmp(&b.0));
+    proposals.sort_by(|a, b| a.0.cmp(b.0));
     let proposals = proposals
         .into_iter()
         .map(|(_, value)| value.clone())

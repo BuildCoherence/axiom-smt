@@ -240,7 +240,7 @@ fn single_query_ground_fixtures_use_checked_ground_lanes() {
         }
         assert_eq!(
             check("(assert (forall ((p Bool)) (or p (not p))))"),
-            "unknown\n",
+            if logic == "ABV" { "sat\n" } else { "unknown\n" },
             "{logic}"
         );
         for mode in [

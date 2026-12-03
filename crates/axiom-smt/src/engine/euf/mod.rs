@@ -452,7 +452,7 @@ impl Euf {
         self.attach_atom(var, node.0);
     }
 
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
     pub(crate) fn can_retire_atom(&self, variable: Var) -> bool {
         self.atom_membership(variable)
             && self.delivered_at.get(variable.index()) == Some(&NONE)

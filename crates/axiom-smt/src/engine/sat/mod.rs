@@ -523,7 +523,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             .filter_map(|(index, &marked)| marked.then_some(Var(index as u32)))
     }
 
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
     pub(crate) fn can_retire_theory_variable(&self, variable: Var) -> bool {
         let index = variable.index();
         self.is_theory.get(index) == Some(&true)

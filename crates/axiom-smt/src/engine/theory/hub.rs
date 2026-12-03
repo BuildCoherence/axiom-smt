@@ -710,7 +710,7 @@ impl TheoryHub<UfOnly> {
             .map(|(_, record)| (record.kind, record.lit))
     }
 
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
     pub(crate) fn atom_kinds_for_variable(&self, variable: Var) -> Vec<AtomKind> {
         self.identities
             .atoms
@@ -738,7 +738,7 @@ impl TheoryHub<UfOnly> {
         by_variable
     }
 
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
     pub(crate) fn can_retire_atom_variable(&self, variable: Var) -> bool {
         self.mode
             .euf_atoms

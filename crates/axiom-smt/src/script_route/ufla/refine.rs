@@ -295,9 +295,11 @@ fn solve_with_state(
                     real,
                     refinement,
                     control,
-                    None,
-                    preparation.as_deref_mut(),
-                    &mut admitted,
+                    PreparedSearch {
+                        limits: None,
+                        preparation: preparation.as_deref_mut(),
+                        admitted: &mut admitted,
+                    },
                 ) {
                     Err(Outcome::Unknown(reason))
                         if reason == REFUTED && !unrecorded.is_empty() =>
@@ -429,9 +431,11 @@ fn replay_prepared(
             required: UnsatEvidenceLevel::Lemma,
         }),
         control,
-        None,
-        preparation,
-        &mut None,
+        PreparedSearch {
+            limits: None,
+            preparation,
+            admitted: &mut None,
+        },
     ) {
         Err(Outcome::Unsat(level)) if level.satisfies(UnsatEvidenceLevel::Lemma) => Some(level),
         _ => None,
@@ -470,8 +474,23 @@ fn decide_with_integer_limits(
     admitted: &mut Option<AdmittedRound>,
 ) -> Result<ScriptModel, Outcome> {
     decide_prepared(
-        script, text, real, refinement, control, limits, None, admitted,
+        script,
+        text,
+        real,
+        refinement,
+        control,
+        PreparedSearch {
+            limits,
+            preparation: None,
+            admitted,
+        },
     )
+}
+
+struct PreparedSearch<'a> {
+    limits: Option<IntegerSearchLimits>,
+    preparation: Option<&'a mut IncrementalPreparation>,
+    admitted: &'a mut Option<AdmittedRound>,
 }
 
 fn decide_prepared(
@@ -480,10 +499,13 @@ fn decide_prepared(
     real: bool,
     refinement: Option<Refinement<'_>>,
     control: &Rc<CheckControl>,
-    limits: Option<IntegerSearchLimits>,
-    preparation: Option<&mut IncrementalPreparation>,
-    admitted: &mut Option<AdmittedRound>,
+    search: PreparedSearch<'_>,
 ) -> Result<ScriptModel, Outcome> {
+    let PreparedSearch {
+        limits,
+        preparation,
+        admitted,
+    } = search;
     *admitted = None;
     #[cfg(test)]
     let tampered = refinement
@@ -1076,9 +1098,11 @@ impl Abstraction {
                 false,
                 None,
                 control,
-                Some(limits),
-                Some(preparation),
-                &mut admitted,
+                PreparedSearch {
+                    limits: Some(limits),
+                    preparation: Some(preparation),
+                    admitted: &mut admitted,
+                },
             ),
             None => decide_with_integer_limits(
                 script,

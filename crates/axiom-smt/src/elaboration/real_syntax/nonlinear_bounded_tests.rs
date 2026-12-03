@@ -639,7 +639,7 @@ fn bounded_coefficients_disjunctive_bounds_do_not_restrict_c_globally() {
     let body = "(declare-const c Int)\
         (assert (or (<= c 1) (>= c 1000)))(assert (> c 0))\
         (assert (= (* c c) 1000000))";
-    let originals = originals(&body);
+    let originals = originals(body);
     let model = model_at(&originals, 12, 24, None, &control()).unwrap();
     assert_eq!(integer(&model, "c"), 1000);
     assert!(published(&originals, model, &control()).is_some());
@@ -679,7 +679,7 @@ fn offset_interval_decodes_in_range_with_a_derived_value() {
     let model = model_at(&originals, 16, 32, None, &control()).unwrap();
     let xv = integer(&model, "x");
     let yv = integer(&model, "y");
-    assert!(xv >= 1000 && xv <= 1003);
+    assert!((1000..=1003).contains(&xv));
     assert_eq!(yv, xv + 1);
     assert!(published(&originals, model, &control()).is_some());
 }
@@ -694,7 +694,7 @@ fn offset_interval_decodes_negative_interval() {
     let model = model_at(&originals, 16, 32, None, &control()).unwrap();
     let xv = integer(&model, "x");
     let yv = integer(&model, "y");
-    assert!(xv >= -4 && xv <= -1);
+    assert!((-4..=-1).contains(&xv));
     assert_eq!(yv, xv + 1);
     assert!(published(&originals, model, &control()).is_some());
 }
@@ -709,7 +709,7 @@ fn offset_interval_decodes_nonpower_two_range_constrained_by_original_roots() {
     let model = model_at(&originals, 16, 32, None, &control()).unwrap();
     let xv = integer(&model, "x");
     let yv = integer(&model, "y");
-    assert!(xv >= 99 && xv <= 104);
+    assert!((99..=104).contains(&xv));
     assert_eq!(yv, xv + 1);
     assert!(published(&originals, model, &control()).is_some());
 }
@@ -751,7 +751,7 @@ fn div_mod_source_keeps_whole_legacy_encoding() {
     let originals = originals(body);
     let model = model_at(&originals, 16, 32, None, &control()).unwrap();
     let xv = integer(&model, "x");
-    assert!(xv >= 1000 && xv <= 1003);
+    assert!((1000..=1003).contains(&xv));
     assert!(published(&originals, model, &control()).is_some());
 }
 

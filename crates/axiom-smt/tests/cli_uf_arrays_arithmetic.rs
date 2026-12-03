@@ -87,6 +87,11 @@ fn quantified_nonlinear_incremental(logic: &str, sort: &str) {
     assert!(output.status.success(), "{logic}: {output:?}");
     assert!(output.stderr.is_empty(), "{logic}: {output:?}");
     let answers = lines(&output);
+    let quantified_refutation = if cfg!(feature = "certify") {
+        "unsat"
+    } else {
+        "unknown"
+    };
     assert!(
         !answers.iter().any(|line| line.starts_with("(error ")),
         "{logic}: {answers:?}"
@@ -97,7 +102,16 @@ fn quantified_nonlinear_incremental(logic: &str, sort: &str) {
             .filter(|line| matches!(line.as_str(), "sat" | "unsat" | "unknown"))
             .map(String::as_str)
             .collect::<Vec<_>>(),
-        ["sat", "sat", "unsat", "sat", "unknown", "sat", "unknown", "sat"],
+        [
+            "sat",
+            "sat",
+            "unsat",
+            "sat",
+            quantified_refutation,
+            "sat",
+            "unknown",
+            "sat"
+        ],
         "{logic}: {answers:?}"
     );
 }
@@ -477,7 +491,7 @@ fn sort_alias_models_and_values_match_explicit_sorts() {
 fn shapes_outside_the_judge_are_unknown_and_unread_commands_are_refused() {
     for script in [
         "(set-logic QF_UFLIA)(declare-sort U 0)(declare-fun a () (Array U Int))",
-        "(set-logic QF_AUFLIA)(declare-fun a () (Array Int Bool))(assert (select a 0))",
+        "(set-logic QF_AUFLIA)(declare-fun a () (Array Int Real))(assert (= (select a 0) 0.0))",
         "(set-logic QF_UFLRA)(declare-fun x () Int)(assert (> x 0))",
     ] {
         let output = transcript(
@@ -497,6 +511,26 @@ fn shapes_outside_the_judge_are_unknown_and_unread_commands_are_refused() {
         &[],
     );
     assert_eq!(lines(&output), ["sat"]);
+}
+
+#[test]
+fn boolean_array_elements_publish_judged_models_and_values() {
+    let output = transcript(
+        "(set-option :produce-models true)(set-logic QF_AUFLIA)\
+         (declare-fun a () (Array Int Bool))(declare-fun p () Bool)(declare-fun q () Bool)\
+         (assert (= p (select a 0)))(assert (= q (select a 1)))\
+         (assert p)(assert (not q))\
+         (check-sat)(get-model)(get-value (p q))",
+        &[],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let answers = lines(&output);
+    assert_eq!(answers[0], "sat");
+    assert_eq!(answers.last().unwrap(), "((p true) (q false))");
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("(Array Int Bool)"),
+        "{output:?}"
+    );
 }
 
 #[test]

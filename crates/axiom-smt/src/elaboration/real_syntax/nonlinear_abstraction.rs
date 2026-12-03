@@ -30,6 +30,12 @@ const ABSTRACTION_BRANCHES: usize = 256;
 const REFINEMENT_ROUNDS: usize = 4;
 const CHECKED_REFINEMENT_ROUNDS: usize = 16;
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed nonlinear proposal ceiling; parent deadlines and work limits still apply"
+)]
+const PROPOSAL_TIME: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// The linear abstraction of the originals: its script, the abstraction's name of every original
 /// node, and which nodes are fresh symbols.
 struct Abstraction {
@@ -378,8 +384,7 @@ fn nearby_rational_point(
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
     const WORK: usize = 1_000;
-    const TIME: std::time::Duration = std::time::Duration::from_millis(100);
-    let active = control.within(TIME).within_work(WORK);
+    let active = control.within(PROPOSAL_TIME).within_work(WORK);
     let accept = |values: &[RealEvalValue]| {
         satisfies(
             originals,
@@ -432,8 +437,7 @@ fn initial_point(
     let preferred = model_of(originals, values);
     if search::substitution::has_nonlinear_definition(&originals.nodes, &originals.roots, &active) {
         // Leave the initial algebraic construction a chance when rational substitution stalls.
-        const SUBSTITUTION_TIME: std::time::Duration = std::time::Duration::from_millis(100);
-        let substitution = active.within(SUBSTITUTION_TIME);
+        let substitution = active.within(PROPOSAL_TIME);
         if let Some(model) = substituted_model(originals, roots, &preferred, limits, &substitution)
         {
             control.poll().ok()?;
@@ -774,17 +778,17 @@ fn multiple_algebraic_point(
         return None;
     }
     let selected = point::ordered(selected, control)?;
-    if let Some(result) = orientation_search(
+    let orientation = Orientation {
         originals,
         sorts,
         last,
         limits,
-        control,
-        &selected,
-        &equalities,
-        &extensions,
-        CoordinateSearch::Cells,
-    ) {
+        equalities: &equalities,
+        extensions: &extensions,
+    };
+    if let Some(result) =
+        orientation_search(&orientation, control, &selected, CoordinateSearch::Cells)
+    {
         return Some(result);
     }
     // Bounded fallback: with no other selector than the current one, an equality chosen for the
@@ -797,17 +801,9 @@ fn multiple_algebraic_point(
         let Some(alternative) = point::ordered(alternative, control) else {
             continue;
         };
-        if let Some(result) = orientation_search(
-            originals,
-            sorts,
-            last,
-            limits,
-            control,
-            &alternative,
-            &equalities,
-            &extensions,
-            CoordinateSearch::Cells,
-        ) {
+        if let Some(result) =
+            orientation_search(&orientation, control, &alternative, CoordinateSearch::Cells)
+        {
             return Some(result);
         }
         tried.push(alternative);
@@ -815,8 +811,7 @@ fn multiple_algebraic_point(
     // Keep every existing orientation ahead of the incomplete parameter grid. Its samples
     // supply only free coordinates; the same exact guard must reconstruct and check the roots.
     const GRID_WORK: usize = 100_000;
-    const GRID_TIME: std::time::Duration = std::time::Duration::from_millis(100);
-    let active = control.within(GRID_TIME).within_work(GRID_WORK);
+    let active = control.within(PROPOSAL_TIME).within_work(GRID_WORK);
     let mut attempts = Vec::new();
     for selection in std::iter::once(&selected).chain(tried.iter()) {
         active.poll().ok()?;
@@ -837,17 +832,12 @@ fn multiple_algebraic_point(
     for (selection, retained) in attempts {
         active.poll().ok()?;
         let attempt = active
-            .within(GRID_TIME / count as u32)
+            .within(PROPOSAL_TIME / count as u32)
             .within_work(GRID_WORK / count);
         if let Some(result) = orientation_search(
-            originals,
-            sorts,
-            last,
-            limits,
+            &orientation,
             &attempt,
             selection,
-            &equalities,
-            &extensions,
             CoordinateSearch::ParameterGrid(retained),
         ) {
             attempt.poll().ok()?;
@@ -900,22 +890,34 @@ enum CoordinateSearch {
     ParameterGrid(Option<usize>),
 }
 
+struct Orientation<'a> {
+    originals: &'a Originals,
+    sorts: &'a [RealSort],
+    last: &'a RealModel,
+    limits: &'a Limits,
+    equalities: &'a [algebraic::Equality],
+    extensions: &'a [algebraic::Equality],
+}
+
 /// One coordinate cascade search at a fixed cascade: relax the equalities the cascade names,
 /// run the relaxed search, and publish a model from any originals that evaluates exactly.
 /// The caller reuses the same child control, so the fallback spends the budget the failed
 /// primary path already burned through.
 fn orientation_search(
-    originals: &Originals,
-    sorts: &[RealSort],
-    last: &RealModel,
-    limits: &Limits,
+    orientation: &Orientation<'_>,
     control: &CheckControl,
     selected: &[&algebraic::Equality],
-    equalities: &[algebraic::Equality],
-    extensions: &[algebraic::Equality],
     strategy: CoordinateSearch,
 ) -> Option<(Vec<RealEvalValue>, Printed)> {
     use algebraic::point;
+    let Orientation {
+        originals,
+        sorts,
+        last,
+        limits,
+        equalities,
+        extensions,
+    } = *orientation;
     let retained = match strategy {
         CoordinateSearch::Cells => None,
         CoordinateSearch::ParameterGrid(retained) => retained,
