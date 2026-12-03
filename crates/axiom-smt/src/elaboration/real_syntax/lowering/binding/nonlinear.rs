@@ -5,6 +5,7 @@ use crate::certify::real_eval::{
 use crate::check_control::CheckControl;
 use crate::elaboration::real_syntax::int_lowering::original::Originals;
 use crate::elaboration::real_syntax::lowering::pipe::{self, Parsed};
+use crate::elaboration::real_syntax::nonlinear_abstraction::interval::{Rule, State};
 use crate::elaboration::real_syntax::{RealSyntaxLogic, RealSyntaxSort};
 use crate::engine::hash::FxHashMap;
 use crate::exact::ExactRational;
@@ -134,12 +135,16 @@ impl ReadStore for Nodes<'_> {
             "+" if numeric && count >= 1 => (K::Add, number),
             "-" if numeric && count == 1 => (K::UnaryMinus, number),
             "-" if numeric && count >= 2 => (K::Sub, number),
-            "*" if numeric && count >= 2 => (K::Mul, number),
-            "/" | "div" if numeric && count >= 2 => {
-                let kind = if head == "/" { K::Div } else { K::IntDiv };
+            "*" if numeric && count >= 2 && !self.integer => (K::Mul, number),
+            "*" | "/" | "div" if numeric && count >= 2 => {
+                let kind = match head {
+                    "*" => K::Mul,
+                    "/" => K::Div,
+                    _ => K::IntDiv,
+                };
                 let mut value = args[0];
-                for &divisor in &args[1..] {
-                    value = self.operation(kind, number, &[value, divisor])?;
+                for &right in &args[1..] {
+                    value = self.operation(kind, number, &[value, right])?;
                 }
                 return Ok(Some(value));
             }
@@ -340,4 +345,182 @@ impl Source {
         }
         Ok(())
     }
+}
+
+const POSITIVE_SUM_COMPARISONS: usize = 32;
+
+/// The attempt bound spans every contraction round of one proof search.
+const POSITIVE_SUM_ATTEMPTS: usize = 128;
+const POSITIVE_SUM_NUMERIC_WORK: usize = POSITIVE_SUM_COMPARISONS * POSITIVE_SUM_ATTEMPTS;
+
+#[derive(Default)]
+pub(in crate::elaboration::real_syntax) struct PositiveSumSearch {
+    attempts: usize,
+    numeric_control: Option<CheckControl>,
+}
+
+impl PositiveSumSearch {
+    fn exhausted(&self) -> bool {
+        self.attempts >= POSITIVE_SUM_ATTEMPTS
+    }
+
+    fn attempt(&mut self) {
+        self.attempts = self.attempts.saturating_add(1);
+    }
+
+    fn numeric_candidate(
+        &mut self,
+        nodes: &[RealNode],
+        comparisons: &[u32],
+        state: &State,
+        control: &CheckControl,
+    ) -> Option<(u32, Rule)> {
+        let mut targets = Vec::new();
+        for (id, node) in nodes.iter().enumerate() {
+            control.poll().ok()?;
+            if matches!(node.sort, RealSort::Real | RealSort::Int)
+                && !node.args.is_empty()
+                && state.polynomial_degree(id) > 0
+            {
+                targets.push(id as u32);
+                if targets.len() == POSITIVE_SUM_COMPARISONS {
+                    break;
+                }
+            }
+        }
+        for (position, &first) in comparisons.iter().enumerate() {
+            for &second in &comparisons[position..] {
+                control.poll().ok()?;
+                if self.exhausted() {
+                    return None;
+                }
+                let Some(target) =
+                    state.positive_sum_numeric_target(&targets, first, second, control)
+                else {
+                    continue;
+                };
+                self.attempt();
+                let rule = Rule::PositiveSum { first, second };
+                if state.propose(target, rule).is_some() {
+                    return Some((target, rule));
+                }
+            }
+        }
+        None
+    }
+}
+
+/// The checker re-derives each candidate's factor truth, orientation and identity.
+pub(in crate::elaboration::real_syntax) fn positive_sum_candidate(
+    nodes: &[RealNode],
+    state: &State,
+    search: &mut PositiveSumSearch,
+    control: &CheckControl,
+) -> Option<(u32, Rule)> {
+    if search.exhausted() {
+        return None;
+    }
+    let mut comparisons = Vec::new();
+    for (id, node) in nodes.iter().enumerate() {
+        control.poll().ok()?;
+        if node.sort == RealSort::Boolean
+            && node.args.len() == 2
+            && matches!(
+                node.kind,
+                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
+            )
+        {
+            comparisons.push(id as u32);
+            if comparisons.len() == POSITIVE_SUM_COMPARISONS {
+                break;
+            }
+        }
+    }
+    // This optional scan has a separate aggregate allowance, leaving the old
+    // Boolean search available when numeric candidate selection is exhausted.
+    let numeric_control = search
+        .numeric_control
+        .take()
+        .unwrap_or_else(|| control.within_work(POSITIVE_SUM_NUMERIC_WORK));
+    let numeric = search.numeric_candidate(nodes, &comparisons, state, &numeric_control);
+    search.numeric_control = Some(numeric_control);
+    if numeric.is_some() {
+        return numeric;
+    }
+    let mut targets = comparisons.clone();
+    targets.sort_by_key(|&id| std::cmp::Reverse(state.polynomial_degree(id as usize)));
+    for &target in &targets {
+        for &first in &comparisons {
+            for &second in &comparisons {
+                if second < first {
+                    continue;
+                }
+                if control.poll().is_err() || search.exhausted() {
+                    return None;
+                }
+                search.attempt();
+                if state
+                    .propose(target, Rule::PositiveSum { first, second })
+                    .is_some()
+                {
+                    return Some((target, Rule::PositiveSum { first, second }));
+                }
+            }
+        }
+    }
+    None
+}
+
+#[derive(Default)]
+pub(in crate::elaboration::real_syntax) struct PolynomialInequalitySearch {
+    attempts: usize,
+}
+
+pub(in crate::elaboration::real_syntax) fn polynomial_inequality_candidate(
+    nodes: &[RealNode],
+    state: &State,
+    search: &mut PolynomialInequalitySearch,
+    control: &CheckControl,
+) -> Option<(u32, Rule)> {
+    const ATTEMPTS: usize = 128;
+    if search.attempts >= ATTEMPTS {
+        return None;
+    }
+    let mut comparisons = Vec::new();
+    for (id, node) in nodes.iter().enumerate() {
+        control.poll().ok()?;
+        if node.sort == RealSort::Boolean
+            && node.args.len() == 2
+            && matches!(
+                node.kind,
+                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
+            )
+        {
+            comparisons.push(id as u32);
+            if comparisons.len() == POSITIVE_SUM_COMPARISONS {
+                break;
+            }
+        }
+    }
+    for &comparison in &comparisons {
+        for variable in state.polynomial_variables(comparison as usize) {
+            for &target in &comparisons {
+                if target == comparison {
+                    continue;
+                }
+                if control.poll().is_err() || search.attempts >= ATTEMPTS {
+                    return None;
+                }
+                search.attempts += 1;
+                let rule = Rule::PolynomialInequality {
+                    comparison,
+                    variable,
+                };
+                if state.propose(target, rule).is_some() {
+                    return Some((target, rule));
+                }
+            }
+        }
+    }
+    None
 }

@@ -175,6 +175,7 @@ fn nonlinear_source_binds_all_operators_scopes_and_definitions() {
             "(= (+ x (+ y z)) 10)",
             "(= (- z y x) 0)",
             "(= (* x y z) 30)",
+            "(= (* (- x) y z) (- 30))",
             "(< x y z)",
             "(<= x y z)",
             "(> z y x)",
@@ -297,4 +298,29 @@ fn nonlinear_source_refuses_invalid_roots_nodes_symbols_and_stops() {
     nodes.work = 0;
     let large = crate::exact::ExactInteger::from(2).pow(Limits::corpus().bits as u32);
     assert!(nodes.constant(ExactRational::from_integer(large)).is_err());
+}
+
+#[test]
+fn nonlinear_source_matches_integer_product_expansion_and_rejects_changed_operand() {
+    for logic in [RealSyntaxLogic::QfNia, RealSyntaxLogic::QfNra] {
+        let prepared = originals(&script(logic, "(= (* x y z) 30)"), logic);
+        for read in ["(= (* x y z) 30)", "(= (* (* x y) z) 30)"] {
+            let mut source =
+                Source::read(&script(logic, read), logic, &prepared.symbols, &control()).unwrap();
+            if logic == RealSyntaxLogic::QfNra && read.contains("(* (*") {
+                assert!(source.matches(&prepared, &control()).is_err());
+            } else {
+                source.matches(&prepared, &control()).unwrap();
+                assert!(truth(&source.originals, &model(&prepared)), "{read}");
+            }
+        }
+        let mut forged = Source::read(
+            &script(logic, "(= (* x y x) 30)"),
+            logic,
+            &prepared.symbols,
+            &control(),
+        )
+        .unwrap();
+        assert!(forged.matches(&prepared, &control()).is_err());
+    }
 }

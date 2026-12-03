@@ -1,7 +1,7 @@
 //! Partial numeric assignments become a folded linear candidate problem. Its answer is only a
 //! model proposal: every numeric value is restored before the original assertions judge SAT.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rug::Rational;
@@ -125,18 +125,49 @@ fn factors(
     fixed: &[Option<Rational>],
     folded: &[Option<Value>],
     meter: &mut Meter<'_>,
+    flatten: bool,
 ) -> Option<Vec<usize>> {
     let mut selected = Vec::new();
-    for node in &originals.nodes {
+    let mut multiplied = Vec::new();
+    if flatten {
+        multiplied.resize(originals.nodes.len(), false);
+        for node in &originals.nodes {
+            meter.take(1).ok()?;
+            if node.kind == K::Mul {
+                for &child in &node.args {
+                    if originals.nodes[child as usize].kind == K::Mul {
+                        multiplied[child as usize] = true;
+                    }
+                }
+            }
+        }
+    }
+    for (id, node) in originals.nodes.iter().enumerate() {
         meter.take(1).ok()?;
         match node.kind {
-            K::Mul => {
-                let unknown: Vec<_> = node
-                    .args
-                    .iter()
-                    .copied()
-                    .filter(|&id| !matches!(folded[id as usize], Some(Value::Number(_))))
-                    .collect();
+            K::Mul if !flatten || !multiplied[id] => {
+                let mut unknown = Vec::new();
+                let mut pending: Vec<_> = node.args.iter().rev().copied().collect();
+                let mut expanded = HashSet::new();
+                while let Some(child) = pending.pop() {
+                    if flatten {
+                        meter.take(1).ok()?;
+                    }
+                    if matches!(folded[child as usize], Some(Value::Number(_))) {
+                        continue;
+                    }
+                    let factor = &originals.nodes[child as usize];
+                    if flatten && factor.kind == K::Mul {
+                        if expanded.insert(child) {
+                            pending.extend(factor.args.iter().rev().copied());
+                        } else {
+                            // A repeated product must be fixed; do not expand its DAG again.
+                            selected.push(child);
+                        }
+                    } else {
+                        unknown.push(child);
+                    }
+                }
                 if unknown.len() > 1 {
                     let leave = unknown
                         .iter()
@@ -254,78 +285,88 @@ pub(in crate::elaboration::real_syntax) fn search(
         }
     }
     let folded = values(originals, &fixed, &mut meter)?;
-    let chosen = if preferred.is_some() {
-        factors(originals, &fixed, &folded, &mut meter)?
-    } else {
-        Vec::new()
-    };
-    if chosen.is_empty() && fixed.iter().all(Option::is_none) {
-        return None;
-    }
-    let roots = RealRoots {
-        assertions: originals.roots.clone().into(),
-        assumptions: Box::new([]),
-    };
-    let shifts: &[i32] = if chosen.is_empty() {
-        &[0]
-    } else {
-        &[0, 1, -1, 2, -2]
-    };
-    for &shift in shifts {
-        let mut held = fixed.clone();
-        for &id in &chosen {
-            let preferred = preferred?;
-            let value = preferred.symbol_values[id]?;
-            let value = match &preferred.values[value as usize] {
-                RealEvalValue::Int(value) => Rational::from(value.clone()),
-                RealEvalValue::Real(value) => {
-                    Rational::from((value.numerator().clone(), value.denominator().clone()))
-                }
-                _ => return None,
-            };
-            held[id] = Some(value + shift);
+    let mut previous = None;
+    for flatten in [false, true] {
+        if flatten && (!integer || preferred.is_none()) {
+            break;
         }
-        let point = model(originals, &held)?;
-        if super::satisfies(originals, &roots, &point, &limits, &active) {
-            control.poll().ok()?;
-            return Some(point);
-        }
-        let folded = values(originals, &held, &mut meter)?;
-        let view = super::abstraction(originals, integer, &mut meter, Some(&folded)).ok()?;
-        let hint = if integer {
-            let row = int_lowering::run_relaxation(
-                &mut view.script.as_bytes(),
-                "partial assignment",
-                RealSyntaxLogic::QfLia,
-                active.clone(),
-                Limits {
-                    work: bound,
-                    branches: 64,
-                    pivots: PIVOTS,
-                    ..limits
-                },
-                None,
-            );
-            matches!(row.outcome, Outcome::CheckedSat)
-                .then_some(row.model)
-                .flatten()
+        let chosen = if preferred.is_some() {
+            factors(originals, &fixed, &folded, &mut meter, flatten)?
         } else {
-            let (decision, model) =
-                decide_model(&mut view.script.as_bytes(), active.clone(), PIVOTS);
-            matches!(decision, Decision::CheckedSat)
-                .then_some(model)
-                .flatten()
+            Vec::new()
         };
-        let Some(hint) = hint else { continue };
-        let mut repaired = super::candidate(originals, &hint);
-        for (id, value) in held.iter().enumerate() {
-            if value.is_some() {
-                repaired.values[id] = point.values[id].clone();
-            }
+        if previous.as_ref() == Some(&chosen) {
+            continue;
         }
-        if super::satisfies(originals, &roots, &repaired, &limits, &active) {
-            control.poll().ok()?;
-            return Some(repaired);
+        previous = Some(chosen.clone());
+        if chosen.is_empty() && fixed.iter().all(Option::is_none) {
+            continue;
+        }
+        let roots = RealRoots {
+            assertions: originals.roots.clone().into(),
+            assumptions: Box::new([]),
+        };
+        let shifts: &[i32] = if chosen.is_empty() {
+            &[0]
+        } else {
+            &[0, 1, -1, 2, -2]
+        };
+        for &shift in shifts {
+            let mut held = fixed.clone();
+            for &id in &chosen {
+                let preferred = preferred?;
+                let value = preferred.symbol_values[id]?;
+                let value = match &preferred.values[value as usize] {
+                    RealEvalValue::Int(value) => Rational::from(value.clone()),
+                    RealEvalValue::Real(value) => {
+                        Rational::from((value.numerator().clone(), value.denominator().clone()))
+                    }
+                    _ => return None,
+                };
+                held[id] = Some(value + shift);
+            }
+            let point = model(originals, &held)?;
+            if super::satisfies(originals, &roots, &point, &limits, &active) {
+                control.poll().ok()?;
+                return Some(point);
+            }
+            let folded = values(originals, &held, &mut meter)?;
+            let view = super::abstraction(originals, integer, &mut meter, Some(&folded)).ok()?;
+            let hint = if integer {
+                let row = int_lowering::run_relaxation(
+                    &mut view.script.as_bytes(),
+                    "partial assignment",
+                    RealSyntaxLogic::QfLia,
+                    active.clone(),
+                    Limits {
+                        work: bound,
+                        branches: 64,
+                        pivots: PIVOTS,
+                        ..limits
+                    },
+                    None,
+                );
+                matches!(row.outcome, Outcome::CheckedSat)
+                    .then_some(row.model)
+                    .flatten()
+            } else {
+                let (decision, model) =
+                    decide_model(&mut view.script.as_bytes(), active.clone(), PIVOTS);
+                matches!(decision, Decision::CheckedSat)
+                    .then_some(model)
+                    .flatten()
+            };
+            let Some(hint) = hint else { continue };
+            let mut repaired = super::candidate(originals, &hint);
+            for (id, value) in held.iter().enumerate() {
+                if value.is_some() {
+                    repaired.values[id] = point.values[id].clone();
+                }
+            }
+            if super::satisfies(originals, &roots, &repaired, &limits, &active) {
+                control.poll().ok()?;
+                return Some(repaired);
+            }
         }
     }
     None

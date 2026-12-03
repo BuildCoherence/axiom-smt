@@ -383,6 +383,92 @@ fn checked_refinement_independently_admits_the_actual_producer_claims() {
 }
 
 #[test]
+fn checked_refinement_model_violated_zero_planes_match_the_original_source() {
+    for (extra_symbols, expect_cuts) in [
+        (0, false),
+        (search::SEARCH_SYMBOLS - 1, false),
+        (search::SUBSTITUTION_SOURCE_SYMBOLS - 1, true),
+    ] {
+        for (target, left, right, expected_lower) in [
+            ("1.0", "0.0", "2.0", Some(false)),
+            ("1.0", "2.0", "0.0", Some(false)),
+            ("(- 1.0)", "0.0", "2.0", Some(true)),
+            ("(- 1.0)", "(- 2.0)", "0.0", Some(true)),
+            ("1.0", "2.0", "2.0", None),
+        ] {
+            let mut script = ORIGINAL.replace("1.0", target);
+            for id in 0..extra_symbols {
+                script.push_str(&format!(
+                    "(declare-const extra{id} Real)(assert (>= extra{id} 0.0))"
+                ));
+            }
+            let original = capture(&script);
+            assert_eq!(
+                original.symbols.len() > search::SUBSTITUTION_SOURCE_SYMBOLS,
+                expect_cuts
+            );
+            let expected_lower = if expect_cuts { expected_lower } else { None };
+            let held = control();
+            let limits = Limits::corpus();
+            let abstraction = abstraction(
+                &original,
+                false,
+                &mut Meter {
+                    control: &held,
+                    used: 0,
+                    bound: limits.work,
+                    bits: limits.bits,
+                },
+                None,
+            )
+            .unwrap();
+            let id = product(&original);
+            let args = &original.nodes[id as usize].args;
+            let pinned = abstraction.with_lemmas(&[
+                format!("(= {} {left})", abstraction.names[args[0] as usize]),
+                format!("(= {} {right})", abstraction.names[args[1] as usize]),
+            ]);
+            let (decision, model) = decide_model(&mut pinned.as_bytes(), held.clone(), usize::MAX);
+            assert!(matches!(decision, Decision::CheckedSat));
+            let abstract_model = model.unwrap();
+            let lifted = candidate(&original, &abstract_model);
+            let generated = refinement_lemmas(
+                &original,
+                &abstraction,
+                &abstract_model,
+                &lifted,
+                limits.bits,
+                false,
+            );
+            let (texts, claims): (Vec<_>, Vec<_>) = generated
+                .into_iter()
+                .map(|(text, claim)| (text, claim.unwrap()))
+                .unzip();
+            let zeros: Vec<_> = claims
+                .iter()
+                .enumerate()
+                .filter_map(|(index, claim)| {
+                    matches!(&claim.schema, Schema::ProductPlane { a, b, .. } if *a == 0 && *b == 0)
+                        .then_some(index)
+                })
+                .collect();
+            assert_eq!(zeros.len(), usize::from(expected_lower.is_some()));
+            let refined = abstraction.with_lemmas(&texts);
+            assert!(admit(&original, &refined, &claims));
+            if let Some(expected) = expected_lower {
+                let mut corrupted = claims.clone();
+                let Schema::ProductPlane { lower, .. } = &mut corrupted[zeros[0]].schema else {
+                    unreachable!()
+                };
+                assert_eq!(*lower, expected);
+                *lower = !*lower;
+                assert!(!admit(&original, &refined, &corrupted));
+            }
+        }
+    }
+}
+
+#[test]
 fn checked_refinement_receipts_refuse_sibling_captures_roots_and_claims() {
     let original = capture(ORIGINAL);
     let relaxed = capture(&with_root(RELAXED, ZERO));

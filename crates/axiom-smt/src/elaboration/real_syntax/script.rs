@@ -65,11 +65,72 @@ impl ScriptCoreAnswer {
     }
 }
 
+/// The authority of one checked integer interval refutation of an abstract text: the original
+/// captured from that text is source-bound to it, and the interval proof was verified against
+/// that original before this token existed. The token borrows the exact text it refutes and
+/// verifies only for that same text.
+pub(crate) struct NiaIntervalReceipt<'text> {
+    text: &'text str,
+}
+
+impl<'text> NiaIntervalReceipt<'text> {
+    /// Current authority: the very text the proof refuted, with no stop since.
+    pub(crate) fn verifies(&self, text: &str, control: &CheckControl) -> bool {
+        self.text == text && control.poll().is_ok()
+    }
+}
+
+/// The integer interval refutation of `text`, as publication authority for a caller that
+/// separately admitted the same text against its own theory graph: the original captured from
+/// `text` must be source-bound to `text`, and the interval proof must verify against that
+/// original. Refused preparation, an unbound source, a stop, or a text the interval refuter
+/// does not refute all deny the receipt; only a verified proof returns one.
+pub(crate) fn checked_interval_refutation<'text>(
+    text: &'text str,
+    logic: &str,
+    control: &CheckControl,
+) -> Result<NiaIntervalReceipt<'text>, String> {
+    let (lane, _) = lane_for_logic(logic)
+        .ok_or_else(|| format!("interval refutation: unknown logic `{logic}`"))?;
+    let logic = match lane {
+        Lane::Integer(logic) | Lane::Nonlinear(logic) if logic.is_integer() => logic,
+        _ => return Err("interval refutation requires an integer logic".into()),
+    };
+    let Some(original) = super::nonlinear_bounded::read_originals(text, logic, control) else {
+        return Err("interval refutation preparation refused".into());
+    };
+    let mut source =
+        super::lowering::NonlinearSource::read(text, logic, &original.symbols, control)
+            .map_err(|reason| format!("interval refutation source binding: {reason:?}"))?;
+    source
+        .matches(&original, control)
+        .map_err(|reason| format!("interval refutation source binding: {reason:?}"))?;
+    if !super::nonlinear_abstraction::interval_refutes(&mut source, &original, control) {
+        return Err("interval refutation did not reach a proof".into());
+    }
+    Ok(NiaIntervalReceipt { text })
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Lane {
     Real,
     Integer(RealSyntaxLogic),
     Nonlinear(RealSyntaxLogic),
+}
+
+fn lane_for_logic(logic: &str) -> Option<(Lane, &'static str)> {
+    Some(match logic {
+        "QF_LRA" | "LRA" => (Lane::Real, "QF_LRA"),
+        "QF_RDL" => (Lane::Real, "QF_RDL"),
+        "QF_NIA" | "NIA" => (Lane::Nonlinear(RealSyntaxLogic::QfNia), "QF_NIA"),
+        "QF_NRA" | "NRA" => (Lane::Nonlinear(RealSyntaxLogic::QfNra), "QF_NRA"),
+        "QF_LIA" | "LIA" => (Lane::Integer(RealSyntaxLogic::QfLia), "QF_LIA"),
+        "QF_IDL" => (Lane::Integer(RealSyntaxLogic::QfIdl), "QF_IDL"),
+        "UFLIA" => (Lane::Integer(RealSyntaxLogic::QfUflia), "QF_UFLIA"),
+        "UFIDL" => (Lane::Integer(RealSyntaxLogic::QfUfidl), "QF_UFIDL"),
+        "UFLRA" => (Lane::Real, "QF_UFLRA"),
+        _ => return None,
+    })
 }
 
 /// One kept command printed as source, with the symbol it declares (a declaration or a
@@ -123,18 +184,7 @@ impl ArithmeticScript {
             "LIA" | "LRA" | "NIA" | "NRA" | "UFLIA" | "UFLRA" | "UFIDL"
         );
         let uf = matches!(logic, "UFLIA" | "UFLRA" | "UFIDL");
-        let (lane, logic) = match logic {
-            "QF_LRA" | "LRA" => (Lane::Real, "QF_LRA"),
-            "QF_RDL" => (Lane::Real, "QF_RDL"),
-            "QF_NIA" | "NIA" => (Lane::Nonlinear(RealSyntaxLogic::QfNia), "QF_NIA"),
-            "QF_NRA" | "NRA" => (Lane::Nonlinear(RealSyntaxLogic::QfNra), "QF_NRA"),
-            "QF_LIA" | "LIA" => (Lane::Integer(RealSyntaxLogic::QfLia), "QF_LIA"),
-            "QF_IDL" => (Lane::Integer(RealSyntaxLogic::QfIdl), "QF_IDL"),
-            "UFLIA" => (Lane::Integer(RealSyntaxLogic::QfUflia), "QF_UFLIA"),
-            "UFIDL" => (Lane::Integer(RealSyntaxLogic::QfUfidl), "QF_UFIDL"),
-            "UFLRA" => (Lane::Real, "QF_UFLRA"),
-            _ => return None,
-        };
+        let (lane, logic) = lane_for_logic(logic)?;
         Some(Self {
             lane,
             logic: logic.to_owned(),

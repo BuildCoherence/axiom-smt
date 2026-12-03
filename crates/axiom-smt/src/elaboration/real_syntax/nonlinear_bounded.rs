@@ -38,6 +38,13 @@ const DIVISION_PROBE_TIME: Duration = Duration::from_secs(3);
 #[allow(clippy::disallowed_methods, reason = "L B069")]
 const NUMERAL_PROBE_TIME: Duration = Duration::from_secs(3);
 
+#[allow(clippy::disallowed_methods, reason = "L B069")]
+const LARGE_NUMERAL_ENCODE_TIME: Duration = Duration::from_secs(1);
+
+#[allow(clippy::disallowed_methods, reason = "L B069")]
+const WIDE_PROBE_TIME: Duration = Duration::from_secs(6);
+const WIDE_PROBE_SYMBOLS: usize = 64;
+
 #[allow(clippy::disallowed_methods, reason = "R B072")]
 const FACTOR_PROBE_TIME: Duration = Duration::from_secs(3);
 
@@ -100,6 +107,15 @@ pub(super) fn search(
     #[allow(clippy::disallowed_methods, reason = "R B072")]
     let elapsed = || started.elapsed();
     let remaining = || share.saturating_sub(elapsed());
+    let separable = control.within(NUMERAL_PROBE_TIME.min(remaining()));
+    if let Some(model) =
+        super::nonlinear_abstraction::separable_integer_model(&source.originals, &separable)
+    {
+        if let Some(model) = published(&source.originals, model, control) {
+            return Some(model);
+        }
+    }
+    control.poll().ok()?;
     if let Some(model) = numeral_probe(&originals, remaining(), control) {
         if let Some(model) = published(&source.originals, model, control) {
             return Some(model);
@@ -118,6 +134,20 @@ pub(super) fn search(
         let active = control.within(time);
         if let Some(model) = model_at_controlled(&originals, width, cap, &active) {
             return published(&source.originals, model, control);
+        }
+        if index == 0 && !division && originals.symbols.len() <= WIDE_PROBE_SYMBOLS {
+            let active = control.within(WIDE_PROBE_TIME.min(remaining()));
+            let wide = WIDTHS[2];
+            if let Some(model) =
+                model_at_controlled(&originals, wide, ARITHMETIC_FACTOR * wide, &active)
+            {
+                if active.poll().is_ok() {
+                    if let Some(model) = published(&source.originals, model, control) {
+                        return Some(model);
+                    }
+                }
+            }
+            control.poll().ok()?;
         }
     }
     // Factor cases keep their own slice after the established width attempts have spent theirs.
@@ -143,6 +173,7 @@ fn numeral_probe(
 ) -> Option<RealModel> {
     let active = control.within(NUMERAL_PROBE_TIME.min(time));
     let mut width = WIDTHS[0];
+    let mut division = false;
     for node in &originals.nodes {
         active.poll().ok()?;
         if node.kind == K::IntNumeral {
@@ -157,14 +188,22 @@ fn numeral_probe(
                 return None;
             }
             width = width.max(bits);
+        } else if matches!(node.kind, K::IntDiv | K::IntMod) {
+            division = true;
         }
     }
     if width == WIDTHS[0] {
         return None;
     }
+    let encode_guard = if width > WIDTHS[2] && !division {
+        Some(active.within(LARGE_NUMERAL_ENCODE_TIME))
+    } else {
+        None
+    };
+    let active = encode_guard.as_ref().unwrap_or(&active);
     loop {
         active.poll().ok()?;
-        let model = model_at_controlled(originals, width, ARITHMETIC_FACTOR * width, &active);
+        let model = model_at_controlled(originals, width, ARITHMETIC_FACTOR * width, active);
         active.poll().ok()?;
         if model.is_some() {
             return model;
@@ -313,21 +352,8 @@ fn model_at_polled(
     mut poll: impl FnMut() -> Option<()>,
     timeout: impl FnOnce() -> Option<Duration>,
 ) -> Option<RealModel> {
-    let config = SessionConfig {
-        logic: Logic::QfBv,
-        ..SessionConfig::default()
-    };
-    let session = match control.runtime() {
-        Some(runtime) => Session::try_with_runtime(config, runtime),
-        None => Session::try_with_config(config),
-    };
-    let mut encoder = Encoder {
-        session: session.ok()?,
-        width,
-        cap,
-        variables: vec![None; originals.symbols.len()],
-        divisions: Vec::new(),
-    };
+    poll()?;
+    let mut encoder = build_encoder(originals, width, cap, control, &mut poll)?;
     let terms = encoder.encode_polled(originals, &mut poll)?;
     for root in &originals.roots {
         poll()?;
@@ -346,6 +372,66 @@ fn model_at_polled(
     encoder.decode(originals, &model)
 }
 
+fn build_encoder(
+    originals: &Originals,
+    width: u32,
+    cap: u32,
+    control: &CheckControl,
+    poll: &mut impl FnMut() -> Option<()>,
+) -> Option<Encoder> {
+    let mut division = false;
+    for node in &originals.nodes {
+        poll()?;
+        if matches!(node.kind, K::IntDiv | K::IntMod) {
+            division = true;
+            break;
+        }
+    }
+    // Division by zero has arbitrary total values. Its auxiliary domains depend on the
+    // legacy operand widths, so preserve the whole established encoding on div/mod sources.
+    let widths;
+    let offsets;
+    if division {
+        widths = vec![width; originals.symbols.len()];
+        offsets = vec![None; originals.symbols.len()];
+    } else {
+        let limits = Limits::corpus();
+        let mut meter = Meter {
+            control,
+            used: 0,
+            bound: limits.work,
+            bits: limits.bits,
+        };
+        widths =
+            super::nonlinear_abstraction::bounded_variable_widths(originals, width, &mut meter)
+                .unwrap_or_else(|_| vec![width; originals.symbols.len()]);
+        // Bounded unsigned offset terms are only safe where both unconditional bounds exist
+        // and the whole range fits the legacy signed probe width, so decline otherwise.
+        offsets = super::nonlinear_abstraction::bounded_offsets(originals, width, &mut meter)
+            .unwrap_or_else(|_| vec![None; originals.symbols.len()]);
+    }
+    // Range analysis is optional; its refusal must not swallow a global stop.
+    control.poll().ok()?;
+    let config = SessionConfig {
+        logic: Logic::QfBv,
+        ..SessionConfig::default()
+    };
+    let session = match control.runtime() {
+        Some(runtime) => Session::try_with_runtime(config, runtime),
+        None => Session::try_with_config(config),
+    };
+    Some(Encoder {
+        session: session.ok()?,
+        widths,
+        offsets,
+        #[cfg(test)]
+        fresh_widths: vec![None; originals.symbols.len()],
+        cap,
+        variables: vec![None; originals.symbols.len()],
+        divisions: Vec::new(),
+    })
+}
+
 /// A term with the width it is computed at; a Boolean term has width zero.
 type Operand = (Term, u32);
 
@@ -359,10 +445,22 @@ struct Division {
 
 struct Encoder {
     session: Session,
-    width: u32,
+    widths: Vec<u32>,
+    offsets: Vec<Option<(i128, i128)>>,
+    #[cfg(test)]
+    fresh_widths: Vec<Option<u32>>,
     cap: u32,
     variables: Vec<Option<Term>>,
     divisions: Vec<Division>,
+}
+
+#[cfg(test)]
+impl Encoder {
+    /// The fresh unsigned offset width this symbol was declared at, if the bounded unsigned
+    /// offset encoding fired. Unit-internal; exposed only so tests can inspect the actual encoding.
+    pub(super) fn fresh_bv_width(&self, symbol: usize) -> Option<u32> {
+        self.fresh_widths[symbol]
+    }
 }
 
 impl Encoder {
@@ -426,14 +524,51 @@ impl Encoder {
         let width = if sort == RealSort::Boolean {
             0
         } else {
-            self.width
+            self.widths[symbol as usize]
         };
         if let Some(term) = self.variables[symbol as usize] {
             return Some((term, width));
         }
+        // A symbol with both unconditional integer bounds whose whole range fits the legacy
+        // signed probe width is encoded with a bounded unsigned offset: a fresh bv of the
+        // minimum width holding every value in the range, with the signed `unsigned offset +
+        // low` term stored so the downstream widths, caps, overflow guards and decode stay
+        // exactly as they are. Strictly this takes nothing from the legacy term.
+        if sort == RealSort::Int {
+            if let Some((low, high)) = self.offsets[symbol as usize] {
+                let span = high.checked_sub(low)?.checked_add(1)?;
+                let fresh_bits = super::nonlinear_abstraction::unsigned_offset_width(span);
+                if fresh_bits <= width {
+                    #[cfg(test)]
+                    {
+                        self.fresh_widths[symbol as usize] = Some(fresh_bits);
+                    }
+                    let fresh_sort = self.session.bit_vector_sort(fresh_bits).ok()?;
+                    let declaration = self
+                        .session
+                        .declare(format!("v{symbol}"), &[], fresh_sort)
+                        .ok()?;
+                    let mut fresh = self.session.apply(declaration, &[]).ok()?;
+                    if fresh_bits < width {
+                        fresh = self
+                            .session
+                            .bit_vector_apply(B::ZeroExtend(width - fresh_bits), &[fresh])
+                            .ok()?;
+                    }
+                    let decimal = rug::Integer::from(low).keep_bits(width).to_string();
+                    let literal = self.session.bit_vector_literal(&decimal, width).ok()?;
+                    let term = self
+                        .session
+                        .bit_vector_apply(B::Add, &[fresh, literal])
+                        .ok()?;
+                    self.variables[symbol as usize] = Some(term);
+                    return Some((term, width));
+                }
+            }
+        }
         let sort = match sort {
             RealSort::Boolean => self.session.bool_sort(),
-            RealSort::Int => self.session.bit_vector_sort(self.width).ok()?,
+            RealSort::Int => self.session.bit_vector_sort(width).ok()?,
             _ => return None,
         };
         let declaration = self.session.declare(format!("v{symbol}"), &[], sort).ok()?;
@@ -607,7 +742,12 @@ impl Encoder {
     /// zero or false.
     fn decode(&self, originals: &Originals, model: &FiniteModel) -> Option<RealModel> {
         let mut values = Vec::with_capacity(originals.symbols.len());
-        for (symbol, variable) in originals.symbols.iter().zip(&self.variables) {
+        for ((symbol, variable), &width) in originals
+            .symbols
+            .iter()
+            .zip(&self.variables)
+            .zip(&self.widths)
+        {
             let value = match (symbol.result_sort, variable) {
                 (RealSort::Boolean, None) => RealEvalValue::Boolean(false),
                 (RealSort::Int, None) => RealEvalValue::Int(0.into()),
@@ -622,7 +762,7 @@ impl Encoder {
                         crate::model_eval::evaluate_current_term(model, &self.session, *term)
                             .ok()?;
                     let value = model.bit_vector_text(value).ok()??;
-                    RealEvalValue::Int(signed(&value, self.width)?)
+                    RealEvalValue::Int(signed(&value, width)?)
                 }
                 _ => return None,
             };

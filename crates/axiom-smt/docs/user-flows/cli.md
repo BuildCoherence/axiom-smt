@@ -937,8 +937,10 @@ refutation falls through to the existing refinement; the trial publishes only `s
 `QF_UFNIA`, `QF_UFNRA`, `QF_ANIA`, and `QF_AUFNIA` use the same UF/array route. An inconclusive linear round tries the
 existing nonlinear arithmetic model search over the complete abstraction, including its refinement lemmas. Integer
 logics use `QF_NIA`; `QF_UFNRA` uses `QF_NRA`. Products are evaluated exactly by the original printed-model judge, with
-functions read through their tables and arrays compared by value. The nonlinear search supplies model candidates only:
-its refutations return `unknown`. A linear round can still publish an existing checked refutation. The same scoped
+functions read through their tables and arrays compared by value. Integer nonlinear refutations can publish `unsat`
+when an independent interval proof refutes the exact admitted abstraction text and satisfies the requested evidence
+level. Refused admission, a missing interval proof, or a stopped check leaves that refutation `unknown`; Real nonlinear
+refutations also remain `unknown`. A linear round can still publish an existing checked refutation. The same scoped
 aliases, assertions, model commands, and model invalidation apply. Unsupported shapes and algebraic values the UF/array
 judge cannot read exactly return `unknown`.
 
@@ -967,15 +969,26 @@ declarations, nonzero arities and repeated sort names are refused without changi
 
 `QF_NIA` and `QF_NRA` use the arithmetic script route with the same scoped declarations, definitions, assertions,
 `push`, `pop`, and model commands. On `QF_NIA`, the first check of a script that has opened no level enters a
-time-shared candidate search. Its bit-vector part seeks a model whose variables fit 4, then 8 signed bits, then 16 in
-the time those two leave, encoded as bit-vectors on which every operation is exact and every numeral fits 64 signed
-bits, for at most 45 seconds (`SEARCH_TIME`), or half the check's remaining time; a memory stop or cancellation of the
+time-shared candidate search. Before the bit-vector probes, a separable polynomial equality over three integer constants
+can use finite value tables with up to 1,024 samples per constant. Every proposed model must satisfy all original
+assertions; overflow or exhausted work can leave this attempt inconclusive. Its bit-vector part seeks a model whose
+variables fit 4, then 8 signed bits, then 16 in
+the time those two leave. After an unsuccessful 4-bit attempt, a source with at most 64 symbols and no `div` or `mod`
+also gets one 16-bit model attempt of at most six seconds before the 8-bit attempt, within the same time share.
+The encoding keeps every operation exact and permits numerals of at most 64 signed bits, for at most 45 seconds
+(`SEARCH_TIME`), or half the check's remaining time; a memory stop or cancellation of the
 check also stops a width's search. It prints `sat` only when the original assertions all evaluate true on the decoded
-model; a search that finds none answers nothing, and the check continues as follows. Each check solves a linear
+model; a search that finds none answers nothing, and the check continues as follows. An interval proof bound to the
+parsed assertions can also establish `unsat` before model search. Its replay verifies any polynomial identity used to
+combine nonnegative comparisons or reduce terms under established polynomial equalities.
+Replay also checks any univariate sign inferred over established finite bounds,
+including endpoint strictness. Each check solves a linear
 abstraction that shares one fresh constant per distinct nonlinear term. Incremental status checks on `QF_NIA` may retain
 the first abstraction's lowering and backend preparation. Every check rebuilds current roots, independently binds the
 current source, and evaluates the current nonlinear assertions before publishing a model. Later refinement rounds use
-fresh preparation. Single Query and Model Validation retain their existing nonlinear search. On `QF_NRA` the abstraction
+fresh preparation. Single Query and Model Validation retain their existing nonlinear search. During early Real model
+search, optional rational substitution gets a 100 millisecond child deadline within the shared budget. Algebraic
+construction can still try if substitution finds no model. On `QF_NRA` the abstraction
 prints each constant composite term as its value. The route prints `sat` only when the original assertions all evaluate
 true with exact products and divisions on the resulting model. At a zero divisor, nonlinear arithmetic chooses total
 interpretations for division and modulus from the candidate, sharing a value for equal numerator values. Inactive
@@ -994,9 +1007,16 @@ symbol of degree two or more, each real root of it is tried as that symbol's val
 symbols against a rational stand-in, and the root is kept only when every original assertion evaluates true with the
 root itself, each comparison decided by the exact sign of a polynomial at the root. A pinned proposal also treats
 conjuncts over that symbol alone as true; the exact guard re-decides them at the root. When one root does not suffice, a
-bounded search tries combinations for at most four algebraic coordinates, including coordinates defined linearly from
-the nonlinear roots. Each later coordinate comes from eliminating the earlier roots from its equality, and every
-original assertion is decided again at the selected combination. A sign uses exact rational interval bounds; exact zero
+bounded search tries combinations for at most eight algebraic coordinates, including coordinates defined linearly from
+the nonlinear roots. If the first orientation finds no point, it can try other existing orientations within the same
+work allowance; each coordinate is selected at most once. When all those attempts fail, a parameter grid can try more
+free-coordinate values within 100 milliseconds and 100,000 work units, capped by the remaining shared budget. Its root
+reconstruction and original-assertion checks share those limits. The grid can retain a defining equality that is linear
+in a free parameter, completing that parameter from sampled coordinates before reconstructing the roots. Each later
+coordinate comes from eliminating the earlier roots from its equality. Reconstruction can combine a mutually dependent
+pair of linear coordinate definitions before eliminating the earlier roots. Exact rational multiples of pure quadratic
+roots can share an elimination variable. Every original assertion is decided again at the selected combination.
+A sign uses exact rational interval bounds; exact zero
 uses a resultant identity and a proven bound excluding nonzero roots. An unresolved sign or a cap refuses the proposal.
 Each algebraic model value prints independently as `(root-of-with-interval (coeffs c0 ... cn) a b)` with integer
 coefficients by ascending degree and integer bounds, divided by a power of two `(/ ... d)` when the root's integer
@@ -1485,8 +1505,9 @@ and valid unsupported arithmetic, while preserving the organizers' bare headers.
 The `cli-uf-nonlinear` [CLI tests](../../tests/cli_uf_nonlinear.rs) cover the four nonlinear UF/array logic names on
 Single Query and Model Validation tracks, scoped aliases and assertions on Incremental, and model retirement after an
 inconclusive nonlinear check. [Driver tests](../../src/script_route/ufla/nonlinear_tests.rs) cover exact function and
-array candidates, withheld nonlinear refutations, preserved checked linear refutations, linear-logic refusal of
-nonlinear search, cancellation, and false products or function tables rejected by the original judge.
+array candidates, checked integer interval refutations, withheld unsupported or forged nonlinear refutations,
+requested evidence levels, preserved checked linear refutations, linear-logic refusal of nonlinear search,
+cancellation, and false products or function tables rejected by the original judge.
 
 ## Admit QF_BVLRA input
 

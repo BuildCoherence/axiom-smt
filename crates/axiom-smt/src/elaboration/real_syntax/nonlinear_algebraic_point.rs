@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use rug::{Integer, Rational};
 
 use super::super::refinement::{self, Value};
-use super::super::search::{polynomials, Polynomial};
-use super::{ascending, budget, integral, stand_in, Equality, Root, ALGEBRAIC_DEGREE};
+use super::super::search::{parameter, polynomials, Polynomial};
+use super::{
+    ascending, budget, integral, stand_in, Equality, Root, UnivariatePolynomial, ALGEBRAIC_DEGREE,
+};
 use crate::certify::real_eval::{RealEvalValue, RealNode, RealNodeKind as K, RealRoot, RealSort};
 use crate::check_control::CheckControl;
 use crate::engine::num::resultant;
@@ -92,11 +94,109 @@ fn defining(root: &Root, control: &CheckControl) -> Option<ExactPolynomial<u32>>
     ExactPolynomial::from_terms(&terms, &polynomial_budget(), control).ok()
 }
 
+/// Equal validated polynomial/index pairs name the same real root despite different intervals.
+fn coalesce_equal_roots(
+    p: ExactPolynomial<u32>,
+    roots: &[Root],
+    control: &CheckControl,
+) -> Option<ExactPolynomial<u32>> {
+    let mut aliases = HashMap::new();
+    for (index, root) in roots.iter().enumerate() {
+        control.poll().ok()?;
+        if p.degree_in(root.symbol) == 0 {
+            continue;
+        }
+        for previous in &roots[..index] {
+            control.poll().ok()?;
+            if root.value.polynomial() == previous.value.polynomial()
+                && root.value.root_index() == previous.value.root_index()
+            {
+                aliases.insert(root.symbol, previous.symbol);
+                break;
+            }
+        }
+    }
+    if aliases.is_empty() {
+        return Some(p);
+    }
+    let mut terms = Vec::with_capacity(p.term_count() as usize);
+    for (coefficient, powers) in p.terms() {
+        control.poll().ok()?;
+        let mut renamed = Vec::with_capacity(powers.len());
+        for &(symbol, exponent) in powers {
+            control.poll().ok()?;
+            renamed.push((aliases.get(&symbol).copied().unwrap_or(symbol), exponent));
+        }
+        terms.push((coefficient.clone(), renamed));
+    }
+    ExactPolynomial::from_terms(&terms, &polynomial_budget(), control).ok()
+}
+
+/// The signed rational ratio of two validated roots of pure quadratics, when exact.
+fn quadratic_root_scale(root: &Root, previous: &Root) -> Option<Rational> {
+    let radicand = |root: &Root| {
+        let p = root.value.polynomial();
+        if p.degree() != 2
+            || p.coefficient(1).to_rug() != 0
+            || p.coefficient(2).to_rug() <= 0
+            || p.coefficient(0).to_rug() >= 0
+            || root.value.root_index() > 1
+        {
+            return None;
+        }
+        Some(Rational::from((
+            -p.coefficient(0).to_rug(),
+            p.coefficient(2).to_rug(),
+        )))
+    };
+    let ratio = radicand(root)? / radicand(previous)?;
+    let scale = parameter::rational_roots(&[-ratio, Rational::new(), Rational::from(1)])
+        .into_iter()
+        .find(|scale| *scale > 0)?;
+    Some(if root.value.root_index() == previous.value.root_index() {
+        scale
+    } else {
+        -scale
+    })
+}
+
 fn eliminate(
     mut p: ExactPolynomial<u32>,
     roots: &[Root],
     control: &CheckControl,
 ) -> Option<ExactPolynomial<u32>> {
+    p = coalesce_equal_roots(p, roots, control)?;
+    for (index, root) in roots.iter().enumerate() {
+        control.poll().ok()?;
+        if p.degree_in(root.symbol) == 0 {
+            continue;
+        }
+        for previous in &roots[..index] {
+            control.poll().ok()?;
+            let Some(scale) = quadratic_root_scale(root, previous) else {
+                continue;
+            };
+            let relation = ExactPolynomial::from_terms(
+                &[
+                    (
+                        ExactRational::from_rug(Rational::from(1)),
+                        vec![(root.symbol, 1)],
+                    ),
+                    (ExactRational::from_rug(-scale), vec![(previous.symbol, 1)]),
+                ],
+                &polynomial_budget(),
+                control,
+            );
+            if let Ok(relation) = relation {
+                if let Ok(shared) =
+                    resultant(&p, &relation, root.symbol, &polynomial_budget(), control)
+                {
+                    p = shared;
+                }
+            }
+            break;
+        }
+    }
     for root in roots {
         if p.degree_in(root.symbol) != 0 {
             p = resultant(
@@ -127,12 +227,12 @@ fn restricted(
     p: &Polynomial,
     values: &[RealEvalValue],
     roots: &[Root],
-    keep: Option<u32>,
+    keep: &[u32],
     control: &CheckControl,
 ) -> Option<ExactPolynomial<u32>> {
     let mut p = exact(p, control)?;
     for symbol in p.variables() {
-        if Some(symbol) != keep && !roots.iter().any(|root| root.symbol == symbol) {
+        if !keep.contains(&symbol) && !roots.iter().any(|root| root.symbol == symbol) {
             let value = rational(values.get(symbol as usize)?)?;
             p = p
                 .substitute(
@@ -147,6 +247,42 @@ fn restricted(
     Some(p)
 }
 
+/// Rational quadratic roots use linear selectors so later resultants need no conjugate factor.
+fn rational_quadratic_roots(
+    symbol: u32,
+    p: &UnivariatePolynomial,
+    control: &CheckControl,
+) -> Option<Vec<Root>> {
+    control.poll().ok()?;
+    if p.degree() != 2 {
+        return None;
+    }
+    let coefficients = ascending(p)
+        .into_iter()
+        .map(Rational::from)
+        .collect::<Vec<_>>();
+    let mut rationals = parameter::rational_roots(&coefficients);
+    if rationals.len() != 2 || rationals[0] == rationals[1] {
+        return None;
+    }
+    rationals.sort();
+    let mut roots = Vec::with_capacity(2);
+    for rational in rationals {
+        control.poll().ok()?;
+        let linear = integral(&[-rational.clone(), Rational::from(1)])?;
+        let claims = isolate(control, &budget(), &linear).ok()?;
+        if claims.len() != 1 {
+            return None;
+        }
+        roots.push(Root {
+            symbol,
+            value: validate(control, &budget(), &claims[0]).ok()?,
+            stand_in: rational,
+        });
+    }
+    Some(roots)
+}
+
 /// A later coordinate's integer polynomial includes exact substitution of every earlier root.
 pub(in super::super) fn roots_after(
     equality: &Equality,
@@ -154,14 +290,26 @@ pub(in super::super) fn roots_after(
     roots: &[Root],
     control: &CheckControl,
 ) -> Vec<Root> {
+    roots_after_with_partner(equality, values, roots, None, control)
+}
+
+fn roots_after_with_partner(
+    equality: &Equality,
+    values: &[RealEvalValue],
+    roots: &[Root],
+    partner: Option<&Equality>,
+    control: &CheckControl,
+) -> Vec<Root> {
     let candidates = || -> Option<Vec<Root>> {
-        let p = restricted(
-            &equality.difference,
-            values,
-            roots,
-            Some(equality.symbol),
-            control,
-        )?;
+        let keep = [
+            equality.symbol,
+            partner.map_or(equality.symbol, |p| p.symbol),
+        ];
+        let mut p = restricted(&equality.difference, values, roots, &keep, control)?;
+        if let Some(partner) = partner {
+            let other = restricted(&partner.difference, values, roots, &keep, control)?;
+            p = resultant(&p, &other, partner.symbol, &polynomial_budget(), control).ok()?;
+        }
         let p = eliminate(p, roots, control)?;
         if p.variables() != vec![equality.symbol] {
             return None;
@@ -175,6 +323,9 @@ pub(in super::super) fn roots_after(
         coefficients.reverse();
         let p = integral(&coefficients)?;
         let p = square_free_part(control, &budget(), &p).ok()?;
+        if let Some(roots) = rational_quadratic_roots(equality.symbol, &p, control) {
+            return Some(roots);
+        }
         let claims = isolate(control, &budget(), &p).ok()?;
         Some(
             claims
@@ -198,9 +349,32 @@ pub(in super::super) fn combinations(
 ) -> Option<Vec<Vec<Root>>> {
     let mut pending = vec![Vec::<Root>::new()];
     for (index, equality) in equalities.iter().enumerate() {
+        control.poll().ok()?;
+        let degrees = equality.difference.degrees();
+        let forward = equalities[index + 1..]
+            .iter()
+            .copied()
+            .filter(|later| degrees.contains_key(&later.symbol))
+            .collect::<Vec<_>>();
+        let partner = match forward.as_slice() {
+            [partner]
+                if degrees.get(&equality.symbol) == Some(&1)
+                    && degrees.get(&partner.symbol) == Some(&1)
+                    && partner.difference.degrees().get(&partner.symbol) == Some(&1)
+                    && partner.difference.degrees().get(&equality.symbol) == Some(&1) =>
+            {
+                Some(*partner)
+            }
+            _ => None,
+        };
         let mut next = Vec::new();
         for roots in pending {
-            for root in roots_after(equality, values, &roots, control) {
+            let mut candidates =
+                roots_after_with_partner(equality, values, &roots, partner, control);
+            if partner.is_some() && candidates.is_empty() {
+                candidates = roots_after(equality, values, &roots, control);
+            }
+            for root in candidates {
                 let mut extended = roots.clone();
                 extended.push(root);
                 let deferred = equality.difference.degrees().keys().any(|symbol| {
@@ -209,7 +383,7 @@ pub(in super::super) fn combinations(
                         .any(|later| later.symbol == *symbol)
                 });
                 if !deferred {
-                    let p = restricted(&equality.difference, values, &extended, None, control)?;
+                    let p = restricted(&equality.difference, values, &extended, &[], control)?;
                     if sign_with_refinements(&p, &extended, SIGN_REFINEMENTS, control)
                         != Some(std::cmp::Ordering::Equal)
                     {
@@ -449,7 +623,7 @@ fn comparison(
         pairs.extend(operands.windows(2).map(|pair| (pair[0], pair[1])));
     }
     for (left, right) in pairs {
-        let p = restricted(&left.add(right, -1), values, roots, None, control)?;
+        let p = restricted(&left.add(right, -1), values, roots, &[], control)?;
         let sign = sign_with_refinements(&p, roots, SIGN_REFINEMENTS, control)?;
         let holds = match node.kind {
             K::Equal => sign == Equal,

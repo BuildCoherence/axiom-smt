@@ -85,6 +85,7 @@ fn sort_aliases_keep_builtin_reading_and_alias_resolution_separate() {
         ("Int", false),
         ("(Array Int Int)", false),
         ("(Array Int (Array Int Int))", false),
+        ("(Array Int Bool)", false),
         ("Bool", true),
         ("Real", true),
     ] {
@@ -100,7 +101,6 @@ fn sort_aliases_keep_builtin_reading_and_alias_resolution_separate() {
         ("Int", true),
         ("(Other Int Int)", false),
         ("(Array Bool Int)", false),
-        ("(Array Int Bool)", false),
         ("(Array Int)", false),
         ("(Array Int Int Bool)", false),
     ] {
@@ -135,7 +135,7 @@ fn sort_aliases_keep_sort_admission_and_arity_checks() {
         "(define-sort Identity (T) T)(declare-const x (Identity Int Int))",
         "(define-sort Identity (T) T)(declare-const x (Identity))",
         "(define-sort Ignore (T) Int)(declare-const x (Ignore Missing))",
-        "(define-sort Vector (T) (Array Int T))(declare-const a (Vector Bool))",
+        "(define-sort Vector (T) (Array Int T))(declare-const a (Vector Real))",
         "(define-sort Pair (I E) (Array I E))(declare-const a (Pair Bool Int))",
         "(define-sort Vector (T) (Array Int T))\
          (declare-const a (Vector (Vector (Vector Int))))",
@@ -164,7 +164,7 @@ fn sort_aliases_refuse_invalid_definitions_without_reserving_names() {
         "(define-sort Fresh () ())",
         "(define-sort Fresh () ((Array) Int Int))",
         "(define-sort Fresh () (Array Int))",
-        "(define-sort Fresh () (Array Int Bool))",
+        "(define-sort Fresh () (Array Int Real))",
         "(define-sort Fresh () Real)",
     ] {
         let mut driver = Driver::new("QF_AUFLIA").unwrap();

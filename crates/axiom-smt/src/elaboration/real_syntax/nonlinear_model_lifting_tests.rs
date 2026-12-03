@@ -20,6 +20,22 @@ fn zeroes(originals: &Originals) -> RealModel {
 }
 
 #[test]
+fn cyclic_linear_coordinates_are_reconstructed_without_a_rational_seed() {
+    let body = "(declare-fun a () Real)(declare-fun u () Real)(declare-fun v () Real)\
+        (assert (= (* 4.0 a a) 3.0))(assert (> a 0.0))\
+        (assert (= (+ u (* 2.0 a v)) 1.0))\
+        (assert (= v (* 2.0 a u)))(assert (> u 0.0))(assert (> v 0.0))";
+    assert!(lift(body).is_some());
+    assert!(lift(&format!("{body}(assert (> u 0.5))")).is_none());
+    assert!(lift(
+        "(declare-fun a () Real)(declare-fun u () Real)(declare-fun v () Real)\
+         (assert (= (* a a) 2.0))(assert (> a 0.0))\
+         (assert (= u v))(assert (= u v))"
+    )
+    .is_some());
+}
+
+#[test]
 fn initial_points_reconstruct_rational_and_algebraic_models() {
     for (body, algebraic) in [
         (
@@ -109,6 +125,38 @@ fn initial_points_require_real_or_boolean_constants() {
 }
 
 #[test]
+fn late_linear_coordinates_survive_many_quadratic_equalities() {
+    let mut body = "(declare-const x Real)(declare-const z Real)".to_owned();
+    for i in 1..=16 {
+        body.push_str(&format!("(assert (= (* {i}.0 x x) {}.0))", 2 * i));
+    }
+    body.push_str("(assert (> x 0.0))(assert (> z 2.0))(assert (< z 3.0))(assert (= z (+ x 1.0)))");
+    assert!(
+        lift(&body).is_some(),
+        "z must be reconstructed at 1 + sqrt(2), after the earlier quadratic clauses"
+    );
+    assert!(
+        lift(&body.replace("(= z (+ x 1.0))", "(= z (+ x 0.5))")).is_none(),
+        "the original bounds still reject the smaller linear extension"
+    );
+}
+
+#[test]
+fn linear_extensions_preserve_coordinates_without_quadratic_definitions() {
+    let body = "(declare-const x Real)(declare-const y Real)(declare-const z Real)\
+        (assert (= (* x x) 2.0))(assert (= z (+ x y)))(assert (= (* y y) 3.0))\
+        (assert (> x 0.0))(assert (> y 0.0))(assert (> z 0.0))";
+    assert!(
+        lift(body).is_some(),
+        "the sum z must remain an algebraic coordinate while y uses its quadratic definition"
+    );
+    assert!(
+        lift(&format!("{body}(assert (< z x))")).is_none(),
+        "both original positivity and the asserted order must hold on the reconstructed point"
+    );
+}
+
+#[test]
 fn initial_substitution_requires_an_acyclic_nonlinear_definition() {
     let control = CheckControl::new(&CheckLimits::default());
     for (body, expected) in [
@@ -137,6 +185,44 @@ fn lift(body: &str) -> Option<Printed> {
         &control,
     )
     .map(|(_, printed)| printed)
+}
+
+#[test]
+fn bounded_parameter_cells_reconstruct_roots_and_reject_false_constraints() {
+    for assertions in [
+        "(assert (= (* x x) (+ 1.0 (* y y))))(assert (> x 2.0))(assert (> y 1.0))(assert (< y 2.0))",
+        "(assert (> y 1.0))(assert (< y 2.0))(assert (> x 2.0))(assert (= (* x x) (+ 1.0 (* y y))))",
+    ] {
+        let body = format!(
+            "(declare-const x Real)(declare-const y Real){assertions}"
+        );
+        assert!(
+            lift(&body).is_some(),
+            "a reconstructed point inside the open parameter bounds: {body}"
+        );
+        assert!(
+            lift(&body.replace("(> x 2.0)", "(> x 3.0)")).is_none(),
+            "rational stand-ins cannot justify a false algebraic constraint"
+        );
+    }
+}
+
+#[test]
+fn guided_parameter_definition_reconstructs_nearby_distance_roots() {
+    let body = "(declare-const r Real)(declare-const c Real)\
+        (declare-const x Real)(declare-const z Real)\
+        (assert (> r 0.0))(assert (< r (/ 1.0 100.0)))(assert (> c 0.0))\
+        (assert (> x 0.0))(assert (> z 0.0))\
+        (assert (= (* r r) c))(assert (= (* x x) (+ c 1.0)))\
+        (assert (= (* z z) (+ c 2.0)))";
+    assert!(
+        lift(body).is_some(),
+        "the narrow rational parameter completes c before root reconstruction"
+    );
+    assert!(
+        lift(&format!("{body}(assert (< x 1.0))")).is_none(),
+        "every assertion must still hold at the reconstructed roots"
+    );
 }
 
 #[test]

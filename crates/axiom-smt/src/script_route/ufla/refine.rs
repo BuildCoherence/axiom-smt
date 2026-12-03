@@ -15,8 +15,8 @@ use std::rc::Rc;
 use rug::Rational;
 
 use super::super::arithmetic::{
-    ArithmeticScript, ExceptionalModel, IncrementalPreparation, IntegerSearchLimits, ScriptAnswer,
-    ScriptModel,
+    checked_interval_refutation, ArithmeticScript, ExceptionalModel, IncrementalPreparation,
+    IntegerSearchLimits, NiaIntervalReceipt, ScriptAnswer, ScriptModel,
 };
 use super::admission::{admit_round, Terms};
 use super::model::{zero, ArrayValue, Model, Table, Value};
@@ -44,6 +44,14 @@ pub(super) enum Outcome {
 /// An abstract refutation needs checked replay of kernel-derived clauses at the required level
 /// before it can publish.
 pub(super) const REFUTED: &str = "the abstraction is refuted; the refutation is not published";
+
+/// The round's printed abstraction was admitted for the exact text it names: every record's
+/// clauses re-derived by the kernel, and the printed assertions walked node-for-node against
+/// the graph. It cannot exist for a round whose admission failed or was skipped, and its text
+/// is the text that was admitted, verbatim.
+struct AdmittedRound {
+    text: String,
+}
 
 #[path = "combination.rs"]
 pub(super) mod combination;
@@ -280,6 +288,7 @@ fn solve_with_state(
                     lemmas: &lemmas,
                     required,
                 });
+                let mut admitted = None;
                 let result = match decide_prepared(
                     script,
                     &text,
@@ -288,6 +297,7 @@ fn solve_with_state(
                     control,
                     None,
                     preparation.as_deref_mut(),
+                    &mut admitted,
                 ) {
                     Err(Outcome::Unknown(reason))
                         if reason == REFUTED && !unrecorded.is_empty() =>
@@ -308,7 +318,7 @@ fn solve_with_state(
                 let model = match result {
                     Ok(model) => model,
                     Err(Outcome::Unknown(_)) if nonlinear => {
-                        match nonlinear_candidate(&text, real, control) {
+                        match nonlinear_candidate(&text, real, control, admitted) {
                             Ok(model) => model,
                             Err(outcome) => return outcome,
                         }
@@ -421,6 +431,7 @@ fn replay_prepared(
         control,
         None,
         preparation,
+        &mut None,
     ) {
         Err(Outcome::Unsat(level)) if level.satisfies(UnsatEvidenceLevel::Lemma) => Some(level),
         _ => None,
@@ -445,7 +456,8 @@ fn decide(
     refinement: Option<Refinement<'_>>,
     control: &Rc<CheckControl>,
 ) -> Result<ScriptModel, Outcome> {
-    decide_with_integer_limits(script, text, real, refinement, control, None)
+    let mut admitted = None;
+    decide_with_integer_limits(script, text, real, refinement, control, None, &mut admitted)
 }
 
 fn decide_with_integer_limits(
@@ -455,8 +467,11 @@ fn decide_with_integer_limits(
     refinement: Option<Refinement<'_>>,
     control: &Rc<CheckControl>,
     limits: Option<IntegerSearchLimits>,
+    admitted: &mut Option<AdmittedRound>,
 ) -> Result<ScriptModel, Outcome> {
-    decide_prepared(script, text, real, refinement, control, limits, None)
+    decide_prepared(
+        script, text, real, refinement, control, limits, None, admitted,
+    )
 }
 
 fn decide_prepared(
@@ -467,7 +482,9 @@ fn decide_prepared(
     control: &Rc<CheckControl>,
     limits: Option<IntegerSearchLimits>,
     preparation: Option<&mut IncrementalPreparation>,
+    admitted: &mut Option<AdmittedRound>,
 ) -> Result<ScriptModel, Outcome> {
+    *admitted = None;
     #[cfg(test)]
     let tampered = refinement
         .as_ref()
@@ -573,6 +590,9 @@ fn decide_prepared(
     if forms.next().is_some() {
         return Err(Outcome::Unknown("extra lemma clause".into()));
     }
+    *admitted = Some(AdmittedRound {
+        text: text.to_owned(),
+    });
     let (answer, model, level) = match preparation {
         Some(preparation) if !real => arithmetic.check_refinement_with_integer_preparation(
             &grouped,
@@ -589,6 +609,7 @@ fn nonlinear_candidate(
     text: &str,
     real: bool,
     control: &Rc<CheckControl>,
+    admitted: Option<AdmittedRound>,
 ) -> Result<ScriptModel, Outcome> {
     let logic = if real { "QF_NRA" } else { "QF_NIA" };
     let mut arithmetic = ArithmeticScript::new(logic).expect("an arithmetic logic");
@@ -604,7 +625,28 @@ fn nonlinear_candidate(
         arithmetic.command(form);
     }
     let (answer, model) = arithmetic.check_model(control.clone());
-    admitted_answer(answer, model, None, UnsatEvidenceLevel::Lemma)
+    match answer {
+        ScriptAnswer::Sat => {
+            model.ok_or_else(|| Outcome::Unknown("arithmetic sat without a model".into()))
+        }
+        // The lane's raw refutation is not evidence. The published one is the checked
+        // interval refutation of the exact text the admitted round decided, verbatim.
+        ScriptAnswer::Unsat
+            if admitted.as_ref().is_some_and(|round| round.text == text) && !real =>
+        {
+            let receipt: Option<NiaIntervalReceipt<'_>> =
+                checked_interval_refutation(text, "QF_NIA", control).ok();
+            match receipt {
+                Some(receipt) if receipt.verifies(text, control) => {
+                    Err(Outcome::Unsat(UnsatEvidenceLevel::Lemma))
+                }
+                _ => Err(Outcome::Unknown(REFUTED.into())),
+            }
+        }
+        ScriptAnswer::Unsat => Err(Outcome::Unknown(REFUTED.into())),
+        ScriptAnswer::Unknown(reason) => Err(Outcome::Unknown(format!("arithmetic: {reason}"))),
+        ScriptAnswer::Defect(reason) => Err(Outcome::Unknown(format!("arithmetic: {reason}"))),
+    }
 }
 
 fn admitted_answer(
@@ -1026,6 +1068,7 @@ impl Abstraction {
             pivots: budget.saturating_pow(2),
             ..IntegerSearchLimits::corpus()
         };
+        let mut admitted = None;
         let result = match preparation {
             Some(preparation) => decide_prepared(
                 script,
@@ -1035,8 +1078,17 @@ impl Abstraction {
                 control,
                 Some(limits),
                 Some(preparation),
+                &mut admitted,
             ),
-            None => decide_with_integer_limits(script, &text, false, None, control, Some(limits)),
+            None => decide_with_integer_limits(
+                script,
+                &text,
+                false,
+                None,
+                control,
+                Some(limits),
+                &mut admitted,
+            ),
         };
         match result {
             Ok(model) => match self.values(script, &model, false) {
@@ -1872,7 +1924,8 @@ impl Finder<'_> {
             return Ok(());
         }
         // Distinct defaults per family: arrays of different families differ at an index nobody
-        // reads.
+        // reads; a two-valued element sort keeps one default, so distinct families can share a
+        // value and fall back to the extensionality lemmas below.
         let mut bound = Rational::from(1);
         for value in self.vals.iter().flatten() {
             if let Value::Number(n) = value {
@@ -1894,6 +1947,7 @@ impl Finder<'_> {
             let fresh = Value::Number(bound.clone() + Rational::from(ordinal));
             let default = match &element {
                 Sort::Array(_, _) => Value::Array(Rc::new(ArrayValue::constant(fresh))),
+                Sort::Bool => Value::Bool(false),
                 _ => fresh,
             };
             self.arrays.defaults.insert(class, default);

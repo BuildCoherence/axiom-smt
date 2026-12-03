@@ -110,6 +110,88 @@ pub(in super::super) fn intervals(
     variable_intervals(original, &constants, meter)
 }
 
+/// Signed widths covering unconditional integer bounds, capped by the current model probe.
+pub(in crate::elaboration::real_syntax) fn variable_widths(
+    original: &Originals,
+    maximum: u32,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<u32>, String> {
+    intervals(original, meter)?
+        .into_iter()
+        .map(|(low, high)| {
+            meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+            Ok(match (low, high) {
+                (Some(low), Some(high)) if low <= high => maximum.min(
+                    low.numer()
+                        .signed_bits()
+                        .max(high.numer().signed_bits())
+                        .max(1),
+                ),
+                _ => maximum,
+            })
+        })
+        .collect()
+}
+
+/// The smallest unsigned width holding every value in a span, at least one bit. Computed
+/// from the span alone so the encoding and its eligibility checks never disagree.
+pub(in crate::elaboration::real_syntax) fn unsigned_offset_width(span: i128) -> u32 {
+    debug_assert!(span >= 1);
+    let mut bits = 1u32;
+    let mut capacity = 2u128;
+    let span = span as u128;
+    while capacity < span {
+        bits += 1;
+        capacity <<= 1;
+    }
+    bits
+}
+
+/// The whole finite, consistent integer range of each symbol, for the bounded unsigned offset
+/// encoding. `None` when the symbol has missing, contradictory or non-integer bounds, or when
+/// the whole range does not fit the original signed probe width; the legacy width term covers
+/// those symbols instead.
+pub(in crate::elaboration::real_syntax) fn bounded_offsets(
+    original: &Originals,
+    maximum: u32,
+    meter: &mut Meter<'_>,
+) -> Result<Vec<Option<(i128, i128)>>, String> {
+    intervals(original, meter)?
+        .into_iter()
+        .map(|(low, high)| {
+            meter.take(1).map_err(|reason| format!("{reason:?}"))?;
+            let Some(low) = low else {
+                return Ok(None);
+            };
+            let Some(high) = high else {
+                return Ok(None);
+            };
+            if low > high || *low.denom() != 1 || *high.denom() != 1 {
+                return Ok(None);
+            }
+            let signed = low
+                .numer()
+                .signed_bits()
+                .max(high.numer().signed_bits())
+                .max(1);
+            if signed > maximum {
+                return Ok(None);
+            }
+            let (Some(low), Some(high)) = (low.numer().to_i128(), high.numer().to_i128()) else {
+                return Ok(None);
+            };
+            let Some(span) = high.checked_sub(low).and_then(|span| span.checked_add(1)) else {
+                return Ok(None);
+            };
+            let bits = unsigned_offset_width(span);
+            if bits >= signed {
+                return Ok(None);
+            }
+            Ok(Some((low, high)))
+        })
+        .collect()
+}
+
 pub(super) fn node_intervals(
     original: &Originals,
     meter: &mut Meter<'_>,

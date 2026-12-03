@@ -215,6 +215,8 @@ fn partial_assignment_covers_nary_repeated_and_composite_factors() {
         "(declare-const x Real)(declare-const y Real)(declare-const z Real)\
          (assert (= (* x y z) 12))(assert (> z 0))",
         "(declare-const x Real)(declare-const y Real)(assert (= (* x x y) 12))",
+        "(declare-const x Real)(declare-const y Real)(declare-const z Real)\
+         (assert (= (* (* x y) z) 12))(assert (>= y 10))(assert (> z 0))",
         "(declare-const x Real)(declare-const y Real)(assert (= (* (+ x 1) (+ y 1)) 6))",
     ] {
         assert!(partial_assignment_candidate(RealSyntaxLogic::QfNra, body, Some(0)).is_some());
@@ -1360,4 +1362,129 @@ pub(super) fn cancel_after_polls(after: usize) -> (CheckControl, crate::query::C
         },
     );
     (control, cancellation)
+}
+
+#[test]
+fn alternates_never_repeat_a_selected_symbol_across_clauses() {
+    let body = "(declare-const x Real)(declare-const y Real)\
+                (assert (= (* x x) 2.0))(assert (= (+ (* x x) (* y y)) 3.0))";
+    let control = CheckControl::new(&CheckLimits::default());
+    let originals = originals_of(
+        &format!("(set-logic QF_NRA){body}(check-sat)"),
+        RealSyntaxLogic::QfNra,
+        &control,
+    );
+    let equalities = algebraic::equalities(&originals.nodes, &originals.roots, &control);
+    let symbol = |name: &str| {
+        originals
+            .symbols
+            .iter()
+            .position(|s| s.name == name)
+            .unwrap()
+    };
+    let uni_x = equalities
+        .iter()
+        .find(|e| e.univariate() && e.symbol as usize == symbol("x"))
+        .unwrap();
+    let y_binary = equalities
+        .iter()
+        .find(|e| !e.univariate() && e.symbol as usize == symbol("y"))
+        .unwrap();
+    let selected: Vec<&algebraic::Equality> = vec![uni_x, y_binary];
+    let ordered = equalities.iter().collect::<Vec<_>>();
+    let alternates = alternate_orientation(&selected, &ordered);
+    for alternate in &alternates {
+        let mut symbols: Vec<u32> = alternate.iter().map(|e| e.symbol).collect();
+        symbols.sort_unstable();
+        let count = symbols.len();
+        symbols.dedup();
+        assert_eq!(
+            symbols.len(),
+            count,
+            "duplicate coordinate found: symbols {symbols:?}"
+        );
+    }
+}
+
+#[test]
+fn a_duplicate_coordinate_never_publishes_a_model() {
+    let body = "(declare-const x Real)(declare-const y Real)\
+                (assert (= (* x x) 2.0))(assert (= (+ (* x x) (* y y)) 0.0))";
+    let control = CheckControl::new(&CheckLimits::default());
+    let originals = originals_of(
+        &format!("(set-logic QF_NRA){body}(check-sat)"),
+        RealSyntaxLogic::QfNra,
+        &control,
+    );
+    let model = model_of(
+        &originals,
+        vec![
+            RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into()));
+            originals.symbols.len()
+        ],
+    );
+    let found = multiple_algebraic_point(
+        &originals,
+        &vec![RealSort::Real; originals.symbols.len()],
+        &model,
+        &Limits::corpus(),
+        &control,
+    );
+    assert!(found.is_none(), "UNSAT case never publishes");
+}
+
+#[test]
+fn a_valid_sat_case_publishes_an_exact_model() {
+    let body = "(declare-const x Real)(declare-const y Real)\
+                (assert (= (* x x) 2.0))(assert (= (+ (* x x) (* y y)) 3.0))";
+    let control = CheckControl::new(&CheckLimits::default());
+    let originals = originals_of(
+        &format!("(set-logic QF_NRA){body}(check-sat)"),
+        RealSyntaxLogic::QfNra,
+        &control,
+    );
+    let model = model_of(
+        &originals,
+        vec![
+            RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into()));
+            originals.symbols.len()
+        ],
+    );
+    let (values, printed) = multiple_algebraic_point(
+        &originals,
+        &vec![RealSort::Real; originals.symbols.len()],
+        &model,
+        &Limits::corpus(),
+        &control,
+    )
+    .expect("SAT case must publish");
+    let names: Vec<&str> = [printed.name.as_str()]
+        .into_iter()
+        .chain(printed.additional.iter().map(|(name, _)| name.as_str()))
+        .collect();
+    assert_eq!(
+        names.len(),
+        originals.symbols.len(),
+        "every symbol is printed"
+    );
+    let mut seen = std::collections::HashSet::new();
+    for name in &names {
+        assert!(seen.insert(name), "duplicate printed root symbol {name}");
+    }
+    assert!(
+        !printed.text.is_empty() && printed.text.contains("(coeffs"),
+        "printed root text is present"
+    );
+    for (_, text) in printed.additional.iter() {
+        assert!(
+            !text.is_empty() && text.contains("(coeffs"),
+            "second printed root text is present"
+        );
+    }
+    assert_eq!(
+        values.len(),
+        originals.symbols.len(),
+        "one value per symbol"
+    );
+    let _model = model_of(&originals, values);
 }

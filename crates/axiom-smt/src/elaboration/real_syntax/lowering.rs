@@ -36,8 +36,9 @@ mod tests_meaning;
 mod tests_refinement;
 
 pub(super) use binding::{
-    bind_integer, bind_integer_refinement, bind_integer_search_view, Bound, NonlinearSource,
-    Unbound,
+    bind_integer, bind_integer_refinement, bind_integer_search_view,
+    polynomial_inequality_candidate, positive_sum_candidate, Bound, NonlinearSource,
+    PolynomialInequalitySearch, PositiveSumSearch, Unbound,
 };
 pub(in crate::elaboration::real_syntax) use driver::decide_checked_refinement;
 pub(crate) use driver::RelaxationBinding;

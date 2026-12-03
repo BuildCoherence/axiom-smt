@@ -9,19 +9,23 @@
 //! model is published after the exact evaluation of every assertion, and a failed search publishes
 //! nothing.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use rug::ops::Pow;
 use rug::Rational;
 
-use super::refinement::{values, Value};
+use super::refinement::{value_at, values, Value};
 use crate::certify::real_eval::{
     RealEvalValue, RealNode, RealNodeKind as K, RealRational, RealRoot, RealSort,
 };
 use crate::check_control::CheckControl;
 
 /// Symbols the search assigns at most; beyond it the cells multiply past use.
-const SEARCH_SYMBOLS: usize = 8;
+pub(super) const SEARCH_SYMBOLS: usize = 8;
+/// Largest source table inspected by the bounded early substitution pass.
+pub(super) const SUBSTITUTION_SOURCE_SYMBOLS: usize =
+    SEARCH_SYMBOLS + substitution::SUBSTITUTION_DEFINITIONS;
 /// Partial assignments one cylindrical search pass evaluates at most, and full ones the jump
 /// pass evaluates.
 const SEARCH_STEPS: usize = 4_096;
@@ -187,6 +191,21 @@ pub(super) fn polynomials(
     nodes: &[RealNode],
     control: &CheckControl,
 ) -> Option<Vec<Option<Polynomial>>> {
+    polynomials_with_integers(nodes, false, control)
+}
+
+pub(super) fn integer_polynomials(
+    nodes: &[RealNode],
+    control: &CheckControl,
+) -> Option<Vec<Option<Polynomial>>> {
+    polynomials_with_integers(nodes, true, control)
+}
+
+fn polynomials_with_integers(
+    nodes: &[RealNode],
+    integers: bool,
+    control: &CheckControl,
+) -> Option<Vec<Option<Polynomial>>> {
     control.poll().ok()?;
     let mut polynomials: Vec<Option<Polynomial>> = Vec::with_capacity(nodes.len());
     for node in nodes {
@@ -199,8 +218,13 @@ pub(super) fn polynomials(
                 polynomials.get(usize::try_from(child).ok()?)?.as_ref()
             })
             .collect();
-        let polynomial = match (node.kind, operands) {
-            _ if node.sort != RealSort::Real => None,
+        let kind = if integers && node.kind == K::IntNumeral {
+            K::RealNumeral
+        } else {
+            node.kind
+        };
+        let polynomial = match (kind, operands) {
+            _ if node.sort != RealSort::Real && !(integers && node.sort == RealSort::Int) => None,
             (K::Variable(symbol), _) => Some(Polynomial::symbol(symbol)),
             (K::RealNumeral, _) => node.constant.as_ref().map(|value| {
                 Polynomial::constant(Rational::from((
@@ -361,59 +385,90 @@ fn cell_polynomial(
     Some(together)
 }
 
+fn cell_poll(control: Option<&CheckControl>) -> Option<()> {
+    if let Some(control) = control {
+        control.poll().ok()?;
+    }
+    Some(())
+}
+
 /// The remainder of `dividend` by a nonzero `divisor`.
-fn remainder(dividend: &[Rational], divisor: &[Rational]) -> Vec<Rational> {
+fn remainder(
+    dividend: &[Rational],
+    divisor: &[Rational],
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
     let mut rest = trimmed(dividend.to_vec());
     let lead = divisor.last().expect("nonzero divisor");
     while rest.len() >= divisor.len() && !rest.is_empty() {
+        cell_poll(control)?;
         let factor = Rational::from(rest.last().expect("nonempty") / lead);
         let shift = rest.len() - divisor.len();
         for (degree, coefficient) in divisor.iter().enumerate() {
+            cell_poll(control)?;
             rest[shift + degree] -= Rational::from(coefficient * &factor);
         }
         rest = trimmed(rest);
     }
-    rest
+    Some(rest)
 }
 
-fn quotient(dividend: &[Rational], divisor: &[Rational]) -> Vec<Rational> {
+fn quotient(
+    dividend: &[Rational],
+    divisor: &[Rational],
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
     let mut rest = trimmed(dividend.to_vec());
     let lead = divisor.last().expect("nonzero divisor");
     let mut out = vec![Rational::new(); rest.len().saturating_sub(divisor.len()) + 1];
     while rest.len() >= divisor.len() && !rest.is_empty() {
+        cell_poll(control)?;
         let factor = Rational::from(rest.last().expect("nonempty") / lead);
         let shift = rest.len() - divisor.len();
         for (degree, coefficient) in divisor.iter().enumerate() {
+            cell_poll(control)?;
             rest[shift + degree] -= Rational::from(coefficient * &factor);
         }
         out[shift] = factor;
         rest = trimmed(rest);
     }
-    trimmed(out)
+    Some(trimmed(out))
 }
 
-fn gcd(left: &[Rational], right: &[Rational]) -> Vec<Rational> {
+fn gcd(
+    left: &[Rational],
+    right: &[Rational],
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
     let (mut a, mut b) = (trimmed(left.to_vec()), trimmed(right.to_vec()));
     while !b.is_empty() {
-        let r = remainder(&a, &b);
+        cell_poll(control)?;
+        let r = remainder(&a, &b, control)?;
         a = b;
         b = r;
     }
-    a
+    Some(a)
 }
 
 /// The sign changes of the Sturm sequence at `point`.
-fn changes(sequence: &[Vec<Rational>], point: &Rational) -> usize {
-    let signs: Vec<i32> = sequence
-        .iter()
-        .map(|p| match evaluate(p, point).cmp0() {
+fn changes(
+    sequence: &[Vec<Rational>],
+    point: &Rational,
+    control: Option<&CheckControl>,
+) -> Option<usize> {
+    let mut signs = Vec::new();
+    for p in sequence {
+        cell_poll(control)?;
+        let sign = match evaluate(p, point).cmp0() {
             std::cmp::Ordering::Less => -1,
             std::cmp::Ordering::Equal => 0,
             std::cmp::Ordering::Greater => 1,
-        })
-        .filter(|sign| *sign != 0)
-        .collect();
-    signs.windows(2).filter(|pair| pair[0] != pair[1]).count()
+        };
+        if sign != 0 {
+            signs.push(sign);
+        }
+    }
+    Some(signs.windows(2).filter(|pair| pair[0] != pair[1]).count())
 }
 
 /// Dyadic sample points of the cells that the real roots of `coefficients` cut, and every dyadic
@@ -422,11 +477,29 @@ fn cell_samples(coefficients: &[Rational], bits: usize) -> Option<Vec<Rational>>
     cell_samples_refined(coefficients, bits, 0)
 }
 
+fn cell_samples_controlled(
+    coefficients: &[Rational],
+    bits: usize,
+    control: &CheckControl,
+) -> Option<Vec<Rational>> {
+    cell_samples_inner(coefficients, bits, 0, Some(control))
+}
+
 fn cell_samples_refined(
     coefficients: &[Rational],
     bits: usize,
     refinements: usize,
 ) -> Option<Vec<Rational>> {
+    cell_samples_inner(coefficients, bits, refinements, None)
+}
+
+fn cell_samples_inner(
+    coefficients: &[Rational],
+    bits: usize,
+    refinements: usize,
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
+    cell_poll(control)?;
     let p = trimmed(coefficients.to_vec());
     if p.len() <= 1 {
         return Some(vec![Rational::new()]);
@@ -440,10 +513,11 @@ fn cell_samples_refined(
             Rational::from(&root + 1u32),
         ]);
     }
-    let p = quotient(&p, &gcd(&p, &derivative(&p)));
+    let p = quotient(&p, &gcd(&p, &derivative(&p), control)?, control)?;
     let mut sequence = vec![p.clone(), derivative(&p)];
     while let Some(last) = sequence.last().filter(|last| !last.is_empty()) {
-        let next: Vec<Rational> = remainder(&sequence[sequence.len() - 2], last)
+        cell_poll(control)?;
+        let next: Vec<Rational> = remainder(&sequence[sequence.len() - 2], last, control)?
             .into_iter()
             .map(|c| -c)
             .collect();
@@ -468,17 +542,19 @@ fn cell_samples_refined(
         + 1u32;
     let mut limit = Rational::from(1);
     while limit < bound {
+        cell_poll(control)?;
         limit *= 2u32;
     }
     let roots_in = |low: &Rational, high: &Rational| {
-        changes(&sequence, low).saturating_sub(changes(&sequence, high))
+        Some(changes(&sequence, low, control)?.saturating_sub(changes(&sequence, high, control)?))
     };
     // Isolate: every interval (low, high] holds exactly one root.
     let mut pending = vec![(Rational::from(-&limit), limit.clone())];
     let mut isolated: Vec<(Rational, Rational)> = Vec::new();
     let mut halvings = 0;
     while let Some((low, high)) = pending.pop() {
-        match roots_in(&low, &high) {
+        cell_poll(control)?;
+        match roots_in(&low, &high)? {
             0 => {}
             1 => isolated.push((low, high)),
             _ => {
@@ -496,6 +572,7 @@ fn cell_samples_refined(
     // Narrow touching neighbours until a gap separates every pair.
     for index in 1..isolated.len() {
         while isolated[index - 1].1 >= isolated[index].0 {
+            cell_poll(control)?;
             halvings += 1;
             if halvings > SEARCH_HALVINGS {
                 return None;
@@ -503,7 +580,7 @@ fn cell_samples_refined(
             for side in [index - 1, index] {
                 let (low, high) = isolated[side].clone();
                 let middle = Rational::from(&low + &high) / 2u32;
-                isolated[side] = if roots_in(&low, &middle) == 1 {
+                isolated[side] = if roots_in(&low, &middle)? == 1 {
                     (low, middle)
                 } else {
                     (middle, high)
@@ -515,12 +592,13 @@ fn cell_samples_refined(
     if refinements > 0 {
         for (low, high) in &mut isolated {
             for _ in 0..refinements {
+                cell_poll(control)?;
                 halvings += 1;
                 if halvings > SEARCH_HALVINGS {
                     return None;
                 }
                 let middle = Rational::from(&*low + &*high) / 2u32;
-                if roots_in(low, &middle) == 1 {
+                if roots_in(low, &middle)? == 1 {
                     *high = middle;
                 } else {
                     *low = middle;
@@ -541,6 +619,7 @@ fn cell_samples_refined(
         samples.push(Rational::from(high + 1u32));
     }
     for (_, high) in &isolated {
+        cell_poll(control)?;
         if evaluate(&p, high) == 0 {
             samples.push(high.clone());
         }
@@ -548,6 +627,7 @@ fn cell_samples_refined(
     if isolated.is_empty() {
         samples.push(Rational::new());
     }
+    cell_poll(control)?;
     Some(samples)
 }
 
@@ -635,7 +715,7 @@ pub(super) fn search_substitution(
     accept: &dyn Fn(&[RealEvalValue]) -> bool,
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
-    if sorts.len() > SEARCH_SYMBOLS + substitution::SUBSTITUTION_DEFINITIONS {
+    if sorts.len() > SUBSTITUTION_SOURCE_SYMBOLS {
         return None;
     }
     let active = control.within_work(EARLY_SUBSTITUTION_WORK);
@@ -727,6 +807,162 @@ fn failing(space: &Space<'_>, truths: &[Option<Value>], turn: usize) -> (usize, 
     (count, beneath)
 }
 
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+enum JumpValue {
+    Real(Rational),
+    Boolean(bool),
+}
+
+struct TrialValues<'a> {
+    nodes: &'a [RealNode],
+    parents: Vec<Vec<usize>>,
+    variables: Vec<Vec<usize>>,
+    seen: Vec<u32>,
+    generation: u32,
+    pending: BinaryHeap<Reverse<usize>>,
+    affected: Vec<usize>,
+    symbol: Option<usize>,
+    working: Vec<Option<Value>>,
+    saved: Vec<(usize, Option<Value>)>,
+}
+
+impl<'a> TrialValues<'a> {
+    fn poll(control: &CheckControl, work: &mut usize) -> Option<()> {
+        if work.is_multiple_of(256) {
+            control.poll().ok()?;
+        }
+        *work += 1;
+        Some(())
+    }
+
+    fn new(
+        nodes: &'a [RealNode],
+        symbols: usize,
+        base: &[Option<Value>],
+        control: &CheckControl,
+    ) -> Option<Self> {
+        if base.len() != nodes.len() {
+            return None;
+        }
+        let mut parents = vec![Vec::new(); nodes.len()];
+        let mut variables = vec![Vec::new(); symbols];
+        let mut working = Vec::with_capacity(base.len());
+        let mut work = 0;
+        for (id, node) in nodes.iter().enumerate() {
+            Self::poll(control, &mut work)?;
+            for &child in &node.args {
+                Self::poll(control, &mut work)?;
+                if child as usize >= id {
+                    return None;
+                }
+                parents[child as usize].push(id);
+            }
+            if let K::Variable(symbol) = node.kind {
+                variables.get_mut(symbol as usize)?.push(id);
+            }
+            working.push(base[id].clone());
+        }
+        Some(Self {
+            nodes,
+            parents,
+            variables,
+            seen: vec![0; nodes.len()],
+            generation: 0,
+            pending: BinaryHeap::new(),
+            affected: Vec::new(),
+            symbol: None,
+            working,
+            saved: Vec::new(),
+        })
+    }
+
+    fn affected(&mut self, symbol: usize, control: &CheckControl) -> Option<()> {
+        if self.symbol == Some(symbol) {
+            return Some(());
+        }
+        self.symbol = None;
+        self.generation = self.generation.checked_add(1)?;
+        self.pending.clear();
+        self.affected.clear();
+        let mut work = 0;
+        for &id in self.variables.get(symbol)? {
+            Self::poll(control, &mut work)?;
+            self.seen[id] = self.generation;
+            self.pending.push(Reverse(id));
+        }
+        while let Some(Reverse(id)) = self.pending.pop() {
+            Self::poll(control, &mut work)?;
+            self.affected.push(id);
+            for &parent in &self.parents[id] {
+                Self::poll(control, &mut work)?;
+                if self.seen[parent] != self.generation {
+                    self.seen[parent] = self.generation;
+                    self.pending.push(Reverse(parent));
+                }
+            }
+        }
+        self.symbol = Some(symbol);
+        Some(())
+    }
+
+    fn restore(&mut self) {
+        for (id, value) in self.saved.drain(..) {
+            self.working[id] = value;
+        }
+    }
+
+    fn trial<T>(
+        &mut self,
+        symbol: usize,
+        assignment: &[RealEvalValue],
+        bits: usize,
+        control: &CheckControl,
+        inspect: impl FnOnce(&[Option<Value>]) -> T,
+    ) -> Option<T> {
+        self.affected(symbol, control)?;
+        let mut work = 0;
+        for position in 0..self.affected.len() {
+            if Self::poll(control, &mut work).is_none() {
+                self.restore();
+                return None;
+            }
+            let id = self.affected[position];
+            let value = value_at(id, &self.nodes[id], &self.working, assignment, bits);
+            self.saved
+                .push((id, std::mem::replace(&mut self.working[id], value)));
+        }
+        let result = inspect(&self.working);
+        self.restore();
+        Some(result)
+    }
+
+    fn commit(
+        &mut self,
+        symbol: usize,
+        base: &[Option<Value>],
+        control: &CheckControl,
+    ) -> Option<()> {
+        if base.len() != self.nodes.len() {
+            return None;
+        }
+        self.affected(symbol, control)?;
+        let mut work = 0;
+        for position in 0..self.affected.len() {
+            if Self::poll(control, &mut work).is_none() {
+                self.restore();
+                return None;
+            }
+            let id = self.affected[position];
+            self.saved.push((
+                id,
+                std::mem::replace(&mut self.working[id], base[id].clone()),
+            ));
+        }
+        self.saved.clear();
+        Some(())
+    }
+}
+
 /// A local search from the preferred values, as in cell-jump local search: each move sets one
 /// symbol of a false comparison beneath a few failing clauses to a sample point of a cell of that
 /// comparison's restriction to the symbol where it holds, or flips a Boolean symbol beneath one;
@@ -739,24 +975,27 @@ fn jump(
 ) -> Option<Vec<RealEvalValue>> {
     let fresh = vec![false; space.nodes.len()];
     let mut evaluations = 0usize;
-    let mut assess = |assignment: &[RealEvalValue]| {
+    let mut charge = || {
         if space.bounds.is_some() {
             control.poll().ok()?;
         }
         evaluations += 1;
-        (evaluations <= SEARCH_STEPS).then(|| {
-            values(
-                space.nodes,
-                &[],
-                &fresh,
-                &Default::default(),
-                assignment,
-                space.bits,
-            )
-        })
+        (evaluations <= SEARCH_STEPS).then_some(())
+    };
+    let assess = |assignment: &[RealEvalValue]| {
+        values(
+            space.nodes,
+            &[],
+            &fresh,
+            &Default::default(),
+            assignment,
+            space.bits,
+        )
     };
     let mut current = space.preferred.to_vec();
-    let mut truths = assess(&current)?;
+    charge()?;
+    let mut truths = assess(&current);
+    let mut trials = TrialValues::new(space.nodes, space.sorts.len(), &truths, control);
     let mut rested: Vec<usize> = vec![0; space.sorts.len()];
     let mut step = 0usize;
     loop {
@@ -802,7 +1041,7 @@ fn jump(
                     else {
                         continue;
                     };
-                    let samples = parameter::samples(space, &restricted);
+                    let samples = parameter::samples(space, &restricted, None);
                     // A negated comparison may need to become false.
                     let kept = samples.into_iter().filter(|sample| {
                         !binary
@@ -827,7 +1066,7 @@ fn jump(
                 parameter::restriction(space, atom, symbol as u32, &numbers, control)
             });
             let together = cell_polynomial(restrictions, parameter::cell_degree(space), control)?;
-            for sample in parameter::samples(space, &together) {
+            for sample in parameter::samples(space, &together, None) {
                 let (numerator, denominator) = sample.into_numer_denom();
                 moves.push((
                     symbol,
@@ -837,6 +1076,7 @@ fn jump(
         }
         let mut best: Option<(usize, usize, RealEvalValue, Vec<Option<Value>>)> = None;
         let mut next_available: Option<usize> = None;
+        let mut assessed = BTreeSet::new();
         for (symbol, value) in moves {
             if current[symbol] == value {
                 continue;
@@ -846,12 +1086,36 @@ fn jump(
                     Some(next_available.map_or(rested[symbol], |next| next.min(rested[symbol])));
                 continue;
             }
+            charge()?;
+            let key = match &value {
+                RealEvalValue::Real(_) => number(&value).map(JumpValue::Real),
+                RealEvalValue::Boolean(value) => Some(JumpValue::Boolean(*value)),
+                _ => None,
+            };
+            // The first identical move already left best at least as good as this move's score.
+            if key.is_some_and(|key| !assessed.insert((symbol, key))) {
+                continue;
+            }
             let previous = std::mem::replace(&mut current[symbol], value);
-            let moved = assess(&current);
+            let scored = match &mut trials {
+                Some(trials) => trials.trial(symbol, &current, space.bits, control, |moved| {
+                    let (left, _) = failing(space, moved, 0);
+                    best.as_ref()
+                        .is_none_or(|(fewest, ..)| left < *fewest)
+                        .then(|| (left, moved.to_vec()))
+                }),
+                None => {
+                    let moved = assess(&current);
+                    let (left, _) = failing(space, &moved, 0);
+                    Some(
+                        best.as_ref()
+                            .is_none_or(|(fewest, ..)| left < *fewest)
+                            .then_some((left, moved)),
+                    )
+                }
+            };
             let value = std::mem::replace(&mut current[symbol], previous);
-            let moved = moved?;
-            let (left, _) = failing(space, &moved, 0);
-            if best.as_ref().is_none_or(|(fewest, ..)| left < *fewest) {
+            if let Some((left, moved)) = scored? {
                 best = Some((left, symbol, value, moved));
             }
         }
@@ -861,6 +1125,9 @@ fn jump(
         };
         current[symbol] = value;
         truths = moved;
+        if let Some(trials) = &mut trials {
+            trials.commit(symbol, &truths, control)?;
+        }
         rested[symbol] = step + JUMP_TABU;
     }
 }
@@ -886,7 +1153,9 @@ fn descend(
                     .map_or_else(
                         || candidates(space, level, &assigned, widened, control),
                         |completion| {
-                            parameter::candidates(space, completion, level, &assigned, control)
+                            parameter::candidates(
+                                space, completion, level, &assigned, widened, control,
+                            )
                         },
                     )
                     .into_iter()
@@ -979,7 +1248,7 @@ fn candidates(
         let Some(together) = cell_polynomial(restricted, usize::MAX, control) else {
             return Vec::new();
         };
-        if let Some(samples) = cell_samples(&together, bits) {
+        if let Some(samples) = cell_samples_controlled(&together, bits, control) {
             let anchor = points.first().cloned().unwrap_or_default();
             let mut samples = samples;
             samples.sort_by(|a, b| {

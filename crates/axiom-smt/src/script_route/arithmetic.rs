@@ -21,6 +21,9 @@ pub(super) use crate::elaboration::real_syntax::script::{
 };
 // The script route's one way into the arithmetic reader: the other families decide through it.
 pub(super) use crate::elaboration::real_syntax::script::{
+    checked_interval_refutation, NiaIntervalReceipt,
+};
+pub(super) use crate::elaboration::real_syntax::script::{
     ArithmeticScript, ExceptionalModel, IncrementalPreparation, IntegerSearchLimits, ScriptAnswer,
     ScriptModel,
 };

@@ -134,6 +134,80 @@ fn array_path_conditions_preserve_satisfiable_models() {
     }
 }
 
+const BOOL_DECLARATIONS: &str = "(declare-fun a () (Array Int Bool))\
+    (declare-fun b () (Array Int Bool))(declare-fun c () (Array Int Bool))\
+    (declare-fun i () Int)(declare-fun j () Int)";
+
+#[test]
+fn boolean_element_paths_refute_conflicting_reads() {
+    for assertions in [
+        // Read over write, hit: the stored value cannot differ from itself.
+        "(assert (distinct (select (store a i true) i) true))",
+        "(assert (= i j))(assert (distinct (select (store a i false) j) false))",
+        // Read over write, miss: the base's value is unchanged.
+        "(assert (distinct i j))\
+            (assert (distinct (select (store a i true) j) (select a j)))",
+        "(assert (= b (store a i true)))(assert (distinct i j))\
+            (assert (distinct (select a j) (select b j)))",
+        // Read congruence over asserted-true array equalities.
+        "(assert (= a b))(assert (= b c))\
+            (assert (distinct (select a i) (select c i)))",
+        "(assert (= a b))(assert (= b c))(assert (= i j))\
+            (assert (distinct (select a i) (select c j)))",
+        // Array equalities cannot contradict each other.
+        "(assert (= a b))(assert (= b c))(assert (not (= a c)))",
+        // A store that writes the read value back changes nothing.
+        "(assert (= b (store a i (select a i))))(assert (not (= a b)))",
+    ] {
+        let answer = check(&format!("{BOOL_DECLARATIONS}{assertions}"));
+        match answer {
+            Outcome::Unsat(level) => {
+                assert!(level.satisfies(UnsatEvidenceLevel::Lemma));
+            }
+            Outcome::Unknown(reason) => panic!("{assertions}: {reason}"),
+            Outcome::Sat(_) => panic!("{assertions}: sat"),
+        }
+    }
+}
+
+#[test]
+fn boolean_element_path_conditions_preserve_satisfiable_models() {
+    for assertions in [
+        // The miss keeps the base's value, which may differ from the stored one.
+        "(assert (distinct i j))(assert (= (select (store a i true) j) false))",
+        "(assert (= i j))(assert (= (select (store a i true) j) true))",
+        // The equal class shares reads; the third array may differ.
+        "(assert (= a b))(assert (distinct (select a i) (select c i)))",
+        // Extensionality: a witness index separates the two arrays.
+        "(assert (not (= a b)))(assert (= (select a i) (select b i)))",
+        // The store changes one index only.
+        "(assert (= a (store b i true)))(assert (= (select a j) false))",
+        "(assert (= b (store a i true)))(assert (= (select a j) true))(assert (not (= b a)))",
+    ] {
+        let answer = check(&format!("{BOOL_DECLARATIONS}{assertions}"));
+        let model = match answer {
+            Outcome::Sat(model) => model,
+            Outcome::Unknown(reason) => panic!("{assertions}: {reason}"),
+            Outcome::Unsat(level) => panic!("{assertions}: {level:?}"),
+        };
+        let printed = super::super::model::print(
+            &super::tests::script(&format!("{BOOL_DECLARATIONS}{assertions}"), false),
+            &model,
+        )
+        .unwrap();
+        let mut reader = FormReader::new("test");
+        reader
+            .feed(format!("{BOOL_DECLARATIONS}{assertions}").as_bytes())
+            .unwrap();
+        reader.finish();
+        let mut commands = Vec::new();
+        while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
+            commands.push(form.to_sexpr());
+        }
+        super::super::judge::judge(&commands.iter().collect::<Vec<_>>(), &printed).unwrap();
+    }
+}
+
 #[test]
 fn repeated_array_witnesses_keep_one_registry() {
     let mut script = super::tests::script(DECLARATIONS, false);

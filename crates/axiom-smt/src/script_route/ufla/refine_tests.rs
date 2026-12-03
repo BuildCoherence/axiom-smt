@@ -4,16 +4,72 @@ use crate::script_route::ScriptDriver;
 use std::time::Duration;
 
 #[test]
-fn nonlinear_candidates_never_publish_refutations_or_malformed_input() {
+fn unadmitted_nonlinear_candidates_never_publish_refutations_or_malformed_input() {
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let admitted_text = "(declare-fun v0 () Int)\n(declare-fun a5 () Int)\n\
+        (assert (>= v0 0))\n(assert (<= v0 1))\n(assert (>= a5 0))\n(assert (<= a5 1))\n\
+        (assert (> (* a5 v0) 1))";
     for real in [false, true] {
-        for source in ["(assert false)", "("] {
-            assert!(matches!(
-                nonlinear_candidate(source, real, &control),
-                Err(Outcome::Unknown(_))
-            ));
+        for source in ["(assert false)", "(", admitted_text] {
+            assert!(
+                matches!(
+                    nonlinear_candidate(source, real, &control, None),
+                    Err(Outcome::Unknown(_))
+                ),
+                "an unadmitted fallback must not publish: {source}"
+            );
         }
     }
+}
+
+#[test]
+fn admitted_lane_refutation_the_interval_refuter_declines_stays_unknown() {
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    // The linear integer lane proves this divisibility contradiction, while none of
+    // the interval checker's supported moduli (at most sixteen) can refute it.
+    let text = "(declare-fun x () Int)(declare-fun y () Int)\
+        (assert (= (+ (* 17 x) (* 17 y)) 1))";
+    let mut lane = ArithmeticScript::new("QF_NIA").expect("an arithmetic logic");
+    let mut reader = FormReader::new("abstraction");
+    reader.feed(text.as_bytes()).unwrap();
+    reader.finish();
+    while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
+        lane.command(form);
+    }
+    let (answer, _) = lane.check_model(control.clone());
+    assert!(matches!(answer, ScriptAnswer::Unsat), "{answer:?}");
+    assert!(checked_interval_refutation(text, "QF_NIA", &control).is_err());
+    assert!(matches!(
+        nonlinear_candidate(
+            text,
+            false,
+            &control,
+            Some(AdmittedRound {
+                text: text.to_owned()
+            }),
+        ),
+        Err(Outcome::Unknown(_))
+    ));
+}
+
+#[test]
+fn refused_preparation_clears_a_prior_round_admission() {
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let mut admitted = Some(AdmittedRound {
+        text: "(assert false)".into(),
+    });
+    let result = decide_prepared(
+        &mut script("(assert true)", false),
+        "(",
+        false,
+        None,
+        &control,
+        None,
+        None,
+        &mut admitted,
+    );
+    assert!(matches!(result, Err(Outcome::Unknown(_))));
+    assert!(admitted.is_none());
 }
 
 pub(super) fn script(source: &str, real: bool) -> Script {

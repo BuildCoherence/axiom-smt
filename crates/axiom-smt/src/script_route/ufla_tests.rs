@@ -103,10 +103,6 @@ fn sort_shapes_without_an_exact_judgement_are_refused() {
             "QF_AUFLIA",
             "(declare-fun g (Int) (Array Int Int))(assert (= (select (g 0) 0) 1))",
         ),
-        (
-            "QF_AUFLIA",
-            "(declare-fun a () (Array Int Bool))(assert (select a 0))",
-        ),
         ("QF_UFLRA", "(declare-fun x () Int)(assert (> x 0))"),
         ("QF_UFLIA", "(declare-fun x () Real)(assert (> x 0.0))"),
     ] {
@@ -145,6 +141,36 @@ fn arrays_are_refined_to_a_judged_model() {
     ] {
         let (decision, driver) = decide("QF_ALIA", script);
         assert_eq!(decision, Decision::Sat, "{script}: {:?}", driver.reason());
+    }
+}
+
+#[test]
+fn boolean_array_models_are_judged() {
+    for logic in ["QF_ALIA", "QF_ANIA"] {
+        for script in [
+            // Read over write over Boolean elements, both ways.
+            "(declare-fun a () (Array Int Bool))(declare-fun i () Int)(declare-fun j () Int)\
+             (assert (distinct i j))(assert (= (select (store a i true) j) false))",
+            // Extensionality: a witness index separates two arrays.
+            "(declare-fun a () (Array Int Bool))(declare-fun b () (Array Int Bool))\
+             (assert (not (= a b)))(assert (= (select a 0) (select b 0)))",
+            // Store chains over one base, equal and unequal.
+            "(declare-fun a () (Array Int Bool))(declare-fun b () (Array Int Bool))\
+             (assert (= b (store (store a 1 true) 3 false)))(assert (= (select b 1) (select a 3)))",
+            // Three pairwise distinct arrays over the Int index sort: the shared default
+            // cannot separate the families, so the extensionality witnesses must.
+            "(declare-fun a () (Array Int Bool))(declare-fun b () (Array Int Bool))\
+             (declare-fun c () (Array Int Bool))\
+             (assert (not (= a b)))(assert (not (= a c)))(assert (not (= b c)))",
+        ] {
+            let (decision, driver) = decide(logic, script);
+            assert_eq!(
+                decision,
+                Decision::Sat,
+                "{logic} {script}: {:?}",
+                driver.reason()
+            );
+        }
     }
 }
 

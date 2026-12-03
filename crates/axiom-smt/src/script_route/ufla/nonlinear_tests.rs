@@ -41,15 +41,18 @@ fn nonlinear_array_models_are_judged_by_value() {
 
 #[test]
 fn nonlinear_refutations_publish_no_unsat_evidence() {
-    for (logic, sort) in [("QF_UFNIA", "Int"), ("QF_UFNRA", "Real")] {
-        let (decision, driver) = decide(
-            logic,
-            &format!("(declare-fun x () {sort})(assert (< (* x x) 0))"),
-        );
-        assert_eq!(decision, Decision::Unknown, "{:?}", driver.reason());
-        assert_eq!(driver.unsat_level(), None);
-        assert!(!driver.has_model());
-    }
+    // The Integer split: the round's text is admitted and the checked interval refutation
+    // verifies x*x < 0 (a square is never negative), so the refutation now publishes at the
+    // Lemma level.
+    let (decision, driver) = decide("QF_UFNIA", "(declare-fun x () Int)(assert (< (* x x) 0))");
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+    assert!(!driver.has_model());
+    // The Real split has no interval lane: its lane refutation still publishes nothing.
+    let (decision, driver) = decide("QF_UFNRA", "(declare-fun x () Real)(assert (< (* x x) 0))");
+    assert_eq!(decision, Decision::Unknown, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), None);
+    assert!(!driver.has_model());
 }
 
 #[test]
@@ -135,4 +138,141 @@ fn quantified_nonlinear_datatype_models_use_the_checked_projection() {
          (assert (= b (box x)))(assert (= (* x x) 4))(assert (> x 0))",
     );
     assert_eq!(decision, Decision::Sat, "{:?}", driver.reason());
+}
+
+/// The round text of the bounded UF-product scenario, for a driver-level refutation.
+const BOUNDED_PRODUCT: &str = "(declare-fun x () Int)(declare-fun f (Int) Int)\
+    (assert (>= x 0))(assert (<= x 1))\
+    (assert (>= (f x) 0))(assert (<= (f x) 1))\
+    (assert (> (* (f x) x) 1))";
+
+#[test]
+fn admitted_round_nia_interval_refutation_publishes_at_lemma() {
+    let (decision, driver) = decide("QF_UFNIA", BOUNDED_PRODUCT);
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn required_full_never_publishes_the_lemma_only_bridge() {
+    use crate::reader::{FormReader, ReadOutcome};
+    let mut driver = Driver::new("QF_UFNIA").unwrap();
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let mut reader = FormReader::new("test");
+    reader.feed(BOUNDED_PRODUCT.as_bytes()).unwrap();
+    reader.finish();
+    while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
+        driver.command(form, &control).unwrap();
+    }
+    let decision = driver.check_at(control, UnsatEvidenceLevel::Full).unwrap();
+    assert_eq!(decision, Decision::Unknown, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), None);
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn forged_root_text_keeps_the_nia_refutation_unpublished() {
+    fn drop_a_bound(_: &mut super::term::Script, text: &mut String, _: &mut [super::term::Id]) {
+        if let Some(pos) = text.find("(assert (<= ") {
+            let end = text[pos..].find("))").map(|e| pos + e + 2).unwrap();
+            text.replace_range(pos..end, "");
+        }
+    }
+    super::refine::tamper::set(Some(drop_a_bound));
+    let (decision, driver) = decide("QF_UFNIA", BOUNDED_PRODUCT);
+    super::refine::tamper::set(None);
+    assert_eq!(decision, Decision::Unknown, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), None);
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn forged_lemma_clauses_keep_the_nia_refutation_unpublished() {
+    fn corrupt_the_clauses(
+        _: &mut super::term::Script,
+        _: &mut String,
+        clauses: &mut [super::term::Id],
+    ) {
+        if clauses.len() > 1 {
+            clauses.swap(0, 1);
+        }
+    }
+    let source = "(declare-const x Int)(declare-const y Int)\
+        (declare-fun p (Int) Bool)(declare-fun f (Int) Int)\
+        (assert (= x y))(assert (p x))(assert (p y))\
+        (assert (>= x 0))(assert (<= x 1))\
+        (assert (>= (f x) 0))(assert (<= (f x) 1))\
+        (assert (> (* (f x) x) 1))";
+    let (decision, driver) = decide("QF_UFNIA", source);
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    super::refine::tamper::set(Some(corrupt_the_clauses));
+    let (decision, driver) = decide("QF_UFNIA", source);
+    super::refine::tamper::set(None);
+    assert_eq!(decision, Decision::Unknown, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), None);
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn undeclared_symbol_in_the_round_text_keeps_the_nia_refutation_unpublished() {
+    fn drop_the_last_declaration(
+        _: &mut super::term::Script,
+        text: &mut String,
+        _: &mut [super::term::Id],
+    ) {
+        let mut last = None;
+        let mut search = 0;
+        while let Some(pos) = text[search..].find("(declare-fun ") {
+            last = Some(search + pos);
+            search += pos + 1;
+        }
+        if let Some(start) = last {
+            let end = text[start..].find(')').map(|e| start + e + 1).unwrap();
+            text.replace_range(start..end, "");
+        }
+    }
+    super::refine::tamper::set(Some(drop_the_last_declaration));
+    let (decision, driver) = decide("QF_UFNIA", BOUNDED_PRODUCT);
+    super::refine::tamper::set(None);
+    assert_eq!(decision, Decision::Unknown, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), None);
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn interval_receipts_require_integer_logic_live_control_and_the_exact_text() {
+    use crate::script_route::arithmetic::checked_interval_refutation;
+    let text = "(set-logic QF_NIA)(declare-const x Int)(declare-const a Int)\
+        (assert (>= x 0))(assert (<= x 1))(assert (>= a 0))(assert (<= a 1))\
+        (assert (> (* a x) 1))";
+    let control = CheckControl::new(&CheckLimits::default());
+    assert!(
+        checked_interval_refutation(text, "FOL", &control).is_err(),
+        "an unknown logic name must deny the receipt"
+    );
+    assert!(
+        checked_interval_refutation(text, "QF_NRA", &control).is_err(),
+        "an unsupported Real logic must deny the receipt"
+    );
+    let stopped = control.within_work(0);
+    assert!(
+        checked_interval_refutation(text, "QF_NIA", &stopped).is_err(),
+        "a stopped control must deny the receipt"
+    );
+    let open = "(set-logic QF_NIA)(declare-const x Int)(declare-const a Int)\
+        (assert (> (* a x) 1))";
+    assert!(
+        checked_interval_refutation(open, "QF_NIA", &control).is_err(),
+        "an unrefuted text must deny the receipt"
+    );
+    let receipt = checked_interval_refutation(text, "QF_NIA", &control)
+        .expect("the bounded product is refuted by a verified interval proof");
+    assert!(receipt.verifies(text, &control));
+    assert!(!receipt.verifies(text, &stopped));
+    let changed = text.replace("(> (* a x) 1)", "(> (* a x) 0)");
+    assert!(
+        !receipt.verifies(&changed, &control),
+        "a receipt must not verify for a changed assertion text"
+    );
 }

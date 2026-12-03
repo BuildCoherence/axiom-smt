@@ -1,13 +1,18 @@
+use super::super::lowering::{
+    polynomial_inequality_candidate, positive_sum_candidate, PolynomialInequalitySearch,
+    PositiveSumSearch,
+};
 use super::interval::{Rule, State, Step};
 use super::*;
 
 // A failed contraction attempt must leave the existing refinement budget available.
-const WORK: usize = 100_000;
+const WORK: usize = 2_000_000;
 const ROUNDS: usize = 32;
 const MODULI: [u32; 7] = [2, 3, 4, 5, 8, 9, 16];
+const SEED_WORK: usize = WORK / 16;
 
 pub(super) fn propose(original: &Originals, control: &CheckControl) -> Option<Vec<Step>> {
-    let mut state = State::new(&original.nodes, &original.roots, control)?;
+    let mut state = State::new_intervals(&original.nodes, &original.roots, control)?;
     let mut proof = Vec::new();
     let mut eliminated = std::collections::BTreeSet::new();
     let mut definitions = std::collections::BTreeSet::new();
@@ -37,6 +42,70 @@ pub(super) fn propose(original: &Originals, control: &CheckControl) -> Option<Ve
             return Some(proof);
         }
     }
+    let mut seed_work = 0usize;
+    for (id, node) in original.nodes.iter().enumerate() {
+        if id.is_multiple_of(256) {
+            control.poll().ok()?;
+        }
+        if matches!(
+            node.kind,
+            K::RealNumeral | K::IntNumeral | K::BoolLiteral(_)
+        ) {
+            seed_work = seed_work.saturating_add(8);
+        } else if node.sort == RealSort::Boolean {
+            let arity = node.args.len();
+            seed_work = seed_work.saturating_add(
+                arity
+                    .saturating_mul(arity)
+                    .saturating_mul(4)
+                    .saturating_add(arity.saturating_mul(8))
+                    .saturating_add(8),
+            );
+        }
+        if seed_work > SEED_WORK {
+            break;
+        }
+    }
+    if seed_work <= SEED_WORK {
+        for (id, node) in original.nodes.iter().enumerate() {
+            if id.is_multiple_of(256) {
+                control.poll().ok()?;
+            }
+            if matches!(
+                node.kind,
+                K::RealNumeral | K::IntNumeral | K::BoolLiteral(_)
+            ) && apply(id as u32, Rule::Forward, &mut state, &mut proof, control)?
+            {
+                return Some(proof);
+            }
+        }
+        for (id, node) in original.nodes.iter().enumerate().rev() {
+            if id.is_multiple_of(256) {
+                control.poll().ok()?;
+            }
+            if node.sort == RealSort::Boolean {
+                for slot in 0..node.args.len() {
+                    if apply(
+                        id as u32,
+                        Rule::Backward(slot),
+                        &mut state,
+                        &mut proof,
+                        control,
+                    )? {
+                        return Some(proof);
+                    }
+                }
+            }
+        }
+    }
+    for (id, _) in original.nodes.iter().enumerate() {
+        if apply(id as u32, Rule::Forward, &mut state, &mut proof, control)? {
+            return Some(proof);
+        }
+    }
+    state.prepare_polynomials()?;
+    let mut positive_sum = PositiveSumSearch::default();
+    let mut polynomial_inequality = PolynomialInequalitySearch::default();
     for _ in 0..ROUNDS {
         let before = proof.len();
         for (equation, variable) in state.equations() {
@@ -108,6 +177,27 @@ pub(super) fn propose(original: &Originals, control: &CheckControl) -> Option<Ve
             }
         }
         if proof.len() == before {
+            if let Some((target, rule)) =
+                positive_sum_candidate(&original.nodes, &state, &mut positive_sum, control)
+            {
+                if apply(target, rule, &mut state, &mut proof, control)? {
+                    return Some(proof);
+                }
+            }
+        }
+        if proof.len() == before {
+            if let Some((target, rule)) = polynomial_inequality_candidate(
+                &original.nodes,
+                &state,
+                &mut polynomial_inequality,
+                control,
+            ) {
+                if apply(target, rule, &mut state, &mut proof, control)? {
+                    return Some(proof);
+                }
+            }
+        }
+        if proof.len() == before {
             break;
         }
     }
@@ -119,9 +209,14 @@ pub(in crate::elaboration::real_syntax) fn refutes(
     original: &Originals,
     control: &CheckControl,
 ) -> bool {
-    let active = control.within_work(WORK);
-    let Some(proof) = propose(original, &active) else {
+    let producer = control.within_work(WORK);
+    let Some(proof) = propose(original, &producer) else {
         return false;
     };
-    source.check_interval_proof(original, &proof, &active) && control.poll().is_ok()
+    let replay = control.within_work(WORK);
+    source.check_interval_proof(original, &proof, &replay) && control.poll().is_ok()
 }
+
+#[cfg(test)]
+#[path = "../nonlinear_interval_proposal_tests.rs"]
+mod tests;

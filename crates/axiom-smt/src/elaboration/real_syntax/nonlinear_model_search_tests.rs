@@ -1,5 +1,5 @@
 use super::*;
-use crate::certify::real_eval::RealSymbol;
+use crate::certify::real_eval::{RealRoots, RealSymbol};
 use crate::check_control::CheckControl;
 use crate::query::CheckLimits;
 
@@ -17,6 +17,90 @@ mod guards;
 
 fn q(numerator: i64, denominator: i64) -> Rational {
     Rational::from((numerator, denominator))
+}
+
+#[test]
+fn cell_sampler_controlled_covers_each_known_root_cell() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for (coefficients, roots) in [
+        (
+            vec![q(-6, 1), q(11, 1), q(-6, 1), q(1, 1)],
+            vec![q(1, 1), q(2, 1), q(3, 1)],
+        ),
+        (
+            vec![q(2, 1), q(-3, 1), q(0, 1), q(1, 1)],
+            vec![q(-2, 1), q(1, 1)],
+        ),
+    ] {
+        let samples = cell_samples_controlled(&coefficients, 4096, &control).unwrap();
+        assert!(samples.iter().any(|sample| sample < &roots[0]));
+        assert!(samples.iter().any(|sample| sample > roots.last().unwrap()));
+        for pair in roots.windows(2) {
+            assert!(samples
+                .iter()
+                .any(|sample| sample > &pair[0] && sample < &pair[1]));
+        }
+    }
+}
+
+#[test]
+fn cell_sampler_controlled_stops_inside_arithmetic_without_stopping_its_parent() {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    let elapsed = Rc::new(Cell::new(Duration::ZERO));
+    let clock = Rc::clone(&elapsed);
+    let parent = CheckControl::with_test_clock(&CheckLimits::default(), move || {
+        let now = clock.get();
+        clock.set(now + Duration::from_millis(1));
+        now
+    });
+    let child = parent.within(Duration::from_millis(20));
+    let mut polynomial = vec![q(0, 1); 9];
+    polynomial[0] = q(-1, 1);
+    polynomial[8] = q(1, 1);
+    assert!(cell_samples_controlled(&polynomial, 4096, &child).is_none());
+    assert_eq!(
+        child.poll(),
+        Err(crate::check_control::StopReason::TimedOut)
+    );
+    assert!(parent.poll().is_ok());
+    let exhausted = parent.within_work(0);
+    assert!(cell_samples_controlled(&polynomial, 4096, &exhausted).is_none());
+    assert!(parent.poll().is_ok());
+}
+
+#[test]
+fn parameter_samples_stop_inside_refined_cell_arithmetic_without_stopping_its_parent() {
+    use std::{cell::Cell, rc::Rc, time::Duration};
+    let elapsed = Rc::new(Cell::new(Duration::ZERO));
+    let clock = Rc::clone(&elapsed);
+    let parent = CheckControl::with_test_clock(&CheckLimits::default(), move || {
+        let now = clock.get();
+        clock.set(now + Duration::from_millis(1));
+        now
+    });
+    let original = originals("(declare-const x Real)(assert (> x 0.0))");
+    let sorts = sorts(&original.symbols);
+    let preferred =
+        vec![RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into())); sorts.len()];
+    let mut space = jump_space(&original, &sorts, &preferred, &parent);
+    space.bounds = Some(vec![(K::GreaterThan, Polynomial::symbol(0))]);
+    // One clock tick per poll: the deadline lands past the root-isolation pass, inside the
+    // sixteen refinements of each of x^8 - 1's two isolated roots.
+    let child = parent.within(Duration::from_millis(160));
+    let mut polynomial = vec![q(0, 1); 9];
+    polynomial[0] = q(-1, 1);
+    polynomial[8] = q(1, 1);
+    let stopped = super::parameter::samples(&space, &polynomial, Some(&child));
+    assert!(stopped.is_empty());
+    assert_eq!(
+        child.poll(),
+        Err(crate::check_control::StopReason::TimedOut)
+    );
+    assert!(parent.poll().is_ok());
+    let exhausted = parent.within_work(0);
+    let stopped = super::parameter::samples(&space, &polynomial, Some(&exhausted));
+    assert!(stopped.is_empty());
+    assert!(parent.poll().is_ok());
 }
 
 #[test]
@@ -170,6 +254,48 @@ fn originals(script: &str) -> super::super::Originals {
 
 fn sorts(symbols: &[RealSymbol]) -> Vec<RealSort> {
     symbols.iter().map(|symbol| symbol.result_sort).collect()
+}
+
+fn jump_space<'a>(
+    original: &'a super::super::Originals,
+    sorts: &'a [RealSort],
+    preferred: &'a [RealEvalValue],
+    control: &CheckControl,
+) -> Space<'a> {
+    let comparisons = comparisons(
+        &original.nodes,
+        &polynomials(&original.nodes, control).unwrap(),
+    );
+    Space {
+        nodes: &original.nodes,
+        roots: &original.roots,
+        sorts,
+        preferred,
+        atoms: atoms(&comparisons),
+        comparisons,
+        clauses: clauses(&original.nodes, &original.roots, control).unwrap(),
+        bits: 4096,
+        completion: None,
+        bounds: None,
+    }
+}
+
+fn accepts_jump(
+    original: &super::super::Originals,
+    values: &[RealEvalValue],
+    control: &CheckControl,
+) -> bool {
+    let roots = RealRoots {
+        assertions: original.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    super::super::satisfies(
+        original,
+        &roots,
+        &super::super::model_of(original, values.to_vec()),
+        &super::super::Limits::corpus(),
+        control,
+    )
 }
 
 #[test]
@@ -335,6 +461,230 @@ fn the_jump_scores_conjuncts_so_one_assertion_still_guides_it() {
     assert!(Rational::from(&v[0] * &v[1]) > 3, "{v:?}");
     assert!(Rational::from(&v[2] * &v[3]) < -2, "{v:?}");
     assert_eq!(v[4], q(1, 3), "{v:?}");
+}
+
+#[test]
+fn repeated_jump_moves_keep_the_first_tie_winning_exact_witness() {
+    let original = originals(
+        "(declare-const x Real)(declare-const y Real)\
+         (assert (or (> x 0.0) (> y 0.0)))",
+    );
+    let control = CheckControl::new(&CheckLimits::default());
+    let sorts = sorts(&original.symbols);
+    let zero = RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into()));
+    let one = RealEvalValue::Real(RealRational::from_parts(1.into(), 1.into()));
+    let preferred = vec![zero.clone(); sorts.len()];
+    let mut space = jump_space(&original, &sorts, &preferred, &control);
+    space.comparisons = (0..8)
+        .flat_map(|_| space.comparisons.iter().cloned())
+        .collect();
+    let accept = |values: &[RealEvalValue]| accepts_jump(&original, values, &control);
+    let child = control.within_work(1);
+    assert!(jump(&space, &accept, &child).is_none());
+    assert!(control.poll().is_ok());
+    let found = jump(&space, &accept, &control).expect("an exact point");
+    let x = original
+        .symbols
+        .iter()
+        .position(|symbol| symbol.name == "x")
+        .unwrap();
+    let y = original
+        .symbols
+        .iter()
+        .position(|symbol| symbol.name == "y")
+        .unwrap();
+    assert_eq!(found[x], one);
+    assert_eq!(found[y], zero);
+    assert!(accept(&found));
+}
+
+#[test]
+fn jump_moves_are_reassessed_after_an_intermediate_coordinate_changes() {
+    let original = originals(
+        "(declare-const x Real)(declare-const y Real)\
+         (assert (and (> y 0.0) (or (> y 0.0) (> x 0.0)) (> (* x y) 0.0)))",
+    );
+    let control = CheckControl::new(&CheckLimits::default());
+    let sorts = sorts(&original.symbols);
+    let zero = RealEvalValue::Real(RealRational::from_parts(0.into(), 1.into()));
+    let one = RealEvalValue::Real(RealRational::from_parts(1.into(), 1.into()));
+    let preferred = vec![zero; sorts.len()];
+    let space = jump_space(&original, &sorts, &preferred, &control);
+    let accept = |values: &[RealEvalValue]| accepts_jump(&original, values, &control);
+    let found = jump(&space, &accept, &control).expect("successive coordinate moves");
+    assert_eq!(found, vec![one; sorts.len()]);
+    assert!(accept(&found));
+}
+
+#[test]
+fn duplicate_jump_moves_still_spend_the_original_assessment_allowance() {
+    let original = originals("(declare-const x Real)(assert (> x 0.0))");
+    let control = CheckControl::new(&CheckLimits::default());
+    let sorts = sorts(&original.symbols);
+    let preferred = vec![RealEvalValue::Real(RealRational::from_parts(
+        0.into(),
+        1.into(),
+    ))];
+    let mut space = jump_space(&original, &sorts, &preferred, &control);
+    space.comparisons = vec![space.comparisons[0].clone(); SEARCH_STEPS];
+    let accepted = std::cell::Cell::new(0);
+    assert!(jump(
+        &space,
+        &|_| {
+            accepted.set(accepted.get() + 1);
+            true
+        },
+        &control
+    )
+    .is_none());
+    assert_eq!(
+        accepted.get(),
+        0,
+        "the limit precedes committing the first SAT move"
+    );
+    assert!(control.poll().is_ok());
+}
+
+#[test]
+fn incremental_trials_match_full_values_and_restore_shared_numeric_and_boolean_nodes() {
+    let node = |kind, sort, args: &[u32]| RealNode {
+        kind,
+        sort,
+        args: args.into(),
+        constant: None,
+    };
+    let real = |n: i64, d: i64| RealEvalValue::Real(RealRational::from_parts(n.into(), d.into()));
+    let mut nodes = vec![
+        node(K::Variable(0), RealSort::Real, &[]),
+        node(K::Variable(0), RealSort::Real, &[]),
+        node(K::Variable(1), RealSort::Real, &[]),
+        node(K::Variable(2), RealSort::Boolean, &[]),
+        node(K::RealNumeral, RealSort::Real, &[]),
+        node(K::Mul, RealSort::Real, &[0, 1]),
+        node(K::Add, RealSort::Real, &[0, 1, 4]),
+        node(K::Div, RealSort::Real, &[6, 2]),
+        node(K::Itte, RealSort::Real, &[3, 7, 5]),
+        node(K::GreaterThan, RealSort::Boolean, &[8, 4]),
+        node(K::Not, RealSort::Boolean, &[3]),
+        node(K::Or, RealSort::Boolean, &[3, 9]),
+        node(K::And, RealSort::Boolean, &[10, 9]),
+        node(K::UnaryMinus, RealSort::Real, &[1]),
+        node(K::Mul, RealSort::Real, &[6, 13]),
+        node(K::Equal, RealSort::Boolean, &[14, 14]),
+        node(K::Power, RealSort::Real, &[0, 4]),
+        node(K::GreaterThan, RealSort::Boolean, &[16, 4]),
+        node(K::Or, RealSort::Boolean, &[3, 17]),
+    ];
+    nodes[4].constant = Some(RealRational::from_parts(2.into(), 1.into()));
+    let control = CheckControl::new(&CheckLimits::default());
+    let fresh = vec![false; nodes.len()];
+    let mut assignment = vec![real(1, 1), real(1, 1), RealEvalValue::Boolean(false)];
+    let full = |assignment: &[RealEvalValue]| {
+        values(&nodes, &[], &fresh, &Default::default(), assignment, 8)
+    };
+    let mut base = full(&assignment);
+    let mut trials = TrialValues::new(&nodes, assignment.len(), &base, &control).unwrap();
+    for (symbol, value) in [
+        (0, real(16, 1)),
+        (1, real(0, 1)),
+        (2, RealEvalValue::Boolean(true)),
+        (0, real(1, 3)),
+    ] {
+        let previous = std::mem::replace(&mut assignment[symbol], value);
+        let expected = full(&assignment);
+        let observed = trials
+            .trial(symbol, &assignment, 8, &control, |values| values.to_vec())
+            .unwrap();
+        assert_eq!(observed, expected);
+        assert_eq!(
+            trials.working, base,
+            "a trial rolls back every affected node"
+        );
+        assignment[symbol] = previous;
+    }
+    assignment[2] = RealEvalValue::Boolean(true);
+    base = full(&assignment);
+    trials.commit(2, &base, &control).unwrap();
+    assert_eq!(trials.working, base);
+    assignment[1] = real(0, 1);
+    let observed = trials
+        .trial(1, &assignment, 8, &control, |values| values.to_vec())
+        .unwrap();
+    assert_eq!(observed, full(&assignment));
+    assert!(observed[7].is_none(), "division by zero stays unknown");
+    assert_eq!(
+        observed[18],
+        Some(Value::Truth(true)),
+        "a decisive Boolean survives an unknown child"
+    );
+    assert_eq!(trials.working, base);
+}
+
+#[test]
+fn stopped_incremental_trials_and_commits_restore_the_base_and_leave_parent_usable() {
+    let mut nodes = vec![RealNode {
+        kind: K::Variable(0),
+        sort: RealSort::Real,
+        args: Box::new([]),
+        constant: None,
+    }];
+    for id in 1..600 {
+        nodes.push(RealNode {
+            kind: K::UnaryMinus,
+            sort: RealSort::Real,
+            args: vec![id - 1].into(),
+            constant: None,
+        });
+    }
+    let control = CheckControl::new(&CheckLimits::default());
+    let fresh = vec![false; nodes.len()];
+    let initial = [RealEvalValue::Real(RealRational::from_parts(
+        1.into(),
+        1.into(),
+    ))];
+    let changed = [RealEvalValue::Real(RealRational::from_parts(
+        2.into(),
+        1.into(),
+    ))];
+    let base = values(&nodes, &[], &fresh, &Default::default(), &initial, 64);
+    let expected = values(&nodes, &[], &fresh, &Default::default(), &changed, 64);
+    let mut trials = TrialValues::new(&nodes, 1, &base, &control).unwrap();
+    trials.affected(0, &control).unwrap();
+    assert!(trials
+        .trial(0, &changed, 64, &control.within_work(1), |_| ())
+        .is_none());
+    assert_eq!(trials.working, base);
+    assert!(control.poll().is_ok());
+    assert!(trials
+        .commit(0, &expected, &control.within_work(1))
+        .is_none());
+    assert_eq!(trials.working, base);
+    assert!(control.poll().is_ok());
+    let observed = trials
+        .trial(0, &changed, 64, &control, |values| values.to_vec())
+        .unwrap();
+    assert_eq!(observed, expected);
+    trials.commit(0, &expected, &control).unwrap();
+    assert_eq!(trials.working, expected);
+}
+
+#[test]
+fn incremental_dependency_preparation_refuses_invalid_graphs_and_symbol_references() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let forward = [RealNode {
+        kind: K::UnaryMinus,
+        sort: RealSort::Real,
+        args: vec![0].into(),
+        constant: None,
+    }];
+    assert!(TrialValues::new(&forward, 1, &[None], &control).is_none());
+    let foreign = [RealNode {
+        kind: K::Variable(1),
+        sort: RealSort::Real,
+        args: Box::new([]),
+        constant: None,
+    }];
+    assert!(TrialValues::new(&foreign, 1, &[None], &control).is_none());
 }
 
 #[test]
