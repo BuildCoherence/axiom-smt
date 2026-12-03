@@ -391,6 +391,13 @@ impl<'a> State<'a> {
         })
     }
 
+    pub fn polynomial_degree(&self, id: usize) -> u32 {
+        self.polynomials
+            .get(id)
+            .and_then(|p| p.as_ref())
+            .map_or(0, |p| p.total_degree())
+    }
+
     pub fn equations(&self) -> Vec<(u32, u32)> {
         self.nodes
             .iter()
@@ -936,15 +943,13 @@ impl<'a> State<'a> {
         if node.sort != RealSort::Boolean || node.args.len() != 2 {
             return None;
         }
-        if self.truth(id as usize) != Some(true) {
-            return None;
-        }
+        let truth = self.truth(id as usize)?;
         let polynomial = self.polynomials.get(id as usize)?.as_ref()?;
-        Some(match node.kind {
-            K::GreaterThan => (polynomial.clone(), true),
-            K::GreaterEqual => (polynomial.clone(), false),
-            K::LessThan => (polynomial.negate(), true),
-            K::LessEqual => (polynomial.negate(), false),
+        Some(match (node.kind, truth) {
+            (K::GreaterThan, true) | (K::LessEqual, false) => (polynomial.clone(), true),
+            (K::GreaterEqual, true) | (K::LessThan, false) => (polynomial.clone(), false),
+            (K::LessThan, true) | (K::GreaterEqual, false) => (polynomial.negate(), true),
+            (K::LessEqual, true) | (K::GreaterThan, false) => (polynomial.negate(), false),
             _ => return None,
         })
     }

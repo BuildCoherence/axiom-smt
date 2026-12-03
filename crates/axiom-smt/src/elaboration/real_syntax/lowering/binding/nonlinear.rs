@@ -393,7 +393,9 @@ pub(in crate::elaboration::real_syntax) fn positive_sum_candidate(
             }
         }
     }
-    for &target in &comparisons {
+    let mut targets = comparisons.clone();
+    targets.sort_by_key(|&id| std::cmp::Reverse(state.polynomial_degree(id as usize)));
+    for &target in &targets {
         for &first in &comparisons {
             for &second in &comparisons {
                 if second < first {

@@ -745,6 +745,100 @@ fn positive_sum_body() -> &'static str {
 }
 
 #[test]
+fn nonlinear_interval_dual_comparisons_preserve_strictness_and_zero_models() {
+    for integer in [false, true] {
+        for (kind, negative, truth, strict) in [
+            (">", false, true, true),
+            (">=", false, true, false),
+            ("<", true, true, true),
+            ("<=", true, true, false),
+            (">", true, false, false),
+            (">=", true, false, true),
+            ("<", false, false, false),
+            ("<=", false, false, true),
+        ] {
+            let polynomial = if negative {
+                "(- (* x x x))"
+            } else {
+                "(* x x x)"
+            };
+            let comparison = format!("({kind} {polynomial} 0)");
+            let factor = if truth {
+                comparison
+            } else {
+                format!("(not {comparison})")
+            };
+            let target = if strict { ">=" } else { ">" };
+            let body =
+                format!("(assert {factor})(assert ({target} (* (- (+ (* y y) 1)) (* x x x)) 0))");
+            let (text, logic) = script(integer, &body);
+            let original = capture(&text, logic);
+            let proof = interval_proposal::propose(&original, &control())
+                .unwrap_or_else(|| panic!("checked dual factor: {text}"));
+            let mut source =
+                NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+            assert!(source.check_interval_proof(&original, &proof, &control()));
+            assert!(!source.check_interval_proof(&original, &proof, &control().within_work(0)));
+            assert_eq!(
+                nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+                ScriptAnswer::Unsat,
+                "{text}"
+            );
+            let mut changed = proof.clone();
+            changed.last_mut().unwrap().value = Domain::Truth(None);
+            assert!(!check(
+                &original.nodes,
+                &original.roots,
+                &changed,
+                &control()
+            ));
+            let body = format!("(assert {factor})(assert (>= (* (- (* y y)) (* x x x)) 0))");
+            let (text, logic) = script(integer, &body);
+            assert!(interval_proposal::propose(&capture(&text, logic), &control()).is_none());
+            assert_original_sat(&text, logic);
+            if !strict {
+                let body = format!(
+                    "(assert {factor})(assert (= (* x x) 0))(assert (= y 1))\
+                     (assert (>= (* (- (+ (* y y) 1)) (* x x x)) 0))"
+                );
+                let (text, logic) = script(integer, &body);
+                let original = capture(&text, logic);
+                assert!(interval_proposal::propose(&original, &control()).is_none());
+                let mut source =
+                    NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+                assert!(!source.check_interval_proof(&original, &proof, &control()));
+                assert_original_sat(&text, logic);
+            }
+        }
+    }
+}
+
+#[test]
+fn nonlinear_interval_dual_comparisons_reach_nonlinear_targets_before_the_attempt_limit() {
+    for integer in [false, true] {
+        let (text, logic) = script(
+            integer,
+            "(assert (not (<= z 0)))(assert (not (>= z 5)))\
+             (assert (not (<= z 1)))(assert (not (>= z 4)))\
+             (assert (not (<= z (- 1))))\
+             (assert (not (<= (* (- (+ (* y y) 1)) (* x x x)) 0)))\
+             (assert (not (<= (* x x x) 0)))",
+        );
+        let original = capture(&text, logic);
+        let proof = interval_proposal::propose(&original, &control())
+            .unwrap_or_else(|| panic!("nonlinear target after affine comparisons: {text}"));
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(source.check_interval_proof(&original, &proof, &control()));
+        assert_eq!(
+            nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+            ScriptAnswer::Unsat,
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn nonlinear_interval_positive_sum_replays_checked_positive_identities() {
     for integer in [false, true] {
         for body in [
