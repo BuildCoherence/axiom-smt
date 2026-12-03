@@ -954,6 +954,54 @@ impl<'a> State<'a> {
         })
     }
 
+    /// Cheap producer selection; the rule independently rechecks the complete identity.
+    pub fn positive_sum_numeric_target(
+        &self,
+        targets: &[u32],
+        first: u32,
+        second: u32,
+        control: &CheckControl,
+    ) -> Option<u32> {
+        let (a, a_strict) = self.positive_factor(first)?;
+        let (b, b_strict) = self.positive_factor(second)?;
+        let sum = a.add(&b, &POLYNOMIAL_BUDGET, control).ok()?;
+        if sum.is_zero() {
+            return None;
+        }
+        let negative = sum.negate();
+        for &target in targets {
+            control.poll().ok()?;
+            let id = target as usize;
+            let Some(polynomial) = self.polynomials.get(id).and_then(Option::as_ref) else {
+                continue;
+            };
+            let bound = Some(Bound {
+                value: Rational::new(),
+                open: a_strict || b_strict,
+            });
+            let value = if polynomial == &sum {
+                Interval {
+                    low: bound,
+                    high: None,
+                }
+            } else if polynomial == &negative {
+                Interval {
+                    low: None,
+                    high: bound,
+                }
+            } else {
+                continue;
+            };
+            if self
+                .intersect(id, Domain::Number(value))
+                .is_some_and(|value| Some(&value) != self.domain(id))
+            {
+                return Some(target);
+            }
+        }
+        None
+    }
+
     /// The target's identity and every factor's sign are re-derived from checked state.
     fn positive_sum(&self, target: usize, first: u32, second: u32) -> Option<Domain> {
         let (a, a_strict) = self.positive_factor(first)?;
@@ -963,14 +1011,15 @@ impl<'a> State<'a> {
             return None;
         }
         let node = &self.nodes[target];
-        if node.sort != RealSort::Boolean
-            || node.args.len() != 2
-            || !matches!(
-                node.kind,
-                K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
-            )
-        {
-            return None;
+        match node.sort {
+            RealSort::Boolean
+                if node.args.len() == 2
+                    && matches!(
+                        node.kind,
+                        K::LessThan | K::LessEqual | K::GreaterThan | K::GreaterEqual
+                    ) => {}
+            RealSort::Real | RealSort::Int => {}
+            _ => return None,
         }
         let target_polynomial = self.polynomials.get(target)?.as_ref()?;
         let variable = sum
@@ -1034,7 +1083,11 @@ impl<'a> State<'a> {
         } else {
             return None;
         };
-        self.sign_truth(target, &value)
+        if node.sort == RealSort::Boolean {
+            self.sign_truth(target, &value)
+        } else {
+            Some(Domain::Number(value))
+        }
     }
 
     fn polynomial_inequality(

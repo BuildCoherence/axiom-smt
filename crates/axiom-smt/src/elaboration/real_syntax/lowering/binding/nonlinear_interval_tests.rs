@@ -744,6 +744,68 @@ fn positive_sum_body() -> &'static str {
      (assert (<= (+ (* (* z z) x y) (* 3 (* z x y)) (* 2 (* x y)) (* z (* (- 1) x)) (* (- 1) x)) 0))"
 }
 
+fn numeric_positive_sum_body(factor: &str) -> String {
+    format!(
+        "(assert (let ((t (* x (- x (* 2 y)))) (v (- (* z z))) (u (- 1 y)))\
+         (and (>= y 0) (<= t (+ 1 (- (* y y)) v)) (<= t v) {factor})))"
+    )
+}
+
+#[test]
+fn nonlinear_interval_positive_sum_numeric_bounds_replay_and_reject_forgery() {
+    for integer in [false, true] {
+        let body = numeric_positive_sum_body("(not (<= t (+ v (* u y))))");
+        let (text, logic) = script(integer, &body);
+        let original = capture(&text, logic);
+        let proof = interval_proposal::propose(&original, &control())
+            .unwrap_or_else(|| panic!("numeric signed-sum bridge: {text}"));
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(source.check_interval_proof(&original, &proof, &control()));
+        assert_eq!(
+            nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+            ScriptAnswer::Unsat
+        );
+        let position = proof
+            .iter()
+            .position(|step| {
+                matches!(step.rule, Rule::PositiveSum { .. })
+                    && original.nodes[step.node as usize].sort != RealSort::Boolean
+            })
+            .expect("a checked numeric signed-sum inference");
+        let mut forged = proof.clone();
+        forged[position].value = Domain::Number(Interval::point(Rational::from(42)));
+        assert!(!source.check_interval_proof(&original, &forged, &control()));
+        let stopped = control();
+        assert!(!source.check_interval_proof(&original, &proof, &stopped.within_work(0)));
+        assert!(stopped.poll().is_ok());
+        let weak_body = numeric_positive_sum_body("(not (< t (+ v (* u y))))");
+        let (weak_text, _) = script(integer, &weak_body);
+        let weak_original = capture(&weak_text, logic);
+        let mut weak_source =
+            NonlinearSource::read(&weak_text, logic, &weak_original.symbols, &control()).unwrap();
+        assert!(!weak_source.check_interval_proof(&weak_original, &proof, &control()));
+    }
+}
+
+#[test]
+fn nonlinear_interval_positive_sum_numeric_bounds_keep_weak_and_unproven_models() {
+    for integer in [false, true] {
+        for factor in [
+            "(not (< t (+ v (* u y))))",
+            "(or true (not (<= t (+ v (* u y)))))",
+        ] {
+            let (text, logic) = script(integer, &numeric_positive_sum_body(factor));
+            let original = capture(&text, logic);
+            assert!(
+                interval_proposal::propose(&original, &control()).is_none(),
+                "{text}"
+            );
+            assert_original_sat(&text, logic);
+        }
+    }
+}
+
 #[test]
 fn nonlinear_interval_dual_comparisons_preserve_strictness_and_zero_models() {
     for integer in [false, true] {
@@ -851,7 +913,7 @@ fn nonlinear_interval_positive_sum_replays_checked_positive_identities() {
                 .unwrap_or_else(|| panic!("{body}"));
             let step = proof
                 .iter()
-                .find(|step| matches!(step.rule, Rule::PositiveSum { .. }))
+                .find(|step| matches!(step.rule, Rule::PositiveSum { .. }) && step.value == Domain::Empty)
                 .unwrap_or_else(|| panic!("the refutation uses the positive-sum rule: {body}"));
             assert_eq!(step.value, Domain::Empty);
             assert!(check(&original.nodes, &original.roots, &proof, &control()), "{body}");
@@ -1015,7 +1077,9 @@ fn nonlinear_interval_positive_sum_refutes_a_negative_strict_multiplier_against_
             interval_proposal::propose(&original, &control()).unwrap_or_else(|| panic!("{body}"));
         let step = proof
             .iter()
-            .find(|step| matches!(step.rule, Rule::PositiveSum { .. }))
+            .find(|step| {
+                matches!(step.rule, Rule::PositiveSum { .. }) && step.value == Domain::Empty
+            })
             .unwrap_or_else(|| panic!("the refutation uses the positive-sum rule: {body}"));
         assert_eq!(step.value, Domain::Empty, "{body}");
         assert!(
