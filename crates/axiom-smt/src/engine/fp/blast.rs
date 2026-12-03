@@ -691,11 +691,7 @@ impl Blast {
         sig = self.ite(carry, self.jam(sig, self.literal(1, ew)), sig);
         exp = self.ite(carry, self.add(exp, self.literal(1, ew)), exp);
         // Cancellation can expose every product bit before the final precision reduction.
-        for _ in 0..2 * p + 2 {
-            let shift = self.and(self.not(self.bit(sig, width - 2)), self.nonzero(sig));
-            sig = self.ite(shift, self.op(Op::Shl, &[sig, self.literal(1, width)]), sig);
-            exp = self.ite(shift, self.sub(exp, self.literal(1, ew)), exp);
-        }
+        (sig, exp) = self.normalize_rounded_sig(ew, width, exp, sig);
         let sig = self.resize(self.jam(sig, self.literal(p as u128, ew)), p + 4);
         let ordinary = self.round(f, rm, sign, exp, sig);
         let product_inf = self.or(x.inf, y.inf);
@@ -1135,3 +1131,6 @@ mod call_cache_tests;
 
 #[cfg(test)]
 mod round_staged_tests;
+
+#[cfg(test)]
+mod fma_staged_tests;
