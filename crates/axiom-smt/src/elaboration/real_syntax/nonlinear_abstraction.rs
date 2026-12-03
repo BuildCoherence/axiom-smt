@@ -1531,6 +1531,10 @@ pub(super) use integer_refinement::bounds::variable_widths as bounded_variable_w
 #[path = "nonlinear_model_search.rs"]
 mod search;
 
+#[path = "nonlinear_separable_search.rs"]
+mod separable;
+pub(super) use separable::search as separable_integer_model;
+
 #[path = "nonlinear_algebraic.rs"]
 mod algebraic;
 

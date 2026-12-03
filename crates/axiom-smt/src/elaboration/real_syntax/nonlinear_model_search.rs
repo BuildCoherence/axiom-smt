@@ -191,6 +191,21 @@ pub(super) fn polynomials(
     nodes: &[RealNode],
     control: &CheckControl,
 ) -> Option<Vec<Option<Polynomial>>> {
+    polynomials_with_integers(nodes, false, control)
+}
+
+pub(super) fn integer_polynomials(
+    nodes: &[RealNode],
+    control: &CheckControl,
+) -> Option<Vec<Option<Polynomial>>> {
+    polynomials_with_integers(nodes, true, control)
+}
+
+fn polynomials_with_integers(
+    nodes: &[RealNode],
+    integers: bool,
+    control: &CheckControl,
+) -> Option<Vec<Option<Polynomial>>> {
     control.poll().ok()?;
     let mut polynomials: Vec<Option<Polynomial>> = Vec::with_capacity(nodes.len());
     for node in nodes {
@@ -203,8 +218,13 @@ pub(super) fn polynomials(
                 polynomials.get(usize::try_from(child).ok()?)?.as_ref()
             })
             .collect();
-        let polynomial = match (node.kind, operands) {
-            _ if node.sort != RealSort::Real => None,
+        let kind = if integers && node.kind == K::IntNumeral {
+            K::RealNumeral
+        } else {
+            node.kind
+        };
+        let polynomial = match (kind, operands) {
+            _ if node.sort != RealSort::Real && !(integers && node.sort == RealSort::Int) => None,
             (K::Variable(symbol), _) => Some(Polynomial::symbol(symbol)),
             (K::RealNumeral, _) => node.constant.as_ref().map(|value| {
                 Polynomial::constant(Rational::from((

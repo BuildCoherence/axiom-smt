@@ -107,6 +107,15 @@ pub(super) fn search(
     #[allow(clippy::disallowed_methods, reason = "R B072")]
     let elapsed = || started.elapsed();
     let remaining = || share.saturating_sub(elapsed());
+    let separable = control.within(NUMERAL_PROBE_TIME.min(remaining()));
+    if let Some(model) =
+        super::nonlinear_abstraction::separable_integer_model(&source.originals, &separable)
+    {
+        if let Some(model) = published(&source.originals, model, control) {
+            return Some(model);
+        }
+    }
+    control.poll().ok()?;
     if let Some(model) = numeral_probe(&originals, remaining(), control) {
         if let Some(model) = published(&source.originals, model, control) {
             return Some(model);
