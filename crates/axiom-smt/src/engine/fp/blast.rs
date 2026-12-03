@@ -477,11 +477,7 @@ impl Blast {
         let carry = self.bit(sig, width - 1);
         sig = self.ite(carry, self.jam(sig, self.literal(1, ew)), sig);
         exp = self.ite(carry, self.add(exp, self.literal(1, ew)), exp);
-        for _ in 0..f.precision + 2 {
-            let shift = self.and(self.not(self.bit(sig, width - 2)), self.nonzero(sig));
-            sig = self.ite(shift, self.op(Op::Shl, &[sig, self.literal(1, width)]), sig);
-            exp = self.ite(shift, self.sub(exp, self.literal(1, ew)), exp);
-        }
+        (sig, exp) = self.normalize_rounded_sig(ew, width, exp, sig);
         let tiny = self.op(Op::Slt, &[exp, self.signed(1 - f.bias(), ew)]);
         let underflow = self.sub(self.signed(1 - f.bias(), ew), exp);
         sig = self.ite(tiny, self.jam(sig, underflow), sig);
@@ -525,6 +521,21 @@ impl Blast {
             self.ite(to_inf, self.infinity(f, sign), max_finite),
             finite,
         )
+    }
+
+    /// Staged post-carry normalization: carry handling has cleared the top bit,
+    /// so the low `width - 1` word is normalized and zero-extended back to `width`.
+    /// The exponent drops by the returned amount only for a nonzero post-carry word.
+    fn normalize_rounded_sig(&self, ew: u32, width: u32, exp: Id, post_carry: Id) -> (Id, Id) {
+        let (normalized, position) = self.real_normalize(self.ext(post_carry, width - 2, 0));
+        let amount = self.sub(self.literal((width - 2) as u128, 18), position);
+        let sig = self.resize(normalized, width);
+        let exp = self.ite(
+            self.nonzero(post_carry),
+            self.sub(exp, self.resize(amount, ew)),
+            exp,
+        );
+        (sig, exp)
     }
 
     pub(crate) fn sqrt(&self, f: Format, rm: Id, a: Id) -> Id {
@@ -1121,3 +1132,6 @@ impl Blast {
 
 #[cfg(test)]
 mod call_cache_tests;
+
+#[cfg(test)]
+mod round_staged_tests;
