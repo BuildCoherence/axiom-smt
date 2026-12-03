@@ -109,6 +109,38 @@ fn initial_points_require_real_or_boolean_constants() {
 }
 
 #[test]
+fn late_linear_coordinates_survive_many_quadratic_equalities() {
+    let mut body = "(declare-const x Real)(declare-const z Real)".to_owned();
+    for i in 1..=16 {
+        body.push_str(&format!("(assert (= (* {i}.0 x x) {}.0))", 2 * i));
+    }
+    body.push_str("(assert (> x 0.0))(assert (> z 2.0))(assert (< z 3.0))(assert (= z (+ x 1.0)))");
+    assert!(
+        lift(&body).is_some(),
+        "z must be reconstructed at 1 + sqrt(2), after the earlier quadratic clauses"
+    );
+    assert!(
+        lift(&body.replace("(= z (+ x 1.0))", "(= z (+ x 0.5))")).is_none(),
+        "the original bounds still reject the smaller linear extension"
+    );
+}
+
+#[test]
+fn linear_extensions_preserve_coordinates_without_quadratic_definitions() {
+    let body = "(declare-const x Real)(declare-const y Real)(declare-const z Real)\
+        (assert (= (* x x) 2.0))(assert (= z (+ x y)))(assert (= (* y y) 3.0))\
+        (assert (> x 0.0))(assert (> y 0.0))(assert (> z 0.0))";
+    assert!(
+        lift(body).is_some(),
+        "the sum z must remain an algebraic coordinate while y uses its quadratic definition"
+    );
+    assert!(
+        lift(&format!("{body}(assert (< z x))")).is_none(),
+        "both original positivity and the asserted order must hold on the reconstructed point"
+    );
+}
+
+#[test]
 fn initial_substitution_requires_an_acyclic_nonlinear_definition() {
     let control = CheckControl::new(&CheckLimits::default());
     for (body, expected) in [

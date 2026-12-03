@@ -724,13 +724,26 @@ fn multiple_algebraic_point(
             !clauses.contains(&equality.clause)
                 && !selected.iter().any(|prior| prior.symbol == equality.symbol)
         };
-        let dependent = extensions.iter().filter(unused).find(|equality| {
-            equality
-                .difference
-                .degrees()
-                .keys()
-                .any(|symbol| selected.iter().any(|prior| prior.symbol == *symbol))
-        });
+        let dependent = extensions
+            .iter()
+            .filter(unused)
+            .filter(|equality| {
+                equality
+                    .difference
+                    .degrees()
+                    .keys()
+                    .any(|symbol| selected.iter().any(|prior| prior.symbol == *symbol))
+            })
+            .min_by_key(|equality| {
+                // Reserve a linear definition for a coordinate that has no quadratic alternative.
+                (
+                    ordered.iter().any(|other| {
+                        other.symbol == equality.symbol && !clauses.contains(&other.clause)
+                    }),
+                    equality.clause,
+                    std::cmp::Reverse(equality.symbol),
+                )
+            });
         let next = dependent.or_else(|| {
             ordered
                 .iter()

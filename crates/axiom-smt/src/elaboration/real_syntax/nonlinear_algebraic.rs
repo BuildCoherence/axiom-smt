@@ -97,11 +97,11 @@ pub(super) struct Equality {
     pub(super) difference: Polynomial,
 }
 
-/// Conjunct equalities paired with each symbol of at least `minimum` degree in them.
+/// Conjunct equalities paired with each symbol of an admitted degree, before the candidate cap.
 fn candidate_equalities(
     nodes: &[RealNode],
     roots: &[RealRoot],
-    minimum: u32,
+    admits_degree: impl Fn(u32) -> bool,
     control: &CheckControl,
 ) -> Vec<Equality> {
     let Some(polynomials) = polynomials(nodes, control) else {
@@ -126,7 +126,8 @@ fn candidate_equalities(
         };
         let difference = left.add(right, -1);
         for (symbol, degree) in difference.degrees() {
-            if degree >= minimum && usize::try_from(degree).is_ok_and(|d| d <= ALGEBRAIC_DEGREE) {
+            if admits_degree(degree) && usize::try_from(degree).is_ok_and(|d| d <= ALGEBRAIC_DEGREE)
+            {
                 found.push(Equality {
                     clause,
                     symbol,
@@ -144,7 +145,7 @@ pub(super) fn equalities(
     roots: &[RealRoot],
     control: &CheckControl,
 ) -> Vec<Equality> {
-    candidate_equalities(nodes, roots, 2, control)
+    candidate_equalities(nodes, roots, |degree| degree >= 2, control)
 }
 
 pub(super) fn linear_equalities(
@@ -152,10 +153,7 @@ pub(super) fn linear_equalities(
     roots: &[RealRoot],
     control: &CheckControl,
 ) -> Vec<Equality> {
-    candidate_equalities(nodes, roots, 1, control)
-        .into_iter()
-        .filter(|equality| equality.difference.degrees().get(&equality.symbol) == Some(&1))
-        .collect()
+    candidate_equalities(nodes, roots, |degree| degree == 1, control)
 }
 
 impl Equality {
