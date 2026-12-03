@@ -30,6 +30,140 @@ fn pair(script: &super::super::super::Originals) -> Vec<Root> {
 }
 
 #[test]
+fn rational_quadratic_coordinates_use_exact_linear_roots_and_reject_wrong_conjugates() {
+    let script = originals(
+        "(declare-fun x () Real)(declare-fun y () Real)\
+         (assert (= (* x x) (/ 1.0 16.0)))(assert (= (* y y) x))",
+    );
+    let control = CheckControl::new(&CheckLimits::default());
+    let equalities = super::super::equalities(&script.nodes, &script.roots, &control);
+    let values = vec![real(0, 1); script.symbols.len()];
+    let equality = |name| {
+        equalities
+            .iter()
+            .find(|e| e.symbol as usize == symbol(&script, name))
+            .unwrap()
+    };
+    let roots = roots_after(equality("x"), &values, &[], &control);
+    assert_eq!(roots.len(), 2);
+    for (root, expected) in roots
+        .iter()
+        .zip([Rational::from((-1, 4)), Rational::from((1, 4))])
+    {
+        assert_eq!(root.value.polynomial().degree(), 1);
+        assert_eq!(root.stand_in, expected);
+        assert!(super::super::printed(&root.value, &control).is_some());
+    }
+    let ys = roots_after(equality("y"), &values, &roots[1..], &control);
+    assert_eq!(ys.len(), 2);
+    for (y, expected) in ys
+        .into_iter()
+        .zip([Rational::from((-1, 2)), Rational::from((1, 2))])
+    {
+        assert_eq!(y.value.polynomial().degree(), 1);
+        assert_eq!(y.stand_in, expected);
+        assert!(super::super::printed(&y.value, &control).is_some());
+        assert!(holds(
+            &script.nodes,
+            &script.roots,
+            &values,
+            &[roots[1].clone(), y.clone()],
+            1 << 20,
+            &control
+        ));
+        assert!(!holds(
+            &script.nodes,
+            &script.roots,
+            &values,
+            &[roots[0].clone(), y],
+            1 << 20,
+            &control
+        ));
+    }
+}
+
+#[test]
+fn equal_root_coordinates_share_elimination_without_collapsing_opposite_conjugates() {
+    let body = "(declare-fun x () Real)(declare-fun y () Real)(declare-fun z () Real)\
+        (assert (= (* x x) 2.0))(assert (= (* y y) 2.0))(assert (= z (+ x y)))";
+    let script = originals(body);
+    let control = CheckControl::new(&CheckLimits::default());
+    let values = vec![real(0, 1); script.symbols.len()];
+    let mut roots = pair(&script);
+    let y = &mut roots[1];
+    let p = y.value.polynomial();
+    y.value = crate::engine::num::value::validate_parts(
+        &control,
+        &budget(),
+        (0..=p.degree())
+            .rev()
+            .map(|i| p.coefficient(i).clone())
+            .collect(),
+        ExactRational::from_rug(Rational::from(1)),
+        ExactRational::from_rug(Rational::from(2)),
+        y.value.root_index(),
+    )
+    .unwrap();
+    assert_ne!(roots[0].value.interval(), roots[1].value.interval());
+    let linear = super::super::linear_equalities(&script.nodes, &script.roots, &control);
+    let equality = linear
+        .iter()
+        .find(|e| e.symbol as usize == symbol(&script, "z"))
+        .unwrap();
+    let z = roots_after(equality, &values, &roots, &control)
+        .pop()
+        .unwrap();
+    assert_eq!(z.value.polynomial().degree(), 2);
+    roots.push(z.clone());
+    assert!(holds(
+        &script.nodes,
+        &script.roots,
+        &values,
+        &roots,
+        1 << 20,
+        &control
+    ));
+    roots.pop();
+    let quadratics = super::super::equalities(&script.nodes, &script.roots, &control);
+    let y = quadratics
+        .iter()
+        .find(|e| e.symbol as usize == symbol(&script, "y"))
+        .unwrap();
+    roots[1] = roots_after(y, &values, &roots[..1], &control).remove(0);
+    let zero = integral(&[Rational::from(0), Rational::from(1)]).unwrap();
+    let zs = roots_after(equality, &values, &roots, &control);
+    let at_zero = zs
+        .into_iter()
+        .find(|r| sign_at(&control, &budget(), &r.value, &zero).ok() == Some(0))
+        .unwrap();
+    roots.push(at_zero);
+    assert!(holds(
+        &script.nodes,
+        &script.roots,
+        &values,
+        &roots,
+        1 << 20,
+        &control
+    ));
+    roots[2] = z;
+    assert!(!holds(
+        &script.nodes,
+        &script.roots,
+        &values,
+        &roots,
+        1 << 20,
+        &control
+    ));
+    let (answer, _, printing) = super::super::super::check_printed(
+        &format!("(set-logic QF_NRA){body}(assert (> x 0.0))(assert (> y 0.0))(check-sat)"),
+        super::super::super::RealSyntaxLogic::QfNra,
+        std::rc::Rc::new(control),
+    );
+    assert_eq!(answer, super::super::super::ScriptAnswer::Sat);
+    assert!(printing.is_some());
+}
+
+#[test]
 fn a_later_coordinate_uses_exact_elimination_of_the_earlier_root() {
     let script = originals(DEPENDENT);
     let control = CheckControl::new(&CheckLimits::default());

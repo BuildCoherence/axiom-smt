@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use rug::{Integer, Rational};
 
 use super::super::refinement::{self, Value};
-use super::super::search::{polynomials, Polynomial};
-use super::{ascending, budget, integral, stand_in, Equality, Root, ALGEBRAIC_DEGREE};
+use super::super::search::{parameter, polynomials, Polynomial};
+use super::{
+    ascending, budget, integral, stand_in, Equality, Root, UnivariatePolynomial, ALGEBRAIC_DEGREE,
+};
 use crate::certify::real_eval::{RealEvalValue, RealNode, RealNodeKind as K, RealRoot, RealSort};
 use crate::check_control::CheckControl;
 use crate::engine::num::resultant;
@@ -92,11 +94,50 @@ fn defining(root: &Root, control: &CheckControl) -> Option<ExactPolynomial<u32>>
     ExactPolynomial::from_terms(&terms, &polynomial_budget(), control).ok()
 }
 
+/// Equal validated polynomial/index pairs name the same real root despite different intervals.
+fn coalesce_equal_roots(
+    p: ExactPolynomial<u32>,
+    roots: &[Root],
+    control: &CheckControl,
+) -> Option<ExactPolynomial<u32>> {
+    let mut aliases = HashMap::new();
+    for (index, root) in roots.iter().enumerate() {
+        control.poll().ok()?;
+        if p.degree_in(root.symbol) == 0 {
+            continue;
+        }
+        for previous in &roots[..index] {
+            control.poll().ok()?;
+            if root.value.polynomial() == previous.value.polynomial()
+                && root.value.root_index() == previous.value.root_index()
+            {
+                aliases.insert(root.symbol, previous.symbol);
+                break;
+            }
+        }
+    }
+    if aliases.is_empty() {
+        return Some(p);
+    }
+    let mut terms = Vec::with_capacity(p.term_count() as usize);
+    for (coefficient, powers) in p.terms() {
+        control.poll().ok()?;
+        let mut renamed = Vec::with_capacity(powers.len());
+        for &(symbol, exponent) in powers {
+            control.poll().ok()?;
+            renamed.push((aliases.get(&symbol).copied().unwrap_or(symbol), exponent));
+        }
+        terms.push((coefficient.clone(), renamed));
+    }
+    ExactPolynomial::from_terms(&terms, &polynomial_budget(), control).ok()
+}
+
 fn eliminate(
     mut p: ExactPolynomial<u32>,
     roots: &[Root],
     control: &CheckControl,
 ) -> Option<ExactPolynomial<u32>> {
+    p = coalesce_equal_roots(p, roots, control)?;
     for root in roots {
         if p.degree_in(root.symbol) != 0 {
             p = resultant(
@@ -147,6 +188,42 @@ fn restricted(
     Some(p)
 }
 
+/// Rational quadratic roots use linear selectors so later resultants need no conjugate factor.
+fn rational_quadratic_roots(
+    symbol: u32,
+    p: &UnivariatePolynomial,
+    control: &CheckControl,
+) -> Option<Vec<Root>> {
+    control.poll().ok()?;
+    if p.degree() != 2 {
+        return None;
+    }
+    let coefficients = ascending(p)
+        .into_iter()
+        .map(Rational::from)
+        .collect::<Vec<_>>();
+    let mut rationals = parameter::rational_roots(&coefficients);
+    if rationals.len() != 2 || rationals[0] == rationals[1] {
+        return None;
+    }
+    rationals.sort();
+    let mut roots = Vec::with_capacity(2);
+    for rational in rationals {
+        control.poll().ok()?;
+        let linear = integral(&[-rational.clone(), Rational::from(1)])?;
+        let claims = isolate(control, &budget(), &linear).ok()?;
+        if claims.len() != 1 {
+            return None;
+        }
+        roots.push(Root {
+            symbol,
+            value: validate(control, &budget(), &claims[0]).ok()?,
+            stand_in: rational,
+        });
+    }
+    Some(roots)
+}
+
 /// A later coordinate's integer polynomial includes exact substitution of every earlier root.
 pub(in super::super) fn roots_after(
     equality: &Equality,
@@ -175,6 +252,9 @@ pub(in super::super) fn roots_after(
         coefficients.reverse();
         let p = integral(&coefficients)?;
         let p = square_free_part(control, &budget(), &p).ok()?;
+        if let Some(roots) = rational_quadratic_roots(equality.symbol, &p, control) {
+            return Some(roots);
+        }
         let claims = isolate(control, &budget(), &p).ok()?;
         Some(
             claims

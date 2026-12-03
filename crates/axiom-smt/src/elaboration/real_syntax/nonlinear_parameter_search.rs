@@ -307,7 +307,7 @@ fn univariate(
     ))
 }
 
-fn rational_roots(p: &[Rational]) -> Vec<Rational> {
+pub(in super::super) fn rational_roots(p: &[Rational]) -> Vec<Rational> {
     match p.len() {
         2 => vec![-Rational::from(&p[0] / &p[1])],
         3 => {
