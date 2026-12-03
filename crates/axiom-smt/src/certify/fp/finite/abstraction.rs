@@ -31,6 +31,28 @@ impl Typed {
     }
 }
 
+#[derive(Clone)]
+enum Origin {
+    Promoted(Typed),
+    Product(Typed, Typed),
+    Sum(Typed, Typed),
+    Average(Typed, Typed),
+}
+
+fn wide_product_guard(source: Format, wide: Format) -> bool {
+    let source_bias = source.bias();
+    let wide_bias = wide.bias();
+    let source_precision = source.precision as i32;
+    let wide_precision = wide.precision as i32;
+    let emin_source = 1 - source_bias;
+    let emin_wide = 1 - wide_bias;
+    let emax_source = source_bias;
+    let emax_wide = wide_bias;
+    wide_precision >= 2 * source_precision
+        && emin_wide <= 2 * (emin_source - (source_precision - 1))
+        && emax_wide >= 2 * emax_source + 2
+}
+
 struct Projection<'a> {
     source: &'a Analysis<'a>,
     control: &'a CheckControl,
@@ -41,6 +63,7 @@ struct Projection<'a> {
     refined: bool,
     exact: bool,
     applications: HashMap<(String, Vec<(Sort, Term)>), Typed>,
+    origins: Option<HashMap<(Format, Term), Origin>>,
 }
 
 impl<'a> Projection<'a> {
@@ -75,6 +98,7 @@ impl<'a> Projection<'a> {
             refined: true,
             exact: false,
             applications: HashMap::new(),
+            origins: None,
         };
         for (name, sort) in &source.declarations {
             let value = result.fresh(*sort)?;
@@ -89,6 +113,80 @@ impl<'a> Projection<'a> {
             result.symbols.insert(name.clone(), value);
         }
         Ok(result)
+    }
+
+    fn origin(&self, key: (Format, Term)) -> Option<Origin> {
+        self.origins
+            .as_ref()
+            .and_then(|origins| origins.get(&key))
+            .cloned()
+    }
+
+    fn record_origin(&mut self, key: (Format, Term), origin: Origin) {
+        self.origins
+            .get_or_insert_with(HashMap::new)
+            .insert(key, origin);
+    }
+
+    fn promotion_pair(&self, wide: Format, a: &Typed, b: &Typed) -> Option<(Typed, Typed)> {
+        let origins = self.origins.as_ref()?;
+        let source_a = a
+            .term
+            .as_ref()
+            .and_then(|term| origins.get(&(wide, *term)).cloned())?;
+        let source_b = b
+            .term
+            .as_ref()
+            .and_then(|term| origins.get(&(wide, *term)).cloned())?;
+        match (source_a, source_b) {
+            (Origin::Promoted(source_a), Origin::Promoted(source_b))
+                if matches!(
+                    (source_a.sort, source_b.sort),
+                    (Sort::Float(source), Sort::Float(other))
+                        if source == other && wide_product_guard(source, wide)
+                ) =>
+            {
+                Some((source_a, source_b))
+            }
+            _ => None,
+        }
+    }
+
+    fn average_guard(&mut self, f: Format, a: &Typed, b: &Typed) -> Result<Term, String> {
+        let lower = self.bits(2u128 << (f.precision - 1), f.width())?;
+        let mut guards = Vec::new();
+        for value in [a, b] {
+            let nan = self.classification(f, value.term()?, "fp.isNaN")?;
+            let inf = self.classification(f, value.term()?, "fp.isInfinite")?;
+            let exceptional = self.op(Op::Or, &[nan, inf])?;
+            let finite = self.op(Op::Not, &[exceptional])?;
+            let below = self.less(f, value.term()?, lower)?;
+            let at_least = self.op(Op::Not, &[below])?;
+            guards.push(self.and(&[finite, at_least])?);
+        }
+        self.and(&guards)
+    }
+
+    fn narrowed_average(
+        &mut self,
+        f: Format,
+        mode: &Typed,
+        wide: &Typed,
+        a: Typed,
+        b: Typed,
+    ) -> Result<Typed, String> {
+        let old = self.converted("to_fp", Sort::Float(f), mode, wide)?;
+        let guard = self.average_guard(f, &a, &b)?;
+        let two = self.literal(Value::Float(f, 1u128 << (f.width() - 2)))?;
+        let half_a = self.apply("fp.div", &[mode.clone(), a, two.clone()])?;
+        let half_b = self.apply("fp.div", &[mode.clone(), b, two])?;
+        let direct = self.apply("fp.add", &[mode.clone(), half_a, half_b])?;
+        let term = self.op(Op::Ite, &[guard, direct.term()?, old.term()?])?;
+        Ok(Typed {
+            sort: Sort::Float(f),
+            term: Some(term),
+            value: None,
+        })
     }
 
     fn op(&mut self, op: Op, args: &[Term]) -> Result<Term, String> {
@@ -477,6 +575,50 @@ impl<'a> Projection<'a> {
         let sign = self.op(Op::Shl, &[sign, shift])?;
         self.op(Op::OrBits, &[magnitude, sign])
     }
+    // Keep conversion temporaries out of the recursive term translator's frame.
+    fn float_conversion(
+        &mut self,
+        from: Format,
+        f: Format,
+        mode: &Typed,
+        a: &Typed,
+    ) -> Result<Typed, String> {
+        if self.refined && f.exponent >= from.exponent && f.precision >= from.precision {
+            let term = self.widen(from, f, a.term()?)?;
+            if wide_product_guard(from, f) {
+                self.record_origin((f, term), Origin::Promoted(a.clone()));
+            }
+            return Ok(Typed {
+                sort: Sort::Float(f),
+                term: Some(term),
+                value: None,
+            });
+        }
+        if self.refined && from.precision <= 64 && f.precision <= 64 {
+            if let Some(origin) = a.term().ok().and_then(|term| self.origin((from, term))) {
+                match origin {
+                    Origin::Product(source_a, source_b)
+                        if source_a.sort == Sort::Float(f) && source_b.sort == Sort::Float(f) =>
+                    {
+                        return self.apply("fp.mul", &[mode.clone(), source_a, source_b]);
+                    }
+                    Origin::Average(source_a, source_b)
+                        if source_a.sort == Sort::Float(f)
+                            && source_b.sort == Sort::Float(f)
+                            && from.precision >= 2 * f.precision + 3
+                            && wide_product_guard(f, from)
+                            && mode.value == Some(Value::Rounding(0)) =>
+                    {
+                        return self.narrowed_average(f, mode, a, source_a, source_b);
+                    }
+                    _ => {}
+                }
+            }
+            return self.converted("to_fp", Sort::Float(f), mode, a);
+        }
+        self.fresh(Sort::Float(f))
+    }
+
     fn bv(&mut self, op: Op, args: &[Typed]) -> Result<Typed, String> {
         let (minimum, maximum) = op.arity();
         if args.len() < minimum || maximum.is_some_and(|maximum| args.len() > maximum) {
@@ -699,21 +841,7 @@ impl<'a> Projection<'a> {
                 }
                 if let Sort::Float(from) = a.sort {
                     if name == "to_fp" {
-                        if self.refined
-                            && f.exponent >= from.exponent
-                            && f.precision >= from.precision
-                        {
-                            let term = self.widen(from, f, a.term()?)?;
-                            return Ok(Typed {
-                                sort: Sort::Float(f),
-                                term: Some(term),
-                                value: None,
-                            });
-                        }
-                        if self.refined && from.precision <= 64 && f.precision <= 64 {
-                            return self.converted(name, Sort::Float(f), mode, a);
-                        }
-                        return self.fresh(Sort::Float(f));
+                        return self.float_conversion(from, f, mode, a);
                     }
                 }
             }
@@ -749,10 +877,17 @@ impl<'a> Projection<'a> {
         if !self.refined {
             return self.apply_inner(name, args);
         }
-        let key = args
+        let mut key = args
             .iter()
             .map(|a| Ok((a.sort, a.term()?)))
             .collect::<Result<Vec<_>, String>>()?;
+        if matches!((name, args.len()), ("fp.add" | "fp.mul", 3) | ("fp.fma", 4))
+            && matches!(key[1].0, Sort::Float(_))
+            && key[1].0 == key[2].0
+            && key[1].1.identity_key() > key[2].1.identity_key()
+        {
+            key.swap(1, 2);
+        }
         let key = (name.to_owned(), key);
         if let Some(value) = self.applications.get(&key) {
             return Ok(value.clone());
@@ -927,6 +1062,52 @@ impl<'a> Projection<'a> {
                             value: None,
                         });
                     }
+                    if self.origins.is_some() && mode.value == Some(Value::Rounding(0)) {
+                        if name == "fp.add" {
+                            if let Some((source_a, source_b)) = self.promotion_pair(f, a, b) {
+                                let Sort::Float(source) = source_a.sort else {
+                                    unreachable!();
+                                };
+                                if f.precision >= 2 * source.precision + 3 {
+                                    let result = self.bounded_arithmetic(
+                                        name,
+                                        mode,
+                                        &[a.clone(), b.clone()],
+                                    )?;
+                                    self.record_origin(
+                                        (f, result.term()?),
+                                        Origin::Sum(source_a, source_b),
+                                    );
+                                    return Ok(result);
+                                }
+                            }
+                        } else if name == "fp.div"
+                            && b.value == Some(Value::Float(f, 1u128 << (f.width() - 2)))
+                        {
+                            if let Some(Origin::Sum(source_a, source_b)) =
+                                self.origin((f, a.term()?))
+                            {
+                                let result =
+                                    self.bounded_arithmetic(name, mode, &[a.clone(), b.clone()])?;
+                                self.record_origin(
+                                    (f, result.term()?),
+                                    Origin::Average(source_a, source_b),
+                                );
+                                return Ok(result);
+                            }
+                        }
+                    }
+                    if name == "fp.mul" {
+                        let promotables = self.promotion_pair(f, a, b);
+                        let result =
+                            self.bounded_arithmetic(name, mode, &[a.clone(), b.clone()])?;
+                        if let Some((source_a, source_b)) = promotables {
+                            if let Some(term) = result.term {
+                                self.record_origin((f, term), Origin::Product(source_a, source_b));
+                            }
+                        }
+                        return Ok(result);
+                    }
                     return self.bounded_arithmetic(name, mode, &[a.clone(), b.clone()]);
                 }
             }
@@ -959,7 +1140,7 @@ impl<'a> Projection<'a> {
                     let Sort::Float(f) = a.sort else {
                         unreachable!()
                     };
-                    return self.fused(f, &[a.clone(), b.clone(), c.clone()]);
+                    return self.fused(f, mode, &[a.clone(), b.clone(), c.clone()]);
                 }
                 return self.fresh(a.sort);
             }
@@ -1024,14 +1205,17 @@ pub(crate) fn check(
     .checked)
 }
 
-pub(crate) fn propose(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<String>, String> {
-    Ok(solve_modes(
-        commands,
-        control,
-        &[(false, false), (true, false)],
-        Models::Propose,
-    )?
-    .candidates)
+pub(crate) fn propose(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    refined_only: bool,
+) -> Result<Vec<String>, String> {
+    let modes: &[(bool, bool)] = if refined_only {
+        &[(true, false)]
+    } else {
+        &[(false, false), (true, false)]
+    };
+    Ok(solve_modes(commands, control, modes, Models::Propose)?.candidates)
 }
 
 pub(crate) fn check_exact(

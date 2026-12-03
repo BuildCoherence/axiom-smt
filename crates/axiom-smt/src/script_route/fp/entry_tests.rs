@@ -16,6 +16,44 @@ pub(super) fn driver(source: &str) -> Driver {
 }
 
 #[test]
+fn fp_pruned_refutations_require_checked_evidence_and_live_control() {
+    let source = "(declare-sort U 0)(declare-datatype D ((make (field U))))(declare-const x Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN x)))";
+    let mut checked = driver(source);
+    assert_eq!(
+        checked
+            .check(Rc::new(CheckControl::new(&CheckLimits::default())))
+            .unwrap(),
+        Decision::Unsat
+    );
+    fp::finite::abstraction::force_evidence_for_test(crate::certify::UnsatEvidenceLevel::Trusted);
+    let mut untrusted = driver(source);
+    assert_eq!(
+        untrusted
+            .check(Rc::new(CheckControl::new(&CheckLimits::default())))
+            .unwrap(),
+        Decision::Unknown
+    );
+    assert!(!untrusted.has_model());
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let mut stopped = driver(source);
+    assert_eq!(
+        stopped
+            .check(Rc::new(CheckControl::new(&CheckLimits {
+                timeout: None,
+                cancellation: Some(cancellation),
+            })))
+            .unwrap(),
+        Decision::Unknown
+    );
+    assert!(!stopped.has_model());
+    let bounded = CheckControl::new(&CheckLimits::default()).within_work(2);
+    let commands = checked.levels.iter().flatten().collect::<Vec<_>>();
+    assert!(fp::finite::unused::refutation_commands(&commands, &bounded).is_err());
+    assert!(bounded.work_exhausted());
+}
+
+#[test]
 fn fp_projected_models_require_every_original_assertion() {
     for source in [
         "(declare-const x Float32)(assert (fp.isNaN x))(assert (= (fp.add RNE x x) x))",
@@ -49,7 +87,7 @@ fn fp_untrusted_proposals_never_authorize_a_checked_sat_answer() {
     let driver = driver("(declare-const x Float32)(assert (fp.isZero x))(assert (not (fp.isZero (fp.add RNE x x))))");
     let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
     let control = CheckControl::new(&CheckLimits::default());
-    let proposals = fp::finite::abstraction::propose(&commands, &control).unwrap();
+    let proposals = fp::finite::abstraction::propose(&commands, &control, false).unwrap();
     assert!(!proposals.is_empty());
     for text in proposals {
         assert!(fp::judge(&commands, &text, &control).is_err());

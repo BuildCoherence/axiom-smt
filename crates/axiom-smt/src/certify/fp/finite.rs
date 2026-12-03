@@ -13,6 +13,7 @@ const MAX_DEPTH: usize = 128;
 
 pub(crate) mod abstraction;
 mod sampling;
+pub(crate) mod unused;
 
 fn constant_call(
     env: &Environment,
@@ -484,7 +485,7 @@ fn assignment(domains: &[Bound], mut ordinal: usize) -> Option<HashMap<Leaf, Int
     Some(values)
 }
 
-fn has_fp(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
+pub(super) fn has_fp(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
     let mut pending = commands.to_vec();
     let mut floating_point = false;
     while let Some(expr) = pending.pop() {

@@ -2,6 +2,50 @@ use super::*;
 use crate::certify::fp::Float;
 
 #[test]
+fn abstract_fp_commutative_arithmetic_requires_checked_original_refutations() {
+    for mode in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
+        for (left, right) in [
+            (
+                format!("(fp.add {mode} a b)"),
+                format!("(fp.add {mode} b a)"),
+            ),
+            (
+                format!("(fp.mul {mode} a b)"),
+                format!("(fp.mul {mode} b a)"),
+            ),
+            (
+                format!("(fp.fma {mode} a b c)"),
+                format!("(fp.fma {mode} b a c)"),
+            ),
+        ] {
+            let source = format!("(declare-const a Float64)(declare-const b Float64)(declare-const c Float64)(assert (distinct {left} {right}))");
+            assert!(check(&source), "{source}");
+            EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+            assert!(!check(&source), "trusted: {source}");
+        }
+    }
+}
+
+#[test]
+fn abstract_fp_commutative_cache_preserves_nan_modes_and_ordered_operations() {
+    for (left, right) in [
+        ("(fp.add RNE a b)", "(fp.add RTP b a)"),
+        ("(fp.mul RNE a b)", "(fp.mul RTZ b a)"),
+        ("(fp.sub RNE a b)", "(fp.sub RNE b a)"),
+        ("(fp.div RNE a b)", "(fp.div RNE b a)"),
+        ("(fp.fma RNE a b c)", "(fp.fma RNE b c a)"),
+    ] {
+        let source = format!("(declare-const a Float32)(declare-const b Float32)(declare-const c Float32)(assert (distinct {left} {right}))");
+        assert!(!check(&source), "{source}");
+    }
+    for op in ["fp.add", "fp.mul", "fp.fma"] {
+        let addend = if op == "fp.fma" { " c" } else { "" };
+        let source = format!("(declare-const a Float32)(declare-const b Float32)(declare-const c Float32)(assert (not (fp.eq ({op} RNE a b{addend}) ({op} RNE b a{addend}))))");
+        assert!(!check(&source), "{source}");
+    }
+}
+
+#[test]
 fn abstract_fp_candidate_repairs_follow_let_scopes_and_original_constraints() {
     let source = "(declare-const a Float32)(declare-const square Float32)(declare-const coefficient Float32)(declare-const output Float32)(declare-const p Bool)(assert (= a ((_ to_fp 8 24) #x3f400000)))(assert (let ((a a) (b coefficient)) (and (= square (fp.mul RNE a a)) (= output (fp.add RNE square b)))))(assert p)";
     let commands = parse(source).unwrap();
@@ -59,37 +103,48 @@ fn abstract_fp_candidate_repairs_follow_boolean_definitions_and_large_dependenci
 }
 
 #[test]
-fn fused_nan_abstraction_admits_every_tiny_fma_result() {
+fn fused_abstraction_admits_every_tiny_fma_result() {
     let f = Format::new(2, 2).unwrap();
-    let control = CheckControl::new(&CheckLimits::default());
-    let source = Analysis::read(&[], &control).unwrap();
-    let mut projection = Projection::new(&source, &control).unwrap();
-    for x in 0..1u128 << f.width() {
-        for y in 0..1u128 << f.width() {
-            for z in 0..1u128 << f.width() {
-                let values = [x, y, z].map(|bits| Value::Float(f, bits));
-                let expected = Float { format: f, bits: x }
-                    .fma(
-                        0,
-                        Float { format: f, bits: y },
-                        Float { format: f, bits: z },
-                    )
-                    .unwrap();
-                let args = values.map(|value| projection.literal(value).unwrap());
-                let actual = projection.fused(f, &args).unwrap();
-                agrees(&mut projection, &actual, Value::Float(f, expected.bits));
+    for rm in 0..5 {
+        let control = CheckControl::new(&CheckLimits::default());
+        let source = Analysis::read(&[], &control).unwrap();
+        let mut projection = Projection::new(&source, &control).unwrap();
+        let mode = projection.fresh(Sort::Rounding).unwrap();
+        agrees(&mut projection, &mode, Value::Rounding(rm));
+        for x in 0..1u128 << f.width() {
+            for y in 0..1u128 << f.width() {
+                for z in 0..1u128 << f.width() {
+                    let values = [x, y, z].map(|bits| Value::Float(f, bits));
+                    let expected = Float { format: f, bits: x }
+                        .fma(
+                            rm,
+                            Float { format: f, bits: y },
+                            Float { format: f, bits: z },
+                        )
+                        .unwrap();
+                    let args = values.map(|value| projection.literal(value).unwrap());
+                    let actual = projection.fused(f, &mode, &args).unwrap();
+                    agrees(&mut projection, &actual, Value::Float(f, expected.bits));
+                }
             }
         }
+        satisfiable(&mut projection);
     }
-    satisfiable(&mut projection);
 }
 
 #[test]
-fn fused_nan_abstraction_uses_unrounded_product_and_checked_evidence() {
-    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.fma RNE x y z))))";
-    assert!(check(source));
-    force_evidence_for_test(UnsatEvidenceLevel::Trusted);
-    assert!(!check(source));
+fn fused_abstraction_uses_unrounded_product_and_checked_evidence() {
+    for source in [
+        "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (fp.isNaN x))(assert (not (fp.isNaN (fp.fma RNE x y z))))",
+        "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(define-fun r () Float32 (fp.fma RNE x y z))(assert (fp.isInfinite x))(assert (not (fp.isNaN r)))(assert (not (fp.isInfinite r)))",
+        "(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(define-fun r () Float32 (fp.fma RNE x y z))(assert (fp.isZero x))(assert (not (fp.isZero z)))(assert (not (fp.isNaN r)))(assert (distinct r z))",
+        "(declare-const m RoundingMode)(declare-const x Float32)(declare-const y Float32)(declare-const z Float32)(assert (= m RTN))(assert (= x (_ +zero 8 24)))(assert (= y (_ -zero 8 24)))(assert (= z (_ +zero 8 24)))(assert (fp.isPositive (fp.fma m x y z)))",
+        "(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x7f7fffff)))(assert (not (fp.isNegative (fp.fma RNE x x (_ -oo 8 24)))))",
+    ] {
+        assert!(check(source), "{source}");
+        force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+        assert!(!check(source), "{source}");
+    }
     assert!(!check("(declare-const x Float32)(assert (= x ((_ to_fp 8 24) #x7f7fffff)))(assert (not (fp.isNaN (fp.fma RNE x x (_ -oo 8 24)))))"));
 }
 
@@ -134,6 +189,36 @@ fn remainder_abstraction_admits_every_tiny_ieee_result() {
                 "x={x} y={y}"
             );
         }
+    }
+}
+
+#[test]
+fn remainder_half_divisor_bounds_keep_subnormals_and_zero_signs() {
+    for (exponent, precision) in [(2, 3), (3, 5), (8, 24), (11, 53)] {
+        let f = Format::new(exponent, precision).unwrap();
+        let literal = |bits| {
+            format!(
+                "((_ to_fp {exponent} {precision}) #b{bits:0width$b})",
+                width = f.width() as usize
+            )
+        };
+        let declarations = format!("(declare-const x (_ FloatingPoint {exponent} {precision}))(declare-const y (_ FloatingPoint {exponent} {precision}))");
+        for bits in [1, (1u128 << (f.width() - 1)) | 1] {
+            let minimum = literal(bits);
+            let source = format!("{declarations}(assert (= y {minimum}))(assert (not (fp.isNaN x)))(assert (not (fp.isInfinite x)))(assert (not (fp.isZero (fp.rem x y))))");
+            assert!(check(&source), "{source}");
+            let source = format!("{declarations}(assert (= x {minimum}))(assert (not (fp.isNaN y)))(assert (not (fp.isZero y)))(assert (distinct (fp.abs y) {}))(assert (distinct (fp.rem x y) x))", literal(1));
+            assert!(check(&source), "{source}");
+        }
+        let source = format!("{declarations}(assert (= x {}))(assert (= y {}))(assert (= (fp.rem x y) (_ -zero {exponent} {precision})))", literal((1u128 << (f.width() - 1)) | 1), literal(1));
+        assert!(!check(&source), "{source}");
+        let source = format!(
+            "{declarations}(assert (= x {}))(assert (= y {}))(assert (= (fp.rem x y) {}))",
+            literal(3),
+            literal(2),
+            literal((1u128 << (f.width() - 1)) | 1)
+        );
+        assert!(!check(&source), "{source}");
     }
 }
 
@@ -1011,6 +1096,51 @@ fn abstract_fp_widening_covers_standard_and_maximum_width_boundaries() {
 }
 
 #[test]
+fn abstract_fp_wide_product_promotion_proves_narrowed_mul_identity() {
+    let source = "(declare-const x (_ FloatingPoint 2 3))(declare-const y (_ FloatingPoint 2 3))(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(assert (let ((wx ((_ to_fp 4 6) pw x)) (wy ((_ to_fp 4 6) qw y))) (not (= ((_ to_fp 2 3) n (fp.mul m wx wy)) (fp.mul n x y)))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_with_nullary_alias_proves_identity() {
+    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(define-fun product () Float64 (fp.mul m ((_ to_fp 11 53) pw x) ((_ to_fp 11 53) qw y)))(assert (not (= ((_ to_fp 8 24) n product) (fp.mul n x y))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_with_fp_eq_finite_premises_proves_identity() {
+    let source = "(declare-const x Float32)(declare-const y Float32)(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(assert (not (fp.isNaN x)))(assert (not (fp.isInfinite x)))(assert (not (fp.isNaN y)))(assert (not (fp.isInfinite y)))(assert (not (fp.eq ((_ to_fp 8 24) n (fp.mul m ((_ to_fp 11 53) pw x) ((_ to_fp 11 53) qw y))) (fp.mul n x y))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_preserves_signed_zero_product_signs() {
+    let source = "(declare-const pw RoundingMode)(declare-const qw RoundingMode)(declare-const m RoundingMode)(declare-const n RoundingMode)(assert (not (= ((_ to_fp 8 24) n (fp.mul m ((_ to_fp 11 53) pw (_ -zero 8 24)) ((_ to_fp 11 53) qw (_ +zero 8 24)))) (fp.mul n (_ -zero 8 24) (_ +zero 8 24)))))";
+    assert!(check(source), "{source}");
+}
+
+#[test]
+fn abstract_fp_wide_product_promotion_rejects_failed_guards() {
+    for source in [
+        "(declare-const x (_ FloatingPoint 2 3))(declare-const y (_ FloatingPoint 2 3))(assert (= x ((_ to_fp 2 3) #b00111)))(assert (= y ((_ to_fp 2 3) #b00111)))(assert (not (= ((_ to_fp 2 3) RTP (fp.mul RTN ((_ to_fp 4 5) RTN x) ((_ to_fp 4 5) RTN y))) (fp.mul RTP x y))))",
+        "(declare-const x (_ FloatingPoint 4 4))(declare-const y (_ FloatingPoint 4 4))(assert (= x ((_ to_fp 4 4) #b00000001)))(assert (= y ((_ to_fp 4 4) #b00110001)))(assert (not (= ((_ to_fp 4 4) RNE (fp.mul RTN ((_ to_fp 3 8) RNE x) ((_ to_fp 3 8) RNE y))) (fp.mul RNE x y))))",
+        "(declare-const x (_ FloatingPoint 4 4))(declare-const y (_ FloatingPoint 4 4))(assert (= x ((_ to_fp 4 4) #b00000001)))(assert (= y ((_ to_fp 4 4) #b00000001)))(assert (not (= ((_ to_fp 4 4) RTP (fp.mul RNE ((_ to_fp 4 8) RNE x) ((_ to_fp 4 8) RNE y))) (fp.mul RTP x y))))",
+    ] {
+        let commands = parse(source).unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        let control = CheckControl::new(&CheckLimits::default());
+        let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+            panic!("missing original SAT model: {source}");
+        };
+        assert!(
+            super::super::super::judge(&refs, &printed, &control).is_ok(),
+            "invalid original SAT model: {source}"
+        );
+        assert!(!check(source), "refuted despite failed guard: {source}");
+    }
+}
+
+#[test]
 fn abstract_fp_new_projections_reject_planted_faults_with_checked_evidence() {
     for body in [
         "(declare-const x Float32)(assert (fp.lt x (_ +zero 8 24)))(assert (fp.geq x (_ -zero 8 24)))",
@@ -1155,4 +1285,104 @@ fn fp_abstraction_diagnose() {
         ))
     })();
     eprintln!("projection: {result:?}");
+}
+
+fn promoted_average_fixture(
+    e: u32,
+    p: u32,
+    wide_e: u32,
+    wide_p: u32,
+    pinned: Option<(u128, u128)>,
+    guarded: bool,
+) -> String {
+    let width = e + p;
+    let source = format!("(_ FloatingPoint {e} {p})");
+    let wide = format!("(_ FloatingPoint {wide_e} {wide_p})");
+    let two = 1u128 << (width - 2);
+    let lower = 2u128 << (p - 1);
+    let mut text = format!(
+        "(declare-const x {source})(declare-const y {source})\
+         (define-fun two () {source} ((_ to_fp {e} {p}) (_ bv{two} {width})))"
+    );
+    if let Some((x, y)) = pinned {
+        text.push_str(&format!(
+            "(assert (= x ((_ to_fp {e} {p}) (_ bv{x} {width}))))\
+             (assert (= y ((_ to_fp {e} {p}) (_ bv{y} {width}))))"
+        ));
+    }
+    if guarded {
+        for name in ["x", "y"] {
+            text.push_str(&format!(
+                "(assert (not (fp.isNaN {name})))(assert (not (fp.isInfinite {name})))\
+                 (assert (fp.geq {name} ((_ to_fp {e} {p}) (_ bv{lower} {width}))))"
+            ));
+        }
+    }
+    text.push_str(&format!(
+        "(define-fun half_x () {source} (fp.div RNE x two))\
+         (define-fun half_y () {source} (fp.div RNE y two))\
+         (define-fun average_left () {source} (fp.add RNE half_x half_y))\
+         (define-fun wide_sum () {wide} (fp.add RNE ((_ to_fp {wide_e} {wide_p}) RNE x) ((_ to_fp {wide_e} {wide_p}) RNE y)))\
+         (define-fun average_right () {source} ((_ to_fp {e} {p}) RNE (fp.div RNE wide_sum ((_ to_fp {wide_e} {wide_p}) RNE two))))\
+         (assert (not (fp.eq average_left average_right)))"
+    ));
+    text
+}
+
+fn promoted_average_original_sat(source: &str) {
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let Some(Outcome::Sat(printed, _)) = super::check(&refs, &control).unwrap() else {
+        panic!("missing original average SAT model: {source}");
+    };
+    assert!(super::super::super::judge(&refs, &printed, &control).is_ok());
+    assert!(!check(source), "refuted a satisfiable average: {source}");
+}
+
+#[test]
+fn abstract_fp_promoted_average_requires_checked_guarded_refutations() {
+    for (e, p, we, wp) in [(8, 24, 11, 53), (4, 3, 6, 9)] {
+        let source = promoted_average_fixture(e, p, we, wp, None, true);
+        assert!(check(&source), "{source}");
+        EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+        assert!(!check(&source), "trusted evidence: {source}");
+    }
+}
+
+#[test]
+fn abstract_fp_promoted_average_keeps_let_and_nullary_aliases() {
+    let source = promoted_average_fixture(4, 3, 6, 9, None, true).replace(
+        "(assert (not (fp.eq average_left average_right)))",
+        "(assert (let ((left average_left) (right average_right)) (not (fp.eq left right))))",
+    );
+    assert!(check(&source), "{source}");
+}
+
+#[test]
+fn abstract_fp_promoted_average_failed_precision_and_halving_guards_are_sat() {
+    // With only 2p wide bits the first rounding hits a source midpoint:
+    // direct average = 1.25; promoted average = 1.5.
+    promoted_average_original_sat(&promoted_average_fixture(4, 3, 6, 6, Some((33, 19)), true));
+    // RNE halves of two minsubnormals are zero, but their wide average is minsub.
+    promoted_average_original_sat(&promoted_average_fixture(3, 3, 6, 9, Some((1, 1)), false));
+}
+
+#[test]
+fn abstract_fp_promoted_average_admits_nan_and_preserves_signed_zeros() {
+    promoted_average_original_sat(&promoted_average_fixture(4, 3, 6, 9, Some((61, 32)), false));
+    for (x, y, zero) in [
+        (64, 64, "-zero"),
+        (64, 0, "+zero"),
+        (0, 64, "+zero"),
+        (0, 0, "+zero"),
+    ] {
+        let source = promoted_average_fixture(4, 3, 6, 9, Some((x, y)), false).replace(
+            "(assert (not (fp.eq average_left average_right)))",
+            &format!(
+                "(assert (= average_left (_ {zero} 4 3)))(assert (= average_right (_ {zero} 4 3)))"
+            ),
+        );
+        promoted_average_original_sat(&source);
+    }
 }

@@ -43,6 +43,17 @@ pub(super) fn generated_name(name: &str) -> bool {
     )
 }
 
+#[derive(Clone)]
+struct FlatTemplate {
+    proxy: SExpr,
+    binder: (String, Sort),
+    body: Rc<SExpr>,
+    locals: HashMap<String, Rc<SExpr>>,
+    existential: bool,
+    depth: usize,
+    remaining: usize,
+}
+
 struct Builder<'a> {
     control: &'a CheckControl,
     env: Environment,
@@ -50,9 +61,11 @@ struct Builder<'a> {
     candidates: HashMap<Sort, Vec<SExpr>>,
     terms: HashMap<Sort, Vec<SExpr>>,
     carriers: bool,
+    reflected: bool,
     generated: Vec<SExpr>,
     ordinal: usize,
     blocks: usize,
+    flat: Vec<FlatTemplate>,
 }
 
 pub(super) fn node(template: &SExpr, text: &str, kind: TokenKind) -> SExpr {
@@ -97,21 +110,32 @@ pub(super) fn has_quantifier(expr: &SExpr, control: &CheckControl) -> Result<boo
 }
 
 pub(super) fn prepare(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<SExpr>, String> {
-    prepare_inner(commands, control, None)
+    prepare_inner(commands, control, None, false)
 }
 
-fn prepare_with_terms(
+pub(super) fn prepare_with_carriers(
     commands: &[&SExpr],
     control: &CheckControl,
-    terms: HashMap<Sort, Vec<SExpr>>,
-) -> Result<Vec<SExpr>, String> {
-    prepare_inner(commands, control, Some(terms))
+) -> Result<Option<Vec<SExpr>>, String> {
+    let terms = terms::collect(commands, control)?;
+    if terms.is_empty() {
+        return Ok(None);
+    }
+    prepare_inner(commands, control, Some(terms), false).map(Some)
+}
+
+pub(super) fn prepare_with_reflected(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<Option<Vec<SExpr>>, String> {
+    prepare_inner(commands, control, None, true).map(Some)
 }
 
 fn prepare_inner(
     commands: &[&SExpr],
     control: &CheckControl,
     terms: Option<HashMap<Sort, Vec<SExpr>>>,
+    reflected: bool,
 ) -> Result<Vec<SExpr>, String> {
     let mut builder = Builder {
         control,
@@ -119,10 +143,12 @@ fn prepare_inner(
         used: HashSet::new(),
         candidates: HashMap::new(),
         carriers: terms.is_some(),
+        reflected,
         terms: terms.unwrap_or_default(),
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
+        flat: Vec::new(),
     };
     let mut pending = commands.to_vec();
     let mut quantified = false;
@@ -159,6 +185,11 @@ fn prepare_inner(
                         .entry(sort)
                         .or_default()
                         .push(xs[1].clone());
+                    if builder.reflected && matches!(sort, Sort::Float(_)) {
+                        let pool = builder.terms.entry(sort).or_default();
+                        pool.insert(0, call(command, "fp.neg", vec![xs[1].clone()]));
+                        pool.truncate(MAX_INSTANCES);
+                    }
                     if builder.carriers {
                         if let Sort::Float(format) = sort {
                             let bits = builder.fresh(command, Sort::Bits(format.width()))?;
@@ -268,8 +299,8 @@ impl Builder<'_> {
             return Err("empty quantified FP term".into());
         };
         if reserved(head, "exists") || reserved(head, "forall") {
-            if xs.len() != 3 || has_quantifier(&xs[2], self.control)? {
-                return Err("nested quantified FP refutation is unavailable".into());
+            if xs.len() != 3 {
+                return Err("invalid quantified FP refutation".into());
             }
             self.blocks += 1;
             if self.blocks > MAX_BLOCKS {
@@ -292,7 +323,20 @@ impl Builder<'_> {
             let proxy = self.fresh(expr, Sort::Bool)?;
             let mut inner = locals.clone();
             for (name, sort, _) in &binders {
-                inner.insert(name.clone(), Rc::new(self.fresh(expr, *sort)?));
+                let value = self.fresh(expr, *sort)?;
+                if self.reflected && matches!(sort, Sort::Float(_)) {
+                    // Later blocks may instantiate at earlier witnesses; these
+                    // are ground terms, not equalities between the witnesses.
+                    let negation = call(expr, "fp.neg", vec![value.clone()]);
+                    {
+                        let pool = self.candidates.entry(*sort).or_default();
+                        pool.push(value.clone());
+                        pool.push(negation.clone());
+                    }
+                    self.backfill_at(expr, *sort, &negation)?;
+                    self.backfill_at(expr, *sort, &value)?;
+                }
+                inner.insert(name.clone(), Rc::new(value));
             }
             let body = self.term(&xs[2], &inner, depth + 1)?;
             let existential = reserved(head, "exists");
@@ -305,6 +349,24 @@ impl Builder<'_> {
                 )
             };
             self.assert(expr, call(expr, "=>", vec![premise, consequence]));
+            let mut flat_index = None;
+            if self.reflected
+                && binders.len() == 1
+                && matches!(binders[0].1, Sort::Float(_))
+                && !has_quantifier(&xs[2], self.control)?
+            {
+                let body_copy = self.copy(&xs[2])?;
+                flat_index = Some(self.flat.len());
+                self.flat.push(FlatTemplate {
+                    proxy: proxy.clone(),
+                    binder: (binders[0].0.clone(), binders[0].1),
+                    body: Rc::new(body_copy),
+                    locals: locals.clone(),
+                    existential,
+                    depth,
+                    remaining: MAX_INSTANCES,
+                });
+            }
             let mut indices = vec![0; binders.len()];
             for _ in 0..MAX_INSTANCES {
                 let mut inner = locals.clone();
@@ -318,6 +380,11 @@ impl Builder<'_> {
                     (proxy.clone(), body)
                 };
                 self.assert(expr, call(expr, "=>", vec![premise, consequence]));
+                if let Some(index) = flat_index {
+                    if let Some(template) = self.flat.get_mut(index) {
+                        template.remaining = template.remaining.saturating_sub(1);
+                    }
+                }
                 let mut position = indices.len();
                 loop {
                     if position == 0 {
@@ -360,6 +427,36 @@ impl Builder<'_> {
             children.push(self.term(child, locals, depth + 1)?);
         }
         Ok(list(expr, children))
+    }
+
+    // Flat bodies create no fresh witnesses while adding these ground instances.
+    fn backfill_at(
+        &mut self,
+        expr: &SExpr,
+        sort: Sort,
+        instantiation: &SExpr,
+    ) -> Result<(), String> {
+        if self.flat.is_empty() {
+            return Ok(());
+        }
+        let count = self.flat.len();
+        for index in 0..count {
+            if self.flat[index].remaining == 0 || self.flat[index].binder.1 != sort {
+                continue;
+            }
+            let template = self.flat[index].clone();
+            let mut inner = template.locals.clone();
+            inner.insert(template.binder.0.clone(), Rc::new(instantiation.clone()));
+            let body = self.term(&template.body, &inner, template.depth + 1)?;
+            let (premise, consequence) = if template.existential {
+                (body, template.proxy.clone())
+            } else {
+                (template.proxy.clone(), body)
+            };
+            self.assert(expr, call(expr, "=>", vec![premise, consequence]));
+            self.flat[index].remaining -= 1;
+        }
+        Ok(())
     }
 }
 
@@ -436,9 +533,11 @@ pub(super) fn substitute(
         candidates: HashMap::new(),
         terms: HashMap::new(),
         carriers: false,
+        reflected: false,
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
+        flat: Vec::new(),
     };
     let mut replacements = locals
         .iter()
@@ -469,17 +568,37 @@ pub(crate) fn refute(
     if checked {
         return Ok(true);
     }
-    let terms = terms::collect(commands, &preparation)?;
-    if terms.is_empty() {
+    let Some(prepared) = prepare_with_carriers(commands, &preparation)? else {
         return Ok(false);
-    }
-    let prepared = prepare_with_terms(commands, &preparation, terms)?;
+    };
     let refs = prepared.iter().collect::<Vec<_>>();
     if exact {
         finite::abstraction::refute_exact(&refs, control)
     } else {
         finite::abstraction::refute(&refs, control)
     }
+}
+
+pub(crate) fn refute_reflected(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    exact: bool,
+) -> Result<bool, String> {
+    let preparation = control.within_work(MAX_PREPARATION);
+    let Some(prepared) = prepare_with_reflected(commands, &preparation)? else {
+        return Ok(false);
+    };
+    let refs = prepared.iter().collect::<Vec<_>>();
+    if !exact {
+        return finite::abstraction::refute(&refs, control);
+    }
+    if finite::has_fp(&refs, control)? {
+        return Ok(matches!(
+            finite::abstraction::check_complete(&refs, control)?,
+            Some(finite::Outcome::Unsat)
+        ));
+    }
+    finite::abstraction::refute_exact(&refs, control)
 }
 
 #[cfg(test)]

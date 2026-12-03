@@ -7,7 +7,8 @@ use super::super::{
     Environment, Value,
 };
 use super::refutation::{
-    call, generated_name, has_quantifier, list, literal_choices, node, prepare, substitute,
+    call, generated_name, has_quantifier, list, literal_choices, node, prepare,
+    prepare_with_carriers, substitute,
 };
 use crate::check_control::CheckControl;
 use crate::reader::{SExpr, TokenKind};
@@ -194,11 +195,8 @@ pub(crate) fn evaluate(
     control.poll().map_err(|e| format!("stopped: {e:?}"))?;
     validate_environment(env, control)?;
     let xs = items(expr)?;
-    if xs.len() != 3
-        || !(reserved(&xs[0], "exists") || reserved(&xs[0], "forall"))
-        || has_quantifier(&xs[2], control)?
-    {
-        return Err("quantified FP model requires unnested quantifiers".into());
+    if xs.len() != 3 || !(reserved(&xs[0], "exists") || reserved(&xs[0], "forall")) {
+        return Err("invalid quantified FP model expression".into());
     }
     let existential = reserved(&xs[0], "exists");
     let mut binders = Vec::new();
@@ -218,6 +216,30 @@ pub(crate) fn evaluate(
     }
     if binders.is_empty() {
         return Err("empty quantified FP model block".into());
+    }
+    if has_quantifier(&xs[2], control)? {
+        let preparation = control.within_work(MAX_PREPARATION);
+        let (mut declarations, body) = substitute(env, expr, locals, &[], &preparation)?;
+        let mut commands = fixed_commands(env, expr, &preparation)?;
+        commands.append(&mut declarations);
+        for truth in [true, false] {
+            let counterexample = if truth {
+                call(expr, "not", vec![body.clone()])
+            } else {
+                body.clone()
+            };
+            commands.push(call(expr, "assert", vec![counterexample]));
+            let refs = commands.iter().collect::<Vec<_>>();
+            let refuted = matches!(
+                finite::abstraction::check_complete(&refs, control)?,
+                Some(finite::Outcome::Unsat)
+            );
+            commands.pop();
+            if refuted {
+                return Ok(truth);
+            }
+        }
+        return Err("nested quantified FP model truth is unproved".into());
     }
     let preparation = control.within_work(MAX_PREPARATION);
     let (mut declarations, body) = substitute(env, &xs[2], locals, &binders, &preparation)?;
@@ -293,16 +315,109 @@ pub(crate) fn evaluate(
     Err("quantified FP model truth is unproved".into())
 }
 
+// A false necessary bound only prioritizes refinement; original assertions
+// remain the authority for every accepted model.
+fn coarse_bound_is_false(
+    commands: &[&SExpr],
+    printed: &str,
+    control: &CheckControl,
+) -> Result<bool, String> {
+    let bounded = control.within_work(MAX_PREPARATION);
+    let mut declarations = Vec::new();
+    let mut names = HashSet::new();
+    let mut pending = Vec::new();
+    for command in commands {
+        bounded.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let xs = items(command)?;
+        let head = xs.first().and_then(atom);
+        if head == Some("assert") && xs.len() == 2 {
+            pending.push(&xs[1]);
+        } else {
+            declarations.push(*command);
+            if matches!(head, Some("declare-const" | "declare-fun" | "define-fun"))
+                && xs.get(1).is_some_and(|n| symbol(n).ok() == Some("and"))
+            {
+                return Ok(false);
+            }
+            if matches!(head, Some("declare-const" | "declare-fun")) {
+                names.insert(symbol(&xs[1])?.to_owned());
+            }
+        }
+    }
+    let mut bounds = Vec::new();
+    while let Some(body) = pending.pop() {
+        bounded.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let Ok(xs) = items(body) else { continue };
+        if xs.first().and_then(atom) == Some("and") {
+            pending.extend(xs.iter().skip(1));
+        } else if xs.len() == 3
+            && matches!(
+                xs.first().and_then(atom),
+                Some("fp.lt" | "fp.leq" | "fp.gt" | "fp.geq")
+            )
+            && xs[1..]
+                .iter()
+                .any(|arg| atom(arg).is_some_and(|name| names.contains(name)))
+            && !has_quantifier(body, &bounded)?
+        {
+            bounds.push(body);
+        }
+    }
+    if bounds.is_empty() {
+        return Ok(false);
+    }
+    let values = model_values(printed, &bounded)?
+        .into_iter()
+        .filter(|(name, _)| names.contains(name))
+        .collect();
+    let env = super::super::judge(&declarations, &printed_model(values), &bounded)?;
+    for bound in bounds {
+        if matches!(
+            env.eval(bound, &HashMap::new(), &bounded),
+            Ok(Value::Boolean(false))
+        ) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn check_model(
     commands: &[&SExpr],
     control: &CheckControl,
 ) -> Result<Option<(String, Environment)>, String> {
     let preparation = control.within_work(MAX_PREPARATION);
-    let prepared = prepare(commands, &preparation)?;
-    let refs = prepared.iter().collect::<Vec<_>>();
-    for printed in finite::abstraction::propose(&refs, control)? {
-        if let Some(model) = judge_candidate(commands, &refs, &printed, control)? {
-            return Ok(Some(model));
+    let mut refined_tried = [false; 2];
+    for (carriers, refined_only) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mode = usize::from(carriers);
+        if refined_only && refined_tried[mode] {
+            continue;
+        }
+        let prepared = if carriers {
+            let Some(prepared) = prepare_with_carriers(commands, &preparation)? else {
+                continue;
+            };
+            prepared
+        } else {
+            prepare(commands, &preparation)?
+        };
+        let refs = prepared.iter().collect::<Vec<_>>();
+        for printed in finite::abstraction::propose(&refs, control, refined_only)? {
+            if !refined_only && coarse_bound_is_false(commands, &printed, control).unwrap_or(false)
+            {
+                if let Ok(candidates) = finite::abstraction::propose(&refs, control, true) {
+                    refined_tried[mode] = true;
+                    for refined in candidates {
+                        if let Ok(Some(model)) = judge_candidate(commands, &refs, &refined, control)
+                        {
+                            return Ok(Some(model));
+                        }
+                    }
+                }
+            }
+            if let Some(model) = judge_candidate(commands, &refs, &printed, control)? {
+                return Ok(Some(model));
+            }
         }
     }
     Ok(None)
@@ -454,11 +569,12 @@ fn judge_candidate(
             }
         }
     }
-    let mut proposals = values.into_iter().collect::<Vec<_>>();
+    let auxiliaries = values;
+    let mut proposals = auxiliaries.iter().collect::<Vec<_>>();
     proposals.sort_by(|a, b| a.0.cmp(&b.0));
     let proposals = proposals
         .into_iter()
-        .map(|(_, value)| value)
+        .map(|(_, value)| value.clone())
         .collect::<Vec<_>>();
     let protection_control = control.within_work(MAX_PREPARATION);
     let protected = protected_globals(prepared, &originals, &protection_control)?;
@@ -478,8 +594,83 @@ fn judge_candidate(
     if changed {
         candidates.push(repaired);
     }
-    candidates.push(originals);
-    for candidate in candidates {
+    let mut individual = originals
+        .iter()
+        .filter_map(|(name, value)| {
+            let Value::Float(f, bits) = value else {
+                return None;
+            };
+            let nan = (((1u128 << f.exponent) - 1) << (f.precision - 1)) | 1;
+            (!protected.contains(name) && *bits != nan)
+                .then(|| (name.clone(), Value::Float(*f, nan)))
+        })
+        .collect::<Vec<_>>();
+    individual.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut reflected: Option<HashMap<String, Value>> = None;
+    for name in &protected {
+        if matches!(originals.get(name), Some(Value::Float(_, _))) {
+            let values = reflected.get_or_insert_with(|| originals.clone());
+            if let Some(Value::Float(f, bits)) = values.get_mut(name) {
+                *bits ^= 1u128 << (f.width() - 1);
+            }
+        }
+    }
+    let mut zero = originals
+        .iter()
+        .filter_map(|(name, value)| {
+            let Value::Float(f, bits) = value else {
+                return None;
+            };
+            let sign = 1u128 << (f.width() - 1);
+            let magnitude = bits & !sign;
+            (!protected.contains(name)
+                && magnitude != 0
+                && magnitude < (1u128 << (f.precision - 1)))
+                .then(|| (name.clone(), Value::Float(*f, bits & sign)))
+        })
+        .collect::<Vec<_>>();
+    zero.sort_by(|a, b| a.0.cmp(&b.0));
+    let zero = zero.into_iter().take(MAX_SAMPLES).map(|(name, value)| {
+        let mut candidate = originals.clone();
+        candidate.insert(name, value);
+        candidate
+    });
+    let original = std::iter::once(originals.clone()).chain(reflected);
+    let individual = individual
+        .into_iter()
+        .take(MAX_SAMPLES)
+        .map(|(name, value)| {
+            let mut candidate = originals.clone();
+            candidate.insert(name, value);
+            candidate
+        });
+    let mut infinity = Vec::new();
+    for (name, value) in &originals {
+        let Value::Float(f, bits) = value else {
+            continue;
+        };
+        let pos_inf = ((1u128 << f.exponent) - 1) << (f.precision - 1);
+        let neg_inf = pos_inf | (1u128 << (f.width() - 1));
+        if *bits != pos_inf {
+            infinity.push((name.clone(), Value::Float(*f, pos_inf)));
+        }
+        if *bits != neg_inf {
+            infinity.push((name.clone(), Value::Float(*f, neg_inf)));
+        }
+    }
+    infinity.sort_by(|a, b| a.0.cmp(&b.0));
+    let infinity = infinity.into_iter().take(MAX_SAMPLES).map(|(name, value)| {
+        let mut candidate = originals.clone();
+        candidate.insert(name, value);
+        candidate
+    });
+    for candidate in candidates
+        .into_iter()
+        .chain(zero)
+        .chain(original)
+        .chain(individual)
+        .chain(infinity)
+    {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let printed = printed_model(candidate.clone());
         if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {
@@ -494,6 +685,23 @@ fn judge_candidate(
             return Ok(Some((printed, env)));
         }
     }
+    // Private witness values guide this last proposal only. Acceptance still
+    // checks every original assertion without any private model symbols.
+    if !auxiliaries.is_empty() {
+        if let Some(repaired) = repair_equalities_with_witnesses(
+            commands,
+            prepared,
+            originals,
+            &protected,
+            Some(&auxiliaries),
+            control,
+        )? {
+            let printed = printed_model(repaired);
+            if let Ok(env) = judge_with_samples(commands, &printed, &proposals, control) {
+                return Ok(Some((printed, env)));
+            }
+        }
+    }
     Ok(None)
 }
 
@@ -502,6 +710,17 @@ fn repair_equalities(
     prepared: &[&SExpr],
     values: HashMap<String, Value>,
     protected: &HashSet<String>,
+    control: &CheckControl,
+) -> Result<Option<HashMap<String, Value>>, String> {
+    repair_equalities_with_witnesses(commands, prepared, values, protected, None, control)
+}
+
+fn repair_equalities_with_witnesses(
+    commands: &[&SExpr],
+    prepared: &[&SExpr],
+    values: HashMap<String, Value>,
+    protected: &HashSet<String>,
+    witnesses: Option<&HashMap<String, Value>>,
     control: &CheckControl,
 ) -> Result<Option<HashMap<String, Value>>, String> {
     let preparation = control.within_work(MAX_PREPARATION);
@@ -514,6 +733,10 @@ fn repair_equalities(
         })
         .collect::<Vec<_>>();
     let mut env = super::super::judge(&declarations, &printed_model(values), control)?;
+    let originals = witnesses.map(|_| env.values.keys().cloned().collect::<HashSet<_>>());
+    if let Some(witnesses) = witnesses {
+        env.values.extend(witnesses.clone());
+    }
     let bodies = prepared
         .iter()
         .filter_map(|command| {
@@ -537,10 +760,23 @@ fn repair_equalities(
             Some("and") if !env.functions.contains_key("and") => {
                 pending.extend(xs.iter().skip(1).rev())
             }
+            Some("=>")
+                if witnesses.is_some() && xs.len() == 3 && !env.functions.contains_key("=>") =>
+            {
+                if matches!(
+                    env.eval(&xs[1], &HashMap::new(), control),
+                    Ok(Value::Boolean(true))
+                ) {
+                    pending.push(&xs[2]);
+                }
+            }
             Some("=") if xs.len() == 3 && !env.functions.contains_key("=") => {
                 for (variable, expression) in [(&xs[1], &xs[2]), (&xs[2], &xs[1])] {
                     let Some(name) = atom(variable) else { continue };
-                    if !matches!(env.values.get(name), Some(Value::Float(_, _)))
+                    if originals
+                        .as_ref()
+                        .is_some_and(|originals| !originals.contains(name))
+                        || !matches!(env.values.get(name), Some(Value::Float(_, _)))
                         || protected.contains(name)
                     {
                         continue;
@@ -568,6 +804,9 @@ fn repair_equalities(
         if !changed {
             break;
         }
+    }
+    if let Some(originals) = &originals {
+        env.values.retain(|name, _| originals.contains(name));
     }
     Ok(repaired.then_some(env.values))
 }

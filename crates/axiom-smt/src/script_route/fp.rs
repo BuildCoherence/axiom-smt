@@ -405,6 +405,11 @@ impl ScriptDriver for Driver {
             if fp::quantified::refute(&commands, &abstraction_control, false).unwrap_or(false) {
                 return Ok(Decision::Unsat);
             }
+            if fp::quantified::refute_reflected(&commands, &abstraction_control, false)
+                .unwrap_or(false)
+            {
+                return Ok(Decision::Unsat);
+            }
             #[allow(
                 clippy::disallowed_methods,
                 reason = "L: bounded untimed FP search fallback; explicit caller deadlines use remaining time"
@@ -422,7 +427,7 @@ impl ScriptDriver for Driver {
             )]
             let model_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
-                None => control.within(std::time::Duration::from_secs(1)),
+                None => control.within(std::time::Duration::from_secs(5)),
             };
             if let Ok(Some((text, env))) = fp::quantified::check_model(&commands, &model_control) {
                 return Ok(self.accept_model(text, env, &control));
@@ -447,6 +452,11 @@ impl ScriptDriver for Driver {
                     if fp::quantified::refute(&commands, &exact_control, true).unwrap_or(false) {
                         return Ok(Decision::Unsat);
                     }
+                    if fp::quantified::refute_reflected(&commands, &exact_control, true)
+                        .unwrap_or(false)
+                    {
+                        return Ok(Decision::Unsat);
+                    }
                 } else if !exact_first {
                     let commands = self.levels.iter().flatten().collect::<Vec<_>>();
                     #[allow(
@@ -460,6 +470,9 @@ impl ScriptDriver for Driver {
                     if fp::finite::abstraction::refute_exact(&commands, &exact_control)
                         .unwrap_or(false)
                     {
+                        return Ok(Decision::Unsat);
+                    }
+                    if fp::finite::unused::refute(&commands, &exact_control).unwrap_or(false) {
                         return Ok(Decision::Unsat);
                     }
                 }

@@ -303,6 +303,15 @@ impl Blast {
     fn exp_width(_f: Format) -> u32 {
         18
     }
+
+    fn arithmetic_exp_width(f: Format) -> u32 {
+        // Bounds include raw exceptional exponents, normalization and rounding carries.
+        match (f.exponent, f.precision) {
+            (8, 24) => 10,
+            (11, 53) => 13,
+            _ => Self::exp_width(f),
+        }
+    }
     fn signed(&self, n: i32, width: u32) -> Id {
         self.literal((n as i128 as u128) & ((1u128 << width) - 1), width)
     }
@@ -378,23 +387,28 @@ impl Blast {
     }
 
     fn unpack(&self, f: Format, a: Id) -> Unpacked {
-        let ew = Self::exp_width(f);
+        self.unpack_with_width(f, a, Self::exp_width(f))
+    }
+
+    fn unpack_with_width(&self, f: Format, a: Id, ew: u32) -> Unpacked {
         let raw_exp = self.ext(a, f.width() - 2, f.precision - 1);
         let normal = self.nonzero(raw_exp);
-        let mut exp = self.sub(
+        let exp = self.sub(
             self.ite(normal, self.resize(raw_exp, ew), self.literal(1, ew)),
             self.signed(f.bias(), ew),
         );
-        let mut sig = self.cat(self.as_bit(normal), self.ext(a, f.precision - 2, 0));
-        for _ in 0..f.precision - 1 {
-            let shift = self.and(self.not(self.bit(sig, f.precision - 1)), self.nonzero(sig));
-            sig = self.ite(
-                shift,
-                self.op(Op::Shl, &[sig, self.literal(1, f.precision)]),
-                sig,
-            );
-            exp = self.ite(shift, self.sub(exp, self.literal(1, ew)), exp);
-        }
+        let sig = self.cat(self.as_bit(normal), self.ext(a, f.precision - 2, 0));
+        let (normalized, position) = self.real_normalize(sig);
+        let amount = self.sub(
+            self.literal((f.precision - 1) as u128, position.width.unwrap()),
+            position,
+        );
+        let exp = self.ite(
+            self.nonzero(sig),
+            self.sub(exp, self.resize(amount, ew)),
+            exp,
+        );
+        let sig = normalized;
         Unpacked {
             sign: self.bit(a, f.width() - 1),
             exp,
@@ -457,17 +471,13 @@ impl Blast {
     }
 
     fn round(&self, f: Format, rm: Id, sign: Id, mut exp: Id, mut sig: Id) -> Id {
-        let ew = Self::exp_width(f);
+        let ew = exp.width.unwrap();
         let width = f.precision + 4;
         debug_assert_eq!(sig.width, Some(width));
         let carry = self.bit(sig, width - 1);
         sig = self.ite(carry, self.jam(sig, self.literal(1, ew)), sig);
         exp = self.ite(carry, self.add(exp, self.literal(1, ew)), exp);
-        for _ in 0..f.precision + 2 {
-            let shift = self.and(self.not(self.bit(sig, width - 2)), self.nonzero(sig));
-            sig = self.ite(shift, self.op(Op::Shl, &[sig, self.literal(1, width)]), sig);
-            exp = self.ite(shift, self.sub(exp, self.literal(1, ew)), exp);
-        }
+        (sig, exp) = self.normalize_rounded_sig(ew, width, exp, sig);
         let tiny = self.op(Op::Slt, &[exp, self.signed(1 - f.bias(), ew)]);
         let underflow = self.sub(self.signed(1 - f.bias(), ew), exp);
         sig = self.ite(tiny, self.jam(sig, underflow), sig);
@@ -511,6 +521,21 @@ impl Blast {
             self.ite(to_inf, self.infinity(f, sign), max_finite),
             finite,
         )
+    }
+
+    /// Staged post-carry normalization: carry handling has cleared the top bit,
+    /// so the low `width - 1` word is normalized and zero-extended back to `width`.
+    /// The exponent drops by the returned amount only for a nonzero post-carry word.
+    fn normalize_rounded_sig(&self, ew: u32, width: u32, exp: Id, post_carry: Id) -> (Id, Id) {
+        let (normalized, position) = self.real_normalize(self.ext(post_carry, width - 2, 0));
+        let amount = self.sub(self.literal((width - 2) as u128, 18), position);
+        let sig = self.resize(normalized, width);
+        let exp = self.ite(
+            self.nonzero(post_carry),
+            self.sub(exp, self.resize(amount, ew)),
+            exp,
+        );
+        (sig, exp)
     }
 
     pub(crate) fn sqrt(&self, f: Format, rm: Id, a: Id) -> Id {
@@ -607,6 +632,7 @@ impl Blast {
     }
 
     pub(crate) fn fma(&self, f: Format, rm: Id, a: Id, b: Id, c: Id) -> Id {
+        let (a, b) = if a.index > b.index { (b, a) } else { (a, b) };
         let x = self.unpack(f, a);
         let y = self.unpack(f, b);
         let z = self.unpack(f, c);
@@ -665,11 +691,7 @@ impl Blast {
         sig = self.ite(carry, self.jam(sig, self.literal(1, ew)), sig);
         exp = self.ite(carry, self.add(exp, self.literal(1, ew)), exp);
         // Cancellation can expose every product bit before the final precision reduction.
-        for _ in 0..2 * p + 2 {
-            let shift = self.and(self.not(self.bit(sig, width - 2)), self.nonzero(sig));
-            sig = self.ite(shift, self.op(Op::Shl, &[sig, self.literal(1, width)]), sig);
-            exp = self.ite(shift, self.sub(exp, self.literal(1, ew)), exp);
-        }
+        (sig, exp) = self.normalize_rounded_sig(ew, width, exp, sig);
         let sig = self.resize(self.jam(sig, self.literal(p as u128, ew)), p + 4);
         let ordinary = self.round(f, rm, sign, exp, sig);
         let product_inf = self.or(x.inf, y.inf);
@@ -687,6 +709,11 @@ impl Blast {
     }
 
     pub(crate) fn arithmetic(&self, f: Format, name: &str, rm: Id, a: Id, b: Id) -> Id {
+        let (a, b) = if matches!(name, "fp.add" | "fp.mul") && a.index > b.index {
+            (b, a)
+        } else {
+            (a, b)
+        };
         let b = if name == "fp.sub" {
             self.op(
                 Op::XorBits,
@@ -695,9 +722,13 @@ impl Blast {
         } else {
             b
         };
-        let x = self.unpack(f, a);
-        let y = self.unpack(f, b);
-        let ew = Self::exp_width(f);
+        let ew = if name == "fp.div" {
+            Self::exp_width(f)
+        } else {
+            Self::arithmetic_exp_width(f)
+        };
+        let x = self.unpack_with_width(f, a, ew);
+        let y = self.unpack_with_width(f, b, ew);
         let p = f.precision;
         let width = p + 4;
         let sign_xor = self.op(Op::Xor, &[x.sign, y.sign]);
@@ -1097,3 +1128,9 @@ impl Blast {
 
 #[cfg(test)]
 mod call_cache_tests;
+
+#[cfg(test)]
+mod round_staged_tests;
+
+#[cfg(test)]
+mod fma_staged_tests;
