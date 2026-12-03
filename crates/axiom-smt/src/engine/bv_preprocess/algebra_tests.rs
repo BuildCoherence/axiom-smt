@@ -143,6 +143,54 @@ fn seven_product_identities_reach_the_public_checked_terminal() {
 }
 
 #[test]
+fn commutative_bitwise_factors_reach_the_public_checked_terminal() {
+    for operator in ["bvand", "bvor", "bvxor"] {
+        for width in [1, 4, 32, 65] {
+            for (left, right) in [
+                (format!("({operator} a b)"), format!("({operator} b a)")),
+                (
+                    format!("({operator} a ({operator} b c))"),
+                    format!("({operator} ({operator} c b) a)"),
+                ),
+                (format!("({operator} a b c)"), format!("({operator} b a c)")),
+            ] {
+                let formula = format!("(= (bvmul c (bvshl {left} b)) (bvshl (bvmul c {right}) b))");
+                let source = problem(&formula, width);
+                let id = equality(&source);
+                assert!(accepted(
+                    &source,
+                    &group(&source, id),
+                    target(&source, &[id])
+                ));
+                let mut session = session(&format!("(not {formula})"), width);
+                assert_eq!(
+                    session.check(&[], CheckLimits::default()).unwrap(),
+                    CheckStatus::Unsat,
+                    "{operator}, width={width}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn commutative_factors_preserve_operator_and_multiplicity() {
+    for formula in [
+        "(= (bvmul c (bvor a b)) (bvmul c (bvand b a)))",
+        "(= (bvmul c (bvxor a b)) (bvmul c (bvor b a)))",
+        "(= (bvmul c (bvxor a a b)) (bvmul c (bvxor b b a)))",
+        "(= (bvshl c (bvor a b)) (bvshl c (bvand b a)))",
+    ] {
+        refuse(formula, 4);
+        let mut session = session(&format!("(not {formula})"), 4);
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            CheckStatus::Sat
+        );
+    }
+}
+
+#[test]
 fn symbolic_and_overshift_factors_and_width_one_coefficients_are_valid() {
     for (formula, width) in [
         ("(= (bvshl (bvmul a b) #xf) (bvmul a (bvshl b #xf)))", 4),

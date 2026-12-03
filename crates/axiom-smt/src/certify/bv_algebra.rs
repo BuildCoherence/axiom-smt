@@ -39,12 +39,15 @@ impl<'a> Work<'a> {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Opcode {
     Equal,
     Multiply,
     Negate,
     Shl,
+    AndBits,
+    OrBits,
+    XorBits,
     Atom,
     Other,
 }
@@ -90,6 +93,7 @@ pub(crate) struct Prover<P: AlgebraView> {
     source: P,
     positions: HashMap<P::Id, usize>,
     products: HashMap<usize, Product<P::Id>>,
+    aliases: HashMap<P::Id, P::Id>,
 }
 
 type SourceNode<'a, P> =
@@ -126,6 +130,8 @@ impl<P: AlgebraView> Prover<P> {
         positions
             .try_reserve(source.node_count())
             .map_err(|_| Error::Allocation)?;
+        let mut aliases = HashMap::new();
+        let mut commutative_words = HashMap::new();
         for index in 0..source.node_count() {
             work.charge(0)?;
             let node = source.node(index).ok_or(Error::Invalid)?;
@@ -135,11 +141,20 @@ impl<P: AlgebraView> Prover<P> {
                 return Err(Error::Invalid);
             }
             let product = arity(source.opcode(index));
+            let commutative = matches!(
+                source.opcode(index),
+                Opcode::AndBits | Opcode::OrBits | Opcode::XorBits
+            );
             if let Some(arity) = product {
                 if node.arguments.len() != arity || node.width.is_none() || node.constant.is_some()
                 {
                     return Err(Error::Invalid);
                 }
+            }
+            if commutative
+                && (node.arguments.len() < 2 || node.width.is_none() || node.constant.is_some())
+            {
+                return Err(Error::Invalid);
             }
             for child in node.arguments {
                 work.charge(1)?;
@@ -147,7 +162,7 @@ impl<P: AlgebraView> Prover<P> {
                 if position >= index {
                     return Err(Error::Invalid);
                 }
-                if product.is_some() {
+                if product.is_some() || commutative {
                     let child = source.node(position).ok_or(Error::Invalid)?;
                     if child.sort != node.sort || child.width != node.width {
                         return Err(Error::Invalid);
@@ -166,11 +181,32 @@ impl<P: AlgebraView> Prover<P> {
                     return Err(Error::Invalid);
                 }
             }
+            if commutative {
+                let count = node.arguments.len();
+                work.charge(count.saturating_mul((usize::BITS - count.leading_zeros()) as usize))?;
+                let mut arguments = Vec::new();
+                reserve(&mut arguments, count)?;
+                arguments.extend(
+                    node.arguments
+                        .iter()
+                        .map(|id| aliases.get(id).copied().unwrap_or(*id)),
+                );
+                arguments.sort_unstable();
+                commutative_words
+                    .try_reserve(1)
+                    .map_err(|_| Error::Allocation)?;
+                let representative = *commutative_words
+                    .entry((source.opcode(index), node.sort, arguments))
+                    .or_insert(node.id);
+                aliases.try_reserve(1).map_err(|_| Error::Allocation)?;
+                aliases.insert(node.id, representative);
+            }
         }
         Ok(Self {
             source,
             positions,
             products: HashMap::new(),
+            aliases,
         })
     }
 
@@ -211,8 +247,16 @@ impl<P: AlgebraView> Prover<P> {
                     negative ^= count & 1 != 0;
                     None
                 }
-                Opcode::Shl => Some(Factor::ShiftUnit(width, node.arguments[1])),
-                _ => Some(Factor::Word(node.id)),
+                Opcode::Shl => Some(Factor::ShiftUnit(
+                    width,
+                    self.aliases
+                        .get(&node.arguments[1])
+                        .copied()
+                        .unwrap_or(node.arguments[1]),
+                )),
+                _ => Some(Factor::Word(
+                    self.aliases.get(&node.id).copied().unwrap_or(node.id),
+                )),
             };
             if let Some(factor) = factor {
                 work.charge(1)?;

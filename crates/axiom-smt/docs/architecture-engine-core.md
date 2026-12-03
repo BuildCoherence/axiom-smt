@@ -529,7 +529,8 @@ Residual refutations exclude other original assertions; sampled candidates retai
     definitions without requiring a product opcode or reachable product fold. Cyclic definitions remain constraints;
     independent acyclic definitions remain eligible. Rejection or local exhaustion runs the bound source's product stage.
     The producer charges preparation and a reserved model lift against one local allowance. An optional product stage then proves selected binary BV equalities using modular multiplication,
-    negation, shift factors and ordered congruence. The independent checker binds exact current roots and epoch,
+    negation, shift factors and ordered congruence. Typed bitwise factors share representatives after commutative operand ordering.
+    The independent checker binds exact current roots and epoch,
     unchanged node identities and a rebuilt atom table in both builds. Only proved equalities become Boolean true. The
     terminal consumes the accepted target; complete rejection or local exhaustion keeps the unfolded bound input. SAT
     candidates from substituted input lift through the same wrapper before original model certification in both callers.

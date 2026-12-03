@@ -1,11 +1,83 @@
 use super::*;
 use crate::engine::aig::{AigBudget, AigError};
-use crate::engine::bv_compose::{BvOutcome, ComposeError, ComposeLimits};
+use crate::engine::bv_compose::{BvOutcome, Candidate, ComposeError, ComposeLimits, DecodedNode};
 use crate::engine::encode::bv_terminal::Elimination;
+use crate::engine::ir::{BvKind, IrKind};
 use crate::engine::{bv_binding, bv_preprocess, bv_query};
 use crate::model::{certify_bit_vector, BitVectorModelError};
 
 const AIG_BUDGET: AigBudget = AigBudget::CONTROLLED;
+const ZERO_MODEL_WORK: usize = 1024;
+
+fn zero_candidate(
+    snapshot: &QuerySnapshot,
+    lowered: &bv_query::LoweredQuery,
+    control: &CheckControl,
+) -> Result<Option<Candidate>, ProducerFailure<FinalizeError>> {
+    if lowered.problem.nodes().len() > ZERO_MODEL_WORK
+        || !lowered.problem.nodes().iter().any(|node| {
+            node.width.is_some_and(|width| width.get() > u64::BITS)
+                && matches!(
+                    node.kind,
+                    IrKind::BitVector(
+                        BvKind::Multiply
+                            | BvKind::Udiv
+                            | BvKind::Urem
+                            | BvKind::Sdiv
+                            | BvKind::Srem
+                            | BvKind::Smod
+                    )
+                )
+        })
+    {
+        return Ok(None);
+    }
+    let probe = control.within_work(ZERO_MODEL_WORK);
+    let memory = |_| {
+        ProducerFailure::Stopped(
+            probe
+                .exhaust(crate::check_control::ResourceKind::Memory)
+                .unwrap_err(),
+        )
+    };
+    let attempt = (|| -> Result<Candidate, ProducerFailure<BitVectorModelError>> {
+        let mut nodes = Vec::new();
+        nodes
+            .try_reserve_exact(lowered.problem.nodes().len())
+            .map_err(memory)?;
+        for node in lowered.problem.nodes() {
+            probe.poll().map_err(ProducerFailure::Stopped)?;
+            let width = node.width.map(|width| width.get());
+            let mut bits = Vec::new();
+            bits.try_reserve_exact(width.unwrap_or(1) as usize)
+                .map_err(memory)?;
+            bits.resize(width.unwrap_or(1) as usize, false);
+            nodes.push(DecodedNode {
+                source: node.id,
+                width,
+                bits,
+            });
+        }
+        let candidate = Candidate { nodes };
+        certify_bit_vector(snapshot.clone(), &candidate, &lowered.terms, &probe)?;
+        Ok(candidate)
+    })();
+    control
+        .propagate_stop(&probe)
+        .map_err(ProducerFailure::Stopped)?;
+    control.poll().map_err(ProducerFailure::Stopped)?;
+    match attempt {
+        Ok(candidate) => Ok(Some(candidate)),
+        Err(ProducerFailure::Stopped(_)) if probe.work_stopped() => Ok(None),
+        Err(ProducerFailure::Stopped(reason)) => Err(ProducerFailure::Stopped(reason)),
+        Err(ProducerFailure::Invalid(
+            BitVectorModelError::Veto(_) | BitVectorModelError::Incomplete,
+        )) => Ok(None),
+        Err(ProducerFailure::Invalid(BitVectorModelError::Artifact(error))) => {
+            Err(FinalizeError::Model(error).into())
+        }
+    }
+}
 
 #[test]
 fn public_construction_uses_runtime_control_instead_of_the_former_fixed_caps() {
@@ -182,12 +254,16 @@ pub(super) fn propose(
         edge_pivots: true,
         ..ComposeLimits::for_budget(&AIG_BUDGET)
     };
-    let result = bv_preprocess::decide_preprocessed_checked_with_remains(
-        &lowered.problem,
-        &AIG_BUDGET,
-        &limits,
-        control,
-    );
+    let result = if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
+        Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
+    } else {
+        bv_preprocess::decide_preprocessed_checked_with_remains(
+            &lowered.problem,
+            &AIG_BUDGET,
+            &limits,
+            control,
+        )
+    };
     let (outcome, metrics, remains) = match result {
         Ok(result) => result,
         Err(error) => return compose_error(error, control),

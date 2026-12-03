@@ -44,6 +44,92 @@ fn recovers(session: &mut Session) {
     assert_eq!(session.serialize_value(model, value).unwrap(), "#b0001");
 }
 
+fn wide_arithmetic(width: u32) -> (Session, Term, Term, Term) {
+    use crate::term::BitVectorOperator;
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    let sort = session.bit_vector_sort(width).unwrap();
+    let a = session.declare("a", &[], sort).unwrap();
+    let a = session.apply(a, &[]).unwrap();
+    let b = session.declare("b", &[], sort).unwrap();
+    let b = session.apply(b, &[]).unwrap();
+    let product = session
+        .bit_vector_apply(BitVectorOperator::Multiply, &[a, b])
+        .unwrap();
+    let quotient = session
+        .bit_vector_apply(BitVectorOperator::Udiv, &[a, b])
+        .unwrap();
+    let distinct = session
+        .construct(Operator::Distinct, &[product, quotient])
+        .unwrap();
+    session.assert(distinct, None).unwrap();
+    (session, a, b, quotient)
+}
+
+#[test]
+fn wide_zero_models_recompute_division_and_original_values() {
+    for width in [65, 1024] {
+        let (mut session, a, b, quotient) = wide_arithmetic(width);
+        let zero = session.bit_vector_literal("0", width).unwrap();
+        for term in [a, b] {
+            let root = session.construct(Operator::Equal, &[term, zero]).unwrap();
+            session.assert(root, None).unwrap();
+        }
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            CheckStatus::Sat
+        );
+        let model = session.current_model_handle().unwrap();
+        let value = session.get_value(model, quotient).unwrap();
+        assert_eq!(
+            session.serialize_value(model, value).unwrap(),
+            format!("#b{}", "1".repeat(width as usize))
+        );
+    }
+}
+
+#[test]
+fn false_zero_models_resume_checked_search_under_assumptions() {
+    let (mut session, a, b, _) = wide_arithmetic(65);
+    let zero = session.bit_vector_literal("0", 65).unwrap();
+    let one = session.bit_vector_literal("1", 65).unwrap();
+    let a_zero = session.construct(Operator::Equal, &[a, zero]).unwrap();
+    let a_one = session.construct(Operator::Equal, &[a, one]).unwrap();
+    let b_zero = session.construct(Operator::Equal, &[b, zero]).unwrap();
+    let b_one = session.construct(Operator::Equal, &[b, one]).unwrap();
+    let p = session.declare("p", &[], session.bool_sort()).unwrap();
+    let p = session.apply(p, &[]).unwrap();
+    let q = session.declare("q", &[], session.bool_sort()).unwrap();
+    let q = session.apply(q, &[]).unwrap();
+    for (selector, equalities) in [(p, [a_one, b_zero]), (q, [a_zero, b_one])] {
+        let body = session.construct(Operator::And, &equalities).unwrap();
+        let guarded = session
+            .construct(Operator::Implies, &[selector, body])
+            .unwrap();
+        session.assert(guarded, None).unwrap();
+    }
+    assert_eq!(
+        session.check(&[p], CheckLimits::default()).unwrap(),
+        CheckStatus::Sat
+    );
+    assert_eq!(
+        session.check(&[q], CheckLimits::default()).unwrap(),
+        CheckStatus::Unsat
+    );
+    assert!(session.current_model_handle().is_none());
+    let not_p = session.construct(Operator::Not, &[p]).unwrap();
+    let not_q = session.construct(Operator::Not, &[q]).unwrap();
+    assert_eq!(
+        session
+            .check(&[not_p, not_q], CheckLimits::default())
+            .unwrap(),
+        CheckStatus::Sat
+    );
+}
+
 #[test]
 fn integer_model_proposal_evaluates_the_capture_and_commits_no_answer() {
     let mut session = session();
