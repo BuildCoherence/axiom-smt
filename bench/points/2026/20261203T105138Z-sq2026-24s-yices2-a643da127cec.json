@@ -1,0 +1,58 @@
+{
+  "capture": {
+    "artifact_hashes_verified": 164576,
+    "jobs": 20572
+  },
+  "compared_with": [],
+  "ended": "2026-12-03T10:53:06Z",
+  "flags": [],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "b2436a8c97b0691ea27c96244c05eab70363ec91",
+    "runner_sha256": "bc92fe64aaea0f514fff7315c569eb7cced16b63d47cb79042bd7d34e4d464a1"
+  },
+  "id": "20261203T105138Z-sq2026-24s-yices2-a643da127cec",
+  "kind": "reference",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": 15.61,
+    "load_start": 0.84,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "resumes": 0,
+  "rows": {
+    "count": 1404,
+    "path": "20261203T105138Z-sq2026-24s-yices2-a643da127cec.rows.tsv",
+    "sha256": "2d3ec740a5000560e8a50931419436254a3fb42459114b0927a78d1a1294750c"
+  },
+  "schema": "axiom-smt-point/1",
+  "solver": {
+    "archive_sha256": "0d9ee518d59613d28172a85a7f056e829255e1b1b1e15ee5d2e02f4f392e4777",
+    "arguments": [
+      "{input}"
+    ],
+    "arguments_by_logic": {
+      "QF_BV": [
+        "--delegate=cadical",
+        "{input}"
+      ],
+      "QF_NIA": [
+        "--mcsat-l2o",
+        "{input}"
+      ]
+    },
+    "binary_sha256": "a643da127cec5e392a271a0cbad84d54e4158816da6be96761f9c8763d484811",
+    "entry": "Yices2",
+    "name": "Yices2",
+    "source": "SMT-COMP 2026 submission"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-12-03T10:51:38Z"
+}
