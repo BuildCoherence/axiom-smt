@@ -385,6 +385,132 @@ fn nonlinear_interval_equality_elimination_is_checked_and_requires_a_true_equati
 }
 
 #[test]
+fn nonlinear_interval_nonlinear_equalities_reduce_checked_polynomials() {
+    for integer in [false, true] {
+        let mut equations = vec![
+            "(= (* x x) 4)",
+            "(= 8 (* 2 x x))",
+            "(= (- 12) (* (- 3) x x))",
+        ];
+        if !integer {
+            equations.push("(= (* (/ 1 2) x x) 2)");
+        }
+        for equation in equations {
+            for polynomial in [
+                "(+ (* x x x x x x) (* (- 4) x x x x) (* y y))",
+                "(+ (* x x x) (* (- 4) x) (* y y))",
+            ] {
+                let body =
+                    format!("(assert {equation})(assert (> y 0))(assert (<= {polynomial} 0))");
+                let (text, logic) = script(integer, &body);
+                let original = capture(&text, logic);
+                let proof = interval_proposal::propose(&original, &control())
+                    .unwrap_or_else(|| panic!("nonlinear equality reduction: {text}"));
+                let mut source =
+                    NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+                assert!(source.check_interval_proof(&original, &proof, &control()));
+                assert_eq!(
+                    nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+                    ScriptAnswer::Unsat
+                );
+                let position = proof
+                    .iter()
+                    .position(|step| matches!(step.rule, Rule::Substitute { .. }))
+                    .expect("a checked polynomial reduction");
+                let mut forged = proof.clone();
+                let Domain::Polynomial(value) = &forged[position].value else {
+                    unreachable!()
+                };
+                forged[position].value = Domain::Polynomial(value.negate());
+                assert!(!source.check_interval_proof(&original, &forged, &control()));
+                let mut forged = proof.clone();
+                let Rule::Substitute { variable, .. } = forged[position].rule else {
+                    unreachable!()
+                };
+                forged[position].rule = Rule::Substitute {
+                    equation: u32::MAX,
+                    variable,
+                };
+                assert!(!source.check_interval_proof(&original, &forged, &control()));
+                let parent = control();
+                assert!(!source.check_interval_proof(&original, &proof, &parent.within_work(0)));
+                assert!(parent.poll().is_ok());
+                let changed = text.replace(equation, "(= (* x x) 1)");
+                let changed_original = capture(&changed, logic);
+                let mut changed_source =
+                    NonlinearSource::read(&changed, logic, &changed_original.symbols, &control())
+                        .unwrap();
+                assert!(!changed_source.check_interval_proof(
+                    &changed_original,
+                    &proof,
+                    &control()
+                ));
+                assert_original_sat(&changed, logic);
+            }
+        }
+        let (text, logic) = script(
+            integer,
+            "(assert (= (+ (* x x) x) 2))(assert (> y 0))\
+             (assert (<= (+ (* x x x x) (* 2 x x x) (- (* x x)) (* (- 2) x) (* y y)) 0))",
+        );
+        let original = capture(&text, logic);
+        let proof =
+            interval_proposal::propose(&original, &control()).expect("a non-monomial divisor");
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(source.check_interval_proof(&original, &proof, &control()));
+        let (text, logic) = script(
+            integer,
+            "(assert (= (* x x) 4))(assert (>= x (- 2)))(assert (<= x 2))(assert (> y 0))\
+             (assert (<= (+ (* x x x x) x (* y y)) 0))",
+        );
+        let original = capture(&text, logic);
+        let proof = interval_proposal::propose(&original, &control())
+            .expect("an odd residual in a checked interval");
+        let mut source =
+            NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+        assert!(source.check_interval_proof(&original, &proof, &control()));
+        assert_eq!(
+            nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+            ScriptAnswer::Unsat
+        );
+    }
+}
+
+#[test]
+fn nonlinear_interval_nonlinear_equalities_keep_false_and_unproven_models() {
+    for integer in [false, true] {
+        for (equation, target) in [
+            ("(= (* x x) 4)", ">="),
+            ("(not (= (* x x) 4))", "<="),
+            ("(or true (= (* x x) 4))", "<="),
+        ] {
+            let body = format!(
+                "(assert {equation})(assert (> y 0))\
+                (assert ({target} (+ (* x x x x x x) (* (- 4) x x x x) (* y y)) 0))"
+            );
+            let (text, logic) = script(integer, &body);
+            assert!(interval_proposal::propose(&capture(&text, logic), &control()).is_none());
+            assert_original_sat(&text, logic);
+        }
+        for sign in [">", "<"] {
+            let body = format!("(assert (= (* x x) 4))(assert ({sign} x 0))");
+            let (text, logic) = script(integer, &body);
+            assert!(interval_proposal::propose(&capture(&text, logic), &control()).is_none());
+            assert_original_sat(&text, logic);
+        }
+        for polynomial in ["(+ (* x x x) (* y y))", "(+ x (* y y))"] {
+            let body =
+                format!("(assert (= (* x x) 4))(assert (> y 0))(assert (<= {polynomial} 0))");
+            let (text, logic) = script(integer, &body);
+            assert!(interval_proposal::propose(&capture(&text, logic), &control()).is_none());
+            // x=-2,y=1 satisfies both; the odd residual must retain the negative root.
+            assert_original_sat(&text, logic);
+        }
+    }
+}
+
+#[test]
 fn nonlinear_interval_modular_refutations_preserve_integer_and_real_models() {
     for constant in [58, 644, 833, 932, 959] {
         let body = format!("(assert (= (+ (* x x x) (* y y y) (* z z z)) {constant}))");

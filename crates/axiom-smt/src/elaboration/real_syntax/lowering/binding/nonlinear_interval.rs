@@ -399,20 +399,42 @@ impl<'a> State<'a> {
     }
 
     pub fn equations(&self) -> Vec<(u32, u32)> {
-        self.nodes
-            .iter()
-            .enumerate()
-            .filter(|(id, node)| node.kind == K::Equal && self.truth(*id) == Some(true))
-            .flat_map(|(id, _)| {
-                self.polynomials[id].as_ref().map_or_else(Vec::new, |p| {
-                    p.variables()
-                        .into_iter()
-                        .filter(|&symbol| self.replacement(id, symbol).is_some())
-                        .map(|symbol| (id as u32, symbol))
-                        .collect()
-                })
-            })
-            .collect()
+        let mut linear = Vec::new();
+        let mut nonlinear = Vec::new();
+        for (id, node) in self.nodes.iter().enumerate() {
+            if node.kind != K::Equal || self.truth(id) != Some(true) {
+                continue;
+            }
+            let Some(polynomial) = &self.polynomials[id] else {
+                continue;
+            };
+            let variables = polynomial.variables();
+            let univariate = variables.len() == 1;
+            for variable in variables {
+                if self.replacement(id, variable).is_some() {
+                    linear.push((id as u32, variable));
+                } else if univariate
+                    && self
+                        .univariate_divisor(id, variable, self.control)
+                        .is_some()
+                {
+                    nonlinear.push((id as u32, variable));
+                }
+            }
+        }
+        if nonlinear.is_empty() {
+            return linear;
+        }
+        // The producer processes a variable once: retain every existing linear
+        // choice before admitting a remainder that may leave that variable live.
+        let eliminated: std::collections::BTreeSet<_> =
+            linear.iter().map(|&(_, variable)| variable).collect();
+        linear.extend(
+            nonlinear
+                .into_iter()
+                .filter(|&(_, variable)| !eliminated.contains(&variable)),
+        );
+        linear
     }
 
     fn replacement(&self, equation: usize, variable: u32) -> Option<Polynomial<u32>> {
@@ -441,6 +463,29 @@ impl<'a> State<'a> {
             .ok()
     }
 
+    fn univariate_divisor(
+        &self,
+        equation: usize,
+        variable: u32,
+        control: &CheckControl,
+    ) -> Option<Polynomial<u32>> {
+        if self.nodes.get(equation)?.kind != K::Equal || self.truth(equation) != Some(true) {
+            return None;
+        }
+        let polynomial = self.polynomials.get(equation)?.as_ref()?;
+        if polynomial.variables() != [variable] || polynomial.degree_in(variable) < 2 {
+            return None;
+        }
+        let view = polynomial
+            .view(variable, &POLYNOMIAL_BUDGET, control)
+            .ok()?;
+        let leading = view.leading_coefficient()?.constant_value()?;
+        let inverse = ExactRational::from_integer(ExactInteger::from(1))
+            .div(&leading)
+            .ok()?;
+        polynomial.scale(&inverse, &POLYNOMIAL_BUDGET, control).ok()
+    }
+
     fn substitute(
         &self,
         id: usize,
@@ -448,11 +493,30 @@ impl<'a> State<'a> {
         variable: u32,
         control: &CheckControl,
     ) -> Option<Polynomial<u32>> {
-        let replacement = self.replacement(equation as usize, variable)?;
         let original = self.polynomials.get(id)?.as_ref()?;
         if original.degree_in(variable) == 0 {
             return None;
         }
+        let Some(replacement) = self.replacement(equation as usize, variable) else {
+            let divisor = self.univariate_divisor(equation as usize, variable, control)?;
+            if original.degree_in(variable) < divisor.degree_in(variable) {
+                return None;
+            }
+            let (quotient, remainder, _) = original
+                .pseudo_division(&divisor, variable, &POLYNOMIAL_BUDGET, control)
+                .ok()?;
+            // The divisor is monic, so pseudo-division has no residual scale.
+            // Verify the exact value identity before using its checked zero set.
+            let identity = quotient
+                .multiply(&divisor, &POLYNOMIAL_BUDGET, control)
+                .ok()?
+                .add(&remainder, &POLYNOMIAL_BUDGET, control)
+                .ok()?;
+            if identity != *original {
+                return None;
+            }
+            return (remainder != *original).then_some(remainder);
+        };
         let view = original.view(variable, &POLYNOMIAL_BUDGET, control).ok()?;
         let mut value = Polynomial::from_terms(&[], &POLYNOMIAL_BUDGET, control).ok()?;
         for (exponent, coefficient) in view.coefficients() {
