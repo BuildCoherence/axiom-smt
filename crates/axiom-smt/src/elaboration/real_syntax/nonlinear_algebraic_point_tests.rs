@@ -164,6 +164,113 @@ fn equal_root_coordinates_share_elimination_without_collapsing_opposite_conjugat
 }
 
 #[test]
+fn scaled_quadratic_roots_preserve_signs_with_opposite_conjugates() {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+    for scale in [
+        Rational::from(2),
+        Rational::from((1, 2)),
+        Rational::from((3, 7)),
+        Rational::from((7, 2)),
+    ] {
+        let square: Rational = Rational::from(&scale * &scale) * 2u32;
+        let script = originals(&format!(
+            "(declare-fun x () Real)(declare-fun y () Real)(declare-fun z () Real)\
+             (assert (= (* x x) 2.0))(assert (= (* y y) (/ {} {})))\
+             (assert (= z (+ x y)))",
+            square.numer(),
+            square.denom()
+        ));
+        let control = CheckControl::new(&CheckLimits::default());
+        let equalities = super::super::equalities(&script.nodes, &script.roots, &control);
+        let values = vec![real(0, 1); script.symbols.len()];
+        let make_roots = |name| {
+            let equality = equalities
+                .iter()
+                .find(|e| e.symbol as usize == symbol(&script, name))
+                .unwrap();
+            roots_after(equality, &values, &[], &control)
+        };
+        let xs = make_roots("x");
+        let ys = make_roots("y");
+        let linear = super::super::linear_equalities(&script.nodes, &script.roots, &control);
+        let sum = linear
+            .iter()
+            .find(|e| e.symbol as usize == symbol(&script, "z"))
+            .unwrap();
+        let p = ExactPolynomial::from_terms(
+            &[
+                (
+                    ExactRational::from_rug(Rational::from((1, 100))),
+                    vec![(symbol(&script, "x") as u32, 1)],
+                ),
+                (
+                    ExactRational::from_rug(-Rational::from((1, 100)) / &scale),
+                    vec![(symbol(&script, "y") as u32, 1)],
+                ),
+            ],
+            &polynomial_budget(),
+            &control,
+        )
+        .unwrap();
+        for (i, x) in xs.iter().enumerate() {
+            for (j, y) in ys.iter().enumerate() {
+                let mut roots = vec![x.clone(), y.clone()];
+                for (root, factor) in roots.iter_mut().zip([Rational::from(1), scale.clone()]) {
+                    let p = root.value.polynomial();
+                    let edge: Rational = factor * 3u32;
+                    let (low, high) = if root.value.root_index() == 0 {
+                        (-edge, Rational::new())
+                    } else {
+                        (Rational::new(), edge)
+                    };
+                    root.value = crate::engine::num::value::validate_parts(
+                        &control,
+                        &budget(),
+                        (0..=p.degree())
+                            .rev()
+                            .map(|n| p.coefficient(n).clone())
+                            .collect(),
+                        ExactRational::from_rug(low),
+                        ExactRational::from_rug(high),
+                        root.value.root_index(),
+                    )
+                    .unwrap();
+                }
+                let expected = if i == j {
+                    Equal
+                } else if i == 0 {
+                    Less
+                } else {
+                    Greater
+                };
+                if i != j {
+                    assert_eq!(sign_with_refinements(&p, &roots, 0, &control), None);
+                }
+                assert_eq!(
+                    sign_with_refinements(&p, &roots, SIGN_REFINEMENTS, &control),
+                    Some(expected)
+                );
+                let sums = roots_after(sum, &values, &roots, &control);
+                assert!(!sums.is_empty());
+                assert!(sums.iter().all(|sum| sum.value.polynomial().degree() == 2));
+                assert!(sums.into_iter().any(|sum| {
+                    let mut point = roots.clone();
+                    point.push(sum);
+                    holds(
+                        &script.nodes,
+                        &script.roots,
+                        &values,
+                        &point,
+                        1 << 20,
+                        &control,
+                    )
+                }));
+            }
+        }
+    }
+}
+
+#[test]
 fn a_later_coordinate_uses_exact_elimination_of_the_earlier_root() {
     let script = originals(DEPENDENT);
     let control = CheckControl::new(&CheckLimits::default());

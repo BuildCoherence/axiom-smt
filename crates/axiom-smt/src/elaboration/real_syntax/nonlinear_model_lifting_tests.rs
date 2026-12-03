@@ -20,6 +20,22 @@ fn zeroes(originals: &Originals) -> RealModel {
 }
 
 #[test]
+fn cyclic_linear_coordinates_are_reconstructed_without_a_rational_seed() {
+    let body = "(declare-fun a () Real)(declare-fun u () Real)(declare-fun v () Real)\
+        (assert (= (* 4.0 a a) 3.0))(assert (> a 0.0))\
+        (assert (= (+ u (* 2.0 a v)) 1.0))\
+        (assert (= v (* 2.0 a u)))(assert (> u 0.0))(assert (> v 0.0))";
+    assert!(lift(body).is_some());
+    assert!(lift(&format!("{body}(assert (> u 0.5))")).is_none());
+    assert!(lift(
+        "(declare-fun a () Real)(declare-fun u () Real)(declare-fun v () Real)\
+         (assert (= (* a a) 2.0))(assert (> a 0.0))\
+         (assert (= u v))(assert (= u v))"
+    )
+    .is_some());
+}
+
+#[test]
 fn initial_points_reconstruct_rational_and_algebraic_models() {
     for (body, algebraic) in [
         (
