@@ -876,9 +876,15 @@ compact search hints; only replay with kernel-derived clauses can publish a refu
 judgment remain mandatory. An invalid retained request or an inconclusive seeded search returns to cold refinement with
 the remaining check budget. Other tracks retain their existing model selection. Combined search still excludes Boolean
 function signatures, arrays, nested drivers and core checks. An undecided final attempt prints `unknown`, and
-`(get-info :reason-unknown)` names `incomplete`; timeout or cancellation names the stop. Shapes the evaluation does not
-judge exactly also print `unknown` with reason `incomplete`: a used declared sort, a function returning an array, an
-array whose element is `Bool` or `Real` or that nests deeper than `(Array Int (Array Int Int))`, an index other than
+`(get-info :reason-unknown)` names `incomplete`; timeout or cancellation names the stop.
+
+Ground linear checks with free-sort declarations can also use the existing datatype model reconstruction when the
+arithmetic reader refuses them. Scalar free-sort signatures and zero-parameter aliases are supported; the printed
+model must satisfy every original assertion. Constant values remain available, and popping the declarations restores
+the ordinary arithmetic path. A failed trial retains the original refusal.
+
+Shapes the evaluation does not judge exactly also print `unknown` with reason `incomplete`: a function returning an
+array, an array whose element is `Bool` or `Real` or that nests deeper than `(Array Int (Array Int Int))`, an index other than
 `Int`, an `Int` term under `QF_UFLRA` or a `Real` term under the other four, an array-valued `ite`, a qualified or
 indexed operator such as a constant array, and a `:named` label or `define-fun` name that an earlier declaration,
 definition or label already holds. A command the route does not read, such as `define-const`, receives an error naming
@@ -1421,7 +1427,8 @@ assertions. The `cli-uf-arrays-arithmetic` [CLI tests](../../tests/cli_uf_arrays
 QF_UFLRA, QF_UFLIA, QF_UFIDL, QF_AUFLIA and QF_ALIA scripts. They cover `sat` in each logic, `unsat` for the
 unsatisfiable scalar QF_UFLRA, QF_UFLIA, and QF_UFIDL scripts and checked QF_AUFLIA and QF_ALIA array refutations in
 both builds, the plain protocol and `--competition`, `push` and `pop`, the total model on the Model Validation track,
-`get-value`, `unknown` for a declared sort, a `Bool` argument, a `Bool` element and an `Int` term under `QF_UFLRA`,
+`get-value`, free-sort scalar models and scoped aliases, and `unknown` for an array over a declared sort, a `Bool`
+element and an `Int` term under `QF_UFLRA`,
 scoped sort aliases on the Incremental track, and identical models and values with aliases or explicit sorts. A proofs
 build covers the `--proofs` refusal. [Sort alias tests](../../src/script_route/ufla_sort_tests.rs) cover nested and
 parameterized expansion, signatures and definitions, scope reuse, malformed definitions, unknown sorts, redefinition,

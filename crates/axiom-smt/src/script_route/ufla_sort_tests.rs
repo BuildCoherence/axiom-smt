@@ -255,21 +255,32 @@ fn declared_sorts_stay_unused_in_both_arithmetic_families() {
 }
 
 #[test]
-fn declared_sorts_refuse_every_first_use_with_the_existing_reason() {
+fn declared_sorts_support_scalar_signatures_definitions_and_aliases() {
     for source in [
         "(declare-const x U)",
         "(declare-fun f (U) Int)",
         "(declare-fun f (Int) U)",
+        "(define-fun f ((x U)) Int 0)",
+        "(define-sort Alias () U)",
+        "(define-sort Alias () U)(define-sort Other () Alias)",
+    ] {
+        let (decision, driver) = tests::decide("QF_UFLIA", &format!("(declare-sort U 0){source}"));
+        assert_eq!(decision, Decision::Sat, "{source}: {:?}", driver.reason());
+        assert!(driver.has_model());
+        assert_eq!(driver.unsat_level(), None);
+    }
+}
+
+#[test]
+fn unsupported_declared_sort_shapes_keep_the_original_refusal() {
+    for source in [
         "(declare-const a (Array U Int))",
         "(declare-const a (Array Int U))",
-        "(define-fun f ((x U)) Int 0)",
         "(define-fun f () U 0)",
-        "(define-sort Alias () U)",
         "(define-sort Alias (T) U)",
         "(define-sort Ignore (T) Int)(define-sort Alias () (Ignore U))",
         "(define-sort Alias (T) (Array Int U))",
         "(define-sort Alias () (Array U Int))",
-        "(define-sort Alias () U)(define-sort Other () Alias)",
     ] {
         let (decision, driver) = tests::decide("QF_UFLIA", &format!("(declare-sort U 0){source}"));
         assert_eq!(decision, Decision::Unknown, "{source}");
@@ -334,7 +345,7 @@ fn declared_sorts_share_only_the_sort_namespace_and_follow_scopes() {
     command(&mut driver, "(declare-sort Local 0)").unwrap();
     assert_eq!(driver.check(control.clone()), Ok(Decision::Sat));
     command(&mut driver, "(declare-const local Local)").unwrap();
-    assert_eq!(driver.check(control.clone()), Ok(Decision::Unknown));
+    assert_eq!(driver.check(control.clone()), Ok(Decision::Sat));
     driver.pop(Some(1)).unwrap().unwrap();
     command(&mut driver, "(define-sort Local () Int)").unwrap();
     command(&mut driver, "(declare-const local Local)").unwrap();

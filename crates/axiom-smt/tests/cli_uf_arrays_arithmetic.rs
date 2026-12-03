@@ -476,7 +476,7 @@ fn sort_alias_models_and_values_match_explicit_sorts() {
 #[test]
 fn shapes_outside_the_judge_are_unknown_and_unread_commands_are_refused() {
     for script in [
-        "(set-logic QF_UFLIA)(declare-sort U 0)(declare-fun u () U)(assert (= u u))",
+        "(set-logic QF_UFLIA)(declare-sort U 0)(declare-fun a () (Array U Int))",
         "(set-logic QF_AUFLIA)(declare-fun a () (Array Int Bool))(assert (select a 0))",
         "(set-logic QF_UFLRA)(declare-fun x () Int)(assert (> x 0))",
     ] {
@@ -530,7 +530,7 @@ fn proof_mode_refuses_the_logics() {
 }
 
 #[test]
-fn unused_declared_sorts_leave_checks_and_scoped_alias_refusals_intact() {
+fn declared_sorts_and_scoped_aliases_preserve_ground_checks() {
     for arguments in [&[][..], &["--competition=incremental"][..]] {
         let output = transcript(
             "(set-option :print-success true)(set-logic QF_UFLIA)(declare-sort U 0)(declare-fun x () Int)\
@@ -543,8 +543,67 @@ fn unused_declared_sorts_leave_checks_and_scoped_alias_refusals_intact() {
             lines(&output),
             [
                 "success", "success", "success", "success", "success", "sat", "success", "success",
-                "unknown", "success", "sat", "success"
+                "sat", "success", "sat", "success"
             ]
         );
     }
+}
+
+#[test]
+fn free_sort_models_preserve_constant_values_and_popped_scopes() {
+    for logic in ["QF_UFLIA", "QF_UFIDL", "QF_AUFLIA", "QF_ALIA"] {
+        let tail = if matches!(logic, "QF_AUFLIA" | "QF_ALIA") {
+            "(declare-fun arr () (Array Int Int))(assert (= (select arr 0) x))"
+        } else {
+            "(declare-fun z () Int)(assert (= z 0))"
+        };
+        let output = transcript(
+            &format!(
+                "(set-option :produce-models true)(set-logic {logic})\
+                 (declare-fun x () Int)(declare-fun flag () Bool)\
+                 (assert (= x 2))(assert flag)(push 1)\
+                 (declare-sort U 0)(define-sort V () U)\
+                 (declare-fun a () V)(declare-fun b () U)(declare-fun f (U) Int)\
+                 (assert (= a b))(assert (= (f a) 3))\
+                 (check-sat)(get-value (a))(get-value (b))(get-value (x flag))\
+                 (pop 1){tail}(check-sat)(get-value (x flag))(exit)"
+            ),
+            &[],
+        );
+        assert!(output.status.success(), "{logic}: {output:?}");
+        let got = lines(&output);
+        assert_eq!(got.len(), 6, "{logic}: {output:?}");
+        assert_eq!(got[0], "sat", "{logic}: {output:?}");
+        assert!(got[1].starts_with("((a "), "{logic}: {output:?}");
+        assert_eq!(got[1].replacen("((a ", "((b ", 1), got[2]);
+        assert_eq!(
+            &got[3..],
+            ["((x 2) (flag true))", "sat", "((x 2) (flag true))"]
+        );
+    }
+}
+
+#[test]
+fn free_sort_fallback_never_accepts_a_contradictory_original() {
+    let output = transcript(
+        "(set-logic QF_AUFLIA)(declare-sort U 0)\
+         (declare-fun a () U)(declare-fun b () U)\
+         (assert (= a b))(assert (distinct a b))(check-sat)(exit)",
+        &[],
+    );
+    assert!(output.status.success(), "{output:?}");
+    let got = lines(&output);
+    assert!(got == ["unsat"] || got == ["unknown"], "{output:?}");
+}
+
+#[test]
+fn free_sort_fallback_preserves_theory_symbol_refusal() {
+    let output = transcript(
+        "(set-logic QF_UFLIA)(declare-sort U 0)(declare-fun a () U)\
+         (declare-fun |not| (Bool) Bool)(assert (= a a))\
+         (assert (not true))(check-sat)(exit)",
+        &[],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(lines(&output), ["unknown"], "{output:?}");
 }

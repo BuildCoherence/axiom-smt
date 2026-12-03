@@ -133,7 +133,7 @@ fn alias_refusals_follow_cached_scope_lifetimes() {
     )
     .unwrap();
     driver.push(Some(1)).unwrap().unwrap();
-    commands(&mut driver, "(declare-fun y () Unused)").unwrap();
+    commands(&mut driver, "(declare-fun y () (Array Unused Real))").unwrap();
     driver.push(Some(1)).unwrap().unwrap();
     check(&mut driver, Decision::Unknown);
     assert_eq!(driver.reason(), Some("not read: sort Unused"));
