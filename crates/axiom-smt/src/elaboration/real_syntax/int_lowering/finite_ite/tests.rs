@@ -538,10 +538,41 @@ fn leaf_builder(limit: usize) -> Builder {
         leaf_limit: limit,
         cached_leaves: VecDeque::new(),
         keys: HashMap::new(),
+        next: Vec::new(),
         pairs: HashMap::new(),
         steps: Vec::new(),
         changed: false,
     }
+}
+
+#[test]
+fn colliding_interned_nodes_keep_distinct_identities_and_reuse_equal_nodes() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let mut meter = Meter {
+        control: &control,
+        used: 0,
+        bound: usize::MAX,
+        bits: 4096,
+    };
+    let mut builder = leaf_builder(0);
+    let no = builder.boolean(false, &mut meter).unwrap();
+    let yes = builder.boolean(true, &mut meter).unwrap();
+    let variable = RealNode {
+        kind: K::Variable(0),
+        sort: S::Boolean,
+        args: Box::new([]),
+        constant: None,
+    };
+    builder.keys.insert(key(&variable), yes);
+    builder.next[index(yes).unwrap()] = no;
+    let id = builder.intern(variable.clone(), &mut meter).unwrap();
+    assert_ne!(id, no);
+    assert_ne!(id, yes);
+    assert_eq!(builder.intern(variable, &mut meter).unwrap(), id);
+    let hash = key(builder.node(no).unwrap());
+    builder.keys.insert(hash, id);
+    assert_eq!(builder.boolean(false, &mut meter).unwrap(), no);
+    assert_eq!(builder.boolean(true, &mut meter).unwrap(), yes);
 }
 
 #[test]

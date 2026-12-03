@@ -38,6 +38,97 @@ fn records(atoms: Vec<IntegerAtom>) -> BTreeMap<u32, IntegerAtom> {
 }
 
 #[test]
+fn parallel_forms_preserve_signs_and_decline_coarse_or_fractional_coefficients() {
+    let terms = |a: &str, b: &str| vec![(0, q(a)), (1, q(b))];
+    for (a, b, expected) in [
+        ("273000", "-245001", terms("39", "-35")),
+        ("-273000", "245001", terms("39", "-35")),
+        ("2450001", "-2830000", terms("245", "-283")),
+        ("71", "73", terms("1", "1")),
+    ] {
+        assert_eq!(
+            parallel_form(&terms(a, b), &control()).unwrap(),
+            Some(expected)
+        );
+    }
+    for source in [terms("2", "3"), terms("1/2", "3"), terms("0", "1")] {
+        assert!(parallel_form(&source, &control()).unwrap().is_none());
+    }
+}
+
+fn narrow_band_problem(inactive: bool) -> Problem {
+    let constraints: [(i64, i64, Relation, i64); 4] = [
+        (273000, -245001, Relation::GreaterEqual, 0),
+        (273000, -245001, Relation::LessEqual, 999),
+        (273001, -245000, Relation::GreaterEqual, 1),
+        (273001, -245000, Relation::LessEqual, 1000),
+    ];
+    let mut atoms: Vec<_> = constraints
+        .into_iter()
+        .map(|(a, b, relation, value)| InputAtom {
+            left: Expression {
+                terms: vec![(0, rational(a.into())), (1, rational(b.into()))],
+                constant: q("0"),
+            },
+            relation,
+            right: Expression {
+                terms: Vec::new(),
+                constant: rational(value.into()),
+            },
+        })
+        .collect();
+    let mut nodes: Vec<_> = (0..4).map(Node::Atom).collect();
+    let mut assertions = vec![0, 1, 2, 3];
+    if inactive {
+        for (variable, value) in [(0, 1_i64), (1, 0)] {
+            atoms.push(InputAtom {
+                left: Expression {
+                    terms: vec![(variable, q("1"))],
+                    constant: q("0"),
+                },
+                relation: Relation::Equal,
+                right: Expression {
+                    terms: Vec::new(),
+                    constant: rational(value.into()),
+                },
+            });
+            nodes.push(Node::Atom(atoms.len() - 1));
+        }
+        assertions = vec![4, 5];
+        for atom in 0..4 {
+            nodes.push(Node::Or(atom, 4));
+            assertions.push(nodes.len() - 1);
+        }
+    }
+    Problem {
+        identity: "narrow-bands".into(),
+        group: "integer".into(),
+        variables: 2,
+        atoms,
+        nodes,
+        assertions,
+        expected: if inactive {
+            SolveResult::Sat
+        } else {
+            SolveResult::Unsat
+        },
+    }
+}
+
+#[test]
+fn near_parallel_bands_refute_with_checked_splits_and_preserve_inactive_sat() {
+    for inactive in [false, true] {
+        let problem = narrow_band_problem(inactive);
+        for run in [
+            check_integer(&problem, control(), 8, 100_000),
+            check_integer_default(&problem, control(), 8, 100_000),
+        ] {
+            assert_eq!(run.raw, problem.expected, "{:?}", run.answer);
+        }
+    }
+}
+
+#[test]
 fn elimination_uses_primitive_forms_and_negative_floor_boundaries() {
     let records = records(vec![
         equality(&[(0, 1), (1, 1)], 0),

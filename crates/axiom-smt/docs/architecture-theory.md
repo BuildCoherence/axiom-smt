@@ -213,7 +213,9 @@ asserted literal exactly before model readout retains it. Inconclusive proposals
 Uncontrolled construction omits this probe. Both builds retain original-model validation before SAT publication.
 
 Controlled all-integer joins with `Branching::Combinations` prepare bounded primitive forms from equality-row
-combinations before sealing arithmetic rows. `Branching::Variables` omits combination preparation and selection.
+combinations before sealing arithmetic rows. Empty combination sets may use accurate proper continued-fraction
+approximations of two-variable integer inequalities. Their coefficient squares remain below the original maximum
+coefficient magnitude, and Legendre's bound rejects coarse approximations. `Branching::Variables` omits preparation and selection.
 Nonlinear refinement selects `Variables` for its Full search. Other callers retain `Combinations`. The combinations
 supply only split directions. A final integer check selects adjacent endpoints around a fractional form value at the
 current rational point. The split consumes the ordinary branch allowance and follows the existing split admission and
@@ -427,9 +429,11 @@ Guard: type:IntegerPreparation. See: § 3 "Pipeline".
 
 Every emitted pair uses primitive integer terms and adjacent integer endpoints. Existing split admission and rational
 conflict checks establish its authority independently of the row-combination heuristic.
+Continued-fraction directions grant no equation authority; the existing split checker validates their adjacent integer endpoints.
 
 Guard: test:a_derived_form_refutes_unbounded_integer_parity_with_one_checked_split,
-test:checked_splits_preserve_sat_with_inactive_fractional_row_combinations. See: § 3 "Pipeline".
+test:checked_splits_preserve_sat_with_inactive_fractional_row_combinations,
+test:near_parallel_bands_refute_with_checked_splits_and_preserve_inactive_sat. See: § 3 "Pipeline".
 
 ## 5. Decisions and alternatives
 
