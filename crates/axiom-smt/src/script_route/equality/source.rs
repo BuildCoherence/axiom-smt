@@ -7,7 +7,7 @@ use crate::reader::{SExpr, SExprKind, TokenKind};
 use super::{poll, Result};
 
 // Bound stack use while expanding definitions and nested binders.
-const MAX_DEPTH: usize = 128;
+const MAX_DEPTH: usize = 176;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Sort {

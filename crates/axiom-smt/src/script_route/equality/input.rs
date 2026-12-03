@@ -9,6 +9,8 @@ use super::{poll, Result};
 
 mod operations;
 
+const MAX_DEPTH: usize = 176;
+
 type Scope = Vec<(String, Meaning)>;
 
 #[derive(Clone)]
@@ -103,7 +105,7 @@ fn lookup<'a>(scope: &'a Scope, name: &str) -> Option<&'a Meaning> {
 impl Input<'_> {
     fn tick(&self, depth: usize) -> Result<()> {
         poll(self.control)?;
-        if depth > 128 {
+        if depth > MAX_DEPTH {
             return Err("input expansion depth".into());
         }
         Ok(())

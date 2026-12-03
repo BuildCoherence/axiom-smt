@@ -69,19 +69,49 @@ pub(super) fn refute(source: Rc<Snapshot>, control: &CheckControl) -> Result<Opt
     {
         return Ok(None);
     }
-    if !source.terms.iter().any(|term| {
-        term.sort == Sort::Int && matches!(term.operator, Operator::Literal(_))
-            || matches!(&term.operator, Operator::Theory(name, indices)
-                if indices.is_empty() && matches!(name.as_str(), "+" | "-" | "<" | "<=" | ">" | ">=")
-                && term.arguments.iter().all(|&id| source.terms[id].sort == Sort::Int))
-    }) {
-        return Ok(None);
+    for arithmetic in [Arithmetic::Integer, Arithmetic::Real] {
+        let numeric = arithmetic.sort();
+        if !source.terms.iter().any(|term| {
+            term.sort == numeric && matches!(term.operator, Operator::Literal(_))
+                || matches!(&term.operator, Operator::Theory(name, indices)
+                    if indices.is_empty() && matches!(name.as_str(), "+" | "-" | "<" | "<=" | ">" | ">=")
+                    && term.arguments.iter().all(|&id| source.terms[id].sort == numeric))
+        }) {
+            continue;
+        }
+        let text = Projection::new(&source, arithmetic, control)?.emit()?;
+        let receipt = ArithmeticScript::refute_projection(
+            &text,
+            arithmetic == Arithmetic::Integer,
+            Rc::new(control.capture_control().1),
+        )?;
+        if let Some(receipt) = receipt {
+            return binding::bind(source, text, receipt, arithmetic, control).map(Some);
+        }
     }
-    let text = Projection::new(&source, control)?.emit()?;
-    let receipt = ArithmeticScript::refute_projection(&text, Rc::new(control.capture_control().1))?;
-    receipt
-        .map(|receipt| binding::bind(source, text, receipt, control))
-        .transpose()
+    Ok(None)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arithmetic {
+    Integer,
+    Real,
+}
+
+impl Arithmetic {
+    fn sort(self) -> Sort {
+        match self {
+            Self::Integer => Sort::Int,
+            Self::Real => Sort::Real,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Integer => "Int",
+            Self::Real => "Real",
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -95,6 +125,7 @@ enum Head {
 
 struct Projection<'a> {
     source: &'a Snapshot,
+    arithmetic: Arithmetic,
     heads: Vec<Head>,
     free: Vec<BTreeSet<usize>>,
     sorts: HashMap<Sort, String>,
@@ -103,12 +134,21 @@ struct Projection<'a> {
 }
 
 impl<'a> Projection<'a> {
-    fn new(source: &'a Snapshot, control: &'a CheckControl) -> Result<Self> {
+    fn new(
+        source: &'a Snapshot,
+        arithmetic: Arithmetic,
+        control: &'a CheckControl,
+    ) -> Result<Self> {
+        let numeric = arithmetic.sort();
         let mut projection = Self {
             source,
+            arithmetic,
             heads: Vec::new(),
             free: Vec::new(),
-            sorts: HashMap::from([(Sort::Bool, "Bool".into()), (Sort::Int, "Int".into())]),
+            sorts: HashMap::from([
+                (Sort::Bool, "Bool".into()),
+                (numeric.clone(), arithmetic.name().into()),
+            ]),
             functions: Vec::new(),
             control,
         };
@@ -138,24 +178,24 @@ impl<'a> Projection<'a> {
                 continue;
             }
             projection.sort(&term.sort);
-            let all_int = term
+            let all_numeric = term
                 .arguments
                 .iter()
-                .all(|&i| source.terms[i].sort == Sort::Int);
+                .all(|&i| source.terms[i].sort == numeric);
             let numeral = matches!(&term.operator, Operator::Literal(value)
-                if term.sort == Sort::Int && !value.is_empty() && value.bytes().all(|c| c.is_ascii_digit()));
+                if term.sort == numeric && !value.is_empty() && (arithmetic == Arithmetic::Real || value.bytes().all(|c| c.is_ascii_digit())));
             let constant = numeral
                 || matches!(&term.operator, Operator::Theory(name, indices)
-                if indices.is_empty() && term.sort == Sort::Int && all_int
+                if indices.is_empty() && term.sort == numeric && all_numeric
                 && matches!(name.as_str(), "+" | "-" | "*")
                 && term.arguments.iter().all(|&i| closed[i]));
             let arithmetic = match &term.operator {
-                Operator::Theory(name, indices) if indices.is_empty() && all_int => {
-                    (term.sort == Sort::Int && matches!(name.as_str(), "+" | "-"))
+                Operator::Theory(name, indices) if indices.is_empty() && all_numeric => {
+                    (term.sort == numeric && matches!(name.as_str(), "+" | "-"))
                         || (term.sort == Sort::Bool
                             && term.arguments.len() == 2
                             && matches!(name.as_str(), "<" | "<=" | ">" | ">="))
-                        || (term.sort == Sort::Int
+                        || (term.sort == numeric
                             && name == "*"
                             && term.arguments.iter().filter(|&&i| !closed[i]).count() <= 1)
                 }
@@ -348,7 +388,11 @@ impl<'a> Projection<'a> {
     }
 
     fn emit(&self) -> Result<String> {
-        let mut text = "(set-logic QF_UFLIA)\n".to_owned();
+        let mut text = match self.arithmetic {
+            Arithmetic::Integer => "(set-logic QF_UFLIA)\n",
+            Arithmetic::Real => "(set-logic QF_UFLRA)\n",
+        }
+        .to_owned();
         for id in 0..self.sorts.len() - 2 {
             poll(self.control)?;
             text.push_str(&format!("(declare-sort u{id} 0)\n"));
@@ -359,7 +403,7 @@ impl<'a> Projection<'a> {
             for sort in &function.signature.arguments {
                 poll(self.control)?;
                 text.push_str(if *sort == Sort::Bool {
-                    "Int"
+                    self.arithmetic.name()
                 } else {
                     self.sorts.get(sort).ok_or("missing function sort")?
                 });

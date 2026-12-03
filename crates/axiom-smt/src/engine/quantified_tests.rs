@@ -52,6 +52,25 @@ fn refute(source: &str, rounds: usize, budget: usize) -> (CheckStatus, Lowering)
 }
 
 #[test]
+fn unused_uninterpreted_binders_keep_a_checked_nonempty_domain() {
+    let query = read(
+        "(declare-sort U 0)(declare-fun p () Bool)
+         (assert (forall ((x U)) p))(assert (not p))",
+        false,
+    )
+    .unwrap();
+    let mut solve = QuantifiedSolve::new(
+        &query.snapshot,
+        LoopBudget {
+            rounds: 1,
+            lemmas: 8,
+        },
+    )
+    .unwrap();
+    assert!(matches!(solve.run(&control()), LoopOutcome::Unsat(_)));
+}
+
+#[test]
 fn a_formula_and_its_dual_share_one_atom() {
     // exists x. p(x) is not (forall x. not p(x)): one atom, two complementary
     // literals, refuted with no lemma at all.

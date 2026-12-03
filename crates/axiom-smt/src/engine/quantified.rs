@@ -729,6 +729,19 @@ impl Lowering {
                 Formula::Bound { .. } | Formula::Atom(_) => {}
             }
         }
+        for (symbol, &sort) in self.witnesses.iter().enumerate() {
+            control.poll().map_err(Incomplete::Stopped)?;
+            if requested(sort) && terms.get(&sort).is_none_or(Vec::is_empty) {
+                let witness = Formula::Witness {
+                    symbol: described(symbol),
+                    sort,
+                };
+                append_formula(&mut terms, sort, &witness, control)?;
+                if complete(&terms) {
+                    break;
+                }
+            }
+        }
         Ok(terms)
     }
 

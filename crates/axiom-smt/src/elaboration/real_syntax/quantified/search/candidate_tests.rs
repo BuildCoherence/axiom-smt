@@ -54,6 +54,7 @@ fn uf_adapters_and_integer_proposals_keep_the_old_policy() {
     let (_, policies, _) = policy_test::record(None, 16_000_000, || {
         ArithmeticScript::refute_projection(
             "(set-logic QF_LIA)(assert (forall ((x Int)) (> x 0)))",
+            true,
             control(),
         )
         .unwrap()
