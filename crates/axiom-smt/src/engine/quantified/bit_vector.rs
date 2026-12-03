@@ -726,6 +726,105 @@ fn diagonal_instances(
     Ok(())
 }
 
+fn constant_permutations(
+    lowering: &mut Lowering,
+    atom: AtomId,
+    terms: &[Formula],
+    tuple: &mut Vec<Formula>,
+    used: u8,
+    budget: usize,
+    control: &CheckControl,
+) -> Result<(), Incomplete> {
+    if tuple.len() == terms.len() {
+        return lowering.instantiate_with(atom, tuple, budget, control);
+    }
+    for (index, term) in terms.iter().enumerate() {
+        control.poll().map_err(Incomplete::Stopped)?;
+        let bit = 1 << index;
+        if used & bit == 0 {
+            super::reserve(tuple, 1, control)?;
+            tuple.push(term.copy_with(control)?);
+            let result =
+                constant_permutations(lowering, atom, terms, tuple, used | bit, budget, control);
+            tuple.pop();
+            result?;
+        }
+    }
+    Ok(())
+}
+
+/// Pair distinct symbolic constants across small blocks before chasing model-value tuples.
+/// A fixed instance allowance bounds the product; all tuples use the normal checked lowering.
+fn constant_product_instances(
+    lowering: &mut Lowering,
+    lemma_budget: usize,
+    control: &CheckControl,
+) -> Result<(), Incomplete> {
+    let mut sorts = Vec::new();
+    for atom in &lowering.atoms {
+        if (2..=4).contains(&atom.binders.len()) {
+            for &sort in &atom.binders {
+                if !sorts.contains(&sort) {
+                    super::reserve(&mut sorts, 1, control)?;
+                    sorts.push(sort);
+                }
+            }
+        }
+    }
+    let mut terms = lowering.ground_term_prefixes_with(&sorts, INITIAL_TERMS_PER_SORT, control)?;
+    for values in terms.values_mut() {
+        values.retain(|term| {
+            matches!(term, Formula::Ground {
+                operator: Operator::Apply(_) | Operator::BoolConst(_),
+                arguments, ..
+            } if arguments.is_empty())
+        });
+        values.truncate(4);
+    }
+    let budget = lowering.instances.saturating_add(64).min(lemma_budget);
+    let levels = terms.values().map(Vec::len).max().unwrap_or(0);
+    for level in 0..levels {
+        for index in 0..lowering.atoms.len() {
+            if !(2..=3).contains(&lowering.atoms[index].binders.len()) {
+                continue;
+            }
+            let sorts = super::copied_values(&lowering.atoms[index].binders, control)?;
+            lowering.instantiate_level(
+                AtomId(index as u32),
+                &sorts,
+                &terms,
+                &mut Vec::new(),
+                super::Level {
+                    level,
+                    reached: false,
+                },
+                budget,
+                control,
+            )?;
+        }
+    }
+    // Four constants have 256 four-variable tuples, but only 24 permutations. Try that
+    // diverse subset within the same allowance, after the smaller complete products.
+    for index in 0..lowering.atoms.len() {
+        let binders = &lowering.atoms[index].binders;
+        if binders.len() != 4 || !binders.iter().all(|&sort| sort == binders[0]) {
+            continue;
+        }
+        if let Some(values) = terms.get(&binders[0]).filter(|values| values.len() == 4) {
+            constant_permutations(
+                lowering,
+                AtomId(index as u32),
+                values,
+                &mut Vec::new(),
+                0,
+                budget,
+                control,
+            )?;
+        }
+    }
+    Ok(())
+}
+
 type AlterSteps = fn(&mut Vec<crate::certify::quantified::QuantifiedStep>) -> bool;
 
 pub(crate) fn solve(
@@ -780,7 +879,7 @@ fn solve_inner_with_ground_nodes(
     }
     let uf_arrays = matches!(
         snapshot.config().logic,
-        Logic::UfBv | Logic::Aufbv | Logic::QfUfBv | Logic::QfAufbv
+        Logic::UfBv | Logic::Abv | Logic::Aufbv | Logic::QfUfBv | Logic::QfAbv | Logic::QfAufbv
     );
     lowering.limit_lemmas(lemma_budget);
     let mut initial_sorts = Vec::new();
@@ -811,6 +910,9 @@ fn solve_inner_with_ground_nodes(
                     )?;
                 }
             }
+        }
+        if uf_arrays {
+            constant_product_instances(&mut lowering, lemma_budget, control)?;
         }
         Ok(())
     })();

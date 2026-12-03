@@ -52,6 +52,78 @@ fn mixed_quantified_arrays_and_functions_are_judged() {
     assert_eq!(output.stdout, b"sat\n");
 }
 
+#[cfg(feature = "certify")]
+#[test]
+fn quantified_abv_checks_finite_array_witnesses() {
+    let declarations = "(set-logic ABV)
+        (declare-fun a () (Array (_ BitVec 2) (_ BitVec 1)))
+        (declare-fun b () (Array (_ BitVec 2) (_ BitVec 1)))
+        (declare-fun i () (_ BitVec 2))
+        (assert (not (exists ((v (_ BitVec 1))) (= (store a i v) b))))";
+    for (extra, expected) in [("", &b"sat\n"[..]), ("(assert (= a b))", &b"unsat\n"[..])] {
+        let output = transcript(
+            &format!("{declarations}{extra}(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        assert_eq!(output.stdout, expected, "{output:?}");
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn quantified_abv_incomplete_replay_never_publishes_a_partial_model() {
+    let output = transcript(
+        "(set-logic ABV)(assert true)
+         (assert (exists ((v (_ BitVec 1))) (= v #b00)))(check-sat)",
+        &["--competition=single-query"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(output.stdout, b"unknown\n", "{output:?}");
+}
+
+#[test]
+fn mixed_quantified_blocks_combine_distinct_symbolic_constants() {
+    for logic in ["UFBV", "AUFBV"] {
+        for unused in ["", "(unused Bool)"] {
+            let output = transcript(
+                &format!(
+                    "(set-logic {logic})
+                    (declare-fun left () (_ BitVec 32))
+                    (declare-fun right () (_ BitVec 32))
+                    (assert (distinct left right))
+                    (assert (forall ({unused} (x (_ BitVec 32)) (y (_ BitVec 32)))
+                        (not (and (= x left) (= y right)))))(check-sat)"
+                ),
+                &["--competition=single-query"],
+            );
+            assert!(output.status.success(), "{logic}: {output:?}");
+            assert!(output.stderr.is_empty(), "{logic}: {output:?}");
+            assert_eq!(output.stdout, b"unsat\n", "{logic}: {output:?}");
+        }
+    }
+}
+
+#[test]
+fn mixed_quantified_blocks_permute_four_symbolic_constants() {
+    let output = transcript(
+        "(set-logic UFBV)
+        (declare-fun a () (_ BitVec 32))(declare-fun b () (_ BitVec 32))
+        (declare-fun c () (_ BitVec 32))(declare-fun d () (_ BitVec 32))
+        (assert (and (distinct a b) (distinct a c) (distinct a d)
+                     (distinct b c) (distinct b d) (distinct c d)))
+        (assert (forall ((w (_ BitVec 32)) (x (_ BitVec 32))
+                         (y (_ BitVec 32)) (z (_ BitVec 32)))
+            (not (and (= w d) (= x c) (= y b) (= z a)))))(check-sat)",
+        &["--competition=single-query"],
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    assert_eq!(output.stdout, b"unsat\n", "{output:?}");
+}
+
 #[test]
 fn mixed_quantified_unknown_has_no_model() {
     for logic in ["UFBV", "AUFBV"] {
