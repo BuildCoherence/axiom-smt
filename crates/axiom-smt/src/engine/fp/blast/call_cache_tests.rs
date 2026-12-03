@@ -5,6 +5,45 @@ use crate::query::CheckLimits;
 use crate::reader::{ReadOutcome, SExpr, SExprReader};
 use std::hash::{Hash, Hasher};
 
+#[test]
+fn unpack_normalization_matches_single_bit_steps_for_all_small_inputs() {
+    let blast = Blast::default();
+    let mut disagreements = Vec::new();
+    for (ordinal, (exponent, precision)) in [(2, 2), (3, 3), (3, 5), (4, 7)].into_iter().enumerate()
+    {
+        let format = Format::new(exponent, precision).unwrap();
+        let value = blast.variable(ordinal, Sort::Float(format));
+        for width in [10, 13, 18] {
+            let raw = blast.ext(value, format.width() - 2, precision - 1);
+            let normal = blast.nonzero(raw);
+            let mut exp = blast.sub(
+                blast.ite(normal, blast.resize(raw, width), blast.literal(1, width)),
+                blast.signed(format.bias(), width),
+            );
+            let mut sig = blast.cat(blast.as_bit(normal), blast.ext(value, precision - 2, 0));
+            for _ in 0..precision - 1 {
+                let shift = blast.and(blast.not(blast.bit(sig, precision - 1)), blast.nonzero(sig));
+                sig = blast.ite(
+                    shift,
+                    blast.op(Op::Shl, &[sig, blast.literal(1, precision)]),
+                    sig,
+                );
+                exp = blast.ite(shift, blast.sub(exp, blast.literal(1, width)), exp);
+            }
+            let actual = blast.unpack_with_width(format, value, width);
+            disagreements.push(blast.not(blast.eq(sig, actual.sig)));
+            disagreements.push(blast.not(blast.eq(exp, actual.exp)));
+        }
+    }
+    let root = blast.op(Op::Or, &disagreements);
+    let limits = CheckLimits::default();
+    let (mut session, _) = blast.lower(&[root], &CheckControl::new(&limits)).unwrap();
+    assert_eq!(
+        session.check(&[], limits).unwrap(),
+        crate::session::CheckStatus::Unsat
+    );
+}
+
 fn commands(script: &str) -> Vec<SExpr> {
     let mut reader = SExprReader::new("fp-preparation");
     reader.feed(script.as_bytes()).unwrap();

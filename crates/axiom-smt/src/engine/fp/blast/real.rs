@@ -230,7 +230,7 @@ impl Blast {
         Ok(self.real_pack(self.ite(sign, self.op(Op::Negate, &[n]), n), d))
     }
 
-    fn real_normalize(&self, mut value: Id) -> (Id, Id) {
+    pub(super) fn real_normalize(&self, mut value: Id) -> (Id, Id) {
         let width = value.width.unwrap();
         let mut exponent = self.literal((width - 1) as u128, 18);
         let mut shift = width.next_power_of_two() / 2;

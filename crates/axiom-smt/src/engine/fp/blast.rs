@@ -393,20 +393,22 @@ impl Blast {
     fn unpack_with_width(&self, f: Format, a: Id, ew: u32) -> Unpacked {
         let raw_exp = self.ext(a, f.width() - 2, f.precision - 1);
         let normal = self.nonzero(raw_exp);
-        let mut exp = self.sub(
+        let exp = self.sub(
             self.ite(normal, self.resize(raw_exp, ew), self.literal(1, ew)),
             self.signed(f.bias(), ew),
         );
-        let mut sig = self.cat(self.as_bit(normal), self.ext(a, f.precision - 2, 0));
-        for _ in 0..f.precision - 1 {
-            let shift = self.and(self.not(self.bit(sig, f.precision - 1)), self.nonzero(sig));
-            sig = self.ite(
-                shift,
-                self.op(Op::Shl, &[sig, self.literal(1, f.precision)]),
-                sig,
-            );
-            exp = self.ite(shift, self.sub(exp, self.literal(1, ew)), exp);
-        }
+        let sig = self.cat(self.as_bit(normal), self.ext(a, f.precision - 2, 0));
+        let (normalized, position) = self.real_normalize(sig);
+        let amount = self.sub(
+            self.literal((f.precision - 1) as u128, position.width.unwrap()),
+            position,
+        );
+        let exp = self.ite(
+            self.nonzero(sig),
+            self.sub(exp, self.resize(amount, ew)),
+            exp,
+        );
+        let sig = normalized;
         Unpacked {
             sign: self.bit(a, f.width() - 1),
             exp,
