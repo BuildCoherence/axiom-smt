@@ -81,6 +81,30 @@ fn real_projection_and_alternation_preserve_open_endpoints() {
 }
 
 #[test]
+fn redundant_disjunctions_do_not_expand_the_quantifier_product() {
+    let alternatives = (1..=14)
+        .map(|offset| format!("(or (< y (+ x {offset})) (< y (+ x {})))", offset + 1))
+        .collect::<Vec<_>>()
+        .join(" ");
+    for (relation, expected) in [(">", ScriptAnswer::Sat), ("<=", ScriptAnswer::Unsat)] {
+        let body = format!("(assert (forall ((x Real)) (exists ((y Real)) (and (> y x) ({relation} y x) {alternatives}))))");
+        assert_eq!(answer("QF_LRA", &body), Some(expected));
+    }
+}
+
+#[test]
+fn disjunction_subsumption_preserves_strict_bounds_and_boolean_guards() {
+    for (body, expected) in [
+        ("(assert (forall ((x Real)) (or (< x 0) (<= x 0) (> x 0))))", ScriptAnswer::Sat),
+        ("(assert (exists ((x Real)) (and (= x 0) (or (< x 0) (< x (- 1))))))", ScriptAnswer::Unsat),
+        ("(declare-const a Bool)(declare-const b Bool)(assert a)(assert (not b))(assert (exists ((x Real)) (or (and a (< x 0)) (and b (<= x 0)))))", ScriptAnswer::Sat),
+        ("(declare-const a Bool)(declare-const b Bool)(assert a)(assert (not b))(assert (exists ((x Real)) (and (= x 0) (or (and a (< x 0)) (and b (<= x 0))))))", ScriptAnswer::Unsat),
+    ] {
+        assert_eq!(answer("QF_LRA", body), Some(expected), "{body}");
+    }
+}
+
+#[test]
 fn unsupported_terms_and_zero_divisors_cannot_authorize_elimination() {
     for body in [
         "(assert (forall ((x Int)) (= (div x 0) 0)))",
