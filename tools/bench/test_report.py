@@ -2,6 +2,7 @@ import json
 import math
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -65,6 +66,9 @@ class RendererTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         (self.root / "README.md").write_text(README)
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "benchmarks.md").write_text(
+            "# History\n\n<!-- generated:data_points -->\n<!-- end:data_points -->\n")
         bench = self.root / "bench"
         (bench / "points" / "2026").mkdir(parents=True)
         (bench / "official" / "2026").mkdir(parents=True)
@@ -98,6 +102,78 @@ class RendererTest(unittest.TestCase):
 
     def readme(self):
         return report.render(self.root)[self.root / "README.md"]
+
+    def test_unrelated_committed_reference_is_checked_without_mutating_the_point(self):
+        ours = [row(f, metrics.AXIOM) for f in FILES]
+        ours[2].update(expected="unknown", answer="sat", verdict="unconfirmed")
+        self.axiom(ours=ours)
+        reference = [row(f, "Yices2") for f in FILES]
+        reference[2].update(expected="unknown", answer="unknown", verdict="undecided")
+        write_point(self.points, "ref", "reference", reference)
+        foreign = {**ours[2], "solver": "cvc5", "answer": "unsat", "wall_s": 300.0,
+                   "input_sha256": "f" * 64}
+        write_point(self.points, "unrelated", "reference", [foreign])
+        report.render(self.root)
+        foreign["input_sha256"] = ours[2]["input_sha256"]
+        write_point(self.points, "unrelated", "reference", [foreign])
+        with self.assertRaisesRegex(report.RenderRefused, "wrong or disputed"):
+            report.render(self.root)
+        _, stored = metrics.load_point(self.points / "pt.json")
+        self.assertEqual(next(r for r in stored if r["path"] == ours[2]["path"])["verdict"], "unconfirmed")
+
+    def test_cli_check_detects_new_point_missing_from_generated_inventory(self):
+        self.axiom()
+        methods = self.root / "docs" / "benchmarks.md"
+        def regenerate():
+            for path, content in report.render(self.root).items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+        def check():
+            return subprocess.run([sys.executable, report.__file__, "--root", str(self.root), "--check"],
+                                  capture_output=True, text=True)
+        regenerate()
+        self.assertEqual(check().returncode, 0)
+        write_point(self.points, "20261203-new-reference", "reference", [row(FILES[0], "cvc5")])
+        result = check()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("stale: docs/benchmarks.md", result.stderr)
+        regenerate()
+        self.assertEqual(check().returncode, 0)
+        methods.unlink()
+        result = check()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("docs/benchmarks.md is missing", result.stderr)
+        methods.write_text("# Missing inventory\n")
+        result = check()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("lacks generated:data_points", result.stderr)
+
+    def test_sampled_headline_does_not_claim_uncorroborated_or_inconclusive_win(self):
+        self.with_winners()
+        ours = [row(f, metrics.AXIOM) for f in FILES]
+        other = [row(f, "Bitwuzla", answer="none" if f[2].endswith("d.smt2") else None) for f in FILES]
+        write_point(self.points, "win-bitwuzla", "reference", other, role=metrics.WINNER_ROLE,
+                    solver={"name": "Bitwuzla", "entry": "Bitwuzla", "cores_per_run": 1})
+        sizes = self.root / "bench/official/2026/sq-logic-sizes.tsv"
+        sizes.write_text("division\tlogic\tscored_files\nQF_Bitvec\tQF_BV\t200\nQF_Equality\tQF_UF\t2\n")
+        self.axiom(ours=ours)
+        headline = self.region(self.readme(), "headline")
+        self.assertNotIn("beats the 2026 winner in QF_Bitvec", headline)
+        self.assertIn("higher sampled estimate in QF_Bitvec", headline)
+        sizes.write_text("division\tlogic\tscored_files\nQF_Bitvec\tQF_BV\t2\nQF_Equality\tQF_UF\t2\n")
+        self.assertIn("beats the 2026 winner in QF_Bitvec", self.region(self.readme(), "headline"))
+        sizes.write_text("division\tlogic\tscored_files\nQF_Bitvec\tQF_BV\t200\nQF_Equality\tQF_UF\t2\n")
+        ours[3].update(expected="unknown", verdict="unconfirmed")
+        reference = [row(f, "Yices2") for f in FILES]
+        reference[3].update(answer="unknown", verdict="undecided")
+        write_point(self.points, "ref", "reference", reference)
+        self.axiom(ours=ours)
+        inputs = report.load_inputs(self.root)
+        point, measured = report.latest_axiom(inputs)
+        sm = report.same_machine(inputs, point, measured, report.division_table(inputs, point, measured))
+        claim = next(r["claim"] for r in sm["rows"] if r["division"] == "QF_Bitvec")
+        self.assertEqual(claim["uncorroborated"], 1)
+        self.assertFalse(claim["eligible"])
 
     def test_render_is_byte_identical_and_check_catches_hand_edits(self):
         self.axiom()
@@ -235,7 +311,9 @@ class RendererTest(unittest.TestCase):
         outputs = report.render(self.root)
         text = outputs[self.root / "README.md"]
         headline = self.region(text, "headline")
-        self.assertIn("- **Overall score:** 0.45 / 0.90 points (**50%** of the 2 division winners summed)", headline)
+        self.assertIn("- **Overall score:** 0.45 / 0.90 points", headline)
+        self.assertIn("axiom-smt 95% CI [0.03, 0.87]", headline)
+        self.assertIn("(**50%** of the 2 division winners summed)", headline)
         self.assertIn("- **Division highlights:** ties Yices2 on points in QF_Equality "
                       "(0.30 vs. 0.30, ahead on wall time); trails in the other division.", headline)
         self.assertIn("- **Measurement basis:** every 2026 division winner below ran on the same Test CPU", headline)
@@ -244,8 +322,10 @@ class RendererTest(unittest.TestCase):
         self.assertNotIn(metrics.OFFICIAL, headline)
         self.assertNotIn(metrics.OFFICIAL, self.region(text, "scope"))
         self.assertIn("| Division | Files | axiom-smt | 2026 Winner | % of Winner |", text)
-        self.assertIn("| QF_Bitvec | 2 / 4 | 0.15\\* | Bitwuzla (0.60, 4 cores) | 25% |", text)
-        self.assertIn("| **Total** | **4 / 6** | **0.45**\\* | **0.90** (2 winners) | **50%** |", text)
+        self.assertIn("| QF_Bitvec | 2 / 4 | 0.15\\* [0.00, 0.60] | "
+                      "Bitwuzla (0.60 [0.60, 0.60], 4 cores) | 25% |", text)
+        self.assertIn("| **Total** | **4 / 6** | **0.45**\\* [0.03, 0.87] | "
+                      "**0.90** [0.90, 0.90] (2 winners) | **50%** |", text)
         self.assertIn("<summary>Full comparison including official SMT-COMP 2026 ranks "
                       "(other hardware, indicative)</summary>", text)
         self.assertIn("| 0.60 | Yices2 0.60 | measured here | 25% | third of 3 |", text)
@@ -374,7 +454,7 @@ class RendererTest(unittest.TestCase):
         write_point(self.points, "ref2", "reference",
                     [row(f, "Yices2", cpu=0.5) for f in FILES if f[0] == "QF_Equality"],
                     started="2026-12-01T00:16:30Z")
-        # Later full point decides both QF_BV files (beats winner at 400%!).
+        # Later point decides both sampled QF_BV files (400% estimate, insufficient evidence for a win).
         later_ours = [row(f, metrics.AXIOM, rep, cpu=0.2) for rep in (1, 2, 3)
                       for f in FILES if rep == 1 or f[0] == "QF_Equality"]
         later_session = [row(f, "Yices2", rep, cpu=0.5) for rep in (1, 2, 3)
@@ -384,14 +464,14 @@ class RendererTest(unittest.TestCase):
         outputs = report.render(self.root)
         text = outputs[self.root / "README.md"]
         self.assertIn("up from 0.45 (**100%**) on 2026-11-28", self.region(text, "headline"))
-        self.assertIn("beats the 2026 winner in QF_Bitvec", self.region(text, "headline"))
+        self.assertIn("higher sampled estimate in QF_Bitvec", self.region(text, "headline"))
         self.assertIn("| Division | Files | axiom-smt | 2026 Winner | % of Winner | Change |", text)
-        self.assertIn("| QF_Bitvec | 2 / 4 | 0.60\\* | Bitwuzla (0.15) | 400% | +300 pp |", text)
+        self.assertIn("| QF_Bitvec | 2 / 4 | 0.60\\* [0.60, 0.60] | Bitwuzla (0.15 [0.00, 0.60]) | 400% | +300 pp |", text)
         self.assertIn("measured here on 2026-11-28 and 2026-12-01 with QF_Equality rerun in the same session", text)
         self.assertEqual(text.count("Yices2, the SMT-COMP 2026 submission"), 1)
         for theme in ("light", "dark"):
             divs_svg = outputs[self.root / "bench" / "chart" / f"divisions-{theme}.svg"]
-            self.assertIn("400% (beats winner)", divs_svg)
+            self.assertIn("400% (higher estimate)", divs_svg)
             self.assertIn("<polygon ", divs_svg)
             self.assertIn("Previous run (2026-11-28)", divs_svg)
             share_svg = outputs[self.root / "bench" / "chart" / f"share-{theme}.svg"]

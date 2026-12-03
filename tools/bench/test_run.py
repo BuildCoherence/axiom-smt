@@ -68,7 +68,7 @@ class ParseResultTests(unittest.TestCase):
             with self.subTest(kind=kind):
                 runner = metrics().replace(b"returnvalue=0", b"returnvalue=1")
                 result = bench_run.parse_result(runner, 0, output(answer), ["/bin/solver"])
-                self.assertEqual(result["execution_status"], "protocol_error")
+                self.assertEqual(result["execution_status"], "unsupported" if kind == "unsupported" else "protocol_error")
                 self.assertEqual(result["solver_response_kind"], kind)
                 self.assertIsNone(result["logical_result"])
                 self.assertFalse(result["valid_completed_run"])
@@ -124,6 +124,26 @@ class ParseResultTests(unittest.TestCase):
 
 
 class IdentityTests(unittest.TestCase):
+    def test_ambiguous_error_requires_native_unsupported_logic_evidence(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            binary = root / "solver"
+            binary.write_text(f"#!{sys.executable}\nimport sys\ns=sys.stdin.read()\n"
+                              "print('UnsupportedLogic' if 'BAD' in s else 'sat')\n"
+                              "sys.exit(1 if 'BAD' in s else 0)\n")
+            binary.chmod(0o755)
+            source = root / "input.smt2"
+            argv = [str(binary), str(source)]
+            raw = metrics().replace(b"returnvalue=0", b"returnvalue=1")
+            outcome = bench_run.parse_result(raw, 0, output(b'(error "command failed")\n', argv), argv)
+            for logic, expected in (("BAD", "unsupported"), ("QF_UF", "protocol_error")):
+                source.write_text(f"(set-option :print-success false)\n(set-logic {logic})(check-sat)")
+                actual = bench_run.classify_refusal({"argv": argv}, outcome)
+                self.assertEqual(actual["execution_status"], expected)
+                self.assertIsNone(actual["logical_result"])
+                self.assertEqual(actual["metrics"], outcome["metrics"])
+                self.assertEqual(actual["unsupported_logic_probe"]["logic"], logic)
+
     def test_failed_preflight_reserves_identity(self):
         with tempfile.TemporaryDirectory() as temporary:
             request = {"run_id": "one", "argv": ["/bin/true"], "cwd": temporary,

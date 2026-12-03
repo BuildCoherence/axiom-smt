@@ -5,6 +5,90 @@ competition. These measurements use its 24-second scoring view, with a fixed sam
 official standings. The [2026 rules](https://smt-comp.github.io/2026/rules.pdf) and
 [official results](https://smt-comp.github.io/2026/results/) describe the competition.
 
+## Scientific hardening — 2026-12-03
+
+The [aggregate audit receipt](../bench/audits/2026-12-03-scientific-hardening.json) records exact scores, confidence
+intervals, per-division and per-logic counts, solver pins, and source-row SHA-256 hashes. It compares frozen Nov 28
+`8238d8f1ed4d` and Dec 3 `b2436a8c97b0`, both built with `certify`. Raw solver outputs and the benchmark corpus are
+not bundled with this receipt. These audit results are separate from the original fixed-sample point inventory below.
+
+### Blind generalization
+
+A deterministic logic-stratified sample contains 4,405 paths across all 17 sampled divisions, drawn from 33,673 paths
+unseen in the original 12,148-file sample. Both selection and the pinned official scrambler use fresh seed 20261203.
+Path overlap is zero. Two files have original bytes identical to training files, leaving 4,403 with new original bytes;
+path disjointness does not establish semantic novelty. The frozen solvers ran in randomized interleaved pairs on the
+same physical core, with direct BenchExec launches, one core each, 24 seconds scored, 25 seconds to kill, and 8 GiB.
+
+| Comparison                           |        Nov 28 points |         Dec 3 points |                  Gain |
+| ------------------------------------ | -------------------: | -------------------: | --------------------: |
+| Blind target, 17 divisions           | 13.71 [13.20, 14.22] | 23.32 [22.77, 23.87] | +9.62 [+9.16, +10.07] |
+| Full 45,821-file population forecast | 18.77 [18.36, 19.18] | 27.94 [27.52, 28.35] |  +9.17 [+8.82, +9.51] |
+
+The original in-sample gain reweighted to the same unseen-logic weights is +9.48 points. Blind scores use those unseen
+weights and the official full-division logarithmic weights. The full-population forecast combines historical seen
+outcomes with estimates of the unseen remainder and adds the two historical census divisions; it is not a fresh
+45,821-file measurement. Brackets are approximate 95% finite-population sampling intervals, with within-file covariance
+for gains. They exclude timing, session, scramble and answer-correctness uncertainty. The blind run had zero wrong
+answers, zero disputes and zero raw-response contradictions. Scores include one Nov 28 and four Dec 3 decisions without
+known or published reference truth; zero observed contradictions does not independently confirm those answers.
+
+The timeout check used 600 of these blind paths: 100 each from FPArith, QF_FPArith, QF_NonLinearRealArith,
+QF_NonLinearIntArith, QF_Strings and Arith. Both solvers ran with a 60-second scoring limit and 65-second kill allowance;
+the table counts answers completed by each wall-time cutoff within those runs.
+
+| Cutoff     | Nov 28 decided / 600 | Dec 3 decided / 600 |
+| ---------- | -------------------: | ------------------: |
+| 10 seconds |                  235 |                 440 |
+| 24 seconds |                  247 |                 455 |
+| 60 seconds |                  260 |                 465 |
+
+Dec 3 leads in every one of the six divisions at every cutoff. No 24-second cliff was observed in this subset; this
+does not prove its absence on every FP input. Wrong and disputed counts remain zero.
+
+### Complete FPArith comparison
+
+All 1,178 FPArith files, including the original 600 and 578 unseen paths, ran against pinned Bitwuzla 0.9.1-dev in the
+same session, with randomized interleaving and the direct-launch limits above. All original input hashes are distinct.
+Corroboration means agreement with a known status, a published reference answer, or the paired reference answer.
+
+| Logic     |     Files | axiom-smt corroborated | Bitwuzla corroborated |
+| --------- | --------: | ---------------------: | --------------------: |
+| BVFP      |       208 |                    190 |                   203 |
+| BVFPLRA   |       266 |                    253 |                   266 |
+| FP        |       664 |                    611 |                   582 |
+| FPLRA     |        40 |                     33 |                    36 |
+| **Total** | **1,178** |              **1,087** |             **1,087** |
+
+The full division is an exact corroborated tie: **2.614983 points each** under
+`log10(1178) × (decided / 1178)²`. Pure FP leads by 29 solves; BVFP and BVFPLRA trail by 13 each, and FPLRA by three.
+Including nine uncorroborated unknown-status answers gives axiom-smt 1,096 solves and 2.658465 points against
+Bitwuzla's 1,087 and 2.614983. Those nine do not establish a corroborated win. Both variants have zero wrong or disputed
+answers. With them excluded, both solve 1,050 files, each solves 37 exclusively, and neither solves 54.
+
+QF_Datatypes is also a full census, 544/544 files (axiom-smt trails Z3-Z3++ on QF_DT alone, 249/344 vs. 315/344 scored
+solves; its division lead comes from 199/200 QF_UFDT solves, which Z3-Z3++ did not enter). The division-level lead does
+not imply a lead on pure QF_DT.
+
+### External model and answer checks
+
+Exactly 3,785 unique SAT paths from the Dec 3 capture were replayed for models. Official SMT-COMP Dolmen validated
+**2,942/2,942 supported emitted models**, with **zero invalid**: 2,916 non-string QF models plus 26 valid models in
+inputs labelled `FP`, out of 27 emitted in that logic. These cases do not establish quantified-model support.
+Dolmen refused another 522 emitted models with `E:fo-model` in non-QF logics. The other 321 paths emitted no model:
+319 string-route replays answered SAT but failed to emit one, and two replays answered unknown.
+
+The initial pass had 2,940 valid models. Two QF_BV/QF_RDL cases initially exhausted the native stack; both validated
+after applying the official launcher's stack-limit setting to the unchanged input/model pairs. Thus the final count is
+2,942 valid and 522 unsupported.
+Model emission used ModelValidation mode, whose checking route differs from certified SingleQuery; these are artifact
+replays, not claims that identical solver routes ran. Unsupported or missing models are not external validations.
+
+All ten previously unconfirmed answers received independent Bitwuzla, cvc5 and Z3 checks: 30 initial attempts at 300
+seconds plus six retries at 600 seconds, for 36 total. There were **zero contradictions**, but none independently
+confirmed an answer; all ten remain unconfirmed. The three UF models were also unsupported by Dolmen. These external
+checks do not silently promote the model status in the original committed capture rows.
+
 ## Selection, limits and scoring
 
 The Measurement Spec is [sq2026-24s](../bench/specs/sq2026-24s.toml). Its
@@ -24,8 +108,26 @@ The [Best Overall Scorer](../tools/bench/best_overall_score.py) applies the 2026
 `N`, points are `decided_share² × log10(N)`, or `−2 × log10(N)` after a scored wrong answer. For a sampled division,
 the decided count is estimated by multiplying each logic's observed decided fraction by its official scored size and
 summing across logics. The denominator and logarithmic weight remain the full official division size. Scores from
-full divisions are exact counts; sampled scores and the all-division total are labeled estimates. No sampling
-uncertainty interval is currently reported.
+full divisions are exact counts; sampled scores and the all-division total are labeled estimates.
+
+Brackets give approximate 95% confidence intervals for file sampling. Each logic contributes its sample variance
+with finite-population correction; division intervals transform the clipped decided-share interval through the squared
+score. Total intervals use the delta method and sum independent logic-stratum variances. A census has zero sampling
+variance; a non-census stratum with one observation has no estimable interval. These normal approximations can be
+unreliable for sparse or constant samples and cover neither timing variation nor correctness uncertainty.
+
+A sampled division earns headline "beats" wording only when its paired score-gain interval excludes zero and the
+advantage survives excluding uncorroborated answers. Pairing requires identical input paths and SHA-256 hashes and
+uses covariance between solvers on each file. A full-division comparison needs no sampling interval, but still excludes
+uncorroborated answers for this claim. A higher estimate alone remains labeled a higher sampled estimate.
+The headline also requires a positive lower bound from a distribution-free paired decided-share interval. For logic
+weights `W_h`, its margin is `sqrt(log(40) / 2 × sum(4 × W_h² / n_h))`, summing non-census strata only. Each paired
+contribution lies in `[-1, 1]`; independent strata and
+[Hoeffding's inequality for sampling without replacement, Theorems 2 and 4](https://www.cs.rpi.edu/academics/courses/spring06/random/hoefding.pdf)
+give this conservative two-sided 95% bound. Score ordering has the same sign as decided-share ordering. This extra
+check protects sparse and constant samples; it is separate from the displayed approximate Wald/delta intervals. Bounds
+apply per division, conditional on fixed file outcomes, without a simultaneous guarantee across divisions. See
+[NIST's discussion of small-sample and boundary intervals](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm).
 
 This view orders equal points by total scored wall time. Ties involving an official result remain indicative because
 its wall time was measured elsewhere. Share of best divides axiom-smt's points by the best compared solver's positive
@@ -90,7 +192,7 @@ The Answer Certifier checks candidate SAT models against the original assertions
 The benchmarked `certify` build also checks UNSAT evidence. The UNSAT Evidence Level varies by route: some refutations
 are checked in full; others check theory lemmas while trusting learned Boolean clauses. A failed check yields
 `unknown` or an error. This internal check is separate from checking exported models with Dolmen: current benchmark
-SAT rows say `model=unchecked`, and the README discloses that external model checking has not run.
+SAT rows say `model=unchecked`. Separate external validation does not change these committed row records.
 
 Rows retain the logical answer, execution end, expected status, verdict, model-check status, CPU and wall time, and
 peak memory. Verdicts mean:
@@ -99,7 +201,7 @@ peak memory. Verdicts mean:
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `correct`     | The answer agrees with a known `:status`.                                                                                                                   |
 | `wrong`       | It contradicts a known `:status`.                                                                                                                           |
-| `disputed`    | With no known status, axiom-smt contradicts a locally run compared solver.                                                                                  |
+| `disputed`    | With no known status, axiom-smt contradicts a completed reference answer in any committed local point on the same path and input SHA-256.                   |
 | `unconfirmed` | A `sat` or `unsat` answer has no known status and no applicable contradiction. It counts as decided under the scoring rules, not as independently verified. |
 | `undecided`   | No completed `sat` or `unsat` answer.                                                                                                                       |
 
@@ -115,6 +217,16 @@ exhaustion and crashes or errors; the row's `answer` and `end` fields retain tha
 the files run, not completeness for every formula in the logic. Model, core and push/pop cells come from the committed
 [participation summary](../tools/submission/participations-evidence.tsv); “yes” means at least one validated result,
 not complete support. The summary's referenced raw `cells/` payloads are not included in this repository.
+
+Cross-checks use all committed local reference points, including answers beyond the headline's 24-second scoring
+limit. Contradictions remain evidence even when a reference answer earns no score. Unknowns, refusals, failed runs,
+and different input bytes do not corroborate or dispute an answer.
+
+The runner records a clean `unsupported` response as `end=unsupported`. For an ambiguous `(error "command failed")`
+response, it requires a separate native probe of the same binary and declared logic to explicitly confirm an
+unsupported-logic diagnostic. The probe's input, output, binary hash, and timing are retained separately from the
+measured run. A generic error on a supported logic remains an error; resource and cleanup failures retain priority.
+Unsupported outcomes render as `refused` and supply no logical answer.
 
 ## Recompute or rerun
 
@@ -166,8 +278,8 @@ pre-import performance curve. Data points and their row files are add-only. Corr
 listed. Comparisons across different specs, machines or solver rosters need a break in the series, not a conversion
 factor. Scoped QF_Equality reruns update that division in the latest view but do not create a new full-suite chart mark.
 
-The following inventory is generated from every committed point JSON, including any corrected point. It is a snapshot;
-`report.py --check` currently checks the README and chart, not this inventory. Rebuild it when points change.
+The following inventory is generated from every committed point JSON, including any corrected point.
+`report.py --check` verifies this inventory alongside the README and SVGs; regenerate them when points change.
 
 <!-- generated:data_points -->
 
@@ -186,8 +298,11 @@ The following inventory is generated from every committed point JSON, including 
 | [20261129T023045Z-sq2026-24s-bitwuzla-machbv-af8057e779f6](../bench/points/2026/20261129T023045Z-sq2026-24s-bitwuzla-machbv-af8057e779f6.json) | reference: QF_Bitvec                                                                      | [600](../bench/points/2026/20261129T023045Z-sq2026-24s-bitwuzla-machbv-af8057e779f6.rows.tsv) | none                              |
 | [20261129T035452Z-sq2026-24s-smtinterpol-4fafde1f23d1](../bench/points/2026/20261129T035452Z-sq2026-24s-smtinterpol-4fafde1f23d1.json)         | reference: QF_Equality+LinearArith                                                        |     [600](../bench/points/2026/20261129T035452Z-sq2026-24s-smtinterpol-4fafde1f23d1.rows.tsv) | cores-4                           |
 | [20261129T035452Z-sq2026-24s-z3-gex-55ab90f2102e](../bench/points/2026/20261129T035452Z-sq2026-24s-z3-gex-55ab90f2102e.json)                   | reference: Arith, QF_NonLinearIntArith, QF_NonLinearRealArith                             |         [1800](../bench/points/2026/20261129T035452Z-sq2026-24s-z3-gex-55ab90f2102e.rows.tsv) | cores-4                           |
-| [20261201T001630Z-sq2026-24s-yices2-a643da127cec](../bench/points/2026/20261201T001630Z-sq2026-24s-yices2-a643da127cec.json)                   | reference: QF_Equality                                                                    |         [1404](../bench/points/2026/20261201T001630Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | none                              |
+| [20261201T001630Z-sq2026-24s-yices2-a643da127cec](../bench/points/2026/20261201T001630Z-sq2026-24s-yices2-a643da127cec.json)                   | reference: full selection                                                                 |         [1404](../bench/points/2026/20261201T001630Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | none                              |
 | [20261201T001757Z-sq2026-24s-d56d0419047e](../bench/points/2026/20261201T001757Z-sq2026-24s-d56d0419047e.json)                                 | axiom: full selection                                                                     |               [19168](../bench/points/2026/20261201T001757Z-sq2026-24s-d56d0419047e.rows.tsv) | models-unchecked, official-bridge |
 | [20261201T020257Z-sq2026-24s-d56d0419047e-qfe](../bench/points/2026/20261201T020257Z-sq2026-24s-d56d0419047e-qfe.json)                         | axiom: QF_Equality                                                                        |            [8424](../bench/points/2026/20261201T020257Z-sq2026-24s-d56d0419047e-qfe.rows.tsv) | models-unchecked                  |
+| [20261203T105138Z-sq2026-24s-yices2-a643da127cec](../bench/points/2026/20261203T105138Z-sq2026-24s-yices2-a643da127cec.json)                   | reference: full selection                                                                 |         [1404](../bench/points/2026/20261203T105138Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | none                              |
+| [20261203T105306Z-sq2026-24s-b2436a8c97b0](../bench/points/2026/20261203T105306Z-sq2026-24s-b2436a8c97b0.json)                                 | axiom: full selection                                                                     |               [19168](../bench/points/2026/20261203T105306Z-sq2026-24s-b2436a8c97b0.rows.tsv) | models-unchecked, official-bridge |
+| [20261203T123624Z-sq2026-24s-b2436a8c97b0-qfe](../bench/points/2026/20261203T123624Z-sq2026-24s-b2436a8c97b0-qfe.json)                         | axiom: QF_Equality                                                                        |            [8424](../bench/points/2026/20261203T123624Z-sq2026-24s-b2436a8c97b0-qfe.rows.tsv) | models-unchecked                  |
 
 <!-- end:data_points -->

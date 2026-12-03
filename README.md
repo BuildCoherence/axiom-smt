@@ -8,9 +8,34 @@ QF_Equality and QF_Datatypes file, a fixed sample elsewhere) with a 24-second li
 
 ## Status
 
+### Scientific hardening — 2026-12-03
+
+- **Blind generalization:** on 4,405 paths unseen in the original sample, across 17 divisions, Nov 28 scored
+  **13.71 [13.20, 14.22]** and Dec 3 **23.32 [22.77, 23.87]**: **+9.62 points [+9.16, +10.07]**, versus
+  +9.48 in the sample after matching logic weights. Scrambler seed 20261203; zero path overlap; zero wrong or disputed
+  answers. Two files duplicate original training content. The full 45,821-file population forecast is
+  **18.77 → 27.94 (+9.17 [+8.82, +9.51])**. Brackets are approximate 95% finite-population sampling intervals.
+- **Timeout sensitivity:** on the same 600 blind files in six divisions, Nov 28 → Dec 3 decided **235 → 440 at 10s**,
+  **247 → 455 at 24s**, and **260 → 465 at 60s**. No 24-second cliff was observed in this subset.
+- **Full FPArith, 1,178/1,178 files:** a same-session direct comparison with pinned Bitwuzla 0.9.1-dev gives an
+  **exact corroborated tie: 1,087 solves and 2.614983 points each**. Pure FP leads 611 vs. 582 (+29), while BVFP
+  trails 190 vs. 203, BVFPLRA 253 vs. 266, and FPLRA 33 vs. 36. Including nine uncorroborated unknown-status answers gives 1,096 vs.
+  1,087 solves (2.658 vs. 2.615 points); zero wrong or disputed answers. The 600-file estimates below are separate.
+- **External checks:** SMT-COMP Dolmen validated **2,942/2,942 supported emitted models**, with zero invalid:
+  2,916 non-string QF models and 26/27 emitted models in logic FP. Another 522 models were unsupported by Dolmen; 321 SAT
+  paths emitted no model, mostly in QF_Strings. All 36 long-timeout (300–600s) Bitwuzla/cvc5/Z3 checks found zero
+  contradictions; the ten answers remain unconfirmed.
+
+QF_Datatypes covers 544/544 files (on QF_DT alone, axiom-smt trails Z3-Z3++ 249 vs. 315; it wins the division through
+199/200 QF_UFDT solves, a logic Z3-Z3++ did not enter).
+See the [methods and qualifications](docs/benchmarks.md#scientific-hardening--2026-12-03) and
+[aggregate audit receipt](bench/audits/2026-12-03-scientific-hardening.json).
+
+### Fixed-sample results
+
 <!-- generated:headline -->
-- **Overall score:** 28.27 / 40.76 points (**69%** of the 19 division winners summed) under the SMT-COMP 2026 Best Overall (Single Query, 24-second view) formula, up from 26.16 (**64%**) on 2026-12-01; axiom-smt did not enter SMT-COMP 2026.
-- **Division highlights:** beats the 2026 winner in QF_Datatypes (1.86 vs. 0.92, Z3-Z3++), beats the 2026 winner in FPArith (2.62 vs. 2.58, Bitwuzla), ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time), and sits at 99% of Z3-Noodler in QF_Strings (3.43 vs. 3.48); trails in the other 15 divisions.
+- **Overall score:** 28.27 / 40.76 points (axiom-smt 95% CI [27.90, 28.65]) (**69%** of the 19 division winners summed) under the SMT-COMP 2026 Best Overall (Single Query, 24-second view) formula, up from 26.16 (**64%**) on 2026-12-01; axiom-smt did not enter SMT-COMP 2026.
+- **Division highlights:** beats the 2026 winner in QF_Datatypes (1.86 vs. 0.92, Z3-Z3++), has a higher sampled estimate in FPArith (2.62 vs. 2.58, Bitwuzla; corroborated advantage not established), ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time), and sits at 99% of Z3-Noodler in QF_Strings (3.43 vs. 3.48); trails in the other 15 divisions.
 - **Measurement basis:** every 2026 division winner below ran on the same AMD Ryzen Threadripper 9970X 32-Cores under identical 24-second / 8 GiB limits (measured here; SMTInterpol and Z3-GEX ran with 4 cores per run; every other solver, including axiom-smt, ran on 1 core; QF_Equality and QF_Datatypes are full divisions; the other 17 divisions use fixed 600-file samples).
 <!-- end:headline -->
 
@@ -36,28 +61,28 @@ One mark per measured full commit beginning on 2026-11-28. Bold line: total acro
 <!-- generated:divisions -->
 | Division | Files | axiom-smt | 2026 Winner | % of Winner | Change |
 | --- | ---: | ---: | --- | ---: | ---: |
-| QF_Datatypes | 544 / 544 | 1.86 | Z3-Z3++ (0.92) | 202% | 0 pp |
-| FPArith | 600 / 1,178 | 2.62\* | Bitwuzla (2.58) | 102% | +33 pp |
+| QF_Datatypes | 544 / 544 | 1.86 | Z3-Z3++ (0.92 [0.92, 0.92]) | 202% | 0 pp |
+| FPArith | 600 / 1,178 | 2.62\* [2.53, 2.70] | Bitwuzla (2.58 [2.49, 2.67]) | 102% | +33 pp |
 | QF_Equality | 1,404 / 1,404 | 3.15 | Yices2 (3.15) | 100% | 0 pp |
-| QF_Strings | 600 / 7,633 | 3.43\* | Z3-Noodler (3.48) | 99% | 0 pp |
-| QF_Bitvec | 600 / 2,540 | 2.83\* | Bitwuzla-MachBV (3.20) | 88% | +1 pp |
-| QF_FPArith | 600 / 1,476 | 2.23\* | Bitwuzla (2.72) | 82% | +17 pp |
-| QF_Equality+LinearArith | 600 / 1,874 | 1.98\* | SMTInterpol (2.69, 4 cores) | 74% | +1 pp |
-| QF_Equality+Bitvec | 600 / 2,617 | 1.91\* | Bitwuzla (2.76) | 69% | 0 pp |
-| Bitvec | 600 / 608 | 1.45\* | Bitwuzla (2.24) | 65% | 0 pp |
-| QF_NonLinearRealArith | 600 / 1,020 | 1.43\* | Z3-GEX (2.41, 4 cores) | 59% | +16 pp |
-| QF_LinearRealArith | 600 / 766 | 1.16\* | Yices2 (2.01) | 58% | −1 pp |
-| QF_LinearIntArith | 600 / 1,965 | 1.21\* | Yices2 (2.26) | 53% | 0 pp |
-| Equality | 600 / 1,684 | 0.07\* | cvc5-cvc5-xyz (0.15) | 47% | 0 pp |
-| Arith | 600 / 1,255 | 0.81\* | Z3-GEX (2.31, 4 cores) | 35% | +6 pp |
-| QF_Equality+NonLinearArith | 600 / 631 | 0.46\* | Z3-alpha2 (1.34) | 34% | +2 pp |
-| QF_NonLinearIntArith | 600 / 2,857 | 0.70\* | Z3-GEX (2.18, 4 cores) | 32% | +8 pp |
-| Equality+LinearArith | 600 / 6,438 | 0.60\* | cvc5 (2.04) | 29% | +1 pp |
-| Equality+NonLinearArith | 600 / 4,152 | 0.31\* | cvc5 (1.35) | 23% | +1 pp |
-| Equality+MachineArith | 600 / 5,179 | 0.08\* | cvc5 (0.96) | 9% | +1 pp |
-| **Total** | **12,148 / 45,821** | **28.27**\* | **40.76** (19 winners) | **69%** | **+5 pp** |
+| QF_Strings | 600 / 7,633 | 3.43\* [3.30, 3.56] | Z3-Noodler (3.48 [3.36, 3.60]) | 99% | 0 pp |
+| QF_Bitvec | 600 / 2,540 | 2.83\* [2.71, 2.95] | Bitwuzla-MachBV (3.20 [3.13, 3.28]) | 88% | +1 pp |
+| QF_FPArith | 600 / 1,476 | 2.23\* [2.12, 2.33] | Bitwuzla (2.72 [2.64, 2.80]) | 82% | +17 pp |
+| QF_Equality+LinearArith | 600 / 1,874 | 1.98\* [1.87, 2.09] | SMTInterpol (2.69 [2.60, 2.79], 4 cores) | 74% | +1 pp |
+| QF_Equality+Bitvec | 600 / 2,617 | 1.91\* [1.80, 2.01] | Bitwuzla (2.76 [2.66, 2.86]) | 69% | 0 pp |
+| Bitvec | 600 / 608 | 1.45\* [1.43, 1.47] | Bitwuzla (2.24 [2.22, 2.25]) | 65% | 0 pp |
+| QF_NonLinearRealArith | 600 / 1,020 | 1.43\* [1.33, 1.53] | Z3-GEX (2.41 [2.33, 2.50], 4 cores) | 59% | +16 pp |
+| QF_LinearRealArith | 600 / 766 | 1.16\* [1.10, 1.23] | Yices2 (2.01 [1.94, 2.08]) | 58% | −1 pp |
+| QF_LinearIntArith | 600 / 1,965 | 1.21\* [1.09, 1.34] | Yices2 (2.26 [2.13, 2.40]) | 53% | 0 pp |
+| Equality | 600 / 1,684 | 0.07\* [0.05, 0.09] | cvc5-cvc5-xyz (0.15 [0.12, 0.19]) | 47% | 0 pp |
+| Arith | 600 / 1,255 | 0.81\* [0.72, 0.90] | Z3-GEX (2.31 [2.21, 2.42], 4 cores) | 35% | +6 pp |
+| QF_Equality+NonLinearArith | 600 / 631 | 0.46\* [0.44, 0.48] | Z3-alpha2 (1.34 [1.31, 1.37]) | 34% | +2 pp |
+| QF_NonLinearIntArith | 600 / 2,857 | 0.70\* [0.59, 0.81] | Z3-GEX (2.18 [2.02, 2.34], 4 cores) | 32% | +8 pp |
+| Equality+LinearArith | 600 / 6,438 | 0.60\* [0.50, 0.71] | cvc5 (2.04 [1.88, 2.21]) | 29% | +1 pp |
+| Equality+NonLinearArith | 600 / 4,152 | 0.31\* [0.25, 0.38] | cvc5 (1.35 [1.21, 1.50]) | 23% | +1 pp |
+| Equality+MachineArith | 600 / 5,179 | 0.08\* [0.06, 0.11] | cvc5 (0.96 [0.85, 1.09]) | 9% | +1 pp |
+| **Total** | **12,148 / 45,821** | **28.27**\* [27.90, 28.65] | **40.76** [40.33, 41.19] (19 winners) | **69%** | **+5 pp** |
 
-\*Estimated from the fixed sample; unmarked rows are exact full-division scores. Change is the percentage-point shift in % of winner since 2026-12-01. 2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026.
+\*Estimated from the fixed sample; unmarked rows are exact full-division scores. Brackets show approximate 95% finite-population intervals for file sampling only. Change is the percentage-point shift in % of winner since 2026-12-01. 2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026.
 
 QF_Equality: tied on points with Yices2 (measured here, same session); Yices2 ranks ahead on wall time: Yices2 21.0 s wall and 19.4 s CPU, axiom-smt 31.4 s wall and 29.6 s CPU, over the files decided within 24 seconds.
 

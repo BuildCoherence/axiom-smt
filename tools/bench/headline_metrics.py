@@ -7,6 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 import hashlib
 import json
+import math
 from pathlib import Path
 import tomllib
 from typing import Iterable
@@ -28,6 +29,7 @@ LOCAL = "measured here"
 OFFICIAL = "official result, other hardware, indicative"
 WRONG_LABEL = "wrong answer (official rules applied)"
 WINNER_ROLE = "division-winner"
+Z95 = 1.959963984540054
 
 
 @dataclass(frozen=True)
@@ -81,6 +83,48 @@ def load_point(path: Path) -> tuple[dict, list[dict]]:
 
 def load_points(directory: Path) -> list[tuple[dict, list[dict]]]:
     return [load_point(path) for path in sorted(directory.glob("*.json"))]
+
+
+def reference_rows(points: Iterable[tuple[dict, list[dict]]]) -> list[dict]:
+    """Return every committed local reference outcome, including same-session reference rows."""
+    return [row for _, rows in points for row in rows if row["solver"] != AXIOM]
+
+
+def reconcile_references(rows: Iterable[dict], references: Iterable[dict] = ()) -> list[dict]:
+    """Reconcile unknown-status Axiom answers against completed references bound to identical input bytes."""
+    rows = list(rows)
+    answers: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for row in [*references, *rows]:
+        if row["solver"] != AXIOM and row["end"] == "done" and row["answer"] in scorer.ANSWERED:
+            answers[(row["path"], row["input_sha256"])].add(row["answer"])
+    result = []
+    for source in rows:
+        row = dict(source)
+        if row["solver"] == AXIOM and row["end"] == "done" and row["answer"] in scorer.ANSWERED:
+            compared = answers[(row["path"], row["input_sha256"])]
+            row["_corroborated"] = row["expected"] in scorer.ANSWERED or row["answer"] in compared
+            if row["expected"] == "unknown" and (scorer.ANSWERED - {row["answer"]}) & compared:
+                row["verdict"] = "disputed"
+        result.append(row)
+    return result
+
+
+def score_interval(share: float, variance: float | None, weight: float) -> list[float] | None:
+    """Transform an approximate 95% finite-population mean interval into division points."""
+    if variance is None:
+        return None
+    margin = Z95 * math.sqrt(max(0.0, variance))
+    return [weight * max(0.0, share - margin) ** 2, weight * min(1.0, share + margin) ** 2]
+
+
+def total_interval(scores: Iterable[dict]) -> list[float] | None:
+    """Combine independent division score variances into an approximate 95% total interval."""
+    scores = list(scores)
+    if any(score["points_variance"] is None for score in scores):
+        return None
+    total = sum(score["points"] for score in scores)
+    margin = Z95 * math.sqrt(max(0.0, sum(score["points_variance"] for score in scores)))
+    return [total - margin, total + margin]
 
 
 def read_tsv(path: Path) -> list[dict]:
@@ -154,13 +198,85 @@ def division_scores(rows: Iterable[dict], solver: str, sizes: dict[str, dict[str
         files = sum(t["files"] for t in logics.values())
         exact = all(t["files"] == official[logic] for logic, t in logics.items()) and set(logics) == set(official)
         errors = sum(t["errors"] for t in logics.values())
+        variance = 0.0
+        for logic, totals in logics.items():
+            n, population = totals["files"], official[logic]
+            if n > population:
+                raise ValueError(f"sample exceeds its logic population: {division}/{logic}")
+            if n == population:
+                continue
+            if n < 2:
+                variance = None
+                break
+            share = totals["correct"] / n
+            variance += (population / denominator) ** 2 * (1 - n / population) * share * (1 - share) / (n - 1)
+        weight, share = math.log10(denominator), estimate / denominator
+        points = scorer.diagnostic_points(estimate, errors, denominator)
         result[division] = {
-            "points": scorer.diagnostic_points(estimate, errors, denominator),
+            "points": points,
+            "points_ci95": [points, points] if errors else score_interval(share, variance, weight),
+            "points_variance": 0.0 if errors else None if variance is None else 4 * weight ** 2 * share ** 2 * variance,
             "decided_estimate": estimate, "decided_in_sample": sum(t["correct"] for t in logics.values()),
             "errors": errors, "files_run": files, "official_files": denominator, "exact": exact,
             "wall_s": sum(t["wall_s"] for t in logics.values()),
             "cpu_s": sum(t["cpu_s"] for t in logics.values()),
         }
+    return result
+
+
+def paired_score_gain(rows: list[dict], references: list[dict], sizes: dict[str, int],
+                      reference_logics: set[str]) -> dict:
+    """Estimate a paired score gain using corroborated Axiom decisions and stratified finite populations."""
+    ours = {(r["path"], r["input_sha256"]): r for r in rows if r["rep"] == 1}
+    other = {(r["path"], r["input_sha256"]): r for r in references if r["rep"] == 1}
+    result = {"gain": None, "ci95": None, "uncorroborated": 0, "eligible": False,
+              "share_gain_ci95": None}
+    if any(r["verdict"] in COUNTED_AGAINST for r in [*rows, *references]):
+        return result
+    groups: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for key, row in ours.items():
+        logic = row["logic"]
+        matched = other.get(key)
+        if logic in reference_logics and matched is None:
+            return result
+        a = int(row["end"] == "done" and bool(_contribution(row)["correct"]))
+        corroborated = row["expected"] in scorer.ANSWERED or row.get("_corroborated", False)
+        if a and not corroborated:
+            result["uncorroborated"] += 1
+            a = 0
+        b = int(logic in reference_logics and matched is not None and matched["end"] == "done"
+                and bool(_contribution(matched)["correct"]))
+        groups[logic].append((a, b))
+    total = sum(sizes.values())
+    if not groups or set(groups) != set(sizes) or total <= 0:
+        return result
+    p = [sum(sizes[logic] / total * sum(pair[i] for pair in pairs) / len(pairs)
+             for logic, pairs in groups.items()) for i in (0, 1)]
+    weight = math.log10(total)
+    gain = weight * (p[0] ** 2 - p[1] ** 2)
+    result["gain"] = gain
+    variance = 0.0
+    bounded_proxy = 0.0
+    for logic, pairs in groups.items():
+        n, population = len(pairs), sizes[logic]
+        if n > population:
+            raise ValueError(f"paired sample exceeds its logic population: {logic}")
+        if n == population:
+            continue
+        if n < 2:
+            return result
+        values = [2 * weight * (p[0] * a - p[1] * b) for a, b in pairs]
+        mean = sum(values) / n
+        sample_variance = sum((value - mean) ** 2 for value in values) / (n - 1)
+        variance += (population / total) ** 2 * (1 - n / population) * sample_variance / n
+        # Hoeffding's bound also holds without replacement, including constant samples.
+        bounded_proxy += 4 * (population / total) ** 2 / n
+    margin = Z95 * math.sqrt(max(0.0, variance))
+    share_margin = math.sqrt(bounded_proxy * math.log(40) / 2)
+    share_interval = [max(-1.0, p[0] - p[1] - share_margin), min(1.0, p[0] - p[1] + share_margin)]
+    result.update(ci95=[gain - margin, gain + margin],
+                  share_gain_ci95=share_interval,
+                  eligible=gain > 0 and gain - margin > 0 and share_interval[0] > 0)
     return result
 
 

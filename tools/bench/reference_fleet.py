@@ -543,6 +543,8 @@ def classify_output(protocol, output, fields):
     lines = [line.strip() for line in output.decode("utf-8", "replace").splitlines()
              if line.strip()]
     if protocol == "smt2":
+        if code in (0, 1) and lines and all(line == "unsupported" for line in lines):
+            return "unsupported", None
         if code != 0:
             return "crash", None
         if len(lines) == 1 and lines[0] in SMT_ANSWERS:
@@ -642,6 +644,8 @@ def run_one(solver_id, solver, binary, case, limits, run_root, runtime):
         result["status"], result["logical"] = classify_output(solver["format"],
                                                                 output[len(prefix):],
                                                                 outcome["runner_fields"])
+        if solver["format"] == "smt2" and outcome.get("execution_status") == "unsupported":
+            result["status"], result["logical"] = "unsupported", None
     return result
 
 

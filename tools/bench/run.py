@@ -2,6 +2,7 @@
 """Execute one solver command through BenchExec runexec."""
 
 import argparse
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -33,6 +35,9 @@ CGROUP_SAMPLE_SECONDS = 0.02
 MIN_TARGET_MEMORY_BYTES = 30000000000
 LAUNCHES = ("shim", "direct")
 RUNEXEC_SESSION_KEYS = ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")
+LOGIC_HEADER_BYTES = 1 << 20
+LOGIC_PROBE_SECONDS = 2
+UNSUPPORTED_LOGIC = re.compile(r"UnsupportedLogic|unsupported[ -]logic", re.I)
 
 
 class SupervisorInterrupted(Exception):
@@ -131,7 +136,7 @@ def parse_result(runner_stdout, runner_returncode, tool_output, argv):
                 response_kind = "mixed"
         else:
             response_kind = "malformed"
-        if logical is None:
+        if logical is None and response_kind != "unsupported":
             errors.append("malformed or contradictory solver answer")
 
     reason = fields.get("terminationreason")
@@ -143,6 +148,8 @@ def parse_result(runner_stdout, runner_returncode, tool_output, argv):
         execution = "crash"
     elif runner_returncode != 0 or exitsignal is not None:
         execution = "crash"
+    elif (response_kind == "unsupported" and not accounting_errors and returnvalue in ("0", "1")):
+        execution = "unsupported"
     elif response_kind in ("unsupported", "error", "mixed") and not accounting_errors:
         execution = "protocol_error"
     elif returnvalue is not None and returnvalue != "0":
@@ -171,6 +178,60 @@ def parse_result(runner_stdout, runner_returncode, tool_output, argv):
         "solver_response_kind": response_kind,
         "parse_errors": errors,
     }
+
+
+@lru_cache(maxsize=64)
+def _binary_digest(path, identity):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+@lru_cache(maxsize=256)
+def _logic_probe(binary, binary_sha256, logic):
+    payload = f"(set-logic {logic})(check-sat)(exit)\n"
+    with tempfile.TemporaryDirectory(prefix="axiom-logic-probe-") as directory:
+        env = {"PATH": os.environ.get("PATH", ""), "LANG": "C", "LC_ALL": "C",
+               "HOME": directory, "TMPDIR": directory}
+        started = time.monotonic()
+        try:
+            child = subprocess.run([binary], input=payload, capture_output=True, text=True,
+                                   cwd=directory, env=env, timeout=LOGIC_PROBE_SECONDS)
+        except (OSError, subprocess.SubprocessError) as error:
+            return {"binary_sha256": binary_sha256, "logic": logic, "confirmed": False,
+                    "error": str(error)}
+    return {"binary_sha256": binary_sha256, "logic": logic, "argv": [binary], "stdin": payload,
+            "stdout": child.stdout, "stderr": child.stderr, "returncode": child.returncode,
+            "wall_seconds": time.monotonic() - started,
+            "confirmed": child.returncode in (0, 1)
+            and bool(UNSUPPORTED_LOGIC.search(child.stdout + child.stderr))}
+
+
+def classify_refusal(request, outcome):
+    """Confirm an ambiguous clean SMT error using a bounded native logic probe outside timed accounting."""
+    if (outcome.get("execution_status") != "protocol_error" or outcome.get("solver_response_kind") != "error"
+            or outcome.get("runner_returncode") != 0 or outcome.get("tool_returnvalue") not in (0, 1)
+            or outcome.get("tool_exitsignal") is not None or outcome.get("termination_reason") is not None
+            or not outcome.get("accounting_valid") or not outcome.get("tool_output_header_valid")):
+        return outcome
+    try:
+        import admission_source
+
+        source = Path(request["argv"][-1])
+        with source.open("rb") as stream:
+            header = stream.read(LOGIC_HEADER_BYTES)
+        scan = admission_source.scan_source(header, LOGIC_HEADER_BYTES)
+        values = admission_source.declared_value(scan, b"set-logic")
+        if len(values) != 1 or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", values[0]) is None:
+            return outcome
+        binary = request["argv"][0]
+        stat = Path(binary).stat()
+        identity = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        probe = _logic_probe(binary, _binary_digest(binary, identity), values[0])
+    except (OSError, ValueError, KeyError):
+        return outcome
+    result = {**outcome, "unsupported_logic_probe": probe}
+    if probe["confirmed"]:
+        result["execution_status"] = "unsupported"
+    return result
 
 
 def cgroup_preflight(physical_cores, runner_env):
@@ -613,6 +674,7 @@ def run_job(request):
             (output_dir / ".cleanup-failed").write_text(request["run_id"] + "\n")
             record["outcome"]["execution_status"] = "crash"
             record["outcome"]["valid_completed_run"] = False
+        record["outcome"] = classify_refusal(request, record["outcome"])
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         record["error"] = str(exc)
         record["outcome"] = {"execution_status": "crash", "logical_result": None,

@@ -28,9 +28,11 @@ and input hash before launching a compatible SMT or CNF pair through the existin
 The developer reads `summary.json` and each `qualification.json` beside the retained runner output. Records carry
 binary, configuration, command, input, resource, and runtime hashes with execution status, logical answer, CPU time,
 wall time, and peak memory. SMT-LIB and DIMACS results use separate answer and exit conventions. A missing or changed
-pin records an unavailable or drift status without launching. A crash, timeout, or malformed response has no logical
-answer; a harness failure stops further launches. The command rejects a reused output path. The developer corrects the
-binding or input evidence and starts a new job directory for another attempt.
+pin records an unavailable or drift status without launching. An unsupported refusal, crash, timeout, or malformed
+response has no logical answer. Ambiguous command errors retain `unsupported` only after the runner confirms the same
+binary's declared-logic refusal in a separate native probe. A harness failure stops further launches. The command
+rejects a reused output path. The developer corrects the binding or input evidence and starts a new job directory for
+another attempt.
 
 For a 2026 comparison, the developer also supplies `--selection-manifest` and `--published-source-dir`, and gives each
 SMT case its selected `official_id`. The command checks the manifest's input hash and the five pinned organizer result

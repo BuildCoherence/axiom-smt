@@ -195,6 +195,25 @@ class CaptureRefusalTest(unittest.TestCase):
             capture.reject_private({"note": "~/evidence"})
         capture.reject_private({"rows": ["non-incremental/x"], "n": 1})
 
+    def test_verified_unsupported_adapter_preserves_refusal_without_a_logical_answer(self):
+        key = next(key for key in ALL_DECIDED if key[0] == metrics.AXIOM)
+        for index, (qualified, adapter, end) in enumerate([
+                ("unsupported", "unsupported", "unsupported"),
+                ("crash", "unsupported", "unsupported"), ("crash", "crash", "crash")]):
+            with self.subTest(qualified=qualified, adapter=adapter):
+                answers = {**ALL_DECIDED, key: (qualified, None, 0.1)}
+                saved = SyntheticCapture(self.capture.root / str(index), answers)
+                events = saved.journal()
+                event = next(e for e in events if e["event"] == "done" and e["status"] == qualified)
+                directory = saved.run / event["directory"]
+                (directory / "result.json").write_text(json.dumps({"outcome": {"execution_status": adapter}}))
+                event["artifacts"]["result.json"] = capture.digest(directory / "result.json")
+                saved.write_journal(events)
+                results, _ = saved.verify()
+                row = next(r for r in capture.build_rows(results, saved.config)
+                           if (r["solver"], r["path"], r["rep"]) == key)
+                self.assertEqual((row["end"], row["answer"], row["verdict"]), (end, "none", "undecided"))
+
 
 class WinnerCheckTest(unittest.TestCase):
     entry = "Bitwuzla-MachBV"
@@ -609,6 +628,99 @@ class WrongAnswerScoringTest(unittest.TestCase):
         self.assertAlmostEqual(ours["QF_Bitvec"]["points"], 0.25 * 2)
         self.assertFalse(ours["QF_Bitvec"]["exact"])
         self.assertTrue(ours["QF_Equality"]["exact"])
+
+    def test_fpc_interval_and_total_use_sample_without_replacement(self):
+        rows = self.rows(ALL_DECIDED)
+        scores = metrics.division_scores(rows, metrics.AXIOM, SIZES)
+        bv = scores["QF_Bitvec"]
+        mean_variance = (1 - 2 / 100) * 0.5 * 0.5
+        self.assertAlmostEqual(bv["points_variance"], 4 * 2 ** 2 * 0.5 ** 2 * mean_variance)
+        self.assertEqual(bv["points_ci95"], [0.0, 2.0])
+        census = scores["QF_Equality"]
+        self.assertEqual(census["points_variance"], 0)
+        self.assertEqual(census["points_ci95"], [census["points"], census["points"]])
+        total = sum(s["points"] for s in scores.values())
+        halfwidth = metrics.Z95 * math.sqrt(bv["points_variance"])
+        self.assertEqual(metrics.total_interval(scores.values()), [total - halfwidth, total + halfwidth])
+
+    def test_non_census_singleton_has_no_estimable_interval(self):
+        rows = [r for r in self.rows(ALL_DECIDED) if r["path"].endswith("c.smt2") and r["solver"] == metrics.AXIOM]
+        score = metrics.division_scores(rows, metrics.AXIOM, SIZES)["QF_Bitvec"]
+        self.assertIsNone(score["points_ci95"])
+        self.assertIsNone(metrics.total_interval([score]))
+
+    def test_external_reference_dispute_requires_matching_bytes_and_completed_answer(self):
+        rows = self.rows(ALL_DECIDED)
+        candidate = next(r for r in rows if r["solver"] == metrics.AXIOM and r["expected"] == "unknown")
+        reference = {**candidate, "solver": "cvc5", "answer": "unsat", "end": "done", "wall_s": 300.0}
+        for changes in ({"input_sha256": "f" * 64}, {"end": "timeout"}):
+            reconciled = metrics.reconcile_references([candidate], [{**reference, **changes}])
+            self.assertEqual(reconciled[0]["verdict"], "unconfirmed")
+        self.assertEqual(metrics.reconcile_references([candidate], [reference])[0]["verdict"], "disputed")
+        self.assertEqual(candidate["verdict"], "unconfirmed")
+
+    def test_capture_rows_include_reference_answers_from_another_point(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            synthetic = SyntheticCapture(Path(temporary), ALL_DECIDED)
+            results, _ = synthetic.verify()
+            initial = capture.build_rows(results, synthetic.config)
+            candidate = next(r for r in initial if r["solver"] == metrics.AXIOM and r["expected"] == "unknown")
+            reference = {**candidate, "solver": "Bitwuzla", "answer": "unsat", "end": "done"}
+            rows = capture.build_rows(results, synthetic.config, [reference])
+            ours = next(r for r in rows if r["path"] == candidate["path"] and r["solver"] == metrics.AXIOM)
+            self.assertEqual(ours["verdict"], "disputed")
+
+    def test_paired_gain_preserves_covariance_and_requires_corroborated_advantage(self):
+        rows = []
+        references = []
+        for i in range(400):
+            row = {"division": "D", "logic": "L", "path": str(i), "input_sha256": str(i),
+                   "solver": metrics.AXIOM, "rep": 1, "answer": "sat", "end": "done", "expected": "sat",
+                   "verdict": "correct", "wall_s": 1.0, "cpu_s": 1.0}
+            rows.append(row)
+            references.append({**row, "solver": "reference", "answer": "sat" if i < 320 else "unknown"})
+        identical = metrics.paired_score_gain(rows, [{**r, "solver": "reference"} for r in rows], {"L": 800}, {"L"})
+        self.assertEqual(identical["ci95"], [0.0, 0.0])
+        advantage = metrics.paired_score_gain(rows, references, {"L": 800}, {"L"})
+        self.assertTrue(advantage["eligible"])
+        self.assertGreater(advantage["ci95"][0], 0)
+        inconclusive = metrics.paired_score_gain([rows[0], rows[-1]], [references[0], references[-1]],
+                                                 {"L": 200}, {"L"})
+        self.assertFalse(inconclusive["eligible"])
+        self.assertLess(inconclusive["ci95"][0], 0)
+        census = metrics.paired_score_gain(rows, references, {"L": 400}, {"L"})
+        self.assertEqual(census["ci95"], [census["gain"], census["gain"]])
+        unknown = [{**r, "expected": "unknown", "verdict": "unconfirmed"} if i >= 320 else r
+                   for i, r in enumerate(rows)]
+        result = metrics.paired_score_gain(unknown, references, {"L": 800}, {"L"})
+        self.assertFalse(result["eligible"])
+        self.assertEqual(result["uncorroborated"], 80)
+        self.assertEqual(result["ci95"], [0.0, 0.0])
+
+    def test_constant_sampled_advantage_cannot_establish_a_population_win(self):
+        ours = [{"division": "D", "logic": "L", "path": str(i), "input_sha256": str(i),
+                 "solver": metrics.AXIOM, "rep": 1, "answer": "sat", "end": "done", "expected": "sat",
+                 "verdict": "correct", "wall_s": 1.0, "cpu_s": 1.0} for i in range(2)]
+        references = [{**r, "solver": "reference", "answer": "unknown"} for r in ours]
+        sampled = metrics.paired_score_gain(ours, references, {"L": 200}, {"L"})
+        self.assertGreater(sampled["gain"], 0)
+        self.assertFalse(sampled["eligible"])
+        self.assertLess(sampled["share_gain_ci95"][0], 0)
+        census = metrics.paired_score_gain(ours, references, {"L": 2}, {"L"})
+        self.assertTrue(census["eligible"])
+        sparse = metrics.paired_score_gain(ours, [{**r, "answer": "sat"} if i else r
+                                                for i, r in enumerate(references)], {"L": 4}, {"L"})
+        self.assertGreater(sparse["ci95"][0], 0)
+        self.assertFalse(sparse["eligible"])
+        # Variability in another stratum cannot hide the constant stratum's uncertainty.
+        variable = [{**r, "logic": "M", "path": "M" + r["path"], "input_sha256": "M" + r["path"]}
+                    for r in ours]
+        other = [{**r, "solver": "reference", "answer": "sat" if i else "unknown"}
+                 for i, r in enumerate(variable)]
+        mixed = metrics.paired_score_gain(ours + variable, references + other,
+                                         {"L": 200, "M": 200}, {"L", "M"})
+        self.assertFalse(mixed["eligible"])
+        self.assertLess(mixed["share_gain_ci95"][0], 0)
 
     def test_disputed_answer_counts_against_axiom(self):
         answers = dict(ALL_DECIDED)

@@ -12,8 +12,8 @@ owns:
 
 # Reference fleet — `tools/bench/reference_fleet.py`
 
-Architecture document: rationale settled before implementation is cited, not restated; a "<key> § N" reference resolves
-against the matching cites key.
+> `architecture` — component structure of record. Conventions: `docs/architecture-spec.md`. Rationale settled before
+> implementation is cited, not restated; a `<key> § N` reference resolves against the matching `cites` key.
 
 The reference fleet records pinned solver outcomes and bounded Single Query comparisons.
 
@@ -72,7 +72,7 @@ Every symbol not listed is internal to this component.
 | `canonical`                | `tools/bench/x11_campaign.py`, `tools/bench/qbench.py`, `tools/bench/bench_cache.py` | unowned, unowned, axiom-solver-batch | The function returns deterministic JSON bytes with sorted keys and compact separators for evidence serialization and hashing.                                 |
 | `digest_bytes`             | `tools/bench/x11_campaign.py`, `tools/bench/qbench.py`                               | unowned, unowned                     | The function returns the hexadecimal SHA256 digest of supplied bytes.                                                                                         |
 | `digest_file`              | `tools/bench/x11_campaign.py`, `tools/bench/qbench.py`, `tools/bench/bench_cache.py` | unowned, unowned, axiom-solver-batch | The function returns the hexadecimal SHA256 digest of file contents.                                                                                          |
-| `classify_output`          | `tools/bench/x11_campaign.py`, `tools/bench/qbench.py`                               | unowned, unowned                     | The function returns execution status and a logical answer from solver output and runner fields under separate SMT-LIB and DIMACS conventions.                |
+| `classify_output`          | `tools/bench/x11_campaign.py`, `tools/bench/qbench.py`                               | unowned, unowned                     | The function returns execution status and a logical answer under separate SMT-LIB and DIMACS conventions. Unsupported refusals carry no answer.               |
 | `SHA256`                   | `tools/bench/x11_campaign.py`                                                        | unowned                              | The pattern recognizes a complete lowercase hexadecimal SHA256 pin.                                                                                           |
 | `pinned_file`              | `tools/bench/x11_campaign.py`                                                        | unowned                              | The function distinguishes a matched file from an unavailable absolute regular file or a changed content pin.                                                 |
 | `validate_job`             | `tools/bench/x11_campaign.py`                                                        | unowned                              | The function rejects invalid fleet entries, bindings, cases, or resource limits before execution.                                                             |
@@ -101,7 +101,8 @@ Every symbol not listed is internal to this component.
    archive hashes before any request launches.
 3. Pin admission hashes each solver binary and input immediately before its request.
 4. Execution sends each admitted request through `run.py` and retains the runner's raw evidence and cleanup report.
-5. Classification parses SMT-LIB and DIMACS answers under separate exit conventions.
+5. Classification parses SMT-LIB and DIMACS answers under separate exit conventions. Classification retains
+   runner-confirmed unsupported-logic refusals without a logical answer.
 6. Publication writes qualification records, a summary, and separate published-reference evidence when requested.
 7. X11 sampling selects source-pinned strata from candidate Single Query cases.
 8. X11 execution runs the selected cases at both recorded limits through the same runner.
@@ -135,17 +136,18 @@ Guard: test:test_invalid_runner_envelope_stops_following_launches. See: § 3 "Ex
 ### I-4. SMT-LIB and DIMACS answers obey their own output and exit conventions.
 
 A DIMACS solver's SAT exit code differs from a clean SMT-LIB exit. One parser for both formats can discard valid CNF
-results or credit a malformed SMT result.
+results or credit a malformed SMT result. Qualification preserves the runner's confirmed unsupported-logic status.
 
-Guard: test:test_cnf_exit_convention_is_separate, test:test_malformed_crash_and_timeout_never_supply_answer. See: § 3
+Guard: test:test_cnf_exit_convention_is_separate, test:test_smt_unsupported_refusal_has_no_logical_answer. See: § 3
 "Classification".
 
 ### I-5. A solver fault never carries a logical answer into a matched record.
 
-Missing binaries, drift, crashes, timeouts, and malformed output remain distinct statuses with no answer. A campaign
-that treats one as a solved result inflates local coverage.
+Missing binaries, drift, unsupported refusals, crashes, timeouts, and malformed output remain distinct statuses with no
+answer. A campaign that treats one as a solved result inflates local coverage.
 
-Guard: test:test_malformed_crash_and_timeout_never_supply_answer, test:test_missing_and_drift_never_launch. See: § 3
+Guard: test:test_malformed_crash_and_timeout_never_supply_answer, test:test_smt_unsupported_refusal_has_no_logical_answer.
+See: § 3
 "Classification".
 
 ### I-6. Published outcomes require their original archive and selected-input identities.

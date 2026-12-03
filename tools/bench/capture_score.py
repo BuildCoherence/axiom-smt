@@ -29,7 +29,7 @@ ARTIFACTS = frozenset({"qualification.json", "request.json", "result.json", "run
 INTERRUPTED = "interrupted before durable completion; cleanup verified"
 OFFICIAL_SKIPPED = re.compile(r"^\s*(success|;.*)?\s*$")
 END_BY_STATUS = {"completed": "done", "timeout": "timeout", "memout": "memout", "crash": "crash",
-                 "malformed": "error"}
+                 "malformed": "error", "unsupported": "unsupported"}
 SPEC_ID = "sq2026-24s"
 MACHINE_ID = "tr9970x-1"
 SESSION_PHASE = "axiom-and-yices-same-session"
@@ -207,8 +207,12 @@ def verify_capture(run_dir: Path, config: dict, jobs: list[dict], listed: dict[s
             value = result.get(field)
             if type(value) not in (int, float) or value < 0:
                 raise CaptureRefused(f"invalid accounting in {name}")
-        done[key] = {**job, "status": result["status"], "logical": logical,
-                     "launch": json.loads((directory / "result.json").read_text()).get("launch", "shim"),
+        adapter = json.loads((directory / "result.json").read_text())
+        status = result["status"]
+        if status in {"crash", "malformed"} and adapter.get("outcome", {}).get("execution_status") == "unsupported":
+            status = "unsupported"
+        done[key] = {**job, "status": status, "logical": logical,
+                     "launch": adapter.get("launch", "shim"),
                      "_argv": argv, "_cores": requested.get("physical_cores"),
                      "_qualified_cores": request.get("limits", {}).get("cores"),
                      "malformed_answer": raw[0] if rejected_output and raw else None,
@@ -251,12 +255,8 @@ def apply_official_answers(results: list[dict]) -> tuple[list[dict], dict[str, l
     return adjusted, differences
 
 
-def build_rows(results: list[dict], config: dict) -> list[dict]:
+def build_rows(results: list[dict], config: dict, references: list[dict] = ()) -> list[dict]:
     """Turn verified results into allowlisted rows with D14 verdicts."""
-    compared = defaultdict(set)
-    for item in results:
-        if item["solver"] != metrics.AXIOM and item["logical"] in scorer.ANSWERED:
-            compared[item["path"]].add(item["logical"])
     rows = []
     for item in results:
         truth = config["inputs"][item["path"]]["expected"]
@@ -265,8 +265,6 @@ def build_rows(results: list[dict], config: dict) -> list[dict]:
             verdict = "undecided"
         elif truth in scorer.ANSWERED:
             verdict = "correct" if answer == truth else "wrong"
-        elif item["solver"] == metrics.AXIOM and _opposite(answer) in compared[item["path"]]:
-            verdict = "disputed"
         else:
             verdict = "unconfirmed"
         rows.append({"division": item["division"], "logic": item["logic"], "path": item["path"],
@@ -276,6 +274,7 @@ def build_rows(results: list[dict], config: dict) -> list[dict]:
                      "model": "unchecked" if answer == "sat" else "-",
                      "cpu_s": item["cpu_s"], "wall_s": item["wall_s"], "peak_mem_bytes": item["peak_mem_bytes"],
                      "_phase": item["phase"]})
+    rows = metrics.reconcile_references(rows, references)
     return sorted(rows, key=lambda r: (r["division"], r["logic"], r["path"], r["solver"], r["rep"], r["_phase"]))
 
 
@@ -543,7 +542,8 @@ def export(args: argparse.Namespace) -> dict:
     check = None
     if getattr(args, "winner_check", None):
         check, results = winner_check(args.repo, args.winner_check, config, results, listed, spec_sha, MACHINE_ID)
-    rows = build_rows(results, config)
+    references = metrics.reference_rows(metrics.load_points(bench / "points" / "2026"))
+    rows = build_rows(results, config, references)
     runner = next(p["sha256"] for p in config["pins"] if p["path"].endswith("/tools/bench/run.py"))
     load_start, load_end = _loads(args.observations)
     phases = {phase: [r for r in results if r["phase"] == phase] for phase in (SESSION_PHASE, REFERENCE_PHASE)}

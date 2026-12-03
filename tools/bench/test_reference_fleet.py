@@ -69,6 +69,19 @@ class ReferenceFleetTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unused absolute path"):
             fleet.run_job(job, self.root / "result")
 
+    @unittest.skipUnless(shutil.which("runexec") and shutil.which("taskset"), "BenchExec dev shell required")
+    @requires_user_cgroups
+    def test_smt_unsupported_refusal_has_no_logical_answer(self):
+        self.solver("import sys\nprint('unsupported')\nsys.exit(1)")
+        record = self.run_case(self.job())
+        self.assertEqual((record["status"], record["logical"]), ("unsupported", None))
+        self.smt.write_text("(set-logic BAD)(check-sat)")
+        self.solver("import sys\n"
+                    '''print('(error "command failed")' if len(sys.argv)>1 else 'UnsupportedLogic')\n'''
+                    "sys.exit(1)")
+        record = self.run_case(self.job(), "native-refusal")
+        self.assertEqual((record["status"], record["logical"]), ("unsupported", None))
+
     @unittest.skipUnless(shutil.which("runexec") and shutil.which("taskset"),
                          "BenchExec dev shell required")
     @requires_user_cgroups

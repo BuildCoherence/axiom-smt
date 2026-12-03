@@ -19,3 +19,8 @@ tool can verify them.
 A solver developer compares new measurements through the [benchmark runner](../../../../tools/bench/run.py), retaining raw
 outputs, resource accounting and the exact input identities. The runner tests check output classification independently
 of the retired diagnostic launch environment.
+
+A clean unsupported-logic refusal remains an `unsupported` outcome without a logical answer. An ambiguous command
+failure receives that classification only when a separate native probe of the same binary and declared logic reports
+an explicit unsupported-logic diagnostic. The retained probe evidence is separate from the original measurement.
+Timeouts, memory limits, invalid accounting, and failed cleanup retain their own failure status.

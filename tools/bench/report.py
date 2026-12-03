@@ -113,9 +113,12 @@ def load_inputs(root: Path) -> Inputs:
     official_dir = bench / "official" / "2026"
     corrections = metrics.load_toml(bench / "corrections.toml") if (bench / "corrections.toml").exists() else {}
     wrong = metrics.load_toml(bench / "wrong-answers.toml") if (bench / "wrong-answers.toml").exists() else {}
+    points = metrics.load_points(points_dir) if points_dir.is_dir() else []
+    references = metrics.reference_rows(points)
+    points = [(point, metrics.reconcile_references(rows, references)) for point, rows in points]
     return Inputs(
         headline=metrics.load_toml(bench / "headline.toml"),
-        points=metrics.load_points(points_dir) if points_dir.is_dir() else [],
+        points=points,
         bridge=metrics.read_tsv(official_dir / "sq-24s-divisions.tsv") if official_dir.is_dir() else [],
         sizes=metrics.logic_sizes(official_dir / "sq-logic-sizes.tsv") if official_dir.is_dir() else {},
         corrections={c["id"]: c for c in corrections.get("correction", [])},
@@ -261,6 +264,7 @@ def division_table(inputs: Inputs, point: dict, rows: list[dict]) -> dict:
     best_single = max(((entries[0].entry, sum(e.points for e in entries), {e.source for e in entries})
                        for entries in families.values()), key=lambda item: (item[1], item[0]), default=None)
     return {"rows": table, "total": sum(r["axiom"].points for r in table), "best_single": best_single,
+            "ci95": metrics.total_interval(ours.values()),
             "per_division_best": sum(r["best"].points for r in table if r["best"]),
             "per_division_sources": {r["best"].source for r in table if r["best"]},
             "measured_solvers": sorted(measured)}
@@ -313,7 +317,12 @@ def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> 
                 "ties on points, behind on wall time"
         else:
             outcome = "beats" if axiom.points > winner.points else "trails"
+        claim = metrics.paired_score_gain(
+            [r for r in rows if r["solver"] == metrics.AXIOM and r["division"] == division],
+            [r for r in raw[winner.entry] if r["division"] == division], inputs.sizes[division],
+            {logic for entry, div, logic in entered if entry == winner.entry and div == division})
         result.append({"division": division, "axiom": axiom, "winner": winner, "best": best, "entries": entries,
+                       "claim": claim, "winner_score": measured[winner.entry][division],
                        "share": axiom.points / winner.points if winner.points > 0 else None,
                        "outcome": outcome, "cores": cores[winner.entry]})
     winning = {r["winner"].entry for r in result}
@@ -321,6 +330,8 @@ def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> 
     paths = {p["solver"]["entry"]: p["rows"]["path"] for p, _ in winner_points}
     paths.update({p["solver"]["entry"]: p["rows"]["path"] for p, _ in inputs.points if p["id"] in point["compared_with"]})
     return {"rows": result, "total": table["total"], "winners_total": sum(r["winner"].points for r in result),
+            "ci95": table["ci95"],
+            "winners_ci95": metrics.total_interval(r["winner_score"] for r in result),
             "rows_paths": paths,
             "best_total": sum(r["best"].points for r in result), "cores": cores, "measured_rows": raw,
             "entered": entered, "extras": sorted(set(raw) - winning),
@@ -338,11 +349,19 @@ def _multi_core(sm: dict) -> str:
 
 def _winner_cell(sm: dict, row: dict) -> str:
     winner = row["winner"]
-    details = fmt(winner.points) + (f", {row['cores']} cores" if row["cores"] != 1 else "")
+    details = fmt(winner.points)
+    if not row["winner_score"]["exact"]:
+        details += interval_note(row["winner_score"]["points_ci95"])
+    details += f", {row['cores']} cores" if row["cores"] != 1 else ""
     cell = f"{winner.entry} ({details})"
     if winner.errors:
         cell += f", [{metrics.WRONG_LABEL}](bench/points/2026/{sm['rows_paths'][winner.entry]})"
     return cell
+
+
+def interval_note(interval: list[float] | None) -> str:
+    """Format an approximate 95% score interval."""
+    return " [unavailable]" if interval is None else f" [{fmt(interval[0])}, {fmt(interval[1])}]"
 
 
 def _source_word(sources: set[str]) -> str:
@@ -407,10 +426,10 @@ def render_headline_same_machine(
             "ties on points, ahead on wall time": ", ahead on wall time",
             "ties on points, behind on wall time": ", behind on wall time",
         }.get(qfe["outcome"], "")
-        if qfe["outcome"] == "beats":
+        if qfe["outcome"] == "beats" and qfe["claim"]["eligible"]:
             qfe_clause = (f"beats the QF_Equality winner, {qfe['winner'].entry} "
                           f"({fmt(qfe['axiom'].points)} vs. {fmt(qfe['winner'].points)}, {qfe_where})")
-        elif qfe["outcome"] == "trails":
+        elif qfe["outcome"] in {"trails", "beats"}:
             qfe_clause = (f"reaches {pct(qfe['share'])} of the QF_Equality winner, {qfe['winner'].entry} "
                           f"({fmt(qfe['axiom'].points)} vs. {fmt(qfe['winner'].points)}, {qfe_where})")
         else:
@@ -436,13 +455,15 @@ def render_headline_same_machine(
                 f", down from {fmt(prev_sm['total'])} (**{pct(prev_share)}**) on {prev_point['started'][:10]}"
     div_word = "division winner" if len(sm["rows"]) == 1 else f"{len(sm['rows'])} division winners"
     bullet1 = (f"- **Overall score:** {fmt(sm['total'])} / {fmt(sm['winners_total'])} points "
+               f"(axiom-smt 95% CI{interval_note(sm['ci95'])}) "
                f"(**{pct(overall_share)}** of the {div_word} summed) under the SMT-COMP 2026 Best Overall "
                f"(Single Query, {spec['scored_wall_seconds']}-second view) formula{prev_clause}; "
                "axiom-smt did not enter SMT-COMP 2026.")
 
     # Bullet 2: Division highlights.
     on_par = inputs.headline["support"]["on_par"]
-    beats = [r for r in sm["rows"] if r["outcome"] == "beats"]
+    beats = [r for r in sm["rows"] if r["outcome"] == "beats" and r["claim"]["eligible"]]
+    estimates = [r for r in sm["rows"] if r["outcome"] == "beats" and not r["claim"]["eligible"]]
     ties = [r for r in sm["rows"] if r["outcome"].startswith("ties")]
     near_par = [r for r in sm["rows"] if r["outcome"] == "trails" and r["share"] is not None and r["share"] >= on_par]
     trails_rest = [r for r in sm["rows"] if r["outcome"] == "trails" and r not in near_par]
@@ -450,6 +471,10 @@ def render_headline_same_machine(
     for r in beats:
         highlights.append(f"beats the 2026 winner in {r['division']} "
                           f"({fmt(r['axiom'].points)} vs. {fmt(r['winner'].points)}, {r['winner'].entry})")
+    for r in estimates:
+        highlights.append(f"has a higher sampled estimate in {r['division']} "
+                          f"({fmt(r['axiom'].points)} vs. {fmt(r['winner'].points)}, {r['winner'].entry}; "
+                          "corroborated advantage not established)")
     for r in ties:
         tail = {"ties": "", "ties on points, ahead on wall time": ", ahead on wall time",
                 "ties on points, behind on wall time": ", behind on wall time"}[r["outcome"]]
@@ -619,6 +644,8 @@ def render_divisions(
             row = by_division[division]
             score = row["score"]
             ours = fmt(score["points"]) + ("" if score["exact"] else "\\*")
+            if not score["exact"]:
+                ours += interval_note(score["points_ci95"])
             if score["errors"]:
                 ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
             cells = [
@@ -641,8 +668,8 @@ def render_divisions(
         total_cells = [
             "**Total**",
             f"**{total_run:,} / {total_official:,}**",
-            f"**{fmt(sm['total'])}**" + (r"\*" if any_sampled else ""),
-            f"**{fmt(sm['winners_total'])}** ({len(sm['rows'])} winners)",
+            f"**{fmt(sm['total'])}**" + (r"\*" if any_sampled else "") + interval_note(sm["ci95"]),
+            f"**{fmt(sm['winners_total'])}**" + interval_note(sm["winners_ci95"]) + f" ({len(sm['rows'])} winners)",
             f"**{pct(total_share)}**",
         ]
         if has_change:
@@ -652,6 +679,7 @@ def render_divisions(
         footnote_parts = []
         if any_sampled:
             footnote_parts.append(r"\*Estimated from the fixed sample; unmarked rows are exact full-division scores.")
+        footnote_parts.append("Brackets show approximate 95% finite-population intervals for file sampling only.")
         if has_change:
             footnote_parts.append(f"Change is the percentage-point shift in % of winner since {prev_point['started'][:10]}.")
         footnote_parts.append(
@@ -962,7 +990,7 @@ def _divisions_svg(
         # Right-side numeric + delta/status label.
         pct_str = pct(share)
         if share > 1.0:
-            extra = " (beats winner)" if sm else " (beats best)"
+            extra = " (beats winner)" if sm and row["claim"]["eligible"] else " (higher estimate)"
             out.append(f'<text x="{label_x:.1f}" y="{cy + 4:.1f}" fill="{solid}" font-weight="bold" '
                        f'font-size="11.5">{html.escape(pct_str + extra)}</text>')
         else:
@@ -1438,6 +1466,29 @@ def render_support(inputs: Inputs, point: dict, data: dict, table: dict, sm: dic
     return "\n".join(lines) + "\n"
 
 
+def render_inventory(inputs: Inputs) -> str:
+    """Render every committed point with stable Markdown table alignment."""
+    cells = [["Data point", "Kind / scope", "Rows", "Flags / correction"]]
+    for point, _ in sorted(inputs.points, key=lambda item: (item[0].get("started", ""), item[0]["id"])):
+        identity = point["id"]
+        scope = point.get("scope") or ", ".join(point.get("divisions", [])) or "full selection"
+        flags = list(point["flags"])
+        if identity in inputs.corrections:
+            flags.append("correction recorded")
+        cells.append([f"[{identity}](../bench/points/2026/{identity}.json)",
+                      f"{point['kind']}: {scope}",
+                      f"[{point['rows']['count']}](../bench/points/2026/{point['rows']['path']})",
+                      ", ".join(flags) or "none"])
+    cells = [[cell.replace("|", r"\|") for cell in row] for row in cells]
+    widths = [max(3, *(len(row[i]) for row in cells)) for i in range(4)]
+    def line(row):
+        return "| " + " | ".join(cell.rjust(widths[i]) if i == 2 else cell.ljust(widths[i])
+                                  for i, cell in enumerate(row)) + " |"
+    divider = ["-" * width for width in widths]
+    divider[2] = divider[2][:-1] + ":"
+    return "\n" + "\n".join([line(cells[0]), line(divider), *[line(row) for row in cells[1:]]]) + "\n\n"
+
+
 def render(root: Path) -> dict[Path, str]:
     """Return every generated file's full text, README included, from committed inputs only."""
     inputs = load_inputs(root)
@@ -1486,6 +1537,19 @@ def render(root: Path) -> dict[Path, str]:
     if set(regions) - found:
         raise RenderRefused(f"README lacks generated regions: {sorted(set(regions) - found)}")
     outputs[root / "README.md"] = text
+    methods = root / "docs" / "benchmarks.md"
+    if not methods.is_file():
+        raise RenderRefused("docs/benchmarks.md is missing")
+    found_inventory = False
+    def inventory(match: re.Match) -> str:
+        nonlocal found_inventory
+        if match[2] != "data_points":
+            return match[0]
+        found_inventory = True
+        return match[1] + match[3] + render_inventory(inputs) + match[5]
+    outputs[methods] = REGION.sub(inventory, methods.read_text())
+    if not found_inventory:
+        raise RenderRefused("docs/benchmarks.md lacks generated:data_points")
     return outputs
 
 
