@@ -737,3 +737,185 @@ fn integer_binding_lookups_read_only_their_source() {
         );
     }
 }
+
+/// `x0 - x1 = 0`, `x0 + x1 <= 1` and `x0 + x1 >= 1` over integers: rationally feasible at
+/// `x0 = x1 = 1/2`, refuted by the cuts `2 x0 <= 1 => x0 <= 0` and `-2 x0 <= -1 => x0 >= 1`.
+fn cut_fixture() -> (RealArithmeticContext, RealArithmeticEvidence, Clause) {
+    let nodes = vec![
+        node(RealNodeKind::Variable(0), RealSort::Real, &[]),
+        node(RealNodeKind::Variable(1), RealSort::Real, &[]),
+    ];
+    let mut context = make_context(nodes, Vec::new(), 2);
+    let equal = synthetic(0, 1, &[(0, "1"), (1, "-1")], "0", RealRelation::Equal);
+    let upper = synthetic(1, 2, &[(0, "1"), (1, "1")], "1", RealRelation::LessEqual);
+    let lower = synthetic(2, 3, &[(0, "1"), (1, "1")], "1", RealRelation::GreaterEqual);
+    let bound = |record: &IntegerAtomRecord, row: u32, tag: u32, side: LraSide| RealBound {
+        tag,
+        source: record.source,
+        literal: record.literal,
+        variable: Some(row),
+        terms: record.terms.clone(),
+        side,
+        value: record.value.clone(),
+        strict: false,
+    };
+    let mut bounds = Vec::new();
+    for (record, row, sides) in [
+        (&equal, 2, vec![(0, LraSide::Lower), (1, LraSide::Upper)]),
+        (&upper, 3, vec![(2, LraSide::Upper)]),
+        (&lower, 3, vec![(3, LraSide::Lower)]),
+    ] {
+        context.bind_integer_atom(record).unwrap();
+        let recipe = RealBoundRecipe {
+            source: record.source,
+            literal: record.literal,
+            row: Some(row),
+            bounds: sides
+                .into_iter()
+                .map(|(tag, side)| bound(record, row, tag, side))
+                .collect(),
+        };
+        context.check_bound_recipe(&recipe).unwrap();
+        bounds.extend(recipe.bounds);
+    }
+    let premise = |tag: u32, multiplier: &str| RealPremise {
+        tag,
+        multiplier: q(multiplier),
+    };
+    let cuts = vec![
+        RealCut {
+            tag: 10,
+            terms: Box::new([(0, q("1"))]),
+            side: LraSide::Upper,
+            value: q("0"),
+            combination: Box::new([premise(2, "1"), premise(1, "1")]),
+        },
+        RealCut {
+            tag: 11,
+            terms: Box::new([(0, q("1"))]),
+            side: LraSide::Lower,
+            value: q("1"),
+            combination: Box::new([premise(3, "1"), premise(0, "1")]),
+        },
+    ];
+    let clause = clause(&[
+        RealArithmeticContext::invert(equal.literal),
+        RealArithmeticContext::invert(upper.literal),
+        RealArithmeticContext::invert(lower.literal),
+    ]);
+    let rows = [(2, &equal), (3, &upper)]
+        .into_iter()
+        .map(|(slack, record)| RealRow {
+            slack,
+            terms: record.terms.clone(),
+        })
+        .collect();
+    let evidence = RealArithmeticEvidence::CutConflict {
+        clause: clause.clone(),
+        rows,
+        bounds: bounds.into_boxed_slice(),
+        cuts: cuts.into_boxed_slice(),
+        premises: Box::new([premise(10, "1"), premise(11, "1")]),
+    };
+    (context, evidence, clause)
+}
+
+fn cut_conflict_cuts(evidence: &mut RealArithmeticEvidence) -> &mut Box<[RealCut]> {
+    let RealArithmeticEvidence::CutConflict { cuts, .. } = evidence else {
+        unreachable!()
+    };
+    cuts
+}
+
+#[test]
+fn integer_cut_conflict_rounding_combinations_of_checked_bounds_is_checked() {
+    let (context, evidence, clause) = cut_fixture();
+    assert_eq!(context.check(&evidence, &clause), Ok(()));
+}
+
+#[test]
+fn integer_cut_conflict_scaled_cut_is_checked() {
+    let (context, mut evidence, clause) = cut_fixture();
+    let cut = &mut cut_conflict_cuts(&mut evidence)[0];
+    cut.terms = Box::new([(0, q("3"))]);
+    cut.value = q("0");
+    let RealArithmeticEvidence::CutConflict { premises, .. } = &mut evidence else {
+        unreachable!()
+    };
+    premises[0].multiplier = q("1/3");
+    assert_eq!(context.check(&evidence, &clause), Ok(()));
+}
+
+#[test]
+fn integer_cut_conflict_refuses_cuts_beyond_their_rounding() {
+    let (context, mut evidence, clause) = cut_fixture();
+    cut_conflict_cuts(&mut evidence)[0].value = q("-1");
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::CutMismatch)
+    );
+    let (context, mut evidence, clause) = cut_fixture();
+    cut_conflict_cuts(&mut evidence)[1].side = LraSide::Upper;
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::CutMismatch)
+    );
+}
+
+#[test]
+fn integer_cut_conflict_refuses_negative_or_fractional_combinations() {
+    let (context, mut evidence, clause) = cut_fixture();
+    cut_conflict_cuts(&mut evidence)[0].combination[1].multiplier = q("-1");
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::CutMismatch)
+    );
+    let (context, mut evidence, clause) = cut_fixture();
+    let cut = &mut cut_conflict_cuts(&mut evidence)[0];
+    cut.combination = Box::new([RealPremise {
+        tag: 2,
+        multiplier: q("1/3"),
+    }]);
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::IntegerRounding)
+    );
+}
+
+#[test]
+fn integer_cut_conflict_requires_integer_variables() {
+    let (mut context, evidence, clause) = cut_fixture();
+    context.integer_variables.remove(&0);
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::IntegerVariable)
+    );
+}
+
+#[test]
+fn integer_cut_conflict_clause_names_every_combined_bound() {
+    let (context, evidence, _) = cut_fixture();
+    let short = clause(&[
+        RealArithmeticContext::invert(literal(2)),
+        RealArithmeticContext::invert(literal(3)),
+    ]);
+    let mut shortened = evidence.clone();
+    let RealArithmeticEvidence::CutConflict { clause, .. } = &mut shortened else {
+        unreachable!()
+    };
+    *clause = short.clone();
+    assert_eq!(
+        context.check(&shortened, &short),
+        Err(RealArithmeticRefusal::ClauseMismatch)
+    );
+}
+
+#[test]
+fn integer_cut_conflict_refuses_cut_tags_of_checked_bounds() {
+    let (context, mut evidence, clause) = cut_fixture();
+    cut_conflict_cuts(&mut evidence)[0].tag = 2;
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::CutMismatch)
+    );
+}

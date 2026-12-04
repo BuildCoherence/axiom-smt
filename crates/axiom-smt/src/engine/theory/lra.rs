@@ -341,6 +341,8 @@ pub(super) struct LraPlugin {
     integer_point: Option<Model>,
     /// The asserted literal the last rounded relaxation point broke; the next rounding checks it first.
     rounding_violation: Option<crate::engine::lra::atoms::Literal>,
+    /// The clauses of integer cut conflicts, by explanation key below `CUT_REASON_BIT`.
+    cut_reasons: Vec<Vec<crate::engine::lra::atoms::Literal>>,
     bound_pairs: BTreeSet<(u32, u32)>,
     split_admissions: Vec<(u32, u32, u8)>,
     fresh_forms: FreshForms,
@@ -729,6 +731,10 @@ impl TheoryPlugin for LraPlugin {
         }
         #[cfg(not(feature = "certify"))]
         if self.explain_difference(reason, out) {
+            return;
+        }
+        if let Some(clause) = self.cut_reason(reason) {
+            out.extend(clause.iter().map(|literal| self.physical(*literal)));
             return;
         }
         let explanation = self.solver.explain(reason.0).unwrap();

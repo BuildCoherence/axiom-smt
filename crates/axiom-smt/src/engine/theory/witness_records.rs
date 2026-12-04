@@ -90,7 +90,8 @@ impl TheoryWitnessRecord {
         }
         match &self.evidence {
             TheoryWitnessEvidence::Arithmetic(evidence) => match evidence.as_ref() {
-                RealArithmeticEvidence::Conflict { .. } => self.explanation.is_some(),
+                RealArithmeticEvidence::Conflict { .. }
+                | RealArithmeticEvidence::CutConflict { .. } => self.explanation.is_some(),
                 RealArithmeticEvidence::Split { .. } => {
                     self.explanation.is_none()
                         && self
@@ -138,9 +139,12 @@ impl TheoryWitnessRecord {
             | TheoryWitnessEvidence::ArithmeticPropagation { evidence, .. } => evidence,
             TheoryWitnessEvidence::Datatype { .. } => return None,
         };
-        let RealArithmeticEvidence::Conflict {
+        let (RealArithmeticEvidence::Conflict {
             clause: carried, ..
-        } = evidence.as_mut()
+        }
+        | RealArithmeticEvidence::CutConflict {
+            clause: carried, ..
+        }) = evidence.as_mut()
         else {
             return None;
         };

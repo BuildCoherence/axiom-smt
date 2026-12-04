@@ -113,12 +113,33 @@ pub(crate) struct RealPremise {
     pub(crate) multiplier: ExactRational,
 }
 
+/// An integer cut: the rounding of a nonnegative combination of checked non-strict bounds whose
+/// coefficients are integers over integer variables. Dividing the combination `c.x <= d` by the gcd `g` of
+/// its coefficients gives `(c/g).x <= floor(d/g)`; the cut states that bound, scaled by a positive factor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RealCut {
+    /// The cut's tag in the final combination; no checked bound of the evidence carries it.
+    pub(crate) tag: u32,
+    pub(crate) terms: Box<[(u32, ExactRational)]>,
+    pub(crate) side: LraSide,
+    pub(crate) value: ExactRational,
+    pub(crate) combination: Box<[RealPremise]>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum RealArithmeticEvidence {
     Conflict {
         clause: Clause,
         rows: Box<[RealRow]>,
         bounds: Box<[RealBound]>,
+        premises: Box<[RealPremise]>,
+    },
+    /// A Farkas conflict whose premises may also name integer cuts derived from its checked bounds.
+    CutConflict {
+        clause: Clause,
+        rows: Box<[RealRow]>,
+        bounds: Box<[RealBound]>,
+        cuts: Box<[RealCut]>,
         premises: Box<[RealPremise]>,
     },
     Split {
@@ -192,6 +213,7 @@ pub(crate) enum RealArithmeticRefusal {
     IntegerRounding,
     IntegerVariable,
     IntegerAtomMismatch,
+    CutMismatch,
 }
 
 #[derive(Clone)]

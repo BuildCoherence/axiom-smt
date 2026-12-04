@@ -13,8 +13,11 @@ use crate::engine::lra::atoms::{AtomTable, Literal};
 use crate::exact::{ExactInteger, ExactRational};
 use crate::term::Sort;
 
-use super::super::plugin::{AtomView, IncompleteKind, PluginCheck, PluginCtx};
+use super::super::plugin::{AtomView, ExplanationKey, IncompleteKind, PluginCheck, PluginCtx};
 use super::{Input, LraPlugin};
+
+/// Explanation keys of integer cut conflicts carry this bit; solver keys stay below it.
+const CUT_REASON_BIT: u32 = 1 << 29;
 
 /// The census: every input atom interned, all-integer atoms scaled and
 /// rounded first, with the complement record for every all-integer row.
@@ -416,6 +419,13 @@ impl LraPlugin {
                         return PluginCheck::Incomplete(kind);
                     }
                 }
+                if self.cost.branches == 0 || self.cost.branches.is_power_of_two() {
+                    match self.cut_conflict(cx) {
+                        Ok(true) => return PluginCheck::Progress,
+                        Ok(false) => {}
+                        Err(reason) => return self.certificate_stop(reason),
+                    }
+                }
                 let branch = match self.combination_branch(cx.check_control()) {
                     Ok(Some(branch)) => branch,
                     Ok(None) => super::super::lia::branch_cut(variable, &value),
@@ -467,6 +477,187 @@ impl LraPlugin {
                 PluginCheck::Progress
             }
         }
+    }
+
+    /// The clause of the integer cut conflict behind `reason`, when it names one.
+    pub(super) fn cut_reason(&self, reason: ExplanationKey) -> Option<&[Literal]> {
+        if reason.0 & CUT_REASON_BIT == 0 || reason.0 & super::propagation::REASON_TAG != 0 {
+            return None;
+        }
+        self.cut_reasons
+            .get(usize::try_from(reason.0 & !CUT_REASON_BIT).ok()?)
+            .map(Vec::as_slice)
+    }
+
+    /// Refutes the asserted literals with integer cuts from equality elimination: when the relaxation
+    /// plus the cuts is infeasible, emits that conflict and returns true. Proposals that find no conflict
+    /// change nothing.
+    fn cut_conflict(&mut self, cx: &mut PluginCtx<'_, '_>) -> Result<bool, StopReason> {
+        use super::super::lia::cuts::{cuts, Constraint};
+        use crate::engine::lra::atoms::solver::Check;
+        use crate::engine::lra::atoms::{Expression, Relation};
+        use crate::engine::lra::tableau::Side;
+        if self.solver.uses_difference() || !self.integer_flags.iter().all(|flag| *flag) {
+            return Ok(false);
+        }
+        let control = cx.check_control();
+        let mut work = super::super::lia::WorkPoll::new(control)?;
+        let table = self.solver.table();
+        let constraint = |tag: u32| {
+            let bound = table.bound(tag).expect("an asserted bound");
+            let sign = match bound.side {
+                Side::Upper => rug::Rational::from(1),
+                Side::Lower => rug::Rational::from(-1),
+            };
+            Constraint {
+                terms: bound
+                    .terms
+                    .iter()
+                    .map(|(variable, coefficient)| (*variable, coefficient.to_rug() * &sign))
+                    .collect(),
+                value: bound.value.to_rug() * sign,
+            }
+        };
+        let mut inequalities = Vec::new();
+        let mut inequality_tags = Vec::new();
+        let mut equalities = Vec::new();
+        let mut equality_tags = Vec::new();
+        for &literal in self.solver.assertion_order() {
+            work.tick()?;
+            let Some(tags) = table.literal_bounds(literal) else {
+                continue;
+            };
+            if tags
+                .iter()
+                .any(|&tag| table.bound(tag).expect("a bound").strict)
+            {
+                continue;
+            }
+            if let &[first, second] = tags {
+                let (lower, upper) = (table.bound(first).unwrap(), table.bound(second).unwrap());
+                if lower.side == Side::Lower
+                    && upper.side == Side::Upper
+                    && lower.terms == upper.terms
+                    && lower.value == upper.value
+                {
+                    equalities.push(constraint(second));
+                    equality_tags.push((first, second));
+                    continue;
+                }
+            }
+            for &tag in tags {
+                inequalities.push(constraint(tag));
+                inequality_tags.push(tag);
+            }
+        }
+        let found = cuts(&inequalities, &equalities, &mut work)?;
+        if found.is_empty() {
+            return Ok(false);
+        }
+        let mut lp = self.solver.clone();
+        lp.unseal_rows();
+        let mut cut_literals = BTreeMap::new();
+        for (index, cut) in found.iter().enumerate() {
+            work.tick()?;
+            let left = Expression {
+                terms: cut
+                    .terms
+                    .iter()
+                    .map(|(variable, coefficient)| {
+                        (
+                            *variable,
+                            ExactRational::from_rug(rug::Rational::from(coefficient)),
+                        )
+                    })
+                    .collect(),
+                constant: ExactRational::from_integer(ExactInteger::from(0)),
+            };
+            let right = Expression {
+                terms: Vec::new(),
+                constant: ExactRational::from_rug(rug::Rational::from(&cut.bound)),
+            };
+            let Ok(literal) = lp.intern(&left, Relation::LessEqual, &right) else {
+                continue;
+            };
+            if self.solver.asserted().contains(&literal) || cut_literals.contains_key(&literal) {
+                continue;
+            }
+            if lp.assert(literal).is_err() {
+                return Ok(false);
+            }
+            cut_literals.insert(literal, index);
+        }
+        let explanation = match lp.check(control, self.pivot_budget) {
+            Ok(Check::Conflict { explanation, .. }) => explanation,
+            Ok(Check::Stopped(reason)) => return Err(reason),
+            _ => return Ok(false),
+        };
+        let premises = explanation.conflict.premises;
+        let mut originals = BTreeSet::new();
+        let mut used_cuts = Vec::new();
+        for (tag, _) in &premises {
+            let literal = lp.table().bound(*tag).expect("a premise bound").literal;
+            if let Some(&index) = cut_literals.get(&literal) {
+                used_cuts.push((*tag, index));
+            } else {
+                assert!(self.solver.asserted().contains(&literal));
+                originals.insert(literal);
+            }
+        }
+        if used_cuts.is_empty() {
+            return Ok(false);
+        }
+        // Each cut's combination of asserted bounds, by tag: equalities take their upper or lower bound by sign.
+        let mut combinations = Vec::with_capacity(used_cuts.len());
+        for &(tag, index) in &used_cuts {
+            let cut = &found[index];
+            let mut combination: Vec<(u32, rug::Rational)> = Vec::new();
+            if let Some((inequality, multiplier)) = &cut.inequality {
+                combination.push((inequality_tags[*inequality], multiplier.clone()));
+            }
+            for (equality, multiplier) in &cut.equalities {
+                let (lower, upper) = equality_tags[*equality];
+                if *multiplier > 0 {
+                    combination.push((upper, multiplier.clone()));
+                } else {
+                    combination.push((lower, rug::Rational::from(-multiplier)));
+                }
+            }
+            for (bound, _) in &combination {
+                originals.insert(self.solver.table().bound(*bound).unwrap().literal);
+            }
+            combinations.push((
+                tag,
+                combination
+                    .into_iter()
+                    .map(|(bound, multiplier)| (bound, ExactRational::from_rug(multiplier)))
+                    .collect::<Vec<_>>(),
+            ));
+        }
+        let clause: Vec<Literal> = originals
+            .iter()
+            .map(|literal| literal.complement())
+            .collect();
+        let index = u32::try_from(self.cut_reasons.len()).expect("cut reason capacity");
+        assert!(index < CUT_REASON_BIT && index & super::propagation::REASON_TAG == 0);
+        let key = ExplanationKey(index | CUT_REASON_BIT);
+        let physical: Vec<_> = clause
+            .iter()
+            .map(|literal| self.physical(*literal))
+            .collect();
+        if let Some(mut checked) = self.checked.take() {
+            let result = checked.cut_conflict(self, &lp, &premises, &combinations, key, &physical);
+            self.checked = Some(checked);
+            result?;
+        }
+        self.cut_reasons.push(clause);
+        let mut explained = Vec::new();
+        super::super::plugin::TheoryPlugin::explain(self, key, &mut explained);
+        assert_eq!(explained, physical);
+        self.cost.conflicts += 1;
+        self.cost.accepted += 1;
+        cx.conflict_with_key(key, &physical);
+        Ok(true)
     }
 
     pub(super) fn lia_trichotomy(
@@ -575,3 +766,7 @@ mod tests {
         assert_eq!(lower, q("101"));
     }
 }
+
+#[cfg(test)]
+#[path = "integer_cut_tests.rs"]
+mod cut_tests;

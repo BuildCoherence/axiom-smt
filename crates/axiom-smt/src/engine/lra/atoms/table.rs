@@ -414,6 +414,14 @@ impl AtomTable {
         })
     }
 
+    /// The bound tags `literal` asserts, when its recipe is a list of bounds.
+    pub(crate) fn literal_bounds(&self, literal: Literal) -> Option<&[u32]> {
+        match self.recipe_for(literal).ok()? {
+            Recipe::Bounds(tags) => Some(tags),
+            _ => None,
+        }
+    }
+
     pub(super) fn recipe_for(&self, literal: Literal) -> Result<&Recipe, TableError> {
         let atom = self
             .atoms

@@ -114,7 +114,8 @@ pub(crate) struct AtomSolver {
 impl AtomSolver {
     fn conflict_key(index: usize) -> Result<u32, Error> {
         let key = u32::try_from(index).map_err(|_| Error::Capacity)?;
-        if key >= 1 << 31 {
+        // Keys stay below the plugin's cut and propagation reason tags.
+        if key >= 1 << 29 {
             return Err(Error::Capacity);
         }
         Ok(key)
@@ -140,6 +141,11 @@ impl AtomSolver {
 
     pub(crate) fn use_blands_rule(&mut self) {
         self.table.kernel.use_blands_rule();
+    }
+
+    /// Lets this solver, a private copy, add rows over the problem variables.
+    pub(crate) fn unseal_rows(&mut self) {
+        self.table.unseal_rows();
     }
 
     pub(crate) fn table(&self) -> &AtomTable {

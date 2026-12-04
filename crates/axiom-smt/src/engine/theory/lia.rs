@@ -29,6 +29,7 @@ pub(super) use bounds::DirectBounds;
 
 mod difference_repair;
 
+pub(super) mod cuts;
 mod work_poll;
 pub(super) use work_poll::WorkPoll;
 

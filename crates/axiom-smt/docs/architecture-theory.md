@@ -208,6 +208,12 @@ pivot allowance is divided by the widest input form, counting both sides. The jo
 one fresh first-eligible attempt under the same caller control. Each attempt owns separate Boolean, arithmetic, and
 certificate state. The selected attempt supplies the decision, model, and support.
 
+Integer final checks that would branch first look for integer cuts at the first branch and at doubling branch counts.
+The plugin eliminates asserted equalities by unimodular steps and rewrites each asserted inequality over the remaining
+symbols. A rewritten inequality whose integer coefficients share a factor rounds its bound into a cut. A Farkas conflict
+over the asserted bounds and the cuts becomes a cut conflict; checked plugins record each cut's combination of bounds.
+Cut searches that refute nothing change no state. Graph searches and mixed numeric inputs skip the cut search.
+
 Controlled integer joins try bounded model patching after independent coordinate rounding fails, before the unit-cube
 probe. Patching runs at the first fractional check and at doubling branch counts. The returned point must satisfy every
 asserted literal exactly before model readout retains it. Inconclusive proposals preserve ordinary split search.

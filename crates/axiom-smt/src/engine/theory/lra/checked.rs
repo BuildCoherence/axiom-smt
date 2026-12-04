@@ -487,6 +487,98 @@ impl Certificates {
         Ok(())
     }
 
+    /// Records the evidence of an integer cut conflict: `premises` is the Farkas combination `lp` found over
+    /// the plugin's asserted bounds and the cuts in `combinations`, each cut by its tag in `lp` with the
+    /// combination of asserted bounds it rounds.
+    pub(super) fn cut_conflict(
+        &mut self,
+        plugin: &LraPlugin,
+        lp: &crate::engine::lra::atoms::solver::AtomSolver,
+        premises: &[(u32, crate::exact::ExactRational)],
+        combinations: &[(u32, Vec<(u32, crate::exact::ExactRational)>)],
+        key: ExplanationKey,
+        physical: &[Lit],
+    ) -> Result<(), crate::check_control::StopReason> {
+        self.synchronize(plugin)?;
+        let table = plugin.solver.table();
+        let cut_tags: BTreeSet<u32> = combinations.iter().map(|(tag, _)| *tag).collect();
+        let mut rows = BTreeMap::new();
+        let mut bounds = Vec::new();
+        let mut tags = BTreeSet::new();
+        let original_tags = premises
+            .iter()
+            .map(|(tag, _)| *tag)
+            .filter(|tag| !cut_tags.contains(tag))
+            .chain(
+                combinations
+                    .iter()
+                    .flat_map(|(_, combination)| combination.iter().map(|(tag, _)| *tag)),
+            );
+        for tag in original_tags {
+            if !tags.insert(tag) {
+                continue;
+            }
+            let bound = table.bound(tag).unwrap();
+            assert!(plugin.solver.asserted().contains(&bound.literal));
+            if let Some(variable) = bound.variable {
+                if variable >= table.problem_variables() {
+                    rows.entry(variable).or_insert_with(|| RealRow {
+                        slack: variable,
+                        terms: bound.terms.clone().into_boxed_slice(),
+                    });
+                }
+            }
+            bounds.push(self.bound(plugin, bound));
+        }
+        let cuts = combinations
+            .iter()
+            .map(|(tag, combination)| {
+                let bound = lp.table().bound(*tag).unwrap();
+                crate::certify::real_arithmetic::RealCut {
+                    tag: *tag,
+                    terms: bound.terms.clone().into_boxed_slice(),
+                    side: match bound.side {
+                        Side::Lower => LraSide::Lower,
+                        Side::Upper => LraSide::Upper,
+                    },
+                    value: bound.value.clone(),
+                    combination: combination
+                        .iter()
+                        .map(|(tag, multiplier)| RealPremise {
+                            tag: *tag,
+                            multiplier: multiplier.clone(),
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+        let evidence = RealArithmeticEvidence::CutConflict {
+            clause: clause(physical),
+            rows: rows.into_values().collect(),
+            bounds: bounds.into_boxed_slice(),
+            cuts,
+            premises: premises
+                .iter()
+                .map(|(tag, multiplier)| RealPremise {
+                    tag: *tag,
+                    multiplier: multiplier.clone(),
+                })
+                .collect(),
+        };
+        self.records
+            .push(crate::engine::theory::TheoryWitnessRecord {
+                owner: plugin.id,
+                explanation: Some(key),
+                emitted_clause: physical.to_vec(),
+                clause: physical.to_vec(),
+                permutation: (0..physical.len()).collect(),
+                evidence: crate::engine::theory::TheoryWitnessEvidence::Arithmetic(Box::new(
+                    evidence,
+                )),
+            });
+        Ok(())
+    }
+
     pub(super) fn propagation(
         &mut self,
         plugin: &LraPlugin,

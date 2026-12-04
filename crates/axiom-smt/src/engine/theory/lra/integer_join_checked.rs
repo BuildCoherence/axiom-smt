@@ -576,7 +576,7 @@ mod retained_tests {
     #[test]
     fn checked_unsat_continuation_preserves_refutations_at_every_poll() {
         let problem = crate::engine::lra::atoms::loop_tests::parse_problem(
-            "branch_refutation\tconjunctions\t2\tE:2,-1:0:0,0:0;E:0,1:0:0,0:1\ta,0;a,1\t0,1\tunsat",
+            "branch_refutation\tconjunctions\t2\tL:2,-1:0:0,0:0;G:2,-1:0:0,0:0;L:0,1:0:0,0:1;G:0,1:0:0,0:1\ta,0;a,1;a,2;a,3\t0,1,2,3\tunsat",
         );
         let parent = parent();
         let mut split_interrupted = false;

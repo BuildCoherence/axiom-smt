@@ -249,7 +249,8 @@ mod tests {
 
     #[test]
     fn conflict_keys_reserve_the_graph_explanation_bit() {
-        assert_eq!(AtomSolver::conflict_key((1 << 31) - 1), Ok((1 << 31) - 1));
+        assert_eq!(AtomSolver::conflict_key((1 << 29) - 1), Ok((1 << 29) - 1));
+        assert_eq!(AtomSolver::conflict_key(1 << 29), Err(Error::Capacity));
         assert_eq!(AtomSolver::conflict_key(1 << 31), Err(Error::Capacity));
         assert_eq!(AtomSolver::conflict_key(usize::MAX), Err(Error::Capacity));
     }
