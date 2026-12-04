@@ -293,7 +293,9 @@ fn choose_split_with_poll(
     poll: &mut impl FnMut() -> Result<(), StopReason>,
 ) -> Result<Option<usize>, StopReason> {
     let mut bounded: Option<(ExactRational, usize)> = None;
-    let mut unbounded = None;
+    // The unbounded variable whose value lies nearest a half: branching on it moves the relaxation the most.
+    let mut unbounded: Option<(ExactRational, usize)> = None;
+    let half = rational(1).div(&rational(2)).expect("two is nonzero");
     for (index, (is_integer, value)) in integer.iter().zip(model).enumerate() {
         poll()?;
         if !is_integer || value.denominator() == ExactInteger::from(1_i64) {
@@ -310,11 +312,16 @@ fn choose_split_with_poll(
                     bounded = Some((span, index));
                 }
             }
-            _ if unbounded.is_none() => unbounded = Some(index),
+            _ if bounded.is_none() => {
+                let distance = value.sub(&rational_of(&floor_of(value))).sub(&half).abs();
+                if unbounded.as_ref().is_none_or(|(best, _)| distance < *best) {
+                    unbounded = Some((distance, index));
+                }
+            }
             _ => {}
         }
     }
-    Ok(bounded.map(|(_, index)| index).or(unbounded))
+    Ok(bounded.or(unbounded).map(|(_, index)| index))
 }
 
 /// The shape every split and bound clause must have: exactly two
