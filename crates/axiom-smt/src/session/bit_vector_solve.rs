@@ -5,6 +5,7 @@ use crate::engine::encode::bv_terminal::Elimination;
 use crate::engine::ir::{BvKind, IrKind};
 use crate::engine::{bv_binding, bv_preprocess, bv_query};
 use crate::model::{certify_bit_vector, BitVectorModelError};
+use crate::term::Operator;
 
 const AIG_BUDGET: AigBudget = AigBudget::CONTROLLED;
 const ZERO_MODEL_WORK: usize = 1024;
@@ -236,6 +237,29 @@ pub(super) fn compose_error(
     }
 }
 
+fn mask_fragment(
+    problem: &crate::engine::ir::BvProblem,
+    control: &CheckControl,
+) -> Result<bool, ProducerFailure<FinalizeError>> {
+    let mut has_and = false;
+    for node in problem.nodes() {
+        control.poll().map_err(ProducerFailure::Stopped)?;
+        match node.kind {
+            IrKind::BitVector(BvKind::And) => has_and = true,
+            IrKind::BitVector(
+                BvKind::Constant(_) | BvKind::Extract(_, _) | BvKind::BitSelect(_),
+            ) => {}
+            IrKind::Ground(Operator::BoolConst(_)) => {}
+            IrKind::Ground(
+                Operator::Equal | Operator::Distinct | Operator::And | Operator::Or | Operator::Not,
+            ) => {}
+            IrKind::Ground(Operator::Apply(_)) if node.arguments.is_empty() => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(has_and)
+}
+
 #[cold]
 #[inline(never)]
 /// A decided check parks its remains in `park`, the session's arena, which frees them at its next
@@ -256,6 +280,13 @@ pub(super) fn propose(
             return Err(FinalizeError::Artifact(ArtifactError::AnswerContextMismatch).into())
         }
     };
+    let elimination =
+        if elimination == Elimination::Run && mask_fragment(&lowered.problem, control)? {
+            Elimination::Skip
+        } else {
+            elimination
+        };
+
     let limits = ComposeLimits {
         elimination,
         edge_pivots: true,
