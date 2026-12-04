@@ -133,6 +133,7 @@ impl LraPlugin {
             branch_remaining: input.branch_budget,
             confirmed: false,
             integer_point: None,
+            rounding_violation: None,
             bound_pairs: BTreeSet::new(),
             split_admissions: Vec::new(),
             fresh_forms: FreshForms::default(),

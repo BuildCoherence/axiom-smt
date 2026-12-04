@@ -18,6 +18,7 @@ pub(super) use crate::engine::lra::atoms::AtomTable;
 use crate::engine::lra::atoms::{
     normalize,
     solver::{AtomSolver, Check, Model},
+    Literal,
 };
 pub(super) use crate::engine::lra::atoms::{Expression, Relation};
 use crate::exact::{ExactInteger, ExactRational};
@@ -388,10 +389,12 @@ pub(super) fn atom_form(terms: &[(u32, &str)], value: &str, relation: Relation) 
 pub(super) enum LiaStep {
     /// Every integer variable is integral: the model is the integer model.
     IntegerModel(Model),
-    /// A fractional integer variable: cut at its floor.
+    /// A fractional integer variable: cut at its floor. The step's model rides along for the near-integer
+    /// point searches the branch tries first.
     Branch {
         variable: u32,
         value: ExactRational,
+        model: Model,
     },
     /// The branch budget is exhausted: a typed unknown, never sat, never
     /// unsat.
@@ -442,6 +445,7 @@ pub(super) fn step_with_bounds(
             Some(variable) => LiaStep::Branch {
                 variable: u32::try_from(variable).expect("variable capacity"),
                 value: model.values[variable].clone(),
+                model,
             },
         })
     })();
@@ -455,14 +459,27 @@ pub(super) fn step_with_bounds(
 /// lies next to it; cvc5's default branching tries the nearest integer
 /// first, and Yices searches near the relaxation's point when the problem is
 /// underconstrained.
+#[cfg(test)]
 pub(super) fn rounded_point(
     solver: &AtomSolver,
     integer: &[bool],
     control: &CheckControl,
 ) -> Result<Option<Vec<ExactRational>>, StopReason> {
-    let mut work = WorkPoll::new(control)?;
     let values = solver.model().expect("a feasible model").values;
-    round_and_check(values, solver, integer, &mut work)
+    rounded_model_point(values, solver, integer, control, &mut None)
+}
+
+/// `rounded_point` from the solver's current model `values`. `violated` carries the asserted literal the
+/// last rounded point broke: it is tried first, and the full scan records the literal it stops at.
+pub(super) fn rounded_model_point(
+    values: Vec<ExactRational>,
+    solver: &AtomSolver,
+    integer: &[bool],
+    control: &CheckControl,
+    violated: &mut Option<Literal>,
+) -> Result<Option<Vec<ExactRational>>, StopReason> {
+    let mut work = WorkPoll::new(control)?;
+    round_and_check(values, solver, integer, &mut work, violated)
 }
 
 #[cfg(test)]
@@ -505,7 +522,7 @@ pub(super) fn patched_point(
     let Some(values) = proposal else {
         return Ok(None);
     };
-    checked_point(values, solver, &mut work)
+    checked_point(values, solver, &mut work, &mut None)
 }
 
 pub(super) fn rechecked_point(
@@ -523,7 +540,7 @@ pub(super) fn rechecked_point(
     {
         return Ok(None);
     }
-    checked_point(values, solver, &mut work)
+    checked_point(values, solver, &mut work, &mut None)
 }
 
 /// The unit cube test (Bromberger and Weidenbach, IJCAR 2016): every
@@ -594,7 +611,7 @@ pub(super) fn cube_point(
         _ => return Ok(None),
     }
     let values = cube.model().expect("a feasible model").values;
-    round_and_check(values, solver, integer, &mut work)
+    round_and_check(values, solver, integer, &mut work, &mut None)
 }
 
 /// `values` with every integer variable rounded to its nearest integer
@@ -605,6 +622,7 @@ fn round_and_check(
     solver: &AtomSolver,
     integer: &[bool],
     work: &mut WorkPoll<'_>,
+    violated: &mut Option<Literal>,
 ) -> Result<Option<Vec<ExactRational>>, StopReason> {
     let half = rational(1).div(&rational(2)).expect("two is nonzero");
     for (value, is_integer) in values.iter_mut().zip(integer) {
@@ -613,24 +631,39 @@ fn round_and_check(
             *value = rational_of(&floor_of(&value.add(&half)));
         }
     }
-    checked_point(values, solver, work)
+    checked_point(values, solver, work, violated)
 }
 
+/// `values` when it satisfies every literal asserted in `solver` exactly. A literal in `violated` that is
+/// still asserted is checked first; a scan that finds a broken literal records it there.
 fn checked_point(
     values: Vec<ExactRational>,
     solver: &AtomSolver,
     work: &mut WorkPoll<'_>,
+    violated: &mut Option<Literal>,
 ) -> Result<Option<Vec<ExactRational>>, StopReason> {
     if values.len() != usize::try_from(solver.table().problem_variables()).unwrap() {
         return Ok(None);
     }
-    for literal in solver.assertion_order() {
-        work.tick()?;
+    let breaks = |literal: Literal| {
         let (terms, relation, value) = solver
             .table()
-            .normalized_parts(*literal)
+            .normalized_parts(literal)
             .expect("an asserted literal");
-        if !holds(terms, relation, value, &values) {
+        !holds(terms, relation, value, &values)
+    };
+    if let Some(literal) = *violated {
+        if solver.asserted().contains(&literal) {
+            work.tick()?;
+            if breaks(literal) {
+                return Ok(None);
+            }
+        }
+    }
+    for &literal in solver.assertion_order() {
+        work.tick()?;
+        if breaks(literal) {
+            *violated = Some(literal);
             return Ok(None);
         }
     }

@@ -362,14 +362,20 @@ impl LraPlugin {
                 self.interrupted = Some(kind);
                 PluginCheck::Incomplete(kind)
             }
-            super::super::lia::LiaStep::Branch { variable, value } => {
+            super::super::lia::LiaStep::Branch {
+                variable,
+                value,
+                model,
+            } => {
                 // An integer point near the relaxation's point ends the search before a branch; the
                 // cube test copies the solver, so it runs at the first branch and then at every
                 // doubling of the branch count.
-                let found = super::super::lia::rounded_point(
+                let found = super::super::lia::rounded_model_point(
+                    model.values,
                     &self.solver,
                     &self.integer_flags,
                     cx.check_control(),
+                    &mut self.rounding_violation,
                 )
                 .and_then(|found| match found {
                     None if self.integer_patching
