@@ -90,6 +90,8 @@ jobs:
         path: ${{ runner.temp }}/smoke.json
         if-no-files-found: error
         retention-days: 7
+    - name: Comment lint
+      uses: BuildCoherence/comment-lint@6e3efd678808dd76e1cfc792c8ae85d337606f4b # v0.1.0
     - name: Finalize resource accounting
       if: always()
       run: python3 tools/publish/measure.py --finish --out "${{ runner.temp }}/resources.json"

@@ -1,0 +1,8 @@
+[rules]
+hollow-doc = "warn"
+
+[[forbidden_patterns]]
+id = "review-round"
+pattern = '\b(?:review|audit)\s+(?:pass|round)\s*\d+'
+case_insensitive = true
+message = "Review history belongs in the commit message, not in the code."
