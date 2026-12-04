@@ -288,7 +288,7 @@ type Counts = BTreeMap<&'static str, Count>;
 fn check_records(compiled: &CompiledBv, label: &str, counts: &mut Counts) {
     let payload = check_bit_blast(&compiled.payload).unwrap();
     for operation in &compiled.operations {
-        let record = bv_record(operation).unwrap();
+        let record = bv_record(operation, &control()).unwrap();
         let checked = compare_circuit(&payload, &record);
         let count = counts.entry(operation.operator).or_default();
         let token = checked.unwrap_or_else(|error| panic!("{label}: {operation:?}: {error:?}"));
@@ -386,7 +386,7 @@ fn word_bits(word: &Word) -> Vec<AigLit> {
 fn engine_result(aig: &mut Aig, kind: BvOp, operands: &[Word]) -> Vec<AigLit> {
     let a = &operands[0];
     match kind {
-        BvOp::Neg => word_bits(&circuits::negate(aig, a)),
+        BvOp::Neg => word_bits(&circuits::negate(aig, a).unwrap()),
         BvOp::Add => word_bits(&circuits::add(aig, a, &operands[1]).unwrap()),
         BvOp::Sub => word_bits(&circuits::sub(aig, a, &operands[1]).unwrap()),
         BvOp::Mul => word_bits(&circuits::multiply(aig, a, &operands[1]).unwrap()),
@@ -500,7 +500,7 @@ fn recomputed_negation_accepts_wide_engine_circuits() {
     for width in WIDE_WIDTHS {
         let mut aig = Aig::new();
         let operand = circuits::input_word(&mut aig, width).unwrap();
-        let result = circuits::negate(&mut aig, &operand);
+        let result = circuits::negate(&mut aig, &operand).unwrap();
         let roots = (0..usize::try_from(width).unwrap())
             .map(|bit| result.bit(bit))
             .collect::<Vec<_>>();

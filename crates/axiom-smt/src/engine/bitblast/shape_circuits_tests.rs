@@ -101,7 +101,7 @@ fn caught_repeat_with_one_fewer_copy() {
 #[test]
 fn caught_rotate_left_as_right() {
     let w = const_bits(1, 4); // 0b0001
-    let r = rotate_left(&w, 1);
+    let r = rotate_left(&w, 1).unwrap();
     let aig = Aig::new();
     assert_eq!(
         value_of(&bits_of(&aig, &r)),
@@ -114,13 +114,13 @@ fn caught_rotate_left_as_right() {
 fn caught_rotation_amount_not_reduced_modulo_the_width() {
     let w = const_bits(9, 4); // 0b1001
     let aig = Aig::new();
-    let by_width = rotate_left(&w, 4);
+    let by_width = rotate_left(&w, 4).unwrap();
     assert_eq!(
         value_of(&bits_of(&aig, &by_width)),
         9,
         "a full turn is the identity"
     );
-    let by_width_plus_one = rotate_left(&w, 5);
+    let by_width_plus_one = rotate_left(&w, 5).unwrap();
     assert_eq!(
         value_of(&bits_of(&aig, &by_width_plus_one)),
         3,

@@ -117,6 +117,7 @@ impl crate::certify::bv_rewrite::RewriteView for View<'_> {
             Some(IrKind::BitVector(BvKind::Negate)) => WordOpcode::Negate,
             Some(IrKind::BitVector(BvKind::Multiply)) => WordOpcode::Multiply,
             Some(IrKind::BitVector(BvKind::Constant(_))) => WordOpcode::Constant,
+            Some(IrKind::BitVector(BvKind::Shl)) => WordOpcode::Shl,
             _ => WordOpcode::Other,
         }
     }

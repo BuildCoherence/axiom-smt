@@ -123,7 +123,7 @@ impl Lowering<'_> {
         let output = match kind {
             K::BvAdd => bits::add(&mut aig, a, b),
             K::BvSub => bits::sub(&mut aig, a, b),
-            K::BvNeg => Ok(bits::negate(&mut aig, a)),
+            K::BvNeg => bits::negate(&mut aig, a),
             K::ZeroExtend | K::SignExtend => match payload {
                 P::ExtendAmount(n) if kind == K::ZeroExtend => bits::zero_extend(a, n),
                 P::ExtendAmount(n) => bits::sign_extend(a, n),
@@ -133,7 +133,7 @@ impl Lowering<'_> {
                 P::Extract { high, low } => bits::extract(a, high, low),
                 _ => return Err("extraction payload".into()),
             },
-            K::BvNot => Ok(bits::not(a)),
+            K::BvNot => bits::not(a),
             K::BvAnd => bits::bitwise_and(&mut aig, a, b),
             K::BvOr => bits::bitwise_or(&mut aig, a, b),
             K::BvXor => bits::bitwise_xor(&mut aig, a, b),
@@ -159,14 +159,14 @@ impl Lowering<'_> {
             }
             K::RotateLeft => {
                 if let P::RotateAmount(n) = payload {
-                    Ok(bits::rotate_left(a, n))
+                    bits::rotate_left(a, n)
                 } else {
                     return Err("rotate payload".into());
                 }
             }
             K::RotateRight => {
                 if let P::RotateAmount(n) = payload {
-                    Ok(bits::rotate_right(a, n))
+                    bits::rotate_right(a, n)
                 } else {
                     return Err("rotate payload".into());
                 }

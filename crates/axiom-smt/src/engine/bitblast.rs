@@ -34,6 +34,8 @@ pub(crate) enum WordError {
     IndexOutOfRange { width: u32, index: u32 },
     /// The upper index below the lower index.
     InvertedRange { upper: u32, lower: u32 },
+    /// An allocation failed before the word was built; a controlled stop, not a refusal.
+    AllocationFailed,
 }
 
 impl Word {
@@ -64,6 +66,24 @@ impl Word {
     }
 }
 
+/// Reserve `width` edges for a freshly built word; fails closed on allocation
+/// failure. The enclosing graph check (or the session-level composition)
+/// surfaces the stop reason — this never panics.
+pub(crate) fn reserve_word_edges(width: usize) -> Result<Vec<AigLit>, WordError> {
+    let mut bits = Vec::new();
+    bits.try_reserve_exact(width)
+        .map_err(|_| WordError::AllocationFailed)?;
+    Ok(bits)
+}
+
+/// A fresh `width`-bit word's edges, all set to `lit`; fails closed on
+/// allocation failure.
+fn constant_edges(width: usize, lit: AigLit) -> Result<Vec<AigLit>, WordError> {
+    let mut bits = reserve_word_edges(width)?;
+    bits.extend(std::iter::repeat(lit).take(width));
+    Ok(bits)
+}
+
 fn check_widths(a: &Word, b: &Word) -> Result<(), WordError> {
     if a.width() != b.width() {
         return Err(WordError::WidthMismatch {
@@ -86,15 +106,14 @@ pub(crate) fn const_word(value: u64, width: u32) -> Result<Word, WordError> {
     } else {
         value
     };
-    let bits = (0..width as u64)
-        .map(|i| {
-            if i < 64 && (masked >> i) & 1 == 1 {
-                AigLit::TRUE
-            } else {
-                AigLit::FALSE
-            }
-        })
-        .collect();
+    let mut bits = reserve_word_edges(width as usize)?;
+    for i in 0..width as u64 {
+        if i < 64 && (masked >> i) & 1 == 1 {
+            bits.push(AigLit::TRUE);
+        } else {
+            bits.push(AigLit::FALSE);
+        }
+    }
     Ok(Word::of(bits))
 }
 
@@ -103,7 +122,11 @@ pub(crate) fn input_word(aig: &mut Aig, width: u32) -> Result<Word, WordError> {
     if width == 0 {
         return Err(WordError::Empty);
     }
-    Ok(Word::of((0..width).map(|_| aig.new_input()).collect()))
+    let mut bits = reserve_word_edges(width as usize)?;
+    for _ in 0..width {
+        bits.push(aig.new_input());
+    }
+    Ok(Word::of(bits))
 }
 
 /// The OR of two edges from the graph's and() and edge negation.
@@ -137,23 +160,33 @@ fn full_adder(aig: &mut Aig, a: AigLit, b: AigLit, cin: AigLit) -> (AigLit, AigL
 
 /// The ripple carry of (a + b + cin), least significant bit first, with the
 /// carry out.
-fn add_carry(aig: &mut Aig, a: &Word, b: &Word, cin: AigLit) -> (Vec<AigLit>, AigLit) {
+fn add_carry(
+    aig: &mut Aig,
+    a: &Word,
+    b: &Word,
+    cin: AigLit,
+) -> Result<(Vec<AigLit>, AigLit), WordError> {
     let width = a.width() as usize;
-    let mut bits = Vec::with_capacity(width);
+    let mut bits = reserve_word_edges(width)?;
     let mut carry = cin;
     for i in 0..width {
         let (sum, cout) = full_adder(aig, a.bit(i), b.bit(i), carry);
         bits.push(sum);
         carry = cout;
     }
-    (bits, carry)
+    Ok((bits, carry))
 }
 
 /// The ripple borrow of (a - b - cin), least significant bit first, with the
 /// borrow out.
-fn sub_borrow(aig: &mut Aig, a: &Word, b: &Word, cin: AigLit) -> (Vec<AigLit>, AigLit) {
+fn sub_borrow(
+    aig: &mut Aig,
+    a: &Word,
+    b: &Word,
+    cin: AigLit,
+) -> Result<(Vec<AigLit>, AigLit), WordError> {
     let width = a.width() as usize;
-    let mut bits = Vec::with_capacity(width);
+    let mut bits = reserve_word_edges(width)?;
     let mut borrow = cin;
     for i in 0..width {
         let (ai, bi) = (a.bit(i), b.bit(i));
@@ -162,7 +195,7 @@ fn sub_borrow(aig: &mut Aig, a: &Word, b: &Word, cin: AigLit) -> (Vec<AigLit>, A
         borrow = borrow_step(aig, ai, bi, borrow);
         bits.push(bit);
     }
-    (bits, borrow)
+    Ok((bits, borrow))
 }
 
 fn borrow_step(aig: &mut Aig, a: AigLit, b: AigLit, borrow: AigLit) -> AigLit {
@@ -187,19 +220,19 @@ fn sign(word: &Word) -> AigLit {
 /// The sum of the words, modulo 2 to the width's power.
 pub(crate) fn add(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(add_carry(aig, a, b, AigLit::FALSE).0))
+    Ok(Word::of(add_carry(aig, a, b, AigLit::FALSE)?.0))
 }
 
 /// The difference of the words, modulo 2 to the width's power.
 pub(crate) fn sub(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(sub_borrow(aig, a, b, AigLit::FALSE).0))
+    Ok(Word::of(sub_borrow(aig, a, b, AigLit::FALSE)?.0))
 }
 
 /// The two's complement negation of the word, modulo 2 to the width's power.
-pub(crate) fn negate(aig: &mut Aig, a: &Word) -> Word {
-    let zero = const_word(0, a.width()).expect("the width is at least one");
-    Word::of(sub_borrow(aig, &zero, a, AigLit::FALSE).0)
+pub(crate) fn negate(aig: &mut Aig, a: &Word) -> Result<Word, WordError> {
+    let zero = const_word(0, a.width())?;
+    Ok(Word::of(sub_borrow(aig, &zero, a, AigLit::FALSE)?.0))
 }
 
 /// The choice of the branches under the condition: the bit j of the result
@@ -219,7 +252,7 @@ pub(crate) fn choose(
 ) -> Result<Word, WordError> {
     check_widths(then, otherwise)?;
     let width = then.width() as usize;
-    let mut bits = Vec::with_capacity(width);
+    let mut bits = reserve_word_edges(width)?;
     for j in 0..width {
         bits.push(ite(aig, condition, then.bit(j), otherwise.bit(j)));
     }
@@ -324,7 +357,7 @@ pub(crate) fn add_unsigned_overflow(
     b: &Word,
 ) -> Result<AigLit, WordError> {
     check_widths(a, b)?;
-    Ok(add_carry(aig, a, b, AigLit::FALSE).1)
+    Ok(add_carry(aig, a, b, AigLit::FALSE)?.1)
 }
 
 /// Signed addition overflow: same-sign operands producing a result of the
@@ -364,7 +397,8 @@ pub(crate) fn sub_signed_overflow(aig: &mut Aig, a: &Word, b: &Word) -> Result<A
 pub(crate) fn zero_extend(a: &Word, k: u32) -> Result<Word, WordError> {
     let width = a.width();
     width.checked_add(k).ok_or(WordError::WidthTooLarge)?;
-    let mut bits = (0..width as usize).map(|i| a.bit(i)).collect::<Vec<_>>();
+    let mut bits = reserve_word_edges((width + k) as usize)?;
+    bits.extend(a.bits.iter().copied());
     bits.extend((0..k as usize).map(|_| AigLit::FALSE));
     Ok(Word::of(bits))
 }
@@ -374,74 +408,79 @@ pub(crate) fn sign_extend(a: &Word, k: u32) -> Result<Word, WordError> {
     let width = a.width();
     width.checked_add(k).ok_or(WordError::WidthTooLarge)?;
     let sign = sign(a);
-    let mut bits = (0..width as usize).map(|i| a.bit(i)).collect::<Vec<_>>();
+    let mut bits = reserve_word_edges((width + k) as usize)?;
+    bits.extend(a.bits.iter().copied());
     bits.extend((0..k as usize).map(|_| sign));
     Ok(Word::of(bits))
 }
 
 /// The bitwise negation of the word: each bit's edge with its sign flipped.
-pub(crate) fn not(a: &Word) -> Word {
-    Word::of((0..a.width() as usize).map(|i| a.bit(i).negate()).collect())
+pub(crate) fn not(a: &Word) -> Result<Word, WordError> {
+    let mut bits = reserve_word_edges(a.width() as usize)?;
+    for edge in a.bits.iter().copied() {
+        bits.push(edge.negate());
+    }
+    Ok(Word::of(bits))
 }
 
 /// The bitwise conjunction of the words, one AND gate per bit.
 pub(crate) fn bitwise_and(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(
-        (0..a.width() as usize)
-            .map(|i| aig.and(a.bit(i), b.bit(i)))
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(a.width() as usize)?;
+    for i in 0..a.width() as usize {
+        bits.push(aig.and(a.bit(i), b.bit(i)));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The bitwise disjunction of the words, one negated AND gate per bit.
 pub(crate) fn bitwise_or(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(
-        (0..a.width() as usize)
-            .map(|i| or(aig, a.bit(i), b.bit(i)))
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(a.width() as usize)?;
+    for i in 0..a.width() as usize {
+        bits.push(or(aig, a.bit(i), b.bit(i)));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The bitwise exclusive disjunction of the words.
 pub(crate) fn bitwise_xor(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(
-        (0..a.width() as usize)
-            .map(|i| xor(aig, a.bit(i), b.bit(i)))
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(a.width() as usize)?;
+    for i in 0..a.width() as usize {
+        bits.push(xor(aig, a.bit(i), b.bit(i)));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The negation of the bitwise conjunction, one negated AND gate per bit.
 pub(crate) fn bitwise_nand(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(
-        (0..a.width() as usize)
-            .map(|i| aig.and(a.bit(i), b.bit(i)).negate())
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(a.width() as usize)?;
+    for i in 0..a.width() as usize {
+        bits.push(aig.and(a.bit(i), b.bit(i)).negate());
+    }
+    Ok(Word::of(bits))
 }
 
 /// The negation of the bitwise disjunction.
 pub(crate) fn bitwise_nor(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(
-        (0..a.width() as usize)
-            .map(|i| or(aig, a.bit(i), b.bit(i)).negate())
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(a.width() as usize)?;
+    for i in 0..a.width() as usize {
+        bits.push(or(aig, a.bit(i), b.bit(i)).negate());
+    }
+    Ok(Word::of(bits))
 }
 
 /// The negation of the bitwise exclusive disjunction.
 pub(crate) fn bitwise_xnor(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError> {
     check_widths(a, b)?;
-    Ok(Word::of(
-        (0..a.width() as usize)
-            .map(|i| xor(aig, a.bit(i), b.bit(i)).negate())
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(a.width() as usize)?;
+    for i in 0..a.width() as usize {
+        bits.push(xor(aig, a.bit(i), b.bit(i)).negate());
+    }
+    Ok(Word::of(bits))
 }
 
 /// The one-bit word that is 1 exactly when the words are bitwise equal.
@@ -454,7 +493,8 @@ pub(crate) fn comp(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordError>
 pub(crate) fn concat(high: &Word, low: &Word) -> Result<Word, WordError> {
     let width = u64::from(high.width()) + u64::from(low.width());
     u32::try_from(width).map_err(|_| WordError::WidthTooLarge)?;
-    let mut bits = low.bits.clone();
+    let mut bits = reserve_word_edges(width as usize)?;
+    bits.extend_from_slice(&low.bits);
     bits.extend_from_slice(&high.bits);
     Ok(Word::of(bits))
 }
@@ -472,9 +512,11 @@ pub(crate) fn extract(word: &Word, upper: u32, lower: u32) -> Result<Word, WordE
     if upper < lower {
         return Err(WordError::InvertedRange { upper, lower });
     }
-    Ok(Word::of(
-        (lower..=upper).map(|i| word.bit(i as usize)).collect(),
-    ))
+    let mut bits = reserve_word_edges((upper - lower + 1) as usize)?;
+    for i in lower..=upper {
+        bits.push(word.bit(i as usize));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The word repeated count times, the original word in the low part; no gate
@@ -485,43 +527,49 @@ pub(crate) fn repeat(word: &Word, count: u32) -> Result<Word, WordError> {
     }
     let width = u64::from(word.width()) * u64::from(count);
     u32::try_from(width).map_err(|_| WordError::WidthTooLarge)?;
-    Ok(Word::of(
-        (0..count).flat_map(|_| word.bits.iter().copied()).collect(),
-    ))
+    let mut bits = reserve_word_edges(width as usize)?;
+    for _ in 0..count {
+        bits.extend_from_slice(&word.bits);
+    }
+    Ok(Word::of(bits))
 }
 
 /// The rotation toward the most significant end, by count modulo the width;
 /// no gate is built.
-pub(crate) fn rotate_left(word: &Word, count: u32) -> Word {
+pub(crate) fn rotate_left(word: &Word, count: u32) -> Result<Word, WordError> {
     let width = word.width() as usize;
     let shift = (count as usize) % width;
-    Word::of(
-        (0..width)
-            .map(|i| word.bit((i + width - shift) % width))
-            .collect(),
-    )
+    let mut bits = reserve_word_edges(width)?;
+    for i in 0..width {
+        bits.push(word.bit((i + width - shift) % width));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The rotation toward the least significant end, by count modulo the width;
 /// no gate is built.
-pub(crate) fn rotate_right(word: &Word, count: u32) -> Word {
+pub(crate) fn rotate_right(word: &Word, count: u32) -> Result<Word, WordError> {
     let width = word.width() as usize;
     let shift = (count as usize) % width;
-    Word::of((0..width).map(|i| word.bit((i + shift) % width)).collect())
+    let mut bits = reserve_word_edges(width)?;
+    for i in 0..width {
+        bits.push(word.bit((i + shift) % width));
+    }
+    Ok(Word::of(bits))
 }
 
 fn multiply_columns(aig: &mut Aig, a: &Word, b: &Word, columns: usize) -> Result<Word, WordError> {
     check_widths(a, b)?;
     let width = a.width() as usize;
-    let mut acc = Word::of(vec![AigLit::FALSE; columns]);
+    let mut acc = Word::of(constant_edges(columns, AigLit::FALSE)?);
     for i in 0..width {
         let bit = b.bit(i);
-        let mut partial = vec![AigLit::FALSE; columns];
+        let mut partial = constant_edges(columns, AigLit::FALSE)?;
         for k in 0..width.min(columns - i) {
             partial[i + k] = aig.and(bit, a.bit(k));
         }
         let shifted = Word::of(partial);
-        acc = Word::of(add_carry(aig, &acc, &shifted, AigLit::FALSE).0);
+        acc = Word::of(add_carry(aig, &acc, &shifted, AigLit::FALSE)?.0);
     }
     Ok(acc)
 }
@@ -534,14 +582,17 @@ pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordEr
     check_widths(a, b)?;
     if aig.circuit_style() == crate::engine::aig::CircuitStyle::Expanded {
         let product = full_multiply(aig, a, b)?;
-        let bits = (0..a.width() as usize).map(|i| product.bit(i)).collect();
+        let mut bits = reserve_word_edges(a.width() as usize)?;
+        for i in 0..a.width() as usize {
+            bits.push(product.bit(i));
+        }
         return Ok(Word::of(bits));
     }
     if a.bits.iter().all(|&bit| bit == AigLit::TRUE) {
-        return Ok(negate(aig, b));
+        return negate(aig, b);
     }
     if b.bits.iter().all(|&bit| bit == AigLit::TRUE) {
-        return Ok(negate(aig, a));
+        return negate(aig, a);
     }
     multiply_columns(aig, a, b, a.width() as usize)
 }
@@ -581,18 +632,10 @@ pub(crate) fn div_signed_overflow(aig: &mut Aig, a: &Word, b: &Word) -> Result<A
     let width = a.width() as usize;
     // Built bit by bit at every width, so no host-word value is formed above 64:
     // the minimum sets only the top bit, minus one sets every bit.
-    let min = Word::of(
-        (0..width)
-            .map(|i| {
-                if i == width - 1 {
-                    AigLit::TRUE
-                } else {
-                    AigLit::FALSE
-                }
-            })
-            .collect(),
-    );
-    let minus_one = Word::of(vec![AigLit::TRUE; width]);
+    let mut min_bits = constant_edges(width, AigLit::FALSE)?;
+    min_bits[width - 1] = AigLit::TRUE;
+    let min = Word::of(min_bits);
+    let minus_one = Word::of(constant_edges(width, AigLit::TRUE)?);
     let is_min = equal(aig, a, &min)?;
     let is_minus_one = equal(aig, b, &minus_one)?;
     Ok(aig.and(is_min, is_minus_one))

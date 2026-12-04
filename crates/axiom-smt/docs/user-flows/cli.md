@@ -189,7 +189,8 @@ publishing `unsat`, the solver checks root normalization, operator circuits, and
 which trusts CDCL. Within the solving bounds, false assertions and contradictory assumptions return `unsat`. The
 evaluator compares Boolean `distinct` operands pairwise; three or more Boolean values cannot all differ.
 
-Solving bounds widths at 4096 bits. Query lowering checks index capacity and uses fallible storage reservations. Root
+Ground bit-vector solving supports widths above 4096 bits under the check's resource limits. Query lowering checks index
+capacity and uses fallible storage reservations. Root
 work and retained wire-reference growth poll the check's deadline, cancellation, and attached memory governor; they have
 no fixed query-term, root-visit, or retained-slot cutoff. A failed reservation for query storage reports memory
 exhaustion, subject to stop priority. Circuit construction and operation comparison follow the check's timeout,
@@ -198,9 +199,8 @@ report memory exhaustion on failure, subject to stop priority. Packed literal in
 `distinct` supports at most three operands. A larger admitted shape returns `unknown`; `(get-info :reason-unknown)`
 reports `(:reason-unknown incomplete)`.
 
-An unused declaration whose width exceeds the solving bound also produces incomplete reasoning. Timeout, cancellation,
-and resource stops retain their stop reasons. No answer artifact accompanies `unknown`. Memory pressure while an
-assertion is lowered withholds that assertion instead of rejecting it; until its scope level is popped, checks return
+Timeout, cancellation, and resource stops retain their stop reasons. No answer artifact accompanies `unknown`. Memory
+pressure while an assertion is lowered withholds that assertion instead of rejecting it; until its scope level is popped, checks return
 `unknown` with `(:reason-unknown memout)`.
 
 After `sat`, a runner with `:produce-models true` can request `get-model` and `get-value`, including expressions using

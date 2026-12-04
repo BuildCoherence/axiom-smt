@@ -176,7 +176,7 @@ fn check_row(row: &Row, aig: &Aig, a: &Word, r: &Word) {
 /// tree; the composing unit takes it from there.
 fn negate_circuit(kind: BvKind, aig: &mut Aig, a: &Word) -> Result<Word, WordError> {
     match kind {
-        BvKind::Negate => Ok(negate(aig, a)),
+        BvKind::Negate => Ok(negate(aig, a).unwrap()),
         _ => unreachable!("only the negation kind reaches the negation circuit"),
     }
 }
@@ -305,7 +305,7 @@ fn the_negate_gate_order_is_pinned_node_for_node() {
         let mut hand = Aig::new();
         let ha = input_word(&mut hand, width).expect("the width is at least one");
         let hr = handwritten_negate(&mut hand, &ha);
-        graphs_match_node_for_node(&prod, &hand, &pr, &hr);
+        graphs_match_node_for_node(&prod, &hand, &pr.unwrap(), &hr);
     }
 }
 

@@ -190,7 +190,7 @@ fn check_row(row: &Row) {
     let rw = result_width(&row.op, row.width, &row.params);
 
     let r = match row.op.as_str() {
-        "bvnot" => not(&a),
+        "bvnot" => not(&a).unwrap(),
         "bvand" => bitwise_and(&mut aig, &a, b.unwrap()).unwrap(),
         "bvor" => bitwise_or(&mut aig, &a, b.unwrap()).unwrap(),
         "bvxor" => bitwise_xor(&mut aig, &a, b.unwrap()).unwrap(),
@@ -203,8 +203,8 @@ fn check_row(row: &Row) {
         "repeat" => repeat(&a, row.params[0]).unwrap(),
         "zext" => zero_extend(&a, row.params[0]).unwrap(),
         "sext" => sign_extend(&a, row.params[0]).unwrap(),
-        "rotl" => rotate_left(&a, row.params[0]),
-        "rotr" => rotate_right(&a, row.params[0]),
+        "rotl" => rotate_left(&a, row.params[0]).unwrap(),
+        "rotr" => rotate_right(&a, row.params[0]).unwrap(),
         other => panic!("unknown op {other}"),
     };
     assert_eq!(r.width(), rw, "result width on {row:?}");

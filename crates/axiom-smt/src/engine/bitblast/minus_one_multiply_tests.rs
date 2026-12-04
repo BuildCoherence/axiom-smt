@@ -40,7 +40,7 @@ fn wide_minus_one_products_use_the_linear_negation_circuit() {
         let minus_one = Word::of(vec![AigLit::TRUE; width as usize]);
         let left = multiply(&mut aig, &minus_one, &input).unwrap();
         let right = multiply(&mut aig, &input, &minus_one).unwrap();
-        let negative = negate(&mut aig, &input);
+        let negative = negate(&mut aig, &input).unwrap();
         assert_eq!(left, negative);
         assert_eq!(right, negative);
 

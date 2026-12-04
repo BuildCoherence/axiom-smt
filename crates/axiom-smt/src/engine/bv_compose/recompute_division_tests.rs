@@ -27,7 +27,7 @@ enum Version {
 
 fn negate(aig: &mut Aig, word: &Word, version: Version) -> Word {
     if version != Version::ComplementAddNegation {
-        return circuits::negate(aig, word);
+        return circuits::negate(aig, word).unwrap();
     }
     let complement = Word::new(word_bits(word).into_iter().map(AigLit::negate).collect()).unwrap();
     let mut one = vec![AigLit::FALSE; usize::try_from(word.width()).unwrap()];

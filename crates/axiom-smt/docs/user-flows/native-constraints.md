@@ -67,15 +67,14 @@ assumptions. The model completes unused Boolean and BV constants. Before returni
 normalization, operator circuits, and the terminal with accepted `Lemma` evidence, which trusts CDCL. Within the solving
 bounds, empty queries return `Sat`; false assertions and contradictory temporary assumptions return `Unsat`.
 
-Solving bounds widths at 4096 bits. Query lowering checks index capacity and uses fallible storage reservations. Root
+Ground bit-vector solving supports widths above 4096 bits under the check's resource limits. Query lowering checks index
+capacity and uses fallible storage reservations. Root
 work and retained wire-reference growth poll the check's deadline, cancellation, and attached memory governor; they have
 no fixed query-term, root-visit, or retained-slot cutoff. A failed reservation for query storage reports memory
 exhaustion, subject to stop priority. Circuit construction and operation comparison follow the check's timeout,
 cancellation, and attached runtime memory pressure instead of fixed variable, clause, or work counts. Comparison storage
 reservations report memory exhaustion on failure, subject to stop priority. Packed literal indices retain their
-representation bound. `distinct` supports at most three operands. Larger admitted shapes and oversized widths including
-unused declarations return
-
+representation bound. `distinct` supports at most three operands. Larger admitted shapes return
 `CheckStatus::Unknown(UnknownReason::IncompleteReasoning)`. Stops preserve `UnknownReason::Stopped` and their causes. A
 certificate or original-model veto returns `UnknownReason::CertificateRejected`. Unknown results expose no answer
 

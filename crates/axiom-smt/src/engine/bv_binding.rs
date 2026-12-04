@@ -230,24 +230,40 @@ pub(super) fn matches_operator(operation: BitVectorOperator, kind: IrKind) -> bo
 
 /// The bits of a decimal literal of `width` bits, least significant first; `None` when it is not a decimal numeral
 /// or does not fit.
-fn literal_bits(decimal: &str, width: u32) -> Option<Box<[bool]>> {
+fn literal_bits(
+    decimal: &str,
+    width: u32,
+    poll: &mut Poll<'_>,
+) -> Result<Option<Box<[bool]>>, Unbound> {
     if decimal.is_empty() || !decimal.bytes().all(|digit| digit.is_ascii_digit()) {
-        return None;
+        return Ok(None);
     }
-    let digits = BigUint::parse_bytes(decimal.as_bytes(), 10)?.to_radix_le(2);
+    let digits = BigUint::parse_bytes(decimal.as_bytes(), 10).map(|value| value.to_radix_le(2));
+    let Some(digits) = digits else {
+        return Ok(None);
+    };
     let width = width as usize;
     let used = digits
         .iter()
         .rposition(|&digit| digit != 0)
         .map_or(0, |last| last + 1);
     if used > width {
-        return None;
+        return Ok(None);
     }
-    let mut bits = vec![false; width];
+    let mut bits = Vec::new();
+    poll.step()?;
+    bits.try_reserve_exact(width).map_err(|_| {
+        Unbound::Stopped(
+            poll.control
+                .exhaust(crate::check_control::ResourceKind::Memory)
+                .expect_err("allocation failure exhausts memory"),
+        )
+    })?;
+    bits.resize(width, false);
     for (bit, &digit) in bits.iter_mut().zip(&digits) {
         *bit = digit == 1;
     }
-    Some(bits.into_boxed_slice())
+    Ok(Some(bits.into_boxed_slice()))
 }
 
 /// The width of a captured sort: `None` for the Boolean sort, the bit-vector width otherwise.
@@ -321,8 +337,10 @@ fn read_side(
                 match (descriptor.operator, descriptor.literal.as_deref(), width) {
                     (Some(operation), None, _) => read_operator(operation),
                     (None, Some(decimal), Some(width)) if children.is_empty() => {
-                        Shape::Literal(literal_bits(decimal, width).ok_or_else(|| {
-                            Unbound::Read(format!("the literal {decimal} of width {width}"))
+                        Shape::Literal(literal_bits(decimal, width, poll).and_then(|bits| {
+                            bits.ok_or_else(|| {
+                                Unbound::Read(format!("the literal {decimal} of width {width}"))
+                            })
                         })?)
                     }
                     _ => {
@@ -400,7 +418,17 @@ fn lowered_side(
                 (Some(bits), Some(width))
                     if bits.len() == width as usize && node.arguments.is_empty() =>
                 {
-                    Shape::Literal(bits.iter().copied().collect())
+                    let mut literal = Vec::new();
+                    poll.step()?;
+                    literal.try_reserve_exact(bits.len()).map_err(|_| {
+                        Unbound::Stopped(
+                            poll.control
+                                .exhaust(crate::check_control::ResourceKind::Memory)
+                                .expect_err("allocation failure exhausts memory"),
+                        )
+                    })?;
+                    literal.extend_from_slice(bits);
+                    Shape::Literal(literal.into_boxed_slice())
                 }
                 _ => {
                     return Err(Unbound::Lowered(format!(

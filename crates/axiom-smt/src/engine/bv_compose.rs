@@ -250,7 +250,10 @@ fn word(nodes: impl resources::Projections, id: IrId) -> Result<Word, ComposeErr
     if node.width != Some(node.edges.len() as u32) {
         return Err(ComposeError::WidthMismatch(id));
     }
-    Ok(Word::new(node.edges.clone())?)
+    let mut bits = crate::engine::bitblast::reserve_word_edges(node.edges.len())
+        .map_err(|_| ComposeError::Word(crate::engine::bitblast::WordError::AllocationFailed))?;
+    bits.extend_from_slice(&node.edges);
+    Ok(Word::new(bits)?)
 }
 
 fn boolean(nodes: impl resources::Projections, id: IrId) -> Result<AigLit, ComposeError> {
@@ -345,13 +348,15 @@ fn compile_node(
                 Word::new(vec![aig.new_input()])?
             }
         }
-        IrKind::BitVector(BvKind::Constant(_)) => Word::new(
-            constant
-                .ok_or(ComposeError::MissingBit(id))?
-                .iter()
-                .map(|bit| if *bit { AigLit::TRUE } else { AigLit::FALSE })
-                .collect(),
-        )?,
+        IrKind::BitVector(BvKind::Constant(_)) => {
+            let constant = constant.ok_or(ComposeError::MissingBit(id))?;
+            let mut bits = crate::engine::bitblast::reserve_word_edges(constant.len())
+                .map_err(|_| ComposeError::Word(WordError::AllocationFailed))?;
+            for &bit in constant {
+                bits.push(if bit { AigLit::TRUE } else { AigLit::FALSE });
+            }
+            Word::new(bits)?
+        }
         IrKind::BitVector(BvKind::Udiv) => {
             circuits::division::bvudiv(aig, &word(nodes, args[0])?, &word(nodes, args[1])?)?
         }
@@ -388,8 +393,8 @@ fn compile_node(
         IrKind::BitVector(BvKind::Comp) => {
             circuits::comp(aig, &word(nodes, args[0])?, &word(nodes, args[1])?)?
         }
-        IrKind::BitVector(BvKind::Negate) => circuits::negate(aig, &word(nodes, args[0])?),
-        IrKind::BitVector(BvKind::Not) => circuits::not(&word(nodes, args[0])?),
+        IrKind::BitVector(BvKind::Negate) => circuits::negate(aig, &word(nodes, args[0])?)?,
+        IrKind::BitVector(BvKind::Not) => circuits::not(&word(nodes, args[0])?)?,
         IrKind::BitVector(BvKind::Concat) => {
             circuits::concat(&word(nodes, args[0])?, &word(nodes, args[1])?)?
         }
@@ -406,10 +411,10 @@ fn compile_node(
             circuits::sign_extend(&word(nodes, args[0])?, count)?
         }
         IrKind::BitVector(BvKind::RotateLeft(count)) => {
-            circuits::rotate_left(&word(nodes, args[0])?, count)
+            circuits::rotate_left(&word(nodes, args[0])?, count)?
         }
         IrKind::BitVector(BvKind::RotateRight(count)) => {
-            circuits::rotate_right(&word(nodes, args[0])?, count)
+            circuits::rotate_right(&word(nodes, args[0])?, count)?
         }
         IrKind::Ground(Operator::Ite) if width.is_some() => circuits::choose(
             aig,
@@ -545,9 +550,12 @@ fn compile_node(
             Word::new(vec![edge])?
         }
     };
-    Ok((0..result.width() as usize)
-        .map(|bit| result.bit(bit))
-        .collect())
+    let mut bits = crate::engine::bitblast::reserve_word_edges(result.width() as usize)
+        .map_err(|_| ComposeError::Word(WordError::AllocationFailed))?;
+    for bit in 0..result.width() as usize {
+        bits.push(result.bit(bit));
+    }
+    Ok(bits)
 }
 
 fn indexed_wire_ref(
@@ -584,6 +592,62 @@ fn wire_ref(edge: AigLit, payload: &BitBlast<u32>) -> Result<BitRoot, ComposeErr
         wire: wire as u32,
         negated: edge.negated(),
     }))
+}
+
+/// Deep field-wise copy of the manifest's independent snapshot.
+/// Each edge vector is reserved and copied fallibly; every retained leaf is
+/// copied so the sealed snapshot is never aliasable with the live manifest.
+fn sealed_manifest(work: &mut Work<'_>, manifest: &Manifest) -> Result<Manifest, WorkError> {
+    let mut widths = work.vector(manifest.widths.len())?;
+    for &(sort, width) in &manifest.widths {
+        work.step()?;
+        widths.push((sort, width));
+    }
+    let mut nodes = work.vector(manifest.nodes.len())?;
+    for node in &manifest.nodes {
+        work.step()?;
+        nodes.push(NodeProjection {
+            source: node.source,
+            width: node.width,
+            edges: work.copy(&node.edges)?,
+        });
+    }
+    let roots = work.copy(&manifest.roots)?;
+    let atoms = work.copy(&manifest.atoms)?;
+    Ok(Manifest {
+        epoch: manifest.epoch,
+        template_version: manifest.template_version,
+        widths,
+        nodes,
+        roots,
+        atoms,
+    })
+}
+
+/// Deep field-wise copy of the sealed operation records.
+fn sealed_operations(
+    work: &mut Work<'_>,
+    operations: &[OperationRecord],
+) -> Result<Vec<OperationRecord>, WorkError> {
+    let mut sealed = work.vector(operations.len())?;
+    for operation in operations {
+        work.step()?;
+        let mut operands = work.vector(operation.operands.len())?;
+        for bits in &operation.operands {
+            work.step()?;
+            operands.push(work.copy(bits)?);
+        }
+        sealed.push(OperationRecord {
+            source: operation.source,
+            operator: operation.operator,
+            width: operation.width,
+            bit_index: operation.bit_index,
+            parameter: operation.parameter,
+            operands,
+            result: work.copy(&operation.result)?,
+        });
+    }
+    Ok(sealed)
 }
 
 pub(crate) fn compile_bv(
@@ -747,6 +811,12 @@ pub(crate) fn compile_bv_with_limits(
         (payload, operations, operations_above_four)
     };
     let payload = SharedPayload::from(payload);
+    let mut sealed_work = Work::new(control, usize::MAX)
+        .map_err(|error| ComposeError::Stopped(error.stop(control)))?;
+    let sealed_manifest = sealed_manifest(&mut sealed_work, &manifest)
+        .map_err(|error| ComposeError::Stopped(error.stop(control)))?;
+    let sealed_operations = sealed_operations(&mut sealed_work, &operations)
+        .map_err(|error| ComposeError::Stopped(error.stop(control)))?;
     let compiled = CompiledBv {
         limits: *limits,
         metrics: RefCell::new(Metrics {
@@ -758,11 +828,11 @@ pub(crate) fn compile_bv_with_limits(
         problem: problem.clone(),
         #[cfg(not(feature = "certify"))]
         encoding: lowered,
-        sealed_manifest: manifest.clone(),
+        sealed_manifest,
         manifest,
         sealed_payload: payload.clone(),
         payload,
-        sealed_operations: operations.clone(),
+        sealed_operations,
         operations,
     };
     control.poll().map_err(ComposeError::Stopped)?;
@@ -887,12 +957,13 @@ fn op_of(operator: &str) -> Option<BvOp> {
     })
 }
 
-fn wires_of(bits: &[BitRoot]) -> Vec<BitRoot> {
-    bits.to_vec()
+fn wires_of(work: &mut Work<'_>, bits: &[BitRoot]) -> Result<Vec<BitRoot>, WorkError> {
+    work.copy(bits)
 }
 
 fn bv_record(
     operation: &OperationRecord,
+    control: &CheckControl,
 ) -> Result<BvOpRecord<u32, BitRoot, BvParameterizedOperation>, ComposeError> {
     use crate::certify::bitblast_ops::BvOpKind;
     let op = op_of(operation.operator)
@@ -910,18 +981,29 @@ fn bv_record(
             })
         })
         .ok_or(ComposeError::UnrepresentableOperation(operation.source))?;
-    let operands = operation
-        .operands
-        .iter()
-        .map(|bits| wires_of(bits))
-        .collect();
+    let mut work = Work::new(control, usize::MAX)
+        .map_err(|error| ComposeError::Stopped(error.stop(control)))?;
     let word_result = op.word_result() || (op == BvOpKind::Ite && operation.result.len() > 1);
+    if !word_result && operation.result.len() != 1 {
+        return Err(ComposeError::UnrepresentableOperation(operation.source));
+    }
+    let mut operands = work
+        .vector(operation.operands.len())
+        .map_err(|error| ComposeError::Stopped(error.stop(control)))?;
+    for bits in &operation.operands {
+        work.step()
+            .map_err(|error| ComposeError::Stopped(error.stop(control)))?;
+        operands.push(
+            wires_of(&mut work, bits)
+                .map_err(|error| ComposeError::Stopped(error.stop(control)))?,
+        );
+    }
     let result = if word_result {
-        BvResult::Word(wires_of(&operation.result))
+        BvResult::Word(
+            wires_of(&mut work, &operation.result)
+                .map_err(|error| ComposeError::Stopped(error.stop(control)))?,
+        )
     } else {
-        if operation.result.len() != 1 {
-            return Err(ComposeError::UnrepresentableOperation(operation.source));
-        }
         BvResult::Predicate(operation.result[0])
     };
     let width = if op == BvOpKind::Ite {
@@ -982,7 +1064,7 @@ fn check_operations(
     #[allow(clippy::disallowed_methods, reason = "R B103")]
     for operation in &compiled.operations {
         control.poll().map_err(ComposeError::Stopped)?;
-        let record = bv_record(operation)?;
+        let record = bv_record(operation, control)?;
         #[allow(clippy::disallowed_methods, reason = "R B102")]
         let started = Instant::now();
         let exhaustive = if operation.check_width() <= BV_WIDTH_BOUND {
@@ -1886,7 +1968,7 @@ fn check_operation_records(
         {
             for operation in &compiled.operations {
                 control.poll().map_err(ComposeError::Stopped)?;
-                let record = bv_record(operation)?;
+                let record = bv_record(operation, control)?;
                 let route = if operation.check_width() <= BV_WIDTH_BOUND {
                     Route::Exhaustive
                 } else {

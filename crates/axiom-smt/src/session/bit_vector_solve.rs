@@ -218,6 +218,13 @@ pub(super) fn compose_error(
                 Ok(()) => Ok(incomplete()),
             }
         }
+        E::Word(crate::engine::bitblast::WordError::AllocationFailed) => {
+            Err(ProducerFailure::Stopped(
+                control
+                    .exhaust(crate::check_control::ResourceKind::Memory)
+                    .expect_err("allocation failure exhausts memory"),
+            ))
+        }
         E::EvaluatorArtifact { .. }
         | E::MissingVariable(_)
         | E::UndefinedBit(_)

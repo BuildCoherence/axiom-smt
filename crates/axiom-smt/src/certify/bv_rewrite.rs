@@ -24,6 +24,7 @@ pub(crate) enum WordOpcode {
     Negate,
     Multiply,
     Constant,
+    Shl,
     Other,
 }
 
@@ -759,6 +760,244 @@ fn word_opposites<P: RewriteView>(
     Ok(false)
 }
 
+/// Boundedly resolve an earlier-accepted redirect: chase `Redirect::Node` chains
+/// with a cap of `redirects.len() + 1` hops, returning `None` on a cycle.
+fn resolve_alias(
+    redirects: &HashMap<usize, Redirect>,
+    position: usize,
+    work: &mut Work<'_>,
+) -> Result<Option<usize>, Error> {
+    let limit = redirects.len().saturating_add(1);
+    let mut current = position;
+    let mut hops = 0usize;
+    loop {
+        work.visit()?;
+        match redirects.get(&current) {
+            Some(&Redirect::Node(next)) => {
+                if hops >= limit {
+                    return Ok(None);
+                }
+                hops += 1;
+                current = next;
+            }
+            _ => return Ok(Some(current)),
+        }
+    }
+}
+
+/// Resolve a source id through earlier-accepted redirects, returning the final
+/// position (or `None` on a redirect chain).
+fn resolve_position<Id: Eq + std::hash::Hash>(
+    redirects: &HashMap<usize, Redirect>,
+    positions: &HashMap<Id, usize>,
+    id: Id,
+    work: &mut Work<'_>,
+) -> Result<Option<usize>, Error> {
+    let Some(&position) = positions.get(&id) else {
+        return Ok(None);
+    };
+    resolve_alias(redirects, position, work)
+}
+
+/// Derive the two addends of an additive side: a word addition node
+/// contributes its two arguments, and a one-bit constant left shift contributes
+/// `(value, value)` via the universal modular identity `shl(t, 1) == t + t`.
+/// Returns `None` when the side is not derivable as additive.
+fn additive_addends<P: RewriteView>(
+    source: P,
+    positions: &HashMap<P::Id, usize>,
+    redirects: &HashMap<usize, Redirect>,
+    side: P::Id,
+    work: &mut Work<'_>,
+) -> Result<Option<[P::Id; 2]>, Error> {
+    let Some(resolved_side) = resolve_position(redirects, positions, side, work)? else {
+        return Ok(None);
+    };
+    work.visit()?;
+    let node = source.node(resolved_side).ok_or(Error::InvalidRecord)?;
+    match source.word_opcode(resolved_side) {
+        WordOpcode::Add => {
+            word_operation(
+                source,
+                positions,
+                resolved_side,
+                node.sort,
+                node.width.ok_or(Error::InvalidOriginal)?,
+                2,
+                work,
+            )?;
+            let [left, right] = node.arguments else {
+                return Ok(None);
+            };
+            let Some(resolved_left) = resolve_position(redirects, positions, *left, work)? else {
+                return Ok(None);
+            };
+            let Some(resolved_right) = resolve_position(redirects, positions, *right, work)? else {
+                return Ok(None);
+            };
+            let left_id = source.node(resolved_left).ok_or(Error::InvalidRecord)?.id;
+            let right_id = source.node(resolved_right).ok_or(Error::InvalidRecord)?.id;
+            Ok(Some([left_id, right_id]))
+        }
+        WordOpcode::Shl => {
+            word_operation(
+                source,
+                positions,
+                resolved_side,
+                node.sort,
+                node.width.ok_or(Error::InvalidOriginal)?,
+                2,
+                work,
+            )?;
+            let [value, shift] = node.arguments else {
+                return Ok(None);
+            };
+            let Some(resolved_shift) = resolve_position(redirects, positions, *shift, work)? else {
+                return Ok(None);
+            };
+            work.visit()?;
+            let shift_node = source.node(resolved_shift).ok_or(Error::InvalidRecord)?;
+            if source.word_opcode(resolved_shift) != WordOpcode::Constant
+                || shift_node.sort != node.sort
+                || shift_node.width != node.width
+                || !shift_node.arguments.is_empty()
+            {
+                return Ok(None);
+            }
+            let Some(bits) = shift_node.constant.as_deref() else {
+                return Ok(None);
+            };
+            work.charge(bits.len())?;
+            if bits.first().copied() != Some(true)
+                || bits
+                    .get(1..)
+                    .is_some_and(|tail| tail.iter().any(|&bit| bit))
+                || Some(bits.len()) != node.width.map(|width| width as usize)
+            {
+                return Ok(None);
+            }
+            let Some(resolved_value) = resolve_position(redirects, positions, *value, work)? else {
+                return Ok(None);
+            };
+            let value_node = source.node(resolved_value).ok_or(Error::InvalidRecord)?;
+            if value_node.sort != node.sort || value_node.width != node.width {
+                return Ok(None);
+            }
+            let value_id = source.node(resolved_value).ok_or(Error::InvalidRecord)?.id;
+            Ok(Some([value_id, value_id]))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// Independently derive the common-addend cancellation for an additive equality:
+/// when both sides decompose into addend pairs, any addend matched between the two
+/// sides cancels, establishing equality of the two remaining addends. Accepts the
+/// definition in either orientation, requiring the pair to be nontrivial. Only
+/// earlier-accepted redirects are resolved: this is an independent check of the
+/// producer, so resolution must not consult later definitions.
+fn common_addend_premise<P: RewriteView>(
+    source: P,
+    positions: &HashMap<P::Id, usize>,
+    redirects: &HashMap<usize, Redirect>,
+    premise_position: usize,
+    variable: P::Id,
+    rhs: P::Id,
+    work: &mut Work<'_>,
+) -> Result<bool, Error> {
+    let premise = source.node(premise_position).ok_or(Error::InvalidRecord)?;
+    let [left, right] = premise.arguments else {
+        return Ok(false);
+    };
+    let Some([l0, l1]) = additive_addends(source, positions, redirects, *left, work)? else {
+        return Ok(false);
+    };
+    let Some([r0, r1]) = additive_addends(source, positions, redirects, *right, work)? else {
+        return Ok(false);
+    };
+    let addends = [[l0, l1], [r0, r1]];
+    for i in 0..2 {
+        for j in 0..2 {
+            work.visit()?;
+            if addends[0][i] != addends[1][j] {
+                continue;
+            }
+            let remaining = [addends[0][1 - i], addends[1][1 - j]];
+            if remaining[0] == remaining[1] {
+                continue;
+            }
+            if (variable == remaining[0] && rhs == remaining[1])
+                || (variable == remaining[1] && rhs == remaining[0])
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn self_shift_premise<P: RewriteView>(
+    source: P,
+    positions: &HashMap<P::Id, usize>,
+    premise_position: usize,
+    variable: P::Id,
+    work: &mut Work<'_>,
+) -> Result<bool, Error> {
+    let premise = source.node(premise_position).ok_or(Error::InvalidRecord)?;
+    let [left, right] = premise.arguments else {
+        return Ok(false);
+    };
+    let (left, right) = (*left, *right);
+    for (x_id, add_id) in [(left, right), (right, left)] {
+        work.visit()?;
+        let Some(&x_position) = positions.get(&x_id) else {
+            continue;
+        };
+        let Some(&add_position) = positions.get(&add_id) else {
+            continue;
+        };
+        if source.shape(x_position) != Shape::Variable {
+            continue;
+        }
+        if source.word_opcode(add_position) != WordOpcode::Add {
+            continue;
+        }
+        let x_node = source.node(x_position).ok_or(Error::InvalidRecord)?;
+        let add_node = source.node(add_position).ok_or(Error::InvalidRecord)?;
+        if x_node.width.is_none_or(|width| width == 0)
+            || add_node.width != x_node.width
+            || add_node.sort != x_node.sort
+        {
+            continue;
+        }
+        let [a, b] = add_node.arguments else {
+            continue;
+        };
+        let other = if *a == x_id {
+            Some(*b)
+        } else if *b == x_id {
+            Some(*a)
+        } else {
+            None
+        };
+        let Some(other) = other else {
+            continue;
+        };
+        let Some(&y_position) = positions.get(&other) else {
+            continue;
+        };
+        let y_node = source.node(y_position).ok_or(Error::InvalidRecord)?;
+        if y_node.sort != add_node.sort || y_node.width != add_node.width {
+            continue;
+        }
+        if other != variable {
+            continue;
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 fn word_identity<P: RewriteView>(
     source: P,
     positions: &HashMap<P::Id, usize>,
@@ -892,13 +1131,37 @@ where
         let variable_node = source.node(variable).ok_or(Error::InvalidRecord)?;
         let rhs_node = source.node(rhs).ok_or(Error::InvalidRecord)?;
         work.charge(3)?;
+        let general = common_addend_premise(
+            source,
+            &positions,
+            &redirects,
+            premise_position,
+            definition.variable,
+            definition.rhs,
+            &mut work,
+        )?;
+        let self_shift = self_shift_premise(
+            source,
+            &positions,
+            premise_position,
+            definition.variable,
+            &mut work,
+        )?;
         if source.shape(premise_position) != Shape::Equal
             || premise.sort != source.bool_sort()
             || premise.width.is_some()
             || premise.constant.is_some()
-            || (premise.arguments != [definition.variable, definition.rhs]
+        {
+            return Err(Error::InvalidRecord);
+        }
+        if !general
+            && !self_shift
+            && (premise.arguments != [definition.variable, definition.rhs]
                 && premise.arguments != [definition.rhs, definition.variable])
-            || source.shape(variable) != Shape::Variable
+        {
+            return Err(Error::InvalidRecord);
+        }
+        if source.shape(variable) != Shape::Variable
             || !variable_node.arguments.is_empty()
             || variable_node.constant.is_some()
             || variable_node.width.is_none_or(|width| width == 0)
@@ -907,6 +1170,16 @@ where
             || variable_node.width != rhs_node.width
         {
             return Err(Error::InvalidRecord);
+        }
+        if self_shift {
+            if source.word_opcode(rhs) != WordOpcode::Constant {
+                return Err(Error::InvalidRecord);
+            }
+            let rhs_bits = rhs_node.constant.ok_or(Error::InvalidRecord)?;
+            work.charge(rhs_bits.len())?;
+            if rhs_bits.iter().any(|&bit| bit) {
+                return Err(Error::InvalidRecord);
+            }
         }
         redirects.try_reserve(1).map_err(|_| work.allocation())?;
         dropped.try_reserve(1).map_err(|_| work.allocation())?;

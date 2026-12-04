@@ -18,6 +18,7 @@ enum Kind {
     Ite,
     Distinct,
     Compare,
+    Shift,
 }
 
 #[derive(Clone)]
@@ -164,6 +165,7 @@ impl RewriteView for &Problem {
             Kind::Negate => WordOpcode::Negate,
             Kind::Multiply => WordOpcode::Multiply,
             Kind::Constant => WordOpcode::Constant,
+            Kind::Shift => WordOpcode::Shl,
             _ => WordOpcode::Other,
         }
     }
@@ -929,4 +931,498 @@ fn limits_allocation_refusal_and_cancellation_supply_no_acceptance() {
         ),
         Err(Error::Stopped(_))
     ));
+}
+
+/// A self-shift fixture: source X = X + Y (or X = Y + X), zero literal in the source,
+/// definition Y -> zero, premise dropped by the producer. Both orientation forms are
+/// accepted; every forged or mismatched payload is refused by the independent validator.
+fn self_shift_fixture(width: u32, reversed: bool) -> Fixture {
+    let mut source = Problem::new(width);
+    source.node(Kind::Variable(0), &[], Some(width)); // 0 = x
+    source.node(Kind::Variable(1), &[], Some(width)); // 1 = y
+    source.node(Kind::Constant, &[], Some(width)); // 2 = zero literal
+    source.node(Kind::Add, &[0, 1], Some(width)); // 3 = add x y
+    source.node(Kind::Equal, if reversed { &[3, 0] } else { &[0, 3] }, None); // 4 = premise
+    let premise = source.root(4);
+    source.source_atoms();
+    let mut target = Problem::new(width);
+    target.node(Kind::Variable(0), &[], Some(width)); // 0 = x
+    target.node(Kind::Constant, &[], Some(width)); // 1 = zero literal
+    target.node(Kind::Add, &[0, 1], Some(width)); // 2 = add x zero
+    target.node(Kind::Equal, if reversed { &[2, 0] } else { &[0, 2] }, None); // 3 = premise (dropped from the target roots)
+    target.atoms();
+    Fixture {
+        source,
+        target,
+        definitions: vec![SubstitutionDefinition {
+            premise,
+            variable: 1,
+            rhs: 2,
+        }],
+        image: vec![0, 1, 1, 2, 3],
+    }
+}
+
+#[test]
+fn self_shift_definitions_are_checked_and_forged_paylods_are_refused() {
+    let mut accepted = 0;
+    for width in [1, 4, 130] {
+        for reversed in [false, true] {
+            for fault in 0..9 {
+                let mut fixture = self_shift_fixture(width, reversed);
+                let mut fault_target = fixture.target.clone();
+                let mut fault_source = fixture.source.clone();
+                match fault {
+                    0 => {}
+                    1 => {
+                        // rhs must be a zero literal; set a stray bit.
+                        let mut bits = vec![false; width as usize];
+                        bits[0] = true;
+                        fault_source.nodes[2].constant = Some(bits);
+                        fault_target.nodes[1].constant = Some(vec![false; width as usize]);
+                    }
+                    2 => {
+                        // Premise is not a self-shift equation; use the bare equality shape.
+                        fault_source.nodes[4].kind = Kind::Equal;
+                        fault_source.nodes[4].arguments = vec![0, 1];
+                        fault_source.atoms.clear();
+                        fault_target.nodes[3].arguments = vec![0, 1];
+                        fault_target.atoms.clear();
+                        fault_target.atoms();
+                    }
+                    3 => {
+                        // x side must be a bare variable; use a constant instead.
+                        fault_source.nodes[0].kind = Kind::Constant;
+                        fault_source.nodes[0].arguments = vec![];
+                        fault_source.nodes[0].constant = Some(vec![false; width as usize]);
+                        fault_target.nodes[0].kind = Kind::Constant;
+                        fault_target.nodes[0].arguments = vec![];
+                        fault_target.nodes[0].constant = Some(vec![false; width as usize]);
+                    }
+                    4 => {
+                        // add side must be an Add node.
+                        fault_source.nodes[3].kind = Kind::Negate;
+                        fault_source.nodes[3].arguments = vec![0];
+                        fault_target.nodes[2].kind = Kind::Negate;
+                        fault_target.nodes[2].arguments = vec![0];
+                    }
+                    5 => {
+                        // y must be the non-x operand of the add; point the definition at the
+                        // add node itself (not the other operand).
+                        fixture.definitions[0].variable = 3;
+                    }
+                    6 => {
+                        // Missing premise: the definition names a premise ordinal absent from the source roots.
+                        fixture.definitions[0].premise.ordinal = 99;
+                    }
+                    7 => {
+                        // Wrong width: the rhs zero literal carries a width inconsistent with the width table.
+                        fault_source.nodes[2].width = Some(width.saturating_add(4));
+                    }
+                    _ => {
+                        // Altered source: the add node is re-wired to reference the zero literal and y
+                        // instead of x and y, so the self-shift pattern no longer matches.
+                        fault_source.nodes[3].arguments = vec![1, 2];
+                        fault_target.nodes[2].arguments = vec![1, 2];
+                    }
+                }
+                let group = SubstitutionGroup {
+                    epoch: fault_source.epoch,
+                    roots: &fault_source.roots,
+                    definitions: &fixture.definitions,
+                    word_redirects: &[],
+                    image: &fixture.image,
+                };
+                let result = check_substitution(
+                    &fault_source,
+                    &fault_target,
+                    &group,
+                    &CheckControl::new(&CheckLimits::default()),
+                    WORK,
+                );
+                if fault == 0 {
+                    assert_eq!(
+                        result,
+                        Ok(()),
+                        "width {width}, reversed {reversed}, fault {fault}: {result:?}"
+                    );
+                    accepted += 1;
+                } else {
+                    assert!(
+                        result.is_err(),
+                        "width {width}, reversed {reversed}, fault {fault}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(accepted, 6);
+}
+
+/// A general common-addend fixture: source (a+b) = (a+c), definition b -> c.
+fn general_addend_fixture(width: u32, reversed: bool) -> Fixture {
+    let mut source = Problem::new(width);
+    source.node(Kind::Variable(0), &[], Some(width)); // 0 = a
+    source.node(Kind::Variable(1), &[], Some(width)); // 1 = b
+    source.node(Kind::Variable(2), &[], Some(width)); // 2 = c
+    source.node(Kind::Add, &[0, 1], Some(width)); // 3 = a+b
+    source.node(Kind::Add, &[0, 2], Some(width)); // 4 = a+c
+    source.node(Kind::Equal, if reversed { &[4, 3] } else { &[3, 4] }, None); // 5 = premise
+    let premise = source.root(5);
+    source.source_atoms();
+    let mut target = Problem::new(width);
+    target.node(Kind::Variable(0), &[], Some(width)); // 0 = a
+    target.node(Kind::Variable(2), &[], Some(width)); // 1 = c
+    target.node(Kind::Add, &[0, 1], Some(width)); // 2 = a+c
+    target.node(Kind::Equal, &[2, 2], None); // 3 = premise (dropped from the target roots)
+    target.atoms();
+    Fixture {
+        source,
+        target,
+        definitions: vec![SubstitutionDefinition {
+            premise,
+            variable: 1,
+            rhs: 2,
+        }],
+        image: vec![0, 1, 1, 2, 2, 3],
+    }
+}
+
+/// A one-bit-shift-derived fixture: source (z << 1) = (z + x), definition z -> x.
+fn shift_addend_fixture(width: u32, reversed: bool) -> Fixture {
+    let mut source = Problem::new(width);
+    source.node(Kind::Variable(0), &[], Some(width)); // 0 = z
+    source.node(Kind::Variable(1), &[], Some(width)); // 1 = x
+    source.node(Kind::Constant, &[], Some(width)); // 2 = constant 1
+    source.nodes[2].constant = Some(
+        std::iter::once(true)
+            .chain(std::iter::repeat(false))
+            .take(width as usize)
+            .collect(),
+    );
+    source.node(Kind::Shift, &[0, 2], Some(width)); // 3 = z << 1
+    source.node(Kind::Add, &[0, 1], Some(width)); // 4 = z + x
+    source.node(Kind::Equal, if reversed { &[4, 3] } else { &[3, 4] }, None); // 5 = premise
+    let premise = source.root(5);
+    source.source_atoms();
+    let mut target = Problem::new(width);
+    target.node(Kind::Variable(1), &[], Some(width)); // 0 = x
+    target.node(Kind::Constant, &[], Some(width)); // 1 = constant 1
+    target.nodes[1].constant = Some(
+        std::iter::once(true)
+            .chain(std::iter::repeat(false))
+            .take(width as usize)
+            .collect(),
+    );
+    target.node(Kind::Shift, &[0, 1], Some(width)); // 2 = x << 1
+    target.node(Kind::Add, &[0, 0], Some(width)); // 3 = x + x
+    target.node(Kind::Equal, if reversed { &[3, 2] } else { &[2, 3] }, None); // 4 = premise (dropped from the target roots)
+    target.atoms();
+    Fixture {
+        source,
+        target,
+        definitions: vec![SubstitutionDefinition {
+            premise,
+            variable: 0,
+            rhs: 1,
+        }],
+        image: vec![0, 0, 1, 2, 3, 4],
+    }
+}
+
+#[test]
+fn general_addend_definitions_are_checked_and_forged_payloads_are_refused() {
+    let mut accepted = 0;
+    for width in [1, 4, 130] {
+        for reversed in [false, true] {
+            for fault in 0..6 {
+                let mut fixture = general_addend_fixture(width, reversed);
+                let mut fault_target = fixture.target.clone();
+                let mut fault_source = fixture.source.clone();
+                match fault {
+                    0 => {}
+                    1 => {
+                        // rhs must be the derivation remainder; point it at the common addend.
+                        fixture.definitions[0].rhs = 0;
+                    }
+                    2 => {
+                        // variable must be the derivation remainder; point it at the common addend.
+                        fixture.definitions[0].variable = 0;
+                    }
+                    3 => {
+                        // The common addend must be a literal Add operand; re-wire one side.
+                        fault_source.nodes[3].kind = Kind::Subtract;
+                        fault_source.nodes[3].arguments = vec![0, 1];
+                        fault_target.nodes[2].kind = Kind::Subtract;
+                        fault_target.nodes[2].arguments = vec![0, 1];
+                    }
+                    4 => {
+                        // Missing premise: the definition names a premise ordinal absent from the source roots.
+                        fixture.definitions[0].premise.ordinal = 99;
+                    }
+                    _ => {
+                        // Altered source: re-wire the first side so the common addend no longer matches.
+                        fault_source.nodes[3].arguments = vec![1, 2];
+                        fault_target.nodes[2].arguments = vec![1, 2];
+                    }
+                }
+                let group = SubstitutionGroup {
+                    epoch: fault_source.epoch,
+                    roots: &fault_source.roots,
+                    definitions: &fixture.definitions,
+                    word_redirects: &[],
+                    image: &fixture.image,
+                };
+                let result = check_substitution(
+                    &fault_source,
+                    &fault_target,
+                    &group,
+                    &CheckControl::new(&CheckLimits::default()),
+                    WORK,
+                );
+                if fault == 0 {
+                    assert_eq!(
+                        result,
+                        Ok(()),
+                        "width {width}, reversed {reversed}, fault {fault}: {result:?}"
+                    );
+                    accepted += 1;
+                } else {
+                    assert!(
+                        result.is_err(),
+                        "width {width}, reversed {reversed}, fault {fault}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(accepted, 6);
+}
+
+#[test]
+fn shift_addend_definitions_are_checked_and_forged_payloads_are_refused() {
+    let mut accepted = 0;
+    for width in [1, 4, 130] {
+        for reversed in [false, true] {
+            for fault in 0..6 {
+                let mut fixture = shift_addend_fixture(width, reversed);
+                let mut fault_target = fixture.target.clone();
+                let mut fault_source = fixture.source.clone();
+                match fault {
+                    0 => {}
+                    1 => {
+                        // rhs must be the derivation remainder; point it at the add node.
+                        fixture.definitions[0].rhs = 4;
+                    }
+                    2 => {
+                        // Shift constant must be exactly 1: use 3, or 0 at width 1.
+                        let mut bits = vec![false; width as usize];
+                        bits[0] = true;
+                        if width > 1 {
+                            bits[1] = true;
+                        } else {
+                            bits[0] = false;
+                        }
+                        fault_source.nodes[2].constant = Some(bits.clone());
+                        fault_target.nodes[1].constant = Some(bits);
+                    }
+                    3 => {
+                        // Premise is not a common-addend equation; use the bare equality shape.
+                        fault_source.nodes[5].kind = Kind::Equal;
+                        fault_source.nodes[5].arguments = vec![0, 1];
+                        fault_source.atoms.clear();
+                        fault_target.nodes[4].arguments = vec![0, 1];
+                        fault_target.atoms.clear();
+                        fault_target.atoms();
+                    }
+                    4 => {
+                        // Shift constant must be exactly 1: use 2, or 0 at width 1.
+                        let mut bits = vec![false; width as usize];
+                        if width > 1 {
+                            bits[1] = true;
+                        }
+                        fault_source.nodes[2].constant = Some(bits.clone());
+                        fault_target.nodes[1].constant = Some(bits);
+                    }
+                    _ => {
+                        // Missing premise: the definition names a premise ordinal absent from the source roots.
+                        fixture.definitions[0].premise.ordinal = 99;
+                    }
+                }
+                let group = SubstitutionGroup {
+                    epoch: fault_source.epoch,
+                    roots: &fault_source.roots,
+                    definitions: &fixture.definitions,
+                    word_redirects: &[],
+                    image: &fixture.image,
+                };
+                let result = check_substitution(
+                    &fault_source,
+                    &fault_target,
+                    &group,
+                    &CheckControl::new(&CheckLimits::default()),
+                    WORK,
+                );
+                if fault == 0 {
+                    assert_eq!(
+                        result,
+                        Ok(()),
+                        "width {width}, reversed {reversed}, fault {fault}: {result:?}"
+                    );
+                    accepted += 1;
+                } else {
+                    assert!(
+                        result.is_err(),
+                        "width {width}, reversed {reversed}, fault {fault}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(accepted, 6);
+}
+
+/// A two-definition prior-alias fixture: source y = (z << 1) and y = (z + x).
+/// The alias y -> shl(z,1) (a literal equality, checked first) is the authority
+/// for the later z -> x general common-addend derivation ([z,z] vs [z,x]).
+fn prior_alias_general_addend_fixture(width: u32, reversed: bool) -> Fixture {
+    let mut source = Problem::new(width);
+    source.node(Kind::Variable(0), &[], Some(width)); // 0 = y
+    source.node(Kind::Variable(1), &[], Some(width)); // 1 = z
+    source.node(Kind::Variable(2), &[], Some(width)); // 2 = x
+    source.node(Kind::Constant, &[], Some(width)); // 3 = constant 1
+    source.nodes[3].constant = Some(
+        std::iter::once(true)
+            .chain(std::iter::repeat(false))
+            .take(width as usize)
+            .collect(),
+    );
+    source.node(Kind::Shift, &[1, 3], Some(width)); // 4 = z << 1
+    source.node(Kind::Add, &[1, 2], Some(width)); // 5 = z + x
+    source.node(Kind::Equal, if reversed { &[4, 0] } else { &[0, 4] }, None); // 6 = y = (z << 1)
+    source.node(Kind::Equal, if reversed { &[5, 0] } else { &[0, 5] }, None); // 7 = y = (z + x)
+    let premise_y = source.root(6);
+    let premise_z = source.root(7);
+    source.source_atoms();
+    let mut target = Problem::new(width);
+    target.node(Kind::Variable(2), &[], Some(width)); // 0 = x
+    target.node(Kind::Constant, &[], Some(width)); // 1 = constant 1
+    target.nodes[1].constant = Some(
+        std::iter::once(true)
+            .chain(std::iter::repeat(false))
+            .take(width as usize)
+            .collect(),
+    );
+    target.node(Kind::Shift, &[0, 1], Some(width)); // 2 = x << 1
+    target.node(Kind::Add, &[0, 0], Some(width)); // 3 = x + x
+    target.node(Kind::Equal, &[2, 2], None); // 4 = (x << 1) = (x << 1)
+    target.node(Kind::Equal, if reversed { &[3, 2] } else { &[2, 3] }, None); // 5 = (x << 1) = (x + x)
+    target.atoms();
+    Fixture {
+        source,
+        target,
+        definitions: vec![
+            SubstitutionDefinition {
+                premise: premise_y,
+                variable: 0,
+                rhs: 4,
+            },
+            SubstitutionDefinition {
+                premise: premise_z,
+                variable: 1,
+                rhs: 2,
+            },
+        ],
+        image: vec![2, 0, 0, 1, 2, 3, 4, 5],
+    }
+}
+
+#[test]
+fn prior_alias_general_addend_definitions_are_checked_and_forged_aliases_are_refused() {
+    // Positive: the genuine alias is accepted, and the later z -> x derivation
+    // (which needs the y -> shl alias) is validated too.
+    for width in [1, 4, 130] {
+        for reversed in [false, true] {
+            let fixture = prior_alias_general_addend_fixture(width, reversed);
+            assert_eq!(
+                fixture.check(),
+                Ok(()),
+                "width {width}, reversed {reversed}"
+            );
+        }
+    }
+
+    // Forged variants, single width 4 (both orientations where meaningful);
+    // the checker must refuse each one.
+    for (fault, reversed) in [
+        (1usize, false),
+        (1, true),
+        (2, false),
+        (2, true),
+        (3, false),
+        (3, true),
+        (4, false),
+        (4, true),
+        (5, false),
+        (6, false),
+    ] {
+        let mut fixture = prior_alias_general_addend_fixture(4, reversed);
+        match fault {
+            1 => {
+                // future alias: z -> x is validated before y -> shl(z,1) exists.
+                fixture.definitions.swap(0, 1);
+            }
+            2 => {
+                // missing alias (and pruned alias equivalent: the producer-pruned
+                // alias is absent from the checker's definition list, so the
+                // same refusal applies).
+                fixture.definitions.retain(|d| d.premise.ordinal != 0);
+            }
+            3 => {
+                let source_guard = fixture.source.node(Kind::Variable(3), &[], None);
+                let guarded = fixture.source.node(Kind::Or, &[source_guard, 6], None);
+                fixture.source.roots[0].node = guarded;
+                fixture.definitions[0].premise = fixture.source.roots[0];
+                let target_guard = fixture.target.node(Kind::Variable(3), &[], None);
+                let target_guarded = fixture.target.node(Kind::Or, &[target_guard, 4], None);
+                fixture
+                    .image
+                    .extend([target_guard as usize, target_guarded as usize]);
+                fixture.source.source_atoms();
+                fixture.target.atoms();
+            }
+            4 => {
+                // forged RHS: the derivation remainder is x, not the shl node.
+                fixture.definitions[1].rhs = 4;
+            }
+            5 => {
+                // malformed Add child: widen x to a second width entry so the
+                // child sort/width mismatch cannot pass. d1 is a literal fold,
+                // so this must be refused at the add side.
+                fixture.source.widths.push((2, 8));
+                fixture.target.widths.push((2, 8));
+                fixture.source.nodes[2].sort = 2;
+                fixture.source.nodes[2].width = Some(8);
+            }
+            _ => {
+                // malformed Shl child: shift the constant to a second width entry;
+                // typed_nodes stays consistent but word_operation must refuse.
+                fixture.source.widths.push((2, 8));
+                fixture.target.widths.push((2, 8));
+                fixture.source.nodes[3].sort = 2;
+                fixture.source.nodes[3].width = Some(8);
+                fixture.source.nodes[3].constant = Some(
+                    std::iter::once(true)
+                        .chain(std::iter::repeat(false))
+                        .take(8)
+                        .collect(),
+                );
+            }
+        }
+        let result = fixture.check();
+        assert!(
+            result.is_err(),
+            "width 4, reversed {reversed}, fault {fault}: {result:?}"
+        );
+    }
 }
