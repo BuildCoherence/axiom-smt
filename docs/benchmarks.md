@@ -5,7 +5,7 @@ competition. These measurements use its 24-second scoring view, with a fixed sam
 official standings. The [2026 rules](https://smt-comp.github.io/2026/rules.pdf) and
 [official results](https://smt-comp.github.io/2026/results/) describe the competition.
 
-## Scientific hardening — 2026-12-03
+## Held-out validation and verification
 
 The [aggregate audit receipt](../bench/audits/2026-12-03-scientific-hardening.json) records exact scores, confidence
 intervals, per-division and per-logic counts, solver pins, and source-row SHA-256 hashes. It compares frozen Nov 28
@@ -74,7 +74,7 @@ not imply a lead on pure QF_DT.
 
 Exactly 3,785 unique SAT paths from the Dec 3 capture were replayed for models. Official SMT-COMP Dolmen validated
 **2,942/2,942 supported emitted models**, with **zero invalid**: 2,916 non-string QF models plus 26 valid models in
-inputs labelled `FP`, out of 27 emitted in that logic. These cases do not establish quantified-model support.
+inputs labeled `FP`, out of 27 emitted in that logic. These cases do not establish quantified-model support.
 Dolmen refused another 522 emitted models with `E:fo-model` in non-QF logics. The other 321 paths emitted no model:
 319 string-route replays answered SAT but failed to emit one, and two replays answered unknown.
 

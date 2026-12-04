@@ -627,7 +627,8 @@ def render_divisions(
     sm: dict | None = None,
     prev_point: dict | None = None,
     prev_sm: dict | None = None,
-) -> str:
+) -> tuple[str, str]:
+    """Return the division table with its notes, then the collapsed comparison and measurement basis."""
     measured = table["measured_solvers"]
     reference_rows = next((p["rows"]["path"] for p, _ in inputs.points if p["id"] in point["compared_with"]), "")
     link = f"bench/points/2026/{reference_rows}"
@@ -698,8 +699,7 @@ def render_divisions(
         legacy_head = ["Division", "axiom-smt", *[f"{s} (measured here)" for s in measured],
                        "Best compared solver (first score)", "Source of best", "Share of best", "Rank"]
         legacy_align = ["---", "---:", *["---:"] * len(measured), "---", "---", "---:", "---"]
-        lines += [
-            "",
+        details = [
             "<details>",
             "<summary>Full comparison including official SMT-COMP 2026 ranks (other hardware, indicative)</summary>",
             "",
@@ -713,7 +713,7 @@ def render_divisions(
             ours = fmt(score["points"]) + ("" if score["exact"] else " (estimate)")
             if score["errors"]:
                 ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
-            lines.append("| " + " | ".join([
+            details.append("| " + " | ".join([
                 row["division"],
                 ours,
                 *[_measured_cell(row, s, link) for s in measured],
@@ -725,7 +725,7 @@ def render_divisions(
                    if row["cross_source_tie"] else ""),
             ]) + " |")
         best = table["best_single"]
-        lines += [
+        details += [
             "",
             f"Ranks place axiom-smt ({metrics.LOCAL}) among one entry per compared solver family; except "
             f"{_join(measured)}, those entries are placed by {metrics.OFFICIAL}. An entry named `-base` is the "
@@ -737,6 +737,7 @@ def render_divisions(
             f"{fmt(table['per_division_best'])} ({_source_word(table['per_division_sources'])}).",
             "",
             "</details>",
+            "",
         ]
     else:
         head = ["Division", "Files run", "axiom-smt points", *[f"{s} (measured here)" for s in measured],
@@ -769,6 +770,7 @@ def render_divisions(
                   f"solver, {best[0]}: {fmt(best[1])} ({_source_word(best[2])}). Best compared solver in each "
                   f"division, summed: {fmt(table['per_division_best'])} "
                   f"({_source_word(table['per_division_sources'])})."]
+        details = []
 
     solver = point["solver"]
     spec = inputs.specs.get(point["spec"]["id"])
@@ -786,8 +788,7 @@ def render_divisions(
                         f"{anchor['started'][:10]} CPU"
                         + (f", outside the {check['band'][0]:.2f}–{check['band'][1]:.2f} band"
                            if winner_drift else ""))
-    lines += [
-        "",
+    details.append(
         f"**Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `{point['spec']['id']}`, "
         f"{sum(r['score']['files_run'] for r in table['rows']):,} files; {limits}; "
         f"{point['machine']['cpu_model']}, a shared machine running "
@@ -816,9 +817,9 @@ def render_divisions(
                   f"`axiom-smt {' '.join(p['solver']['arguments']).replace('{input}', 'FILE')}`, with "
                   f"{_join(p.get('same_session', []))} in the same session, {p['machine']['slots_held']} runs "
                   "at once, each solver binary started by BenchExec with no wrapper inside the measured "
-                  "time." for p in scoped),
-    ]
-    return "\n".join(lines) + "\n"
+                  "time." for p in scoped)
+    )
+    return "\n".join(lines) + "\n", "\n".join(details) + "\n"
 
 
 def _resolve_label_ys(anchors: list[float], min_gap: float, y_min: float, y_max: float) -> list[float]:
@@ -1496,7 +1497,7 @@ def render(root: Path) -> dict[Path, str]:
     latest = latest_axiom(inputs)
     if latest is None:
         regions = {name: "No data point yet.\n" for name in ("headline", "chart", "divisions", "support")}
-        regions.update({"full_logics": "", "scope": "no data point yet"})
+        regions.update({"division_details": "", "full_logics": "", "scope": "no data point yet"})
         outputs = {}
     else:
         if not inputs.logic_bridge:
@@ -1510,13 +1511,15 @@ def render(root: Path) -> dict[Path, str]:
         prev_point = prev[0] if prev else None
         prev_table = division_table(inputs, prev[0], prev[1]) if prev else None
         prev_sm = same_machine(inputs, prev[0], prev[1], prev_table) if prev and prev_table else None
+        divisions, division_details = render_divisions(inputs, point, table, scoped, sm, prev_point, prev_sm)
         data = support(inputs, point, rows, table, sm)
         full_logics, scope = render_intro(data, table, sm)
         regions = {
             "headline": render_headline_same_machine(inputs, point, rows, sm, table, prev_point, prev_sm)
             if sm else render_headline(inputs, point, rows, table),
             "chart": render_chart(inputs, point, table, sm, prev_point),
-            "divisions": render_divisions(inputs, point, table, scoped, sm, prev_point, prev_sm),
+            "divisions": divisions,
+            "division_details": division_details,
             "support": render_support(inputs, point, data, table, sm),
             "full_logics": full_logics,
             "scope": scope,

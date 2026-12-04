@@ -8,31 +8,6 @@ QF_Equality and QF_Datatypes file, a fixed sample elsewhere) with a 24-second li
 
 ## Status
 
-### Scientific hardening — 2026-12-03
-
-- **Blind generalization:** on 4,405 paths unseen in the original sample, across 17 divisions, Nov 28 scored
-  **13.71 [13.20, 14.22]** and Dec 3 **23.32 [22.77, 23.87]**: **+9.62 points [+9.16, +10.07]**, versus
-  +9.48 in the sample after matching logic weights. Scrambler seed 20261203; zero path overlap; zero wrong or disputed
-  answers. Two files duplicate original training content. The full 45,821-file population forecast is
-  **18.77 → 27.94 (+9.17 [+8.82, +9.51])**. Brackets are approximate 95% finite-population sampling intervals.
-- **Timeout sensitivity:** on the same 600 blind files in six divisions, Nov 28 → Dec 3 decided **235 → 440 at 10s**,
-  **247 → 455 at 24s**, and **260 → 465 at 60s**. No 24-second cliff was observed in this subset.
-- **Full FPArith, 1,178/1,178 files:** a same-session direct comparison with pinned Bitwuzla 0.9.1-dev gives an
-  **exact corroborated tie: 1,087 solves and 2.614983 points each**. Pure FP leads 611 vs. 582 (+29), while BVFP
-  trails 190 vs. 203, BVFPLRA 253 vs. 266, and FPLRA 33 vs. 36. Including nine uncorroborated unknown-status answers gives 1,096 vs.
-  1,087 solves (2.658 vs. 2.615 points); zero wrong or disputed answers. The 600-file estimates below are separate.
-- **External checks:** SMT-COMP Dolmen validated **2,942/2,942 supported emitted models**, with zero invalid:
-  2,916 non-string QF models and 26/27 emitted models in logic FP. Another 522 models were unsupported by Dolmen; 321 SAT
-  paths emitted no model, mostly in QF_Strings. All 36 long-timeout (300–600s) Bitwuzla/cvc5/Z3 checks found zero
-  contradictions; the ten answers remain unconfirmed.
-
-QF_Datatypes covers 544/544 files (on QF_DT alone, axiom-smt trails Z3-Z3++ 249 vs. 315; it wins the division through
-199/200 QF_UFDT solves, a logic Z3-Z3++ did not enter).
-See the [methods and qualifications](docs/benchmarks.md#scientific-hardening--2026-12-03) and
-[aggregate audit receipt](bench/audits/2026-12-03-scientific-hardening.json).
-
-### Fixed-sample results
-
 <!-- generated:headline -->
 - **Overall score:** 28.27 / 40.76 points (axiom-smt 95% CI [27.90, 28.65]) (**69%** of the 19 division winners summed) under the SMT-COMP 2026 Best Overall (Single Query, 24-second view) formula, up from 26.16 (**64%**) on 2026-12-01; axiom-smt did not enter SMT-COMP 2026.
 - **Division highlights:** beats the 2026 winner in QF_Datatypes (1.86 vs. 0.92, Z3-Z3++), has a higher sampled estimate in FPArith (2.62 vs. 2.58, Bitwuzla; corroborated advantage not established), ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time), and sits at 99% of Z3-Noodler in QF_Strings (3.43 vs. 3.48); trails in the other 15 divisions.
@@ -85,7 +60,18 @@ One mark per measured full commit beginning on 2026-11-28. Bold line: total acro
 \*Estimated from the fixed sample; unmarked rows are exact full-division scores. Brackets show approximate 95% finite-population intervals for file sampling only. Change is the percentage-point shift in % of winner since 2026-12-01. 2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026.
 
 QF_Equality: tied on points with Yices2 (measured here, same session); Yices2 ranks ahead on wall time: Yices2 21.0 s wall and 19.4 s CPU, axiom-smt 31.4 s wall and 29.6 s CPU, over the files decided within 24 seconds.
+<!-- end:divisions -->
 
+FPArith, full division (1,178/1,178 files, separate from the 600-file sample above): a same-session direct comparison
+with pinned Bitwuzla 0.9.1-dev gives an exact corroborated tie, 1,087 solves and 2.614983 points each. Pure FP leads
+611 vs. 582 (+29), while BVFP trails 190 vs. 203, BVFPLRA 253 vs. 266, and FPLRA 33 vs. 36. Including nine
+uncorroborated unknown-status answers gives 1,096 vs. 1,087 solves (2.658 vs. 2.615 points), with zero wrong or
+disputed answers.
+
+QF_Datatypes (544/544 files): axiom-smt trails Z3-Z3++ on QF_DT alone, 249 vs. 315 solves, and wins the division
+through 199/200 QF_UFDT solves, a logic Z3-Z3++ did not enter.
+
+<!-- generated:division_details -->
 <details>
 <summary>Full comparison including official SMT-COMP 2026 ranks (other hardware, indicative)</summary>
 
@@ -118,7 +104,7 @@ Ranks place axiom-smt (measured here) among one entry per compared solver family
 </details>
 
 **Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `sq2026-24s`, 12,148 files; 24 s scored (killed at 25 s), 8 GiB, 1 core per run; AMD Ryzen Threadripper 9970X 32-Cores, a shared machine running 18 runs at once. axiom-smt commit `b2436a8c97b0`, `certify` build, run as `axiom-smt --competition=single-query FILE`. Compared: Yices2 2.7.0 (build of 2026-06-08), the SMT-COMP 2026 submission, measured here on 2026-11-28 and 2026-12-03 with QF_Equality rerun in the same session; the division winners Bitwuzla, Bitwuzla-MachBV, cvc5, cvc5-cvc5-xyz, SMTInterpol, Z3-alpha2, Z3-GEX, Z3-Noodler, and Z3-Z3++, plus QiuQi, each the SMT-COMP 2026 submission, measured here on 2026-11-29 in a separate session, 18 runs at once, with the same files, wall-time, and memory limits; in the collapsed indicative-rank table, every other solver from the official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times are not comparable with ours). `sat` models were not checked by Dolmen in this run. Data point of 2026-12-03. QF_Equality comes from the later data point of 2026-12-03: commit `b2436a8c97b0`, `certify` build, run as `axiom-smt --competition=single-query FILE`, with Yices2 in the same session, 4 runs at once, each solver binary started by BenchExec with no wrapper inside the measured time.
-<!-- end:divisions -->
+<!-- end:division_details -->
 
 ## How answers are checked
 
@@ -132,6 +118,12 @@ Ranks place axiom-smt (measured here) among one entry per compared solver family
   answer that contradicts a compared solver on a file with no known status counts against axiom-smt until it is
   settled; one that nothing contradicts counts as decided, as in SMT-COMP. Checking `sat` models with
   [Dolmen](https://github.com/Gbury/dolmen) in every run is planned; the "Measured on" line says whether a run did.
+- **External replays.** The `sat` answers of commit `b2436a8c97b0` were replayed through SMT-COMP's Dolmen model
+  checker: 2,942/2,942 supported emitted models were valid, with zero invalid (2,916 in non-string quantifier-free
+  logics, plus 26 of the 27 emitted in logic FP). Dolmen does not support the other 522 emitted models, which come from
+  quantified logics, and 321 `sat` paths emitted no model, mostly in QF_Strings. Ten previously unconfirmed answers also
+  went to Bitwuzla, cvc5, and Z3 in 36 long-timeout checks (300–600 seconds): there were zero contradictions, but none
+  confirmed an answer, so all ten remain unconfirmed.
 - **Before a change lands.** Every solver change must pass a wrong-answer check on a fixed sample across logics, run on
   the `certify` build.
 - **Proofs.** A build with the `proofs` feature can write an Alethe proof of a QF_UF `unsat` answer, for a bounded
@@ -142,6 +134,27 @@ If you find a wrong answer, please report it with the
 [wrong-answer form](https://github.com/BuildCoherence/axiom-smt/issues/new?template=wrong-answer.yml).
 Reports are tracked under [soundness](https://github.com/BuildCoherence/axiom-smt/labels/soundness).
 For security problems, see [SECURITY.md](SECURITY.md).
+
+## Benchmark methodology
+
+Most divisions above are scored on a fixed sample, so two further checks measure whether progress on that sample
+carries over to new files and how much it depends on the 24-second limit. Both compare frozen `certify` builds of the
+Nov 28 (`8238d8f1ed4d`) and Dec 3 (`b2436a8c97b0`) commits, run in randomized interleaved pairs on the same core.
+
+- **Held-out generalization.** A fresh sample holds 4,405 paths across 17 divisions, none of them in the fixed sample
+  (scrambler seed 20261203; zero path overlap; two files duplicate sampled content exactly). Nov 28 scores
+  13.71 [13.20, 14.22] and Dec 3 scores 23.32 [22.77, 23.87], a gain of **+9.62 [+9.16, +10.07]** points, against
+  +9.48 for the fixed sample reweighted to the same logics. No answer was wrong or disputed. The forecast for the full
+  45,821-file population, which combines measured sample outcomes with held-out estimates, moves from 18.77 to 27.94
+  (+9.17 [+8.82, +9.51]). Brackets are approximate 95% finite-population sampling intervals.
+- **Timeout sensitivity.** On 600 held-out files, 100 in each of six divisions, both builds ran with a 60-second limit
+  and were counted at three cutoffs. Nov 28 → Dec 3 decided 235 → 440 at 10 seconds, 247 → 455 at 24 seconds, and
+  260 → 465 at 60 seconds. No 24-second cliff was observed in this subset.
+
+Methods and qualifications are in
+[held-out validation and verification](docs/benchmarks.md#held-out-validation-and-verification); the
+[audit receipt](bench/audits/2026-12-03-scientific-hardening.json) records exact scores, intervals, per-logic counts,
+solver pins, and source-row hashes.
 
 ## Support by logic
 

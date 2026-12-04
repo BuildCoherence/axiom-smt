@@ -29,6 +29,11 @@ In the run, <!-- generated:full_logics --><!-- end:full_logics --><!-- generated
 <!-- generated:divisions -->
 <!-- end:divisions -->
 
+Hand-written division note.
+
+<!-- generated:division_details -->
+<!-- end:division_details -->
+
 ## How answers are checked
 
 <!-- generated:support -->
@@ -327,7 +332,9 @@ class RendererTest(unittest.TestCase):
         self.assertIn("| **Total** | **4 / 6** | **0.45**\\* [0.03, 0.87] | "
                       "**0.90** [0.90, 0.90] (2 winners) | **50%** |", text)
         self.assertIn("<summary>Full comparison including official SMT-COMP 2026 ranks "
-                      "(other hardware, indicative)</summary>", text)
+                      "(other hardware, indicative)</summary>", self.region(text, "division_details"))
+        self.assertLess(text.index("| **Total** |"), text.index("Hand-written division note."))
+        self.assertLess(text.index("Hand-written division note."), text.index("<summary>Full comparison"))
         self.assertIn("| 0.60 | Yices2 0.60 | measured here | 25% | third of 3 |", text)
         self.assertNotIn("above the winner", text)
         self.assertIn("| QF_UF | 2 | 2 / 0 | 2 (Yices2, measured here) | 0 |", text)
@@ -379,8 +386,9 @@ class RendererTest(unittest.TestCase):
         self.assertIn("ties the QF_Equality winner, Yices2", headline)
         self.assertIn("On QF_UF it decides all 2 files", headline)
         self.assertEqual(self.region(text, "support"), self.region(before, "support"))
-        self.assertEqual(self.region(text, "divisions").split("**Measured on:**")[0],
-                         self.region(before, "divisions").split("**Measured on:**")[0])
+        self.assertEqual(self.region(text, "divisions"), self.region(before, "divisions"))
+        self.assertEqual(self.region(text, "division_details").split("**Measured on:**")[0],
+                         self.region(before, "division_details").split("**Measured on:**")[0])
         marks = report.chart_marks(report.load_inputs(self.root))
         self.assertEqual({m["series"]: m["hollow"] for m in marks}, {"eq_dt": False, "bv_fp": True, "all": True})
         svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
