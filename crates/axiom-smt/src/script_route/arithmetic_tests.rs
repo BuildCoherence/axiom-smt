@@ -511,23 +511,26 @@ fn real_core_replays_a_disequality_split_without_the_irrelevant_root() {
 }
 
 #[test]
-fn bound_propagation_opts_in_only_the_original_certify_qf_lra_route() {
-    assert!(!ArithmeticScript::new("QF_LRA")
-        .unwrap()
-        .bound_propagation_enabled());
-    assert_eq!(
-        Driver::new("QF_LRA")
+fn bound_propagation_opts_in_only_the_original_certify_qf_lra_and_qf_rdl_routes() {
+    for logic in ["QF_LRA", "QF_RDL"] {
+        assert!(!ArithmeticScript::new(logic)
+            .unwrap()
+            .bound_propagation_enabled());
+        assert_eq!(
+            Driver::new(logic)
+                .unwrap()
+                .script
+                .bound_propagation_enabled(),
+            cfg!(feature = "certify"),
+            "{logic}"
+        );
+        assert!(!Driver::with_cores(logic)
             .unwrap()
             .script
-            .bound_propagation_enabled(),
-        cfg!(feature = "certify")
-    );
-    assert!(!Driver::with_cores("QF_LRA")
-        .unwrap()
-        .script
-        .bound_propagation_enabled());
+            .bound_propagation_enabled());
+    }
     for logic in [
-        "QF_RDL", "QF_LIA", "QF_IDL", "LRA", "LIA", "UFLRA", "UFLIA", "UFIDL", "QF_NRA", "QF_NIA",
+        "QF_LIA", "QF_IDL", "LRA", "LIA", "UFLRA", "UFLIA", "UFIDL", "QF_NRA", "QF_NIA",
     ] {
         assert!(
             !Driver::new(logic)

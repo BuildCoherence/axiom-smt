@@ -30,13 +30,17 @@ pub(crate) struct SearchPolicy {
     pub(crate) first_attempt_allowance: Option<usize>,
     pub(crate) model_phases: bool,
     pub(crate) bound_propagation: bool,
+    /// A model-phase search still selects the checked difference graph when the atoms' profile admits it.
+    pub(crate) difference_graph: bool,
 }
 
 impl SearchPolicy {
     pub(super) fn first_search(self, pivots: Option<usize>) -> super::runtime::Search {
         #[cfg(test)]
         policy_test::first(self);
-        if self.model_phases {
+        if self.model_phases && self.difference_graph {
+            super::runtime::Search::DifferenceModelPhases(pivots)
+        } else if self.model_phases {
             super::runtime::Search::ModelPhases(pivots)
         } else {
             super::runtime::Search::LeastFill(pivots)

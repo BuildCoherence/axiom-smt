@@ -214,7 +214,9 @@ fn run(
         stopped = control.poll().err();
     }
     let limit = match search {
-        runtime::Search::LeastFill(limit) | runtime::Search::ModelPhases(limit) => limit,
+        runtime::Search::LeastFill(limit)
+        | runtime::Search::ModelPhases(limit)
+        | runtime::Search::DifferenceModelPhases(limit) => limit,
         runtime::Search::FirstEligible | runtime::Search::SavedPhases => None,
     };
     *attempt_exhausted = runtime::exhausted_attempt(

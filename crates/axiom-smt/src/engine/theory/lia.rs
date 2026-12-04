@@ -65,11 +65,27 @@ fn rational_of(value: &ExactInteger) -> ExactRational {
     ExactRational::from_integer(value.clone())
 }
 
+/// The numerator and a positive `i64` denominator of an inline rational.
+fn small_parts(value: &ExactRational) -> Option<(i64, i64)> {
+    let (numerator, denominator) = value.as_small()?;
+    Some((numerator, i64::try_from(denominator).ok()?))
+}
+
 fn floor_of(value: &ExactRational) -> ExactInteger {
+    // Euclidean division by a positive denominator rounds toward negative infinity.
+    if let Some((numerator, denominator)) = small_parts(value) {
+        return ExactInteger::from(numerator.div_euclid(denominator));
+    }
     ExactRational::from_rug(value.to_rug().floor()).numerator()
 }
 
 fn ceil_of(value: &ExactRational) -> ExactInteger {
+    if let Some((numerator, denominator)) = small_parts(value) {
+        let floor = numerator.div_euclid(denominator);
+        // A fractional value lies below `i64::MAX`, so its floor plus one does not overflow.
+        let exact = numerator.rem_euclid(denominator) == 0;
+        return ExactInteger::from(if exact { floor } else { floor + 1 });
+    }
     ExactRational::from_rug(value.to_rug().ceil()).numerator()
 }
 

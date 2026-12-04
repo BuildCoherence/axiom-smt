@@ -235,7 +235,10 @@ impl ArithmeticScript {
     }
 
     pub(crate) fn set_bound_propagation(&mut self, enabled: bool) {
-        self.bound_propagation = enabled && !self.quantified && !self.uf && self.logic == "QF_LRA";
+        self.bound_propagation = enabled
+            && !self.quantified
+            && !self.uf
+            && matches!(self.logic.as_str(), "QF_LRA" | "QF_RDL");
     }
 
     pub(crate) fn set_nonlinear_continuation(&mut self, enabled: bool) {

@@ -286,19 +286,26 @@ fn decide_within_observed_budget(
             real: variable.sort == RealSyntaxSort::Real,
         })
         .collect();
-    let native_lra =
-        parsed.environment().logic == super::super::RealSyntaxLogic::QfLra && relaxation.is_none();
+    // QF_RDL is real arithmetic over difference atoms: it takes the QF_LRA search policy, and its model-phase
+    // search still selects the checked difference graph when the atoms' profile admits it.
+    let difference_logic =
+        parsed.environment().logic == super::super::RealSyntaxLogic::QfRdl && relaxation.is_none();
+    let native_real = matches!(
+        parsed.environment().logic,
+        super::super::RealSyntaxLogic::QfLra | super::super::RealSyntaxLogic::QfRdl
+    ) && relaxation.is_none();
     let attempt_allowance = match first_attempt_allowance {
         FirstAttempt::InputSize => Some(problem.nodes().len().max(1).saturating_pow(2)),
         #[cfg(test)]
         FirstAttempt::Bounded(work) => Some(work),
         FirstAttempt::Unbounded => None,
     }
-    .filter(|_| native_lra);
+    .filter(|_| native_real);
     let search_policy = join::SearchPolicy {
         first_attempt_allowance: attempt_allowance,
-        model_phases: native_lra,
-        bound_propagation: bound_propagation && native_lra && route == Route::Certified,
+        model_phases: native_real,
+        bound_propagation: bound_propagation && native_real && route == Route::Certified,
+        difference_graph: difference_logic,
     };
     let held = Rc::clone(&control);
     #[cfg(feature = "certify")]
@@ -683,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn model_phases_are_enabled_only_for_direct_pure_lra_searches() {
+    fn model_phases_are_enabled_only_for_direct_lra_and_rdl_searches() {
         for route in [Route::Certified, Route::Uncertified] {
             for logic in ["QF_LRA", "QF_RDL"] {
                 for relaxed in [false, true] {
@@ -704,11 +711,7 @@ mod tests {
                             false,
                         );
                         assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");
-                        let expected = if logic == "QF_LRA" && !relaxed {
-                            "0"
-                        } else {
-                            "1"
-                        };
+                        let expected = if relaxed { "1" } else { "0" };
                         assert_eq!(
                             real_value(&model.unwrap(), 0),
                             crate::certify::real_eval::RealRational::parse(expected).unwrap()
@@ -741,9 +744,9 @@ mod tests {
     }
 
     #[test]
-    fn successful_least_fill_and_rdl_keep_their_models() {
+    fn successful_first_attempts_keep_their_models() {
         for route in [Route::Certified, Route::Uncertified] {
-            for (logic, cap) in [("QF_LRA", 100), ("QF_RDL", 0)] {
+            for (logic, cap) in [("QF_LRA", 100), ("QF_RDL", 100)] {
                 let control = Rc::new(super::super::tests::control());
                 let (decision, model, _) = pivot_decision(logic, route, cap, control);
                 assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");

@@ -434,6 +434,17 @@ mod tests {
 }
 
 impl Work<'_> {
+    /// `count` calls of `take` at once: true when every one succeeds; otherwise the allowance is spent.
+    fn take_many(&mut self, count: usize) -> Result<bool, StopReason> {
+        self.control.poll()?;
+        let taken = count.min(self.left);
+        self.left -= taken;
+        if let Some(spent) = self.spent {
+            spent.set(spent.get() + taken);
+        }
+        Ok(taken == count)
+    }
+
     fn take(&mut self) -> Result<bool, StopReason> {
         if self.left.is_multiple_of(CONTROL_POLL_INTERVAL) {
             self.control.poll()?;
@@ -519,10 +530,7 @@ impl Targets {
     }
 }
 
-struct Paths {
-    distance: Vec<Option<Delta>>,
-    parent: Vec<Option<usize>>,
-}
+type Paths = Search;
 
 impl Graph {
     fn paths(
@@ -545,15 +553,17 @@ impl Graph {
     ) -> Result<Option<Paths>, StopReason> {
         #[cfg(test)]
         self.path_searches.set(self.path_searches.get() + 1);
-        let mut paths = Paths {
-            distance: vec![None; self.potential.len()],
-            parent: vec![None; self.potential.len()],
-        };
+        let mut paths = self
+            .path_scratch
+            .borrow_mut()
+            .pop()
+            .unwrap_or_else(|| Search::with_nodes(self.potential.len()));
         let mut queue = BinaryHeap::new();
-        paths.distance[root] = Some(Delta::zero());
+        paths.set(root, Delta::zero(), None);
         queue.push(Reverse((Delta::zero(), root)));
         while let Some(Reverse((value, node))) = queue.pop() {
             if !work.take()? {
+                self.recycle(paths);
                 return Ok(None);
             }
             if paths.distance[node].as_ref() != Some(&value) {
@@ -566,6 +576,7 @@ impl Graph {
             };
             for &index in adjacency {
                 if !work.take()? {
+                    self.recycle(paths);
                     return Ok(None);
                 }
                 let edge = &self.edges[index];
@@ -583,29 +594,39 @@ impl Graph {
                     .as_ref()
                     .is_none_or(|old| next < *old)
                 {
-                    paths.distance[next_node] = Some(next.clone());
-                    paths.parent[next_node] = Some(index);
+                    paths.set(next_node, next.clone(), Some(index));
                     queue.push(Reverse((next, next_node)));
                 }
             }
         }
-        for (node, distance) in paths.distance.iter_mut().enumerate() {
-            if !work.take()? {
-                return Ok(None);
-            }
-            if let Some(distance) = distance {
-                *distance = if reverse {
-                    distance
-                        .add(&self.potential[root])
-                        .sub(&self.potential[node])
-                } else {
-                    distance
-                        .sub(&self.potential[root])
-                        .add(&self.potential[node])
-                };
-            }
+        // The search is charged one unit per graph node, as a scan of every node is; only the reached nodes
+        // hold a distance, and `touched` lists each of them once.
+        if !work.take_many(self.potential.len())? {
+            self.recycle(paths);
+            return Ok(None);
+        }
+        for position in 0..paths.touched.len() {
+            let node = paths.touched[position];
+            let distance = paths.distance[node]
+                .as_mut()
+                .expect("a touched node has a distance");
+            *distance = if reverse {
+                distance
+                    .add(&self.potential[root])
+                    .sub(&self.potential[node])
+            } else {
+                distance
+                    .sub(&self.potential[root])
+                    .add(&self.potential[node])
+            };
         }
         Ok(Some(paths))
+    }
+
+    /// Keeps an emptied search for the next path search.
+    fn recycle(&self, mut paths: Paths) {
+        paths.reset();
+        self.path_scratch.borrow_mut().push(paths);
     }
 
     fn recover(
@@ -873,6 +894,7 @@ impl Graph {
                     }
                     self.propose(tag, tags, table, asserted, &mut proposals, &mut work)?;
                 }
+                self.recycle(paths);
             }
             remaining -= allowance - work.left;
         }

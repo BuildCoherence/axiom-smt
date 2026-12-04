@@ -242,6 +242,8 @@ pub(super) enum Search {
     LeastFill(Option<usize>),
     SavedPhases,
     ModelPhases(Option<usize>),
+    /// `ModelPhases`, and the checked difference graph where the atoms' profile admits it.
+    DifferenceModelPhases(Option<usize>),
     FirstEligible,
 }
 
@@ -250,7 +252,7 @@ impl Search {
         match self {
             Self::LeastFill(limit) => plugin.attempt_pivot_budget = limit,
             Self::SavedPhases => plugin.model_phases = false,
-            Self::ModelPhases(limit) => {
+            Self::ModelPhases(limit) | Self::DifferenceModelPhases(limit) => {
                 plugin.attempt_pivot_budget = limit;
                 plugin.model_phases = true;
             }

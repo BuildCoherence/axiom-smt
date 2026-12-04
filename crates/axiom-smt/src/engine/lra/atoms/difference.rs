@@ -93,6 +93,47 @@ pub(super) struct Graph {
     applied: usize,
     strongest: BTreeMap<(usize, usize), usize>,
     budget: Rc<DifferenceBudget>,
+    /// Reusable search state of a potential repair: only the nodes in `touched` hold entries, so a
+    /// repair costs the nodes it reaches rather than the whole graph.
+    repair: Search,
+    /// Reusable path-search states, reset to empty before they are kept.
+    pub(super) path_scratch: std::cell::RefCell<Vec<Search>>,
+}
+
+/// A shortest-path search over the graph's nodes: `distance` and `parent` are `None` outside
+/// `touched`, which lists every node with an entry once.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Search {
+    pub(super) distance: Vec<Option<Delta>>,
+    pub(super) parent: Vec<Option<usize>>,
+    pub(super) touched: Vec<usize>,
+}
+
+impl Search {
+    pub(super) fn with_nodes(nodes: usize) -> Self {
+        Self {
+            distance: vec![None; nodes],
+            parent: vec![None; nodes],
+            touched: Vec::new(),
+        }
+    }
+
+    /// Records `distance` and `parent` for `node`, listing it on its first entry.
+    pub(super) fn set(&mut self, node: usize, distance: Delta, parent: Option<usize>) {
+        if self.distance[node].is_none() {
+            self.touched.push(node);
+        }
+        self.distance[node] = Some(distance);
+        self.parent[node] = parent;
+    }
+
+    /// Clears every entry, leaving the search empty for reuse.
+    pub(super) fn reset(&mut self) {
+        for node in self.touched.drain(..) {
+            self.distance[node] = None;
+            self.parent[node] = None;
+        }
+    }
 }
 
 impl Graph {
@@ -111,6 +152,8 @@ impl Graph {
             applied: 0,
             strongest: BTreeMap::new(),
             budget: Rc::new(DifferenceBudget::new(usize::MAX)),
+            repair: Search::with_nodes(nodes),
+            path_scratch: std::cell::RefCell::new(Vec::new()),
         }
     }
 
@@ -237,6 +280,19 @@ impl Graph {
         control: &CheckControl,
         table: &AtomTable,
     ) -> Result<Option<Conflict>, Stop> {
+        let mut search = std::mem::take(&mut self.repair);
+        let result = self.insert_with(&mut search, control, table);
+        search.reset();
+        self.repair = search;
+        result
+    }
+
+    fn insert_with(
+        &mut self,
+        search: &mut Search,
+        control: &CheckControl,
+        table: &AtomTable,
+    ) -> Result<Option<Conflict>, Stop> {
         let edge = &self.edges[self.applied];
         let cost = edge
             .weight
@@ -245,18 +301,16 @@ impl Graph {
         let mut changes = Vec::new();
         if cost < Delta::zero() {
             let limit = Delta::zero().sub(&cost);
-            let mut distance = vec![None; self.potential.len()];
-            let mut parent = vec![None; self.potential.len()];
             let mut queue = BinaryHeap::new();
-            distance[edge.to] = Some(Delta::zero());
+            search.set(edge.to, Delta::zero(), None);
             queue.push(Reverse((Delta::zero(), edge.to)));
             while let Some(Reverse((value, node))) = queue.pop() {
                 self.budget.poll(control)?;
-                if distance[node].as_ref() != Some(&value) {
+                if search.distance[node].as_ref() != Some(&value) {
                     continue;
                 }
                 if node == edge.from {
-                    return self.cycle(&parent, control, table).map(Some);
+                    return self.cycle(&search.parent, control, table).map(Some);
                 }
                 for &index in &self.outgoing[node] {
                     self.budget.poll(control)?;
@@ -268,25 +322,26 @@ impl Graph {
                     debug_assert!(reduced >= Delta::zero());
                     let next = value.add(&reduced);
                     if next < limit
-                        && distance[old.to]
+                        && search.distance[old.to]
                             .as_ref()
                             .is_none_or(|current| next < *current)
                     {
-                        distance[old.to] = Some(next.clone());
-                        parent[old.to] = Some(index);
+                        search.set(old.to, next.clone(), Some(index));
                         queue.push(Reverse((next, old.to)));
                     }
                 }
             }
-            for (node, distance) in distance.into_iter().enumerate() {
+            // Only the reached nodes move; `touched` lists each of them once.
+            for &node in &search.touched {
                 self.budget.poll(control)?;
-                if let Some(distance) = distance {
-                    changes.push((
-                        node,
-                        self.potential[node].clone(),
-                        self.potential[node].add(&cost).add(&distance),
-                    ));
-                }
+                let distance = search.distance[node]
+                    .as_ref()
+                    .expect("a touched node has a distance");
+                changes.push((
+                    node,
+                    self.potential[node].clone(),
+                    self.potential[node].add(&cost).add(distance),
+                ));
             }
         }
         if !changes.is_empty() {
@@ -298,6 +353,7 @@ impl Graph {
             self.potential[node] = new;
             undo.push((node, old));
         }
+        let edge = &self.edges[self.applied];
         self.outgoing[edge.from].push(self.applied);
         self.incoming[edge.to].push(self.applied);
         self.repairs.push(undo);

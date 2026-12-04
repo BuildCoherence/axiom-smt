@@ -581,3 +581,46 @@ fn negative_branch_cuts_use_the_mathematical_floor() {
     assert_eq!(lower, atom_form(&[(4, "1")], "-3", Relation::GreaterEqual));
     assert!(split_clause_is_valid(&upper, &lower, &one()));
 }
+
+#[test]
+fn inline_floor_and_ceiling_match_the_exact_rounding() {
+    use crate::exact::ExactRational;
+    let numerators = [
+        i64::MIN,
+        i64::MIN + 1,
+        -9,
+        -7,
+        -6,
+        -1,
+        0,
+        1,
+        6,
+        7,
+        9,
+        i64::MAX - 1,
+        i64::MAX,
+    ];
+    let denominators = [1, 2, 3, 7, i64::MAX];
+    for &numerator in &numerators {
+        for &denominator in &denominators {
+            let value = ExactRational::new(
+                ExactInteger::from(numerator),
+                ExactInteger::from(denominator),
+            )
+            .unwrap();
+            let exact = value.to_rug();
+            let floor = ExactRational::from_rug(exact.clone().floor()).numerator();
+            let ceiling = ExactRational::from_rug(exact.ceil()).numerator();
+            assert_eq!(
+                super::floor_of(&value),
+                floor,
+                "floor {numerator}/{denominator}"
+            );
+            assert_eq!(
+                super::ceil_of(&value),
+                ceiling,
+                "ceiling {numerator}/{denominator}"
+            );
+        }
+    }
+}
