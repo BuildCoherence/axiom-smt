@@ -73,8 +73,10 @@ quantifiers, and profile isolation.
 
 In the certify single-query profile, `ABV` can also return `sat` for some formulas containing
 `(exists ((v E)) (= a (store b i v)))`, including nested array element sorts. Either equality orientation is accepted;
-the binder's name must not occur in `a`, `b`, or `i`. A model must satisfy every original assertion. Unsupported forms
-and incomplete searches return `unknown`.
+the binder's name must not occur in `a`, `b`, or `i`. In the same profile, `ABV` can also return `sat` for a single
+bit-vector existential with one direct unsigned upper bound on the bound variable, finitely many excluded values, and
+no other body term mentioning the bound variable. A returned model must satisfy every original assertion; unsupported
+forms and incomplete searches return `unknown`.
 
 The runner can use `push`, `pop`, `reset`, and `reset-assertions`; each check rebuilds the abstraction from the live
 scope. Literals supplied to `check-sat-assuming` apply to that query only. With core production enabled before
