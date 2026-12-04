@@ -323,6 +323,11 @@ impl ScriptDriver for Driver {
                 self.reason = None;
                 return Ok(decision);
             }
+            if let Ok(Some(Decision::Sat)) = super::ufla::mixed_ground_model(&self.levels, &control)
+            {
+                self.reason = None;
+                return Ok(Decision::Sat);
+            }
         }
         Ok(Decision::Unknown)
     }

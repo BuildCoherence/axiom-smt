@@ -71,6 +71,11 @@ abstraction using the same check control and remaining time. Default builds and 
 existing behavior. `tests/cli_quantified_arithmetic.rs` checks empty fixtures, ground models, unsupported sorts, live
 quantifiers, and profile isolation.
 
+In the certify single-query profile, `ABV` can also return `sat` for some formulas containing
+`(exists ((v E)) (= a (store b i v)))`, including nested array element sorts. Either equality orientation is accepted;
+the binder's name must not occur in `a`, `b`, or `i`. A model must satisfy every original assertion. Unsupported forms
+and incomplete searches return `unknown`.
+
 The runner can use `push`, `pop`, `reset`, and `reset-assertions`; each check rebuilds the abstraction from the live
 scope. Literals supplied to `check-sat-assuming` apply to that query only. With core production enabled before
 `set-logic`, `get-unsat-core` removes names when the smaller subset still has a checked refutation. UFDT checks may

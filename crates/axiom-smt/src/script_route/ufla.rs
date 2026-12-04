@@ -120,6 +120,31 @@ fn head_control(control: &CheckControl, work: usize) -> CheckControl {
     }
 }
 
+#[cfg(feature = "certify")]
+pub(super) fn mixed_ground_model(
+    levels: &[Vec<SExpr>],
+    control: &Rc<CheckControl>,
+) -> Result<Option<Decision>, String> {
+    control
+        .poll()
+        .map_err(|stop| format!("stopped: {stop:?}"))?;
+    let Some(commands) = ground_commands(levels, control)? else {
+        return Ok(None);
+    };
+    let script = term::ReadCache::mixed(false).read(levels)?;
+    let model = match mixed::solve(&script, levels, false, control)? {
+        Ok(model) => model,
+        Err(_) => return Ok(None),
+    };
+    let printed = model::print(&script, &model)?;
+    judge::judge(&commands, &printed)
+        .map_err(|reason| format!("model refused by the judge: {reason}"))?;
+    control
+        .poll()
+        .map_err(|stop| format!("stopped: {stop:?}"))?;
+    Ok(Some(Decision::Sat))
+}
+
 fn combination_control(control: &CheckControl, work: usize) -> CheckControl {
     let bounded = control.within_work(work);
     match control.remaining() {
