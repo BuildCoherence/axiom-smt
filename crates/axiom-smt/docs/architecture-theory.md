@@ -160,7 +160,7 @@ checked solves before releasing cores.
    retained owner mutation or root restoration.
 
 Checked difference joins select the incremental graph under their profile policy; path implications carry independently checked Farkas witnesses.
-Full-proof searches and larger inequality-only integer tables retain simplex.
+Full-proof searches retain simplex.
 Bounded integer offset-disequality proposals precede Boolean splitting and require exact validation against every asserted literal.
 Unsupported or exhausted proposals retain the split path and confer no UNSAT authority.
 Duplicate arithmetic clauses receive fresh checked RUP identities in Full searches; deleting an older identity preserves the replacement's ancestry.

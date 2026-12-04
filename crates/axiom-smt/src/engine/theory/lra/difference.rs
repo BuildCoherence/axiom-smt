@@ -5,8 +5,6 @@ use crate::engine::lra::atoms::AtomTable;
 const MAX_DIFFERENCE_VARIABLES: usize = 1000;
 const SMALL_DIFFERENCE_VARIABLES: usize = 200;
 const INTEGER_ATOM_DENSITY: usize = 10;
-#[cfg(feature = "certify")]
-const SMALL_CHECKED_INTEGER_VARIABLES: usize = 64;
 #[cfg(not(feature = "certify"))]
 const PATH_REASON_BIT: u32 = 1 << 31;
 
@@ -57,14 +55,6 @@ impl Profile {
             && (self.variables <= SMALL_DIFFERENCE_VARIABLES
                 || self.equalities == 0
                 || self.atoms >= INTEGER_ATOM_DENSITY * self.variables)
-    }
-
-    #[cfg(feature = "certify")]
-    fn selects_checked_difference(&self, integer: bool) -> bool {
-        self.selects_difference()
-            && (!integer
-                || self.variables <= SMALL_CHECKED_INTEGER_VARIABLES
-                || self.equalities != 0)
     }
 }
 
@@ -179,9 +169,9 @@ impl LraPlugin {
         {
             return Ok(());
         }
-        if Profile::read(self.solver.table(), control)?.is_some_and(|profile| {
-            profile.selects_checked_difference(!self.input.integer_vars.is_empty())
-        }) {
+        if Profile::read(self.solver.table(), control)?
+            .is_some_and(|profile| profile.selects_difference())
+        {
             self.solver.enable_difference(control)?;
         }
         Ok(())
