@@ -344,7 +344,7 @@ fn lemma_source_missing_record_and_duplicate_row() {
     ));
 }
 
-/// The abstract script of `s` with `lemmas`, printed by hand with the generated names.
+/// The declarations of `s` under the generated names, printed by hand, followed by `body`.
 fn abstract_text(s: &Script, body: &str) -> String {
     let mut text = String::new();
     for (name, sort) in &s.constants {

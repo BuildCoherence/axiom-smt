@@ -14824,8 +14824,8 @@ impl<'a, P: sat::certificate::ProofPolicy, R: CapturePolicy> CheckingCertificate
 type Search<C> =
     fn(&mut Solver<TheoryHub<UfOnly>, C>, &[Lit], &mut dyn FnMut() -> bool) -> SolveResult;
 
-// Compiled for tests until session dispatch reaches it: a release build would generate code for its
-// trait implementations, which no release path calls.
+// Test-only: no release path calls it, and a release build would still generate code for its trait
+// implementations.
 #[cfg(test)]
 pub(crate) mod worker_check;
 

@@ -1183,12 +1183,10 @@ fn retained_capture_stop_sweep_finishes_as_that_stop_at_every_poll() {
     use std::time::{Duration, Instant};
 
     // First script: the one of
-    // retained_capture_stop_during_ancestry_finishes_as_that_stop
-    // (structural_capture_tests.rs:971), where the stop at poll 32 fires inside the
-    // ancestry capture. Second: the definition script of
-    // retained_capture_definition_bodies_equal_real_consumed_bodies
-    // (structural_capture_tests.rs:126), whose retained capture records definition
-    // introductions and several clauses.
+    // retained_capture_stop_during_ancestry_finishes_as_that_stop, where the stop
+    // at poll 32 fires inside the ancestry capture. Second: the definition script of
+    // retained_capture_definition_bodies_equal_real_consumed_bodies, whose retained
+    // capture records definition introductions and several clauses.
     for script in [
         "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)",
         "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(assert (= (and p q) r))(check-sat)",
@@ -1412,9 +1410,8 @@ fn cap_stop_answer_detail<F>(answer: &EngineAnswer<F>) -> String {
     }
 }
 
-// Mirrors checked_producer_with_retention (retained_producer_tests.rs:9-31),
-// except a stop during construction returns the certificate instead of
-// panicking.
+// Mirrors retained_producer_tests::checked_producer_with_retention, except a
+// stop during construction returns the certificate instead of panicking.
 fn cap_stop_producer_with_retention<'a>(
     snapshot: &'a QuerySnapshot,
     control: &'a CheckControl,

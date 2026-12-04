@@ -352,8 +352,8 @@ fn to_int_refuses_empty_sign_and_whitespace() {
 
 #[test]
 fn to_int_refuses_a_non_ascii_digit() {
-    // 0x2480 is the CJK decimal digit ZERO, not an ASCII digit.
-    assert_eq!(to_int(&word(&[0x2480, 0x31]), &live()), Ok(z(-1)));
+    // U+FF10 FULLWIDTH DIGIT ZERO is a Unicode decimal digit (Nd), not an ASCII digit.
+    assert_eq!(to_int(&word(&[0xFF10, 0x31]), &live()), Ok(z(-1)));
 }
 
 #[test]

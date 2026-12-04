@@ -755,7 +755,7 @@ fn div_mod_source_keeps_whole_legacy_encoding() {
     assert!(published(&originals, model, &control()).is_some());
 }
 
-/// A parent cancellation ends the offset search inside a width.
+/// Seventeen pairwise-distinct integers confined to four values, so no model exists.
 fn offset_pigeons() -> String {
     let names: Vec<String> = (0..17).map(|index| format!("x{index}")).collect();
     let mut body: String = names

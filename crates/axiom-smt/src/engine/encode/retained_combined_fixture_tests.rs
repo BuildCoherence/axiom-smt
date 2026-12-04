@@ -336,9 +336,9 @@ fn combined_fixture_populations_after_first_check() {
     // the current tree does not have (C2F adds no behavioral hooks).
     assert!(scopes > 0, "captured scope records");
     // Characterized, not asserted: no captured scope carries assumptions
-    // (scoped=0). `scope()` records a scope's assumptions only when the
-    // artifact's metadata is `ValidityContext::SingleQuery`
-    // (encode.rs:1204-1211; artifact.rs:763-768); every scope()-calling
+    // (scoped=0). `CheckingCertificate::scope` records a scope's assumptions
+    // only when the artifact's metadata is `ValidityContext::SingleQuery`
+    // (`ArtifactMeta::single_query_key`); every scope()-calling
     // producer in this run — local_truth, rewrite, default_definition,
     // term_ite, proxy_alias, implied_equality — ran with Local/Scoped
     // validity, so each Scope introduction's assumptions list is empty.

@@ -1,5 +1,4 @@
-//! By-hand cases for the unit's 23 kinds: at least four per kind, one at a width above 64 and
-//! one at width 1 where the kind exists. Every expected value is written out.
+//! By-hand cases for the unit's 23 kinds. Every expected value is written out.
 
 use super::super::*;
 use super::{check_word, check_word_int, IntConst};

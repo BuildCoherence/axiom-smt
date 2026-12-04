@@ -240,6 +240,4 @@ fn every_table_row_confirms_by_the_kernels() {
     }
 
     assert_eq!(confirmed, data.len());
-    // Keep the confirmed count visible in the failure-free path.
-    let _ = declared;
 }

@@ -2047,9 +2047,9 @@ fn rebuild_owned_delete_records_after_reduction_past_reduce_init() {
     assert_delete_records_consistent(records);
     // D: a record after the first Delete rebuilds and is accepted on the fresh checker. The
     // Full-evidence flow has no TrustedLearned or Final record after the first Delete
-    // (TrustedLearned is refused at Full evidence, checker.rs:4193-4195; the capture aborts
-    // at the final conflict, so no Final record is captured); the records that follow are
-    // Root.
+    // (the checker refuses TrustedLearned at Full evidence with
+    // `CertificateError::TrustedLearnedClauseAtFull`; the capture aborts at the final
+    // conflict, so no Final record is captured); the records that follow are Root.
     let first_delete = records
         .iter()
         .position(|record| matches!(record, IntroductionRecipe::Delete { .. }))

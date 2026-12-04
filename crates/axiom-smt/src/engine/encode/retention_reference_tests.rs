@@ -8,10 +8,10 @@
 // keep set is the production plan construction over that census: each
 // non-administrative survivor occurrence resolved by the production
 // resolver (`NeededRecords::resolve_for_test`, the same call
-// `ReplayPlan::build` makes per occurrence, replay_plan.rs:176-183), plus
-// the current-occurrence root recipes (replay_plan.rs:184-202), closed by
-// the production closure (`NeededRecords::close_for_test`, the same
-// dependency walk `ReplayPlan::build` runs, replay_plan.rs:203-206). The
+// `ReplayPlan::from_survivors` makes per occurrence), plus the
+// current-occurrence root recipes, closed by the production closure
+// (`NeededRecords::close_for_test`, the same dependency walk
+// `ReplayPlan::from_survivors` runs). The
 // tests assert the mirror equals `ReplayPlan::build(capture, census).records`
 // on every fixture's keep census.
 
@@ -46,8 +46,7 @@ struct KeepConfig {
 }
 
 /// The production input occurrence that is still live at `snapshot`.
-/// Mirrors `NeededRecords::current_occurrence` (replay_plan.rs:341-359)
-/// with the production accessors.
+/// Mirrors `NeededRecords::current_occurrence` with the production accessors.
 fn current_occurrence(
     binding: &crate::certify::CheckBinding,
     snapshot: &QuerySnapshot,
@@ -132,7 +131,7 @@ fn keep_set(
 
 /// The artifacts a record set names: clause and link artifacts for the
 /// records, plus the normalization artifacts whose source is named, as in
-/// the plan (replay_plan.rs:207-231).
+/// `ReplayPlan::from_survivors`.
 fn named_artifacts(
     capture: &StructuralCapture,
     records: &FxHashSet<usize>,

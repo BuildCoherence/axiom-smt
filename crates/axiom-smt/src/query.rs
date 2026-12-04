@@ -1600,7 +1600,7 @@ impl QuerySnapshot {
         &self.limits
     }
 
-    /// Returns a captured sort, including one retired by a later reset.
+    /// The width of `sort` when it is a captured bit-vector sort; `None` otherwise.
     pub fn bit_vector_width(&self, sort: Sort) -> Option<u32> {
         match &self.support.sorts.get(&sort)?.descriptor {
             SortDescriptor::BitVector(width) => Some(width.get()),

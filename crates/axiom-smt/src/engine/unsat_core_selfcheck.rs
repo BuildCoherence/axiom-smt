@@ -1,6 +1,6 @@
 //! Isolated self-check of a returned unsat core.
 //!
-//! A dormant companion beside the shrink pass. The pass minimizes on a retained selector
+//! Gates every reduced core the shrink pass returns. The pass minimizes on a retained selector
 //! encoder and its probes are assumptions on that one base; the self-check refuses to read the
 //! final verdict off that base. It re-solves the final core as a standalone problem through the
 //! same checked route an ordinary check-sat takes, on a fresh session, so a printed core is

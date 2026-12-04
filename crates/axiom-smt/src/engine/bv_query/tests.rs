@@ -635,7 +635,7 @@ pub(super) mod binding {
     const SCALAR_DECLARATIONS: &str = "(declare-fun x () (_ BitVec 8))(declare-fun y () (_ BitVec 8))\
         (declare-fun z () (_ BitVec 8))(declare-fun w () (_ BitVec 16))(declare-fun b () Bool)(declare-fun c () Bool)";
 
-    /// Scripts over `DECLARATIONS` that use every captured operator, both Boolean connectives and bit-vector operators.
+    /// Scripts over `SCALAR_DECLARATIONS` that use every captured operator, both Boolean connectives and bit-vector operators.
     const FAITHFUL: &[&str] = &[
         "(assert (and (not b) (or b c) (xor b c) (=> b c) (= b c) (distinct b c) (ite b c (not c)) true (not false)))",
         "(assert (= (concat x y) w))(assert (= ((_ extract 11 4) w) (bvnot x)))",
