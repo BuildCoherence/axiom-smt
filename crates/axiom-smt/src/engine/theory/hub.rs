@@ -1361,7 +1361,7 @@ impl TheoryHub<Combined> {
     pub(super) fn conflict_explanations(
         &self,
     ) -> &[(PluginId, super::plugin::ExplanationKey, Vec<Lit>)] {
-        &self.mode.explanations.conflicts
+        self.mode.explanations.conflicts()
     }
 
     #[cfg(test)]
@@ -1449,15 +1449,10 @@ impl TheoryHub<Combined> {
         }
         if let Some(key) = record.explanation {
             let stored = match &record.evidence {
-                super::TheoryWitnessEvidence::Arithmetic(_) => {
-                    self.mode.explanations.conflicts.iter().any(
-                        |(owner, stored_key, stored_clause)| {
-                            *owner == record.owner
-                                && *stored_key == key
-                                && *stored_clause == record.emitted_clause
-                        },
-                    )
-                }
+                super::TheoryWitnessEvidence::Arithmetic(_) => self
+                    .mode
+                    .explanations
+                    .stores_conflict(record.owner, key, &record.emitted_clause),
                 super::TheoryWitnessEvidence::ArithmeticPropagation { binding, .. } => self
                     .mode
                     .explanations
