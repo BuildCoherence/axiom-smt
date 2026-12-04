@@ -5,7 +5,8 @@
 //!
 //! An all-integer atom reaches the solver with coprime integer
 //! coefficients, an integer constant, and a non-strict relation, so the
-//! positive bounds are non-strict; their complements may remain strict.
+//! positive bounds are non-strict. An all-integer atom table also stores each
+//! complement as its integer rounding, so no bound on an integer row is strict.
 //! Proposed integer points satisfy every asserted literal before use.
 //! Model proposals carry no refutation authority.
 //! Fractional final models are refined through guarded bound-pair clauses.

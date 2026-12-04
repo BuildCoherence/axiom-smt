@@ -40,6 +40,9 @@ fn prepare_inner(input: &Input, control: Option<&CheckControl>) -> Result<Prepar
     let mut work = control.map(super::super::lia::WorkPoll::new).transpose()?;
     let variable_capacity = u32::try_from(input.variables.len()).expect("variable capacity");
     let mut table = AtomTable::new(variable_capacity).unwrap();
+    if !input.integer_vars.is_empty() && input.integer_vars.len() == input.variables.len() {
+        table.round_integer_bounds();
+    }
     let mut prepared = FxHashMap::default();
     let mut records = BTreeMap::new();
     let mut equality_rows = 0usize;

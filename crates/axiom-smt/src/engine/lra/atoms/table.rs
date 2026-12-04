@@ -78,6 +78,8 @@ pub(crate) struct AtomTable {
     interned: BTreeMap<Normalized, Literal>,
     bounds: Vec<Bound>,
     sealed: bool,
+    /// Every problem variable is an integer: inequality bounds are stored as their integer rounding.
+    integer_rows: bool,
 }
 
 fn index(number: u32) -> usize {
@@ -98,6 +100,7 @@ impl AtomTable {
             atoms: Vec::new(),
             interned: BTreeMap::new(),
             bounds: Vec::new(),
+            integer_rows: false,
             sealed: false,
         })
     }
@@ -198,6 +201,10 @@ impl AtomTable {
         side: Side,
         strict: bool,
     ) -> Result<u32, TableError> {
+        let (value, strict) = match self.integer_rounding(normalized, side, strict) {
+            Some(value) => (value, false),
+            None => (normalized.value.clone(), strict),
+        };
         let tag = u32::try_from(self.bounds.len()).map_err(|_| TableError::Capacity)?;
         self.bounds.push(Bound {
             tag,
@@ -205,10 +212,64 @@ impl AtomTable {
             variable,
             terms: normalized.terms.clone(),
             side,
-            value: normalized.value.clone(),
+            value,
             strict,
         });
         Ok(tag)
+    }
+
+    /// Stores every later inequality bound as its integer rounding; the caller states that every problem
+    /// variable is an integer.
+    pub(crate) fn round_integer_bounds(&mut self) {
+        self.integer_rows = true;
+    }
+
+    /// Whether inequality bounds are stored as their integer rounding.
+    #[cfg(test)]
+    pub(crate) fn rounds_integer_bounds(&self) -> bool {
+        self.integer_rows
+    }
+
+    /// The integer rounding of an inequality bound on a row over integer variables. The row scaled by `scale`
+    /// is its primitive integer form, which takes integer values, so `row < v` is `row <= (ceil(v * scale) - 1) /
+    /// scale`, `row <= v` is `row <= floor(v * scale) / scale`, and the lower sides mirror them.
+    fn integer_rounding(
+        &self,
+        normalized: &Normalized,
+        side: Side,
+        strict: bool,
+    ) -> Option<ExactRational> {
+        if !self.integer_rows
+            || normalized.terms.is_empty()
+            || !matches!(
+                normalized.relation,
+                Relation::Less | Relation::LessEqual | Relation::Greater | Relation::GreaterEqual
+            )
+        {
+            return None;
+        }
+        let mut denominators = rug::Integer::from(1);
+        for (_, coefficient) in &normalized.terms {
+            denominators.lcm_mut(coefficient.to_rug().denom());
+        }
+        let mut divisor = rug::Integer::new();
+        for (_, coefficient) in &normalized.terms {
+            let scaled = coefficient.to_rug() * &denominators;
+            divisor.gcd_mut(scaled.numer());
+        }
+        let scale = denominators / divisor;
+        let value = normalized.value.to_rug() * &scale;
+        let floor = value.clone().floor().numer().clone();
+        let ceil = value.ceil().numer().clone();
+        let rounded = match (side, strict) {
+            (Side::Upper, true) => ceil - 1,
+            (Side::Upper, false) => floor,
+            (Side::Lower, true) => floor + 1,
+            (Side::Lower, false) => ceil,
+        };
+        Some(ExactRational::from_rug(rug::Rational::from((
+            rounded, scale,
+        ))))
     }
 
     fn constant_recipe(

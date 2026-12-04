@@ -214,6 +214,42 @@ fn integer_rounded_bound_record_checks_original_gcd_and_recipe() {
     );
 }
 #[test]
+fn integer_complement_bounds_may_state_their_integer_rounding() {
+    // `x + 2y <= 2` over integers: its complement is `x + 2y > 2`, which the integer form rounds to `x + 2y >= 3`.
+    let checked = |value: &str, strict: bool| {
+        let (mut context, record) = rounded_fixture();
+        context.bind_integer_atom(&record).unwrap();
+        context.bind_atom(record.source, record.literal).unwrap();
+        let negative = SatLiteral {
+            positive: false,
+            ..record.literal
+        };
+        let mut complement = recipe(&record, Some(2), 1, LraSide::Lower);
+        complement.literal = negative;
+        complement.bounds = complement
+            .bounds
+            .iter()
+            .map(|bound| RealBound {
+                literal: negative,
+                value: q(value),
+                strict,
+                ..bound.clone()
+            })
+            .collect();
+        context.check_bound_recipe(&complement)
+    };
+    assert_eq!(checked("3", false), Ok(()));
+    assert_eq!(checked("2", true), Ok(()));
+    assert_eq!(
+        checked("4", false),
+        Err(RealArithmeticRefusal::BoundRecipeMismatch)
+    );
+    assert_eq!(
+        checked("2", false),
+        Err(RealArithmeticRefusal::BoundRecipeMismatch)
+    );
+}
+#[test]
 fn integer_rounded_bound_wrong_scale_is_refused() {
     let (mut context, mut record) = rounded_fixture();
     record.rounding.as_mut().unwrap().scale = z(1);

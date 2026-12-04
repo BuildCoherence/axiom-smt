@@ -381,6 +381,10 @@ impl LraPlugin {
 #[cfg(test)]
 fn recheck_proposal(table: &AtomTable, proposal: &Proposal) {
     let mut fresh = AtomTable::new(table.problem_variables()).unwrap();
+    // An integer table's bounds hold over the integers; the recheck reads them the same way.
+    if table.rounds_integer_bounds() {
+        fresh.round_integer_bounds();
+    }
     for atom in 0..table.atom_count() {
         let literal = Literal(u32::try_from(atom).unwrap() * 2);
         assert_eq!(
