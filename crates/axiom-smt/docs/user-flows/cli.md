@@ -78,6 +78,13 @@ bit-vector existential with one direct unsigned upper bound on the bound variabl
 no other body term mentioning the bound variable. A returned model must satisfy every original assertion; unsupported
 forms and incomplete searches return `unknown`.
 
+In the certify single-query profile, on wider logics whose original source stays in the pure word vocabulary —
+nullary declarations with Boolean or bit-vector results, quantifier binders over Boolean or bit-vector sorts, and at
+least one bit-vector term — the runner may return `sat` after the original passes typed validation: the live
+commands are replayed through the checked bit-vector route, whose own original-model check is mandatory. Unsupported
+or incomplete originals retain the existing path; this proposal publishes only `sat`, never `unsat`, and default
+builds and other profiles are unchanged.
+
 The runner can use `push`, `pop`, `reset`, and `reset-assertions`; each check rebuilds the abstraction from the live
 scope. Literals supplied to `check-sat-assuming` apply to that query only. With core production enabled before
 `set-logic`, `get-unsat-core` removes names when the smaller subset still has a checked refutation. UFDT checks may
