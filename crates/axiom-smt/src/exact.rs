@@ -540,6 +540,21 @@ impl ExactRational {
     }
 
     pub(crate) fn add(&self, other: &Self) -> Self {
+        if let (
+            RationalRepr::Small {
+                numer: left,
+                denom: 1,
+            },
+            RationalRepr::Small {
+                numer: right,
+                denom: 1,
+            },
+        ) = (&self.0, &other.0)
+        {
+            if let Some(numer) = left.checked_add(*right) {
+                return Self(RationalRepr::Small { numer, denom: 1 });
+            }
+        }
         match (self.as_small(), other.as_small()) {
             (Some(left), Some(right)) => {
                 if let Some(sum) = rational_sum(left, right, false) {
@@ -556,6 +571,21 @@ impl ExactRational {
     }
 
     pub(crate) fn sub(&self, other: &Self) -> Self {
+        if let (
+            RationalRepr::Small {
+                numer: left,
+                denom: 1,
+            },
+            RationalRepr::Small {
+                numer: right,
+                denom: 1,
+            },
+        ) = (&self.0, &other.0)
+        {
+            if let Some(numer) = left.checked_sub(*right) {
+                return Self(RationalRepr::Small { numer, denom: 1 });
+            }
+        }
         match (self.as_small(), other.as_small()) {
             (Some(left), Some(right)) => {
                 if let Some(difference) = rational_sum(left, right, true) {
@@ -657,7 +687,7 @@ impl ExactRational {
         }
     }
 
-    fn is_zero(&self) -> bool {
+    pub(crate) fn is_zero(&self) -> bool {
         match &self.0 {
             RationalRepr::Small { numer, .. } => *numer == 0,
             RationalRepr::Big(value) => value == &0,
@@ -680,6 +710,11 @@ impl Hash for ExactRational {
 impl Ord for ExactRational {
     fn cmp(&self, other: &Self) -> Ordering {
         match (&self.0, &other.0) {
+            // Denominators are positive, so equal ones leave the numerators to decide.
+            (
+                RationalRepr::Small { numer: a, denom: b },
+                RationalRepr::Small { numer: c, denom: d },
+            ) if b == d => a.cmp(c),
             (
                 RationalRepr::Small { numer: a, denom: b },
                 RationalRepr::Small { numer: c, denom: d },

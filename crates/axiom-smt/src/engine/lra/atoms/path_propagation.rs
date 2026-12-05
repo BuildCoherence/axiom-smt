@@ -328,6 +328,98 @@ mod tests {
         assert!(compared > 500, "{compared}");
     }
 
+    #[test]
+    fn machine_integer_path_search_matches_the_rational_search() {
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        let mut next = |bound: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % bound
+        };
+        let control = control();
+        let mut compared = 0;
+        for _ in 0..300 {
+            let variables = 2 + u32::try_from(next(7)).unwrap();
+            let mut table = AtomTable::new(variables).unwrap();
+            let mut graph = Graph::new(variables);
+            for _ in 0..next(18) {
+                let left = u32::try_from(next(u64::from(variables))).unwrap();
+                let right = u32::try_from(next(u64::from(variables))).unwrap();
+                let constant = (i64::try_from(next(11)).unwrap() - 3).to_string();
+                let terms = if left == right {
+                    vec![(left, "1")]
+                } else {
+                    vec![(left, "1"), (right, "-1")]
+                };
+                let relation = if next(2) == 0 {
+                    Relation::LessEqual
+                } else {
+                    Relation::Less
+                };
+                let atom = intern(&mut table, &terms, relation, &constant);
+                let literal = if next(3) == 0 {
+                    atom.complement()
+                } else {
+                    atom
+                };
+                if let Recipe::Bounds(tags) = table.recipe_for(literal).unwrap() {
+                    for &tag in tags {
+                        graph.assert(table.bound(tag).unwrap());
+                    }
+                }
+            }
+            if graph.check(&control, &table).unwrap().is_some() {
+                continue;
+            }
+            assert_eq!((graph.inexact_edges, graph.inexact_potentials), (0, 0));
+            let nodes = graph.potential.len();
+            for root in 0..nodes {
+                for reverse in [false, true] {
+                    let goals: Vec<usize> = (0..nodes).filter(|_| next(2) == 0).collect();
+                    let limit = (
+                        i64::try_from(next(14)).unwrap(),
+                        i64::try_from(next(3)).unwrap() - 1,
+                    );
+                    let mut searches = [Search::with_nodes(nodes), Search::with_nodes(nodes)];
+                    for search in &mut searches {
+                        for &goal in &goals {
+                            search.goal[goal] = true;
+                        }
+                    }
+                    let unsettled = goals.len();
+                    let mut work = Work {
+                        left: usize::MAX,
+                        control: &control,
+                        spent: None,
+                    };
+                    let [rational, machine] = &mut searches;
+                    let wide = (i128::from(limit.0), i128::from(limit.1));
+                    assert!(graph
+                        .settle(
+                            root,
+                            reverse,
+                            rational,
+                            unsettled,
+                            &wide_delta(wide),
+                            &mut work
+                        )
+                        .unwrap());
+                    assert!(graph
+                        .settle_fixed(root, reverse, machine, unsettled, wide, &mut work)
+                        .unwrap());
+                    assert_eq!(rational.touched, machine.touched);
+                    for &node in &rational.touched {
+                        assert_eq!(rational.distance[node], machine.fixed[node].map(wide_delta));
+                        assert_eq!(rational.parent[node], machine.parent[node]);
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 1000, "{compared}");
+    }
+
     fn accepts_path_conflict(
         table: &AtomTable,
         asserted: &FxHashSet<Literal>,
@@ -689,7 +781,11 @@ impl Graph {
                 unsettled += 1;
             }
         }
-        let searched = self.settle(root, reverse, &mut paths, unsettled, limit, work);
+        let fixed_limit = self.fixed_limit(limit);
+        let searched = match fixed_limit {
+            Some(limit) => self.settle_fixed(root, reverse, &mut paths, unsettled, limit, work),
+            None => self.settle(root, reverse, &mut paths, unsettled, limit, work),
+        };
         for &node in goals {
             paths.goal[node] = false;
         }
@@ -702,6 +798,21 @@ impl Graph {
         if !work.take_many(self.potential.len())? {
             self.recycle(paths);
             return Ok(None);
+        }
+        if fixed_limit.is_some() {
+            let start = self.fixed_potential[root].expect("exact potential");
+            for position in 0..paths.touched.len() {
+                let node = paths.touched[position];
+                let (real, infinitesimal) =
+                    paths.fixed[node].expect("a touched node has a distance");
+                let end = self.fixed_potential[node].expect("exact potential");
+                let (from, to) = if reverse { (end, start) } else { (start, end) };
+                paths.distance[node] = Some(wide_delta((
+                    real - i128::from(from.0) + i128::from(to.0),
+                    infinitesimal - i128::from(from.1) + i128::from(to.1),
+                )));
+            }
+            return Ok(Some(paths));
         }
         for position in 0..paths.touched.len() {
             let node = paths.touched[position];
@@ -777,6 +888,75 @@ impl Graph {
                 {
                     paths.set(next_node, next.clone(), Some(index));
                     queue.push(Reverse((next, next_node)));
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// `settle` on machine integers, for a graph whose weights and potentials are all integer pairs: the queue
+    /// orders entries exactly as `settle` does, so the search settles the same nodes with the same parents.
+    fn settle_fixed(
+        &self,
+        root: usize,
+        reverse: bool,
+        paths: &mut Paths,
+        mut unsettled: usize,
+        limit: (i128, i128),
+        work: &mut Work<'_>,
+    ) -> Result<bool, StopReason> {
+        let mut queue = BinaryHeap::new();
+        paths.touched.push(root);
+        paths.fixed[root] = Some((0, 0));
+        paths.parent[root] = None;
+        queue.push(Reverse((0_i128, 0_i128, root)));
+        while let Some(Reverse((real, infinitesimal, node))) = queue.pop() {
+            if !work.take()? {
+                return Ok(false);
+            }
+            let value = (real, infinitesimal);
+            if paths.fixed[node] != Some(value) {
+                continue;
+            }
+            if value > limit {
+                break;
+            }
+            if paths.goal[node] {
+                unsettled -= 1;
+                if unsettled == 0 {
+                    break;
+                }
+            }
+            let adjacency = if reverse {
+                &self.incoming[node]
+            } else {
+                &self.outgoing[node]
+            };
+            for &index in adjacency {
+                if !work.take()? {
+                    return Ok(false);
+                }
+                let edge = &self.edges[index];
+                if !edge.strong {
+                    continue;
+                }
+                let next_node = if reverse { edge.from } else { edge.to };
+                let weight = edge.fixed.expect("exact edge weight");
+                let from = self.fixed_potential[edge.from].expect("exact potential");
+                let to = self.fixed_potential[edge.to].expect("exact potential");
+                let reduced = (
+                    i128::from(weight.0) + i128::from(from.0) - i128::from(to.0),
+                    i128::from(weight.1) + i128::from(from.1) - i128::from(to.1),
+                );
+                debug_assert!(reduced >= (0, 0));
+                let next = (value.0 + reduced.0, value.1 + reduced.1);
+                if paths.fixed[next_node].is_none_or(|old| next < old) {
+                    if paths.fixed[next_node].is_none() {
+                        paths.touched.push(next_node);
+                    }
+                    paths.fixed[next_node] = Some(next);
+                    paths.parent[next_node] = Some(index);
+                    queue.push(Reverse((next.0, next.1, next_node)));
                 }
             }
         }

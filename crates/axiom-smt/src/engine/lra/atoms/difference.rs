@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use crate::check_control::{CheckControl, StopReason};
 use crate::engine::hash::FxHashMap;
-use crate::exact::ExactRational;
+use crate::exact::{ExactInteger, ExactRational};
 
 use super::super::delta::{rational, Delta};
 use super::super::tableau::{Conflict, Side};
@@ -80,6 +80,30 @@ struct Edge {
     previous: Option<usize>,
     /// Whether the edge is the strongest between its endpoints, the one `strongest` maps them to.
     strong: bool,
+    /// The weight as two machine integers, when both of its parts are integers that fit.
+    fixed: Option<Fixed>,
+}
+
+/// A `Delta` whose real and infinitesimal parts are both integers that fit in an `i64`.
+pub(super) type Fixed = (i64, i64);
+
+pub(super) fn fixed(value: &Delta) -> Option<Fixed> {
+    match (value.real.as_small(), value.infinitesimal.as_small()) {
+        (Some((real, 1)), Some((infinitesimal, 1))) => Some((real, infinitesimal)),
+        _ => None,
+    }
+}
+
+/// The `Delta` with integer parts `real` and `infinitesimal`.
+pub(super) fn wide_delta((real, infinitesimal): (i128, i128)) -> Delta {
+    let part = |value: i128| match i64::try_from(value) {
+        Ok(small) => rational(small),
+        Err(_) => ExactRational::from_integer(ExactInteger::from_rug(rug::Integer::from(value))),
+    };
+    Delta {
+        real: part(real),
+        infinitesimal: part(infinitesimal),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -92,6 +116,11 @@ pub(super) struct Graph {
     #[cfg(test)]
     path_searches: Cell<usize>,
     potential: Vec<Delta>,
+    /// `potential` as machine integers where it fits; `inexact_potentials` counts the nodes where it does not.
+    fixed_potential: Vec<Option<Fixed>>,
+    inexact_potentials: usize,
+    /// Applied edges without a machine-integer weight.
+    inexact_edges: usize,
     repairs: Vec<Vec<(usize, Delta)>>,
     applied: usize,
     strongest: FxHashMap<(usize, usize), usize>,
@@ -112,6 +141,8 @@ pub(super) struct Search {
     pub(super) touched: Vec<usize>,
     /// The nodes a path search must settle; set only during the search.
     pub(super) goal: Vec<bool>,
+    /// Reduced distances of a machine-integer path search, before they become `distance`.
+    pub(super) fixed: Vec<Option<(i128, i128)>>,
 }
 
 impl Search {
@@ -121,6 +152,7 @@ impl Search {
             parent: vec![None; nodes],
             touched: Vec::new(),
             goal: vec![false; nodes],
+            fixed: vec![None; nodes],
         }
     }
 
@@ -138,6 +170,7 @@ impl Search {
         for node in self.touched.drain(..) {
             self.distance[node] = None;
             self.parent[node] = None;
+            self.fixed[node] = None;
         }
     }
 }
@@ -154,6 +187,9 @@ impl Graph {
             #[cfg(test)]
             path_searches: Cell::new(0),
             potential: vec![Delta::zero(); nodes],
+            fixed_potential: vec![Some((0, 0)); nodes],
+            inexact_potentials: 0,
+            inexact_edges: 0,
             repairs: Vec::new(),
             applied: 0,
             strongest: FxHashMap::default(),
@@ -222,6 +258,7 @@ impl Graph {
             }
             self.strongest.insert((from, to), self.edges.len());
         }
+        let fixed = fixed(&weight);
         self.edges.push(Edge {
             from,
             to,
@@ -229,8 +266,29 @@ impl Graph {
             tag: bound.tag,
             previous,
             strong,
+            fixed,
         });
         true
+    }
+
+    fn set_potential(&mut self, node: usize, value: Delta) {
+        let fixed = fixed(&value);
+        match (self.fixed_potential[node].is_some(), fixed.is_some()) {
+            (true, false) => self.inexact_potentials += 1,
+            (false, true) => self.inexact_potentials -= 1,
+            _ => {}
+        }
+        self.fixed_potential[node] = fixed;
+        self.potential[node] = value;
+    }
+
+    /// `limit` as machine integers when every applied edge weight and every potential is one, so a path search
+    /// can run on machine integers.
+    fn fixed_limit(&self, limit: &Delta) -> Option<(i128, i128)> {
+        (self.inexact_edges == 0 && self.inexact_potentials == 0)
+            .then(|| fixed(limit))
+            .flatten()
+            .map(|(real, infinitesimal)| (i128::from(real), i128::from(infinitesimal)))
     }
 
     pub(super) fn backtrack(&mut self, mark: Mark) {
@@ -242,8 +300,11 @@ impl Graph {
             let edge = &self.edges[self.applied];
             assert_eq!(self.outgoing[edge.from].pop(), Some(self.applied));
             assert_eq!(self.incoming[edge.to].pop(), Some(self.applied));
+            if edge.fixed.is_none() {
+                self.inexact_edges -= 1;
+            }
             for (node, old) in self.repairs.pop().expect("applied edge has a repair") {
-                self.potential[node] = old;
+                self.set_potential(node, old);
             }
         }
         assert_eq!(self.repairs.len(), mark.undo.min(inserted));
@@ -363,12 +424,15 @@ impl Graph {
         // No potential changes until the whole repair has completed under the caller's control.
         let mut undo = Vec::with_capacity(changes.len());
         for (node, old, new) in changes {
-            self.potential[node] = new;
+            self.set_potential(node, new);
             undo.push((node, old));
         }
         let edge = &self.edges[self.applied];
         self.outgoing[edge.from].push(self.applied);
         self.incoming[edge.to].push(self.applied);
+        if edge.fixed.is_none() {
+            self.inexact_edges += 1;
+        }
         self.repairs.push(undo);
         self.applied += 1;
         Ok(None)
