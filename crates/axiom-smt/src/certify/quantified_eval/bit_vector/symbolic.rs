@@ -9,6 +9,16 @@ mod closed_points;
 mod universals;
 pub(crate) use universals::propose as propose_universal;
 
+/// Explicit image of one original global in the private capture.
+///
+/// `Constant` is a fresh zero-arity declaration applied with zero arguments;
+/// `Function` is a fresh full-arity declaration applied with every original argument.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GlobalImage {
+    Constant,
+    Function,
+}
+
 struct Rebuild<'a> {
     snapshot: &'a QuerySnapshot,
     interpretation: &'a Interpretation,
@@ -16,7 +26,7 @@ struct Rebuild<'a> {
     session: Session,
     environment: Vec<Sort>,
     bound_terms: Option<Vec<Term>>,
-    global_declarations: Option<HashMap<Declaration, Declaration>>,
+    global_declarations: Option<HashMap<Declaration, (Declaration, GlobalImage)>>,
     cache: HashMap<OriginalFormulaRef, (Term, usize)>,
     last_height: usize,
     nodes: usize,
@@ -84,11 +94,15 @@ impl Rebuild<'_> {
                 arguments.push(term);
             }
             if let Some(global_declarations) = self.global_declarations.as_ref() {
-                let Some(&mapped) = global_declarations.get(&declaration) else {
+                let Some(&(mapped, image)) = global_declarations.get(&declaration) else {
                     return Err(Failure::Invalid);
                 };
+                let arguments = match image {
+                    GlobalImage::Constant => &[][..],
+                    GlobalImage::Function => &arguments[..],
+                };
                 self.session
-                    .apply(mapped, &arguments)
+                    .apply(mapped, arguments)
                     .map_err(|_| Failure::Invalid)?
             } else if arguments.is_empty() {
                 let value = self

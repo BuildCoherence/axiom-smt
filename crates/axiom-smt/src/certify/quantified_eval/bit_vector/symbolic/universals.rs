@@ -4,6 +4,19 @@ use std::collections::HashSet;
 
 type Point = Vec<Vec<Value>>;
 
+/// The mode in which a candidate interpretation is synthesized.
+///
+/// `Full` maps each original global to a fresh full-arity declaration and keeps the
+/// QF_UFBV logic — the unchanged existing capture.
+///
+/// `ConstantTemplate` maps every original global to a fresh zero-arity declaration
+/// holding an arbitrary scalar value, keeping the private capture in QF_BV.
+#[derive(Clone, Copy)]
+enum CandidateMode {
+    Full,
+    ConstantTemplate,
+}
+
 struct Prefix {
     body: OriginalFormulaRef,
     depth: usize,
@@ -171,16 +184,22 @@ impl<'a> Query<'a> {
         samples: &[Point],
         control: &CheckControl,
         budget: usize,
+        mode: CandidateMode,
     ) -> Result<Option<Interpretation>, Failure> {
         let empty = Interpretation::default();
-        let logic = if self
-            .globals
-            .iter()
-            .any(|(_, arguments, _)| !arguments.is_empty())
-        {
-            Logic::QfUfBv
-        } else {
-            Logic::QfBv
+        let logic = match mode {
+            CandidateMode::Full => {
+                if self
+                    .globals
+                    .iter()
+                    .any(|(_, arguments, _)| !arguments.is_empty())
+                {
+                    Logic::QfUfBv
+                } else {
+                    Logic::QfBv
+                }
+            }
+            CandidateMode::ConstantTemplate => Logic::QfBv,
         };
         let mut rebuild = builder(self.snapshot, &empty, control, budget, logic)?;
         let mut global_declarations = HashMap::new();
@@ -195,12 +214,31 @@ impl<'a> Query<'a> {
             for &argument in arguments {
                 mapped_arguments.push(rebuild.mapped_sort(argument)?);
             }
+            let image = match mode {
+                CandidateMode::Full => {
+                    if arguments.is_empty() {
+                        GlobalImage::Constant
+                    } else {
+                        GlobalImage::Function
+                    }
+                }
+                CandidateMode::ConstantTemplate => {
+                    mapped_arguments.clear();
+                    GlobalImage::Constant
+                }
+            };
             let declaration = rebuild
                 .session
                 .declare(format!("model_global_{index}"), &mapped_arguments, mapped)
                 .map_err(|_| Failure::Invalid)?;
-            global_declarations.insert(*original, declaration);
-            images.push((*original, declaration, arguments.is_empty(), *original_sort));
+            global_declarations.insert(*original, (declaration, image));
+            images.push((
+                *original,
+                declaration,
+                arguments.is_empty(),
+                *original_sort,
+                image,
+            ));
         }
         rebuild.global_declarations = Some(global_declarations);
         for point in samples {
@@ -226,8 +264,8 @@ impl<'a> Query<'a> {
                     .functions
                     .try_reserve(images.len())
                     .map_err(|_| memory(control))?;
-                for (original, declaration, constant, original_sort) in images {
-                    if constant {
+                for (original, declaration, zero_arity, original_sort, image) in images {
+                    if zero_arity {
                         let value = match model.constants.get(&declaration) {
                             Some(value) => value.clone(),
                             None => scalar(self.snapshot, original_sort, 0)?,
@@ -235,14 +273,32 @@ impl<'a> Query<'a> {
                         checked_value(&value, sort(self.snapshot, original_sort)?)?;
                         interpretation.constants.insert(original, value);
                     } else {
-                        let function = match model.functions.get(&declaration) {
-                            Some(function) => function.clone(),
-                            None => UfInterpretation {
-                                rows: Vec::new(),
-                                default: scalar(self.snapshot, original_sort, 0)?,
-                            },
-                        };
-                        interpretation.functions.insert(original, function);
+                        match image {
+                            GlobalImage::Function => {
+                                let function = match model.functions.get(&declaration) {
+                                    Some(function) => function.clone(),
+                                    None => UfInterpretation {
+                                        rows: Vec::new(),
+                                        default: scalar(self.snapshot, original_sort, 0)?,
+                                    },
+                                };
+                                interpretation.functions.insert(original, function);
+                            }
+                            GlobalImage::Constant => {
+                                let value = match model.constants.get(&declaration) {
+                                    Some(value) => value.clone(),
+                                    None => scalar(self.snapshot, original_sort, 0)?,
+                                };
+                                checked_value(&value, sort(self.snapshot, original_sort)?)?;
+                                interpretation.functions.insert(
+                                    original,
+                                    UfInterpretation {
+                                        rows: Vec::new(),
+                                        default: value,
+                                    },
+                                );
+                            }
+                        }
                     }
                 }
                 checked_interpretation(self.snapshot, &interpretation)?;
@@ -405,9 +461,29 @@ pub(crate) fn propose(
             samples.push(point);
         }
     }
+    let mut template_exhausted = !query
+        .globals
+        .iter()
+        .any(|(_, arguments, _)| !arguments.is_empty());
     for _ in 0..round_budget {
         control.poll().map_err(Failure::Stopped)?;
-        let Some(interpretation) = query.candidate(&samples, control, node_budget)? else {
+        let candidate = if template_exhausted {
+            query.candidate(&samples, control, node_budget, CandidateMode::Full)?
+        } else {
+            match query.candidate(
+                &samples,
+                control,
+                node_budget,
+                CandidateMode::ConstantTemplate,
+            )? {
+                Some(interpretation) => Some(interpretation),
+                None => {
+                    template_exhausted = true;
+                    query.candidate(&samples, control, node_budget, CandidateMode::Full)?
+                }
+            }
+        };
+        let Some(interpretation) = candidate else {
             return Ok(None);
         };
         if let Some(generalized) = constant_functions(&interpretation, control)? {

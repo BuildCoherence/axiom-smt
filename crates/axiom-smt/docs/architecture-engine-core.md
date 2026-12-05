@@ -681,10 +681,14 @@ ordinary encoder, then validates the term again. A repeated check runs no encode
 ### Shared universal models
 
 Before owned quantified lowering, the BV engine measures the original DAG's occurrence expansion under the existing
-node and depth limits. If the owned expansion exceeds its allowance, `quantified_eval::bit_vector::propose_universal`
-may propose a model for scalar globals, scalar functions, and universal-prefix bodies. It copies source descriptors into
+node and depth limits. `quantified_eval::bit_vector::propose_universal` may propose a model for scalar globals, scalar
+functions, and universal-prefix bodies when BV ownership expansion exceeds its allowance, and for scalar UF+BV queries
+even when ownership expansion fits. The UF proposal remains available when the owned ground-model route is incomplete. It copies source descriptors into
 private QF_BV or QF_UFBV captures, retains every assertion and assumption, and shares terms only within one fixed binder context.
-Typed zero, one, and maximum tuples seed the existing bounded counterexample loop. Ground SAT supplies scalar values,
+Typed zero, one, and maximum tuples seed the existing bounded counterexample loop. An initial candidate may give each
+function its own unconstrained scalar constant; ordinary scalar globals remain unconstrained. Original argument
+traversal, typing, depth, and work charges remain in force. Failure of this template resumes full function-table
+synthesis under the same limits and control. Ground SAT supplies scalar values,
 function tables, or another tuple. Uniform observed function results may propose a constant total function; a failed
 fixed-model check resumes the unchanged ground-model path. The model proposer discards sampled ground UNSAT. A model proposal requires
 a checked refutation of the complete fixed-model counterexample query. The ordinary original-model validator rebuilds

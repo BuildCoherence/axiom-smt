@@ -939,3 +939,59 @@ fn shared_universal_false_body_has_a_checked_sample_refutation() {
     let source = dag_source("", &[("x", "y")], FALSE_BODY, "(check-sat)");
     assert_eq!(run(&source).1, [CheckStatus::Unsat]);
 }
+
+#[test]
+fn constant_function_templates_preserve_independent_scalar_values() {
+    let prelude = format!(
+        "{BINARY_WORD_FUNCTION}
+         (declare-fun h (Bool (_ BitVec 65)) (_ BitVec 65))
+         (declare-fun p (Bool (_ BitVec 65)) Bool)
+         (declare-const hi (_ BitVec 65))
+         (declare-const lo (_ BitVec 65))
+         (assert (= hi (_ bv18446744073709551616 65)))
+         (assert (= lo (_ bv7 65)))"
+    );
+    let mut source = dag_source(&prelude, &[("x", "y")], "(= (f s24 s24) hi)", "");
+    source.push_str(&shared_mixed_function_root(
+        "(and (= (h b s24) lo) (p b s24))",
+    ));
+    source.push_str("(check-sat)");
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn contradictory_constant_template_falls_back_to_a_function_table() {
+    let prelude = format!(
+        "{BINARY_WORD_FUNCTION}
+         (assert (= (f (_ bv0 65) (_ bv0 65)) (_ bv0 65)))
+         (assert (= (f (_ bv1 65) (_ bv1 65)) (_ bv1 65)))"
+    );
+    let source = dag_source(
+        &prelude,
+        &[("x", "y")],
+        "(= (f s24 s24) (f s24 s24))",
+        "(check-sat)",
+    );
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn compact_universal_function_models_are_checked_without_owned_expansion() {
+    let mut names = Vec::new();
+    let mut sorts = Vec::new();
+    let mut binders = Vec::new();
+    for index in 0..64 {
+        let name = format!("x{index}");
+        let sort = if index == 63 { "(_ BitVec 8)" } else { "Bool" };
+        binders.push(format!("({name} {sort})"));
+        names.push(name);
+        sorts.push(sort);
+    }
+    let source = format!(
+        "(declare-fun f ({}) (_ BitVec 8))(assert (forall ({}) (= (f {}) #x01)))(check-sat)",
+        sorts.join(" "),
+        binders.join(" "),
+        names.join(" "),
+    );
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}

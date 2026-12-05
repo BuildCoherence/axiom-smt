@@ -879,7 +879,10 @@ fn solve_inner_with_ground_nodes(
             snapshot.config().logic,
             Logic::Bv | Logic::QfBv | Logic::UfBv | Logic::QfUfBv
         )
-        && super::preflight_query(&snapshot, control)?.may_help()
+        && {
+            let preflight = super::preflight_query(&snapshot, control)?;
+            preflight.may_help() || matches!(snapshot.config().logic, Logic::UfBv | Logic::QfUfBv)
+        }
     {
         match evaluator::propose_universal(&snapshot, control, EVALUATION_NODES, lemma_budget) {
             Ok(Some(interpretation)) => {
