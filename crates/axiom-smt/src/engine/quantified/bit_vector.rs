@@ -26,6 +26,9 @@ const LEMMAS: usize = 4096;
 const EVALUATION_NODES: usize = 1_000_000;
 const INITIAL_TERMS_PER_SORT: usize = 32;
 
+#[path = "bit_vector_samples.rs"]
+mod samples;
+
 pub(crate) enum Outcome {
     Unsat(QuantifiedRefutation),
     Candidate {
@@ -887,6 +890,9 @@ fn solve_inner_with_ground_nodes(
             }
             Err(evaluator::Failure::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
             _ => {}
+        }
+        if let Some(proof) = samples::refute(&snapshot, control, ground_nodes) {
+            return Ok(Outcome::Unsat(proof));
         }
         control.poll().map_err(Incomplete::Stopped)?;
     }

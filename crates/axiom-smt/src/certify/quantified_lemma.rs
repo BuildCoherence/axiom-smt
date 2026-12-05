@@ -33,9 +33,9 @@
 use std::collections::HashMap;
 
 use super::{
-    compare_claim_nodes, described, label, walk_vector_term, ClaimNode, FactId, FreshEntry,
-    FreshRegistry, FreshSource, FreshSymbol, InstanceBudget, Meter, QuantifiedChecker, Refusal,
-    VectorTerm, Verdict,
+    compare_claim_nodes, described, label, walk_vector_term, ClaimNode, FactFormula, FactId,
+    FreshEntry, FreshRegistry, FreshSource, FreshSymbol, InstanceBudget, Meter, QuantifiedChecker,
+    Refusal, VectorTerm, Verdict,
 };
 #[cfg(any(test, feature = "certify"))]
 use crate::certify::{CertificateChecker, UnsatEvidenceLevel};
@@ -372,8 +372,11 @@ impl QuantifiedChecker<'_> {
     fn translate(&self, facts: &[FactId], meter: &mut Meter<'_>) -> Result<GroundQuery, Verdict> {
         let mut ground = Ground::new(self.snapshot, &self.fresh);
         for &fact in facts {
-            let formula = self.live_fact(fact)?;
-            let term = ground.term(formula, meter)?;
+            let formula = self.live_formula(fact)?;
+            let term = match formula {
+                FactFormula::Owned(node) => ground.term(node, meter)?,
+                FactFormula::Sampled(claim) => ground.sampled(claim, meter)?,
+            };
             ground
                 .session
                 .assert(term, None)
@@ -426,7 +429,7 @@ impl QuantifiedChecker<'_> {
         if let Some(verdict) = query
             .facts
             .iter()
-            .find_map(|&fact| self.live_fact(fact).err())
+            .find_map(|&fact| self.live_formula(fact).err())
         {
             return self.poison(verdict);
         }
@@ -454,7 +457,7 @@ impl QuantifiedChecker<'_> {
             return self.poison(Verdict::Refused(Refusal::ForeignCapture));
         }
         for &fact in &query.facts {
-            if let Err(verdict) = self.live_fact(fact) {
+            if let Err(verdict) = self.live_formula(fact) {
                 return self.poison(verdict);
             }
         }
@@ -969,6 +972,11 @@ pub(super) fn canonical(
     }
     Ok((negated, tokens))
 }
+
+/// The translation of a sampled instance fact to a term of the private ground
+/// session; same session, same maps, shares the parent's checked boundary.
+#[path = "quantified_sampled.rs"]
+mod sampled;
 
 #[cfg(test)]
 #[path = "quantified_bv_receipt_tests.rs"]

@@ -933,3 +933,9 @@ fn shared_universal_function_boolean_result_is_sat() {
     source.push_str("(check-sat)");
     assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
 }
+
+#[test]
+fn shared_universal_false_body_has_a_checked_sample_refutation() {
+    let source = dag_source("", &[("x", "y")], FALSE_BODY, "(check-sat)");
+    assert_eq!(run(&source).1, [CheckStatus::Unsat]);
+}
