@@ -45,7 +45,7 @@ flowchart LR
     subgraph this["src/engine"]
         C["Engine core"]:::component
     end
-    C -->|"certificate sink, theory payload, ordered contradiction witnesses, retained certificate issuer, closed BV witness validation, universal BV DAG models"| A["src/certify"]:::neighbour
+    C -->|"certificate sink, theory payload, ordered contradiction witnesses, retained certificate issuer, closed BV witness validation, universal BV and scalar UF DAG models"| A["src/certify"]:::neighbour
     A -->|"quantified::bit_vector::refute"| C
     S -->|"bv_compose::decide_bv_certified_with_limits, bv_compose::CertifiedBvOutcome, bv_compose::AcceptedBvUnsat, bv_compose::AcceptedBvUnsat::matches, bv_binding::bind"| C
     S -->|"bv_preprocess::propose_model"| C
@@ -682,12 +682,15 @@ ordinary encoder, then validates the term again. A repeated check runs no encode
 
 Before owned quantified lowering, the BV engine measures the original DAG's occurrence expansion under the existing
 node and depth limits. If the owned expansion exceeds its allowance, `quantified_eval::bit_vector::propose_universal`
-may propose a model for nullary scalar globals and universal-prefix bodies. It copies source descriptors into private
-QF_BV captures, retains every assertion and assumption, and shares terms only within one fixed binder context.
-Typed zero, one, and maximum tuples seed the existing bounded counterexample loop. Ground SAT supplies only global
-values or another tuple; ground UNSAT of sampled instances supplies no original refutation. A model proposal requires
+may propose a model for scalar globals, scalar functions, and universal-prefix bodies. It copies source descriptors into
+private QF_BV or QF_UFBV captures, retains every assertion and assumption, and shares terms only within one fixed binder context.
+Typed zero, one, and maximum tuples seed the existing bounded counterexample loop. Ground SAT supplies scalar values,
+function tables, or another tuple. Uniform observed function results may propose a constant total function; a failed
+fixed-model check resumes the unchanged ground-model path. Ground UNSAT of sampled instances supplies no original refutation. A model proposal requires
 a checked refutation of the complete fixed-model counterexample query. The ordinary original-model validator rebuilds
-and checks that query independently before publication. Inconclusive proposals use the existing lowering under the same
+and checks that query independently before publication. Fixed function applications expand to ordered row guards and
+their total default in a private QF_BV query. The original UF model judge uses this check when finite evaluation cannot
+finish, then publishes those same tables and defaults. Inconclusive proposals use the existing lowering under the same
 control; the refutation-only entry skips proposals.
 
 ### Closed witness validation

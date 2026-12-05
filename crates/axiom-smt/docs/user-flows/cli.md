@@ -410,7 +410,7 @@ quantifier at any admitted width; nested quantifiers still require exact evaluat
 budget, pure BV models can instead pass an independent symbolic check of every original
 assertion and assumption. This check substitutes the model's scalar values, negates the conjunction, and requires a
 checked ground or quantified BV refutation. Model certification repeats the same check. A bounded or unfinished validation keeps
-the answer unknown. This fallback does not extend UF or array model validation.
+the answer unknown. Universal-prefix scalar UFBV queries can use the fixed-table check below. Array models retain finite evaluation limits.
 
 Universal-prefix BV formulas may also find model proposals through ground instances and counterexamples while retaining
 shared bodies. The original-model check still authorizes publication. The
@@ -438,7 +438,10 @@ existing checked QF_UFBV or QF_AUFBV route. It retains the receipt for those exa
 arena epoch. Caller-supplied roles, a foreign receipt, and an unchecked native result cannot authorize an answer.
 
 Before quantified `sat`, the independent judge evaluates every original assertion and assumption against total UF tables
-and array values. The scalar quantifier bounds described for BV still apply. After `sat`, `get-model` prints those
+and array values. Universal-prefix UFBV queries can also retain shared bodies while searching ground instances for a
+total scalar-function model. If finite evaluation cannot finish, an independent check substitutes every function table
+and its default into every original assertion and assumption, then requires a checked refutation of their negated
+conjunction. The scalar quantifier bounds described for BV still apply. After `sat`, `get-model` prints those
 function tables and array defaults with finite stores; scalar `get-value` uses the same interpretations, including
 off-row defaults. Functions over or into arrays, nested arrays, and unfinished search or evaluation return `unknown`
 without model access. Proof export and CLI capture remain refused. Scopes and resets retire originals and model handles

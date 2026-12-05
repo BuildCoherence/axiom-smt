@@ -872,7 +872,10 @@ fn solve_inner_with_ground_nodes(
 ) -> Result<Outcome, Incomplete> {
     let mut snapshot = snapshot.clone();
     if symbolic
-        && matches!(snapshot.config().logic, Logic::Bv | Logic::QfBv)
+        && matches!(
+            snapshot.config().logic,
+            Logic::Bv | Logic::QfBv | Logic::UfBv | Logic::QfUfBv
+        )
         && super::preflight_query(&snapshot, control)?.may_help()
     {
         match evaluator::propose_universal(&snapshot, control, EVALUATION_NODES, lemma_budget) {

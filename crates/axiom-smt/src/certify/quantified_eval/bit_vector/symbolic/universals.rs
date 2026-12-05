@@ -12,7 +12,7 @@ struct Prefix {
 
 struct Query<'a> {
     snapshot: &'a QuerySnapshot,
-    globals: Vec<(Declaration, Sort)>,
+    globals: Vec<(Declaration, Vec<Sort>, Sort)>,
     prefixes: Vec<Prefix>,
 }
 
@@ -28,17 +28,25 @@ fn vector<T>(capacity: usize, control: &CheckControl) -> Result<Vec<T>, Failure>
 
 impl<'a> Query<'a> {
     fn new(snapshot: &'a QuerySnapshot, control: &CheckControl) -> Result<Option<Self>, Failure> {
-        if !matches!(snapshot.config().logic, Logic::Bv | Logic::QfBv) {
+        if !matches!(
+            snapshot.config().logic,
+            Logic::Bv | Logic::QfBv | Logic::UfBv | Logic::QfUfBv
+        ) {
             return Ok(None);
         }
         let mut globals = Vec::new();
         for (declaration, signature) in snapshot.live_declarations() {
             control.poll().map_err(Failure::Stopped)?;
-            if !signature.arguments.is_empty() || sort(snapshot, signature.result).is_err() {
+            if sort(snapshot, signature.result).is_err() {
                 return Ok(None);
             }
+            let mut arguments = vector(signature.arguments.len(), control)?;
+            for &argument in &signature.arguments {
+                sort(snapshot, argument)?;
+                arguments.push(argument);
+            }
             globals.try_reserve(1).map_err(|_| memory(control))?;
-            globals.push((declaration, signature.result));
+            globals.push((declaration, arguments, signature.result));
         }
         let view = snapshot.original_view().map_err(Failure::Originals)?;
         let mut prefixes = Vec::new();
@@ -165,27 +173,36 @@ impl<'a> Query<'a> {
         budget: usize,
     ) -> Result<Option<Interpretation>, Failure> {
         let empty = Interpretation::default();
-        let mut rebuild = builder(self.snapshot, &empty, control, budget)?;
-        let mut global_terms = HashMap::new();
-        global_terms
+        let logic = if self
+            .globals
+            .iter()
+            .any(|(_, arguments, _)| !arguments.is_empty())
+        {
+            Logic::QfUfBv
+        } else {
+            Logic::QfBv
+        };
+        let mut rebuild = builder(self.snapshot, &empty, control, budget, logic)?;
+        let mut global_declarations = HashMap::new();
+        global_declarations
             .try_reserve(self.globals.len())
             .map_err(|_| memory(control))?;
         let mut images = vector(self.globals.len(), control)?;
-        for (index, &(original, original_sort)) in self.globals.iter().enumerate() {
+        for (index, (original, arguments, original_sort)) in self.globals.iter().enumerate() {
             control.poll().map_err(Failure::Stopped)?;
-            let mapped = rebuild.mapped_sort(original_sort)?;
+            let mapped = rebuild.mapped_sort(*original_sort)?;
+            let mut mapped_arguments = vector(arguments.len(), control)?;
+            for &argument in arguments {
+                mapped_arguments.push(rebuild.mapped_sort(argument)?);
+            }
             let declaration = rebuild
                 .session
-                .declare(format!("model_global_{index}"), &[], mapped)
+                .declare(format!("model_global_{index}"), &mapped_arguments, mapped)
                 .map_err(|_| Failure::Invalid)?;
-            let term = rebuild
-                .session
-                .apply(declaration, &[])
-                .map_err(|_| Failure::Invalid)?;
-            global_terms.insert(original, term);
-            images.push((original, declaration, original_sort));
+            global_declarations.insert(*original, declaration);
+            images.push((*original, declaration, arguments.is_empty(), *original_sort));
         }
-        rebuild.global_terms = Some(global_terms);
+        rebuild.global_declarations = Some(global_declarations);
         for point in samples {
             for root in self.instance(&mut rebuild, point)? {
                 rebuild
@@ -205,13 +222,28 @@ impl<'a> Query<'a> {
                     .constants
                     .try_reserve(images.len())
                     .map_err(|_| memory(control))?;
-                for (original, declaration, original_sort) in images {
-                    let value = match model.constants.get(&declaration) {
-                        Some(value) => value.clone(),
-                        None => scalar(self.snapshot, original_sort, 0)?,
-                    };
-                    checked_value(&value, sort(self.snapshot, original_sort)?)?;
-                    interpretation.constants.insert(original, value);
+                interpretation
+                    .functions
+                    .try_reserve(images.len())
+                    .map_err(|_| memory(control))?;
+                for (original, declaration, constant, original_sort) in images {
+                    if constant {
+                        let value = match model.constants.get(&declaration) {
+                            Some(value) => value.clone(),
+                            None => scalar(self.snapshot, original_sort, 0)?,
+                        };
+                        checked_value(&value, sort(self.snapshot, original_sort)?)?;
+                        interpretation.constants.insert(original, value);
+                    } else {
+                        let function = match model.functions.get(&declaration) {
+                            Some(function) => function.clone(),
+                            None => UfInterpretation {
+                                rows: Vec::new(),
+                                default: scalar(self.snapshot, original_sort, 0)?,
+                            },
+                        };
+                        interpretation.functions.insert(original, function);
+                    }
                 }
                 checked_interpretation(self.snapshot, &interpretation)?;
                 Ok(Some(interpretation))
@@ -230,7 +262,7 @@ impl<'a> Query<'a> {
         budget: usize,
     ) -> Result<Counterexample, Failure> {
         checked_interpretation(self.snapshot, interpretation)?;
-        let mut rebuild = builder(self.snapshot, interpretation, control, budget)?;
+        let mut rebuild = builder(self.snapshot, interpretation, control, budget, Logic::QfBv)?;
         let mut roots = vector(self.prefixes.len(), control)?;
         let mut variables = vector(self.prefixes.len(), control)?;
         let mut next_name = 0usize;
@@ -336,19 +368,20 @@ fn builder<'a>(
     interpretation: &'a Interpretation,
     control: &'a CheckControl,
     budget: usize,
+    logic: Logic,
 ) -> Result<Rebuild<'a>, Failure> {
     Ok(Rebuild {
         snapshot,
         interpretation,
         control,
         session: Session::try_with_config(SessionConfig {
-            logic: Logic::QfBv,
+            logic,
             ..Default::default()
         })
         .map_err(|_| Failure::Unsupported)?,
         environment: Vec::new(),
         bound_terms: Some(Vec::new()),
-        global_terms: None,
+        global_declarations: None,
         cache: HashMap::new(),
         last_height: 0,
         nodes: 0,
@@ -377,6 +410,14 @@ pub(crate) fn propose(
         let Some(interpretation) = query.candidate(&samples, control, node_budget)? else {
             return Ok(None);
         };
+        if let Some(generalized) = constant_functions(&interpretation, control)? {
+            if matches!(
+                query.counterexample(&generalized, control, node_budget)?,
+                Counterexample::Valid
+            ) {
+                return Ok(Some(generalized));
+            }
+        }
         match query.counterexample(&interpretation, control, node_budget)? {
             Counterexample::Valid => {
                 control.poll().map_err(Failure::Stopped)?;
@@ -392,13 +433,44 @@ pub(crate) fn propose(
     Ok(None)
 }
 
+fn constant_functions(
+    interpretation: &Interpretation,
+    control: &CheckControl,
+) -> Result<Option<Interpretation>, Failure> {
+    let mut candidate: Option<Interpretation> = None;
+    for (&declaration, function) in &interpretation.functions {
+        control.poll().map_err(Failure::Stopped)?;
+        let Some(first) = function.rows.first() else {
+            continue;
+        };
+        if first.result == function.default {
+            continue;
+        }
+        let mut uniform = true;
+        for row in &function.rows {
+            control.poll().map_err(Failure::Stopped)?;
+            uniform &= row.result == first.result;
+        }
+        if uniform {
+            let model = candidate.get_or_insert_with(|| interpretation.clone());
+            let function = model
+                .functions
+                .get_mut(&declaration)
+                .ok_or(Failure::Invalid)?;
+            function.default = first.result.clone();
+            function.rows.clear();
+        }
+    }
+    Ok(candidate)
+}
+
 pub(super) fn validate(
     snapshot: &QuerySnapshot,
     interpretation: &Interpretation,
     control: &CheckControl,
     node_budget: usize,
 ) -> Result<Option<Evaluation>, Failure> {
-    if !interpretation.arrays.is_empty() || !interpretation.functions.is_empty() {
+    if !interpretation.arrays.is_empty() {
         return Ok(None);
     }
     checked_interpretation(snapshot, interpretation)?;

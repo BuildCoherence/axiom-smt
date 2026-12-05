@@ -16,7 +16,7 @@ struct Rebuild<'a> {
     session: Session,
     environment: Vec<Sort>,
     bound_terms: Option<Vec<Term>>,
-    global_terms: Option<HashMap<Declaration, Term>>,
+    global_declarations: Option<HashMap<Declaration, Declaration>>,
     cache: HashMap<OriginalFormulaRef, (Term, usize)>,
     last_height: usize,
     nodes: usize,
@@ -48,6 +48,97 @@ impl Rebuild<'_> {
             }
         }
         .map_err(|_| Failure::Invalid)
+    }
+
+    fn application(
+        &mut self,
+        declaration: Declaration,
+        result: Sort,
+        children: Vec<OriginalFormulaRef>,
+        binders: &[Sort],
+        depth: usize,
+    ) -> Result<(Term, usize), Failure> {
+        let mut height = 1;
+        let term = {
+            let signature = self
+                .snapshot
+                .declaration(declaration)
+                .ok_or(Failure::Invalid)?;
+            if children.len() != signature.arguments.len()
+                || signature.result != result
+                || !binders.is_empty()
+            {
+                return Err(Failure::Invalid);
+            }
+            let mut arguments = Vec::new();
+            arguments.try_reserve(children.len()).map_err(|_| {
+                Failure::Stopped(self.control.exhaust(ResourceKind::Memory).unwrap_err())
+            })?;
+            for (child, &argument_sort) in children.into_iter().zip(&signature.arguments) {
+                let term = self.formula(child, depth + 1)?;
+                height = height.max(self.last_height + 1);
+                let expected = self.mapped_sort(argument_sort)?;
+                if self.session.term_sort(term).map_err(|_| Failure::Invalid)? != expected {
+                    return Err(Failure::Invalid);
+                }
+                arguments.push(term);
+            }
+            if let Some(global_declarations) = self.global_declarations.as_ref() {
+                let Some(&mapped) = global_declarations.get(&declaration) else {
+                    return Err(Failure::Invalid);
+                };
+                self.session
+                    .apply(mapped, &arguments)
+                    .map_err(|_| Failure::Invalid)?
+            } else if arguments.is_empty() {
+                let value = self
+                    .interpretation
+                    .constants
+                    .get(&declaration)
+                    .ok_or(Failure::Invalid)?;
+                self.value(value)?
+            } else {
+                let function = self
+                    .interpretation
+                    .functions
+                    .get(&declaration)
+                    .ok_or(Failure::Invalid)?;
+                let mut value = self.value(&function.default)?;
+                for row in function.rows.iter().rev() {
+                    self.control.poll().map_err(Failure::Stopped)?;
+                    if row.arguments.len() != arguments.len() {
+                        return Err(Failure::Invalid);
+                    }
+                    let mut conditions = Vec::new();
+                    conditions.try_reserve(arguments.len()).map_err(|_| {
+                        Failure::Stopped(self.control.exhaust(ResourceKind::Memory).unwrap_err())
+                    })?;
+                    for (&argument, expected) in arguments.iter().zip(&row.arguments) {
+                        self.control.poll().map_err(Failure::Stopped)?;
+                        let expected = self.value(expected)?;
+                        conditions.push(
+                            self.session
+                                .construct(Operator::Equal, &[argument, expected])
+                                .map_err(|_| Failure::Invalid)?,
+                        );
+                    }
+                    let condition = match conditions.as_slice() {
+                        [only] => *only,
+                        _ => self
+                            .session
+                            .construct(Operator::And, &conditions)
+                            .map_err(|_| Failure::Invalid)?,
+                    };
+                    let result = self.value(&row.result)?;
+                    value = self
+                        .session
+                        .construct(Operator::Ite, &[condition, result, value])
+                        .map_err(|_| Failure::Invalid)?;
+                }
+                value
+            }
+        };
+        Ok((term, height))
     }
 
     fn formula(&mut self, root: OriginalFormulaRef, depth: usize) -> Result<Term, Failure> {
@@ -144,29 +235,10 @@ impl Rebuild<'_> {
                 body
             }
             OriginalKind::Ground(Operator::Apply(declaration)) => {
-                let signature = self
-                    .snapshot
-                    .declaration(declaration)
-                    .ok_or(Failure::Invalid)?;
-                if !children.is_empty()
-                    || !signature.arguments.is_empty()
-                    || signature.result != result
-                {
-                    return Err(Failure::Invalid);
-                }
-                if let Some(global_terms) = self.global_terms.as_ref() {
-                    let Some(&mapped) = global_terms.get(&declaration) else {
-                        return Err(Failure::Invalid);
-                    };
-                    mapped
-                } else {
-                    let value = self
-                        .interpretation
-                        .constants
-                        .get(&declaration)
-                        .ok_or(Failure::Invalid)?;
-                    self.value(value)?
-                }
+                let (term, subtree_height) =
+                    self.application(declaration, result, children, &binders, depth)?;
+                height = subtree_height;
+                term
             }
             OriginalKind::Ground(operator) => {
                 if !binders.is_empty() {
@@ -238,6 +310,10 @@ pub(crate) fn validate(
     control: &CheckControl,
     node_budget: usize,
 ) -> Result<Evaluation, Failure> {
+    if matches!(snapshot.config().logic, Logic::UfBv | Logic::QfUfBv) {
+        return universals::validate(snapshot, interpretation, control, node_budget)?
+            .ok_or(Failure::Unsupported);
+    }
     if !matches!(snapshot.config().logic, Logic::Bv | Logic::QfBv)
         || !interpretation.arrays.is_empty()
         || !interpretation.functions.is_empty()
@@ -279,7 +355,7 @@ pub(crate) fn validate(
         .map_err(|_| Failure::Unsupported)?,
         environment: Vec::new(),
         bound_terms: None,
-        global_terms: None,
+        global_declarations: None,
         cache: HashMap::new(),
         last_height: 0,
         nodes: 0,

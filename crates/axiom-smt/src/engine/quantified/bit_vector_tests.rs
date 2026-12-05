@@ -4,8 +4,12 @@ use crate::reader::{ReadOutcome, SExprReader};
 use crate::session::CheckStatus;
 
 pub(super) fn run(source: &str) -> (Session, Vec<CheckStatus>) {
+    run_in_logic(source, Logic::Bv)
+}
+
+fn run_in_logic(source: &str, logic: Logic) -> (Session, Vec<CheckStatus>) {
     let mut session = private_session();
-    session.set_logic(Logic::Bv).unwrap();
+    session.set_logic(logic).unwrap();
     let mut reader = SExprReader::new("quantified-bit-vector");
     reader.feed(source.as_bytes()).unwrap();
     reader.finish();
@@ -863,4 +867,69 @@ fn high_bit_fixed_global_stays_not_sat() {
         CheckStatus::Sat,
         "65-bit high-bit-fixed global must remain NOTSAT"
     );
+}
+
+const BINARY_WORD_FUNCTION: &str = "(declare-fun f ((_ BitVec 65) (_ BitVec 65)) (_ BitVec 65))\n";
+
+#[test]
+fn shared_universal_binary_function_model_is_sat() {
+    let source = dag_source(
+        BINARY_WORD_FUNCTION,
+        &[("x", "y")],
+        "(= (f s24 s24) c)",
+        "(check-sat)",
+    );
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn shared_universal_function_contradiction_stays_not_sat() {
+    let prelude = format!("{BINARY_WORD_FUNCTION}(assert (= c (_ bv18446744073709551616 65)))\n");
+    let source = dag_source(
+        &prelude,
+        &[("x", "y")],
+        "(= (bvand (f s24 s24) c) (_ bv1 65))",
+        "(check-sat)",
+    );
+    assert_ne!(run_in_logic(&source, Logic::UfBv).1[0], CheckStatus::Sat);
+}
+
+#[test]
+fn shared_universal_function_false_assumption_stays_not_sat() {
+    let prelude =
+        format!("{BINARY_WORD_FUNCTION}(declare-const temporary Bool)(assert (not temporary))\n");
+    let source = dag_source(
+        &prelude,
+        &[("x", "y")],
+        "(= (f s24 s24) c)",
+        "(check-sat-assuming (temporary))",
+    );
+    assert_ne!(run_in_logic(&source, Logic::UfBv).1[0], CheckStatus::Sat);
+}
+
+fn shared_mixed_function_root(body: &str) -> String {
+    let mut body = body.to_string();
+    for index in (1..=24usize).rev() {
+        let previous = index - 1;
+        body = format!("(let ((s{index} (bvadd s{previous} s{previous}))) {body})");
+    }
+    format!("(assert (forall ((b Bool) (k (_ BitVec 65))) (let ((s0 k)) {body})))\n")
+}
+
+#[test]
+fn shared_universal_functions_preserve_independent_mixed_prefixes() {
+    let prelude =
+        format!("{BINARY_WORD_FUNCTION}(declare-fun g (Bool (_ BitVec 65)) (_ BitVec 65))\n");
+    let mut source = dag_source(&prelude, &[("x", "y")], "(= (f s24 s24) c)", "");
+    source.push_str(&shared_mixed_function_root("(= (g b s24) c)"));
+    source.push_str("(check-sat)");
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn shared_universal_function_boolean_result_is_sat() {
+    let mut source = String::from("(declare-fun g (Bool (_ BitVec 65)) Bool)\n");
+    source.push_str(&shared_mixed_function_root("(g b s24)"));
+    source.push_str("(check-sat)");
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
 }

@@ -119,7 +119,7 @@ pub(super) fn validate(
             .map_err(|_| Failure::Unsupported)?,
             environment: Vec::new(),
             bound_terms: Some(Vec::new()),
-            global_terms: None,
+            global_declarations: None,
             cache: HashMap::new(),
             last_height: 0,
             nodes: 0,

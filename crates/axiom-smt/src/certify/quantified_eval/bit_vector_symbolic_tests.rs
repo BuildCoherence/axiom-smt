@@ -418,7 +418,7 @@ fn refutation_only_search_does_not_reenter_symbolic_validation() {
 }
 
 #[test]
-fn symbolic_validation_keeps_uf_and_array_interpretations_outside_its_domain() {
+fn symbolic_validation_admits_scalar_uf_and_declines_array_logics() {
     for logic in [Logic::UfBv, Logic::Aufbv] {
         let mut session = Session::try_with_config(SessionConfig {
             logic,
@@ -431,15 +431,17 @@ fn symbolic_validation_keeps_uf_and_array_interpretations_outside_its_domain() {
         let assertion = session.forall(sort, body).unwrap();
         session.assert(assertion, None).unwrap();
         let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        assert!(matches!(
-            validate(
-                &snapshot,
-                &Interpretation::default(),
-                &CheckControl::new(&CheckLimits::default()),
-                1_000_000
-            ),
-            Err(Failure::Unsupported)
-        ));
+        let result = validate(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+        );
+        if logic == Logic::UfBv {
+            assert_eq!(result.unwrap().roots, [true]);
+        } else {
+            assert!(matches!(result, Err(Failure::Unsupported)));
+        }
     }
 }
 
