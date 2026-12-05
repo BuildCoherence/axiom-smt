@@ -114,6 +114,16 @@ impl AtomTable {
     pub(crate) fn row_count(&self) -> usize {
         self.rows.len()
     }
+    /// Whether some atom states or denies an equality.
+    pub(crate) fn has_equality_atoms(&self) -> bool {
+        self.atoms.iter().any(|atom| {
+            [&atom.positive, &atom.negative].into_iter().any(|recipe| {
+                matches!(recipe, Recipe::Disequality(_))
+                    || matches!(recipe, Recipe::Bounds(tags) if tags.len() > 1)
+            })
+        })
+    }
+
     pub(crate) fn bound_count(&self) -> usize {
         self.bounds.len()
     }

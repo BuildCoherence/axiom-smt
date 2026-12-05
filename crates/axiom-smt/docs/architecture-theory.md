@@ -31,7 +31,7 @@ flowchart LR
     subgraph this["src/engine/theory"]
         C["Theory Hub"]:::component
     end
-    C -->|"ir::AtomId, ir::AtomKind, ir::IrId, ir::LocalAtomKind, hash::FxHashMap, hash::FxHashSet, hash::FxHasher, datatype::plugin::DatatypePlugin, lra::atoms::AtomSolver, lra::atoms::AtomTable, lra::atoms::AtomTable::row_count, lra::atoms::AtomSolver::use_blands_rule, lra::atoms::AtomSolver::intern_root, lra::atoms::AtomSolver::uses_difference, lra::atoms::AtomSolver::enable_difference, lra::atoms::AtomSolver::path_propagations, lra::atoms::AtomSolver::preferred_phase, lra::atoms::AtomSolver::integer_patch, lra::atoms::solver::DifferenceIncomplete"| EC
+    C -->|"ir::AtomId, ir::AtomKind, ir::IrId, ir::LocalAtomKind, hash::FxHashMap, hash::FxHashSet, hash::FxHasher, datatype::plugin::DatatypePlugin, lra::atoms::AtomSolver, lra::atoms::AtomTable, lra::atoms::AtomTable::row_count, lra::atoms::AtomTable::has_equality_atoms, lra::atoms::AtomSolver::use_blands_rule, lra::atoms::AtomSolver::intern_root, lra::atoms::AtomSolver::uses_difference, lra::atoms::AtomSolver::enable_difference, lra::atoms::AtomSolver::path_propagations, lra::atoms::AtomSolver::preferred_phase, lra::atoms::AtomSolver::integer_patch, lra::atoms::solver::DifferenceIncomplete"| EC
     C -->|"reader::SExprReader, reader::SExpr"| R["src/reader.rs"]:::neighbour
     C -->|"Session constants for the integer problem"| S
     C -->|"a certificate sink that certifies nothing"| CE["src/certify"]:::neighbour
@@ -186,7 +186,9 @@ Quantified integer candidates retain least-fill pivots and checked propagation, 
 Other constructors retain their selected propagation policy. Same-form propagation never runs beside DEFAULT difference propagation. Bound scans preserve exact
 endpoint strictness and infer only targets whose registered negation has bounds. The producer never asserts an equality
 target or uses a disequality antecedent. One optional allowance bounds scans and owned reasons across callbacks and
-backtracking. Proposal construction skips already-asserted true targets; changed targets retain earlier delivered antecedents under tagged keys.
+backtracking. Over a difference graph without equality atoms it renews at each callback while arithmetic conflicts make
+up at least two fifths of the backjumps. Proposal construction skips already-asserted true targets; changed targets
+retain earlier delivered antecedents under tagged keys.
 `MAX_LIVE_REASONS` bounds live records; backtracking releases payload capacity without reusing issued keys or refunding optional work.
 Namespace exhaustion stops issuance before any key can alias discarded evidence.
 The explanation binding authenticates propagation witnesses separately from actual conflicts, with direct key lookup and
