@@ -195,7 +195,10 @@ mod tests {
             control: &control,
             spent: None,
         };
-        assert!(graph.paths(0, false, &mut work).unwrap().is_none());
+        assert!(graph
+            .paths(0, false, &[1], &Delta::zero(), &mut work)
+            .unwrap()
+            .is_none());
         let token = crate::query::CancellationToken::new();
         token.cancel();
         let limits = crate::query::CheckLimits {
@@ -208,8 +211,121 @@ mod tests {
             control: &stopped,
             spent: None,
         };
-        assert!(graph.paths(0, false, &mut work).is_err());
+        assert!(graph
+            .paths(0, false, &[1], &Delta::zero(), &mut work)
+            .is_err());
         assert_eq!(solver.check(&control, 1000).unwrap(), Check::Feasible);
+    }
+
+    /// The edge indices of the path a search recorded to `node`, root last.
+    fn parents(paths: &Paths, graph: &Graph, mut node: usize, reverse: bool) -> Vec<usize> {
+        let mut chain = Vec::new();
+        while let Some(index) = paths.parent[node] {
+            chain.push(index);
+            let edge = &graph.edges[index];
+            node = if reverse { edge.to } else { edge.from };
+        }
+        chain
+    }
+
+    #[test]
+    fn goal_bounded_path_search_agrees_with_a_full_search() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |bound: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % bound
+        };
+        let control = control();
+        let mut compared = 0;
+        for _ in 0..300 {
+            let variables = 2 + u32::try_from(next(6)).unwrap();
+            let mut table = AtomTable::new(variables).unwrap();
+            let mut graph = Graph::new(variables);
+            for _ in 0..next(16) {
+                let left = u32::try_from(next(u64::from(variables))).unwrap();
+                let right = u32::try_from(next(u64::from(variables))).unwrap();
+                let constant = (i64::try_from(next(9)).unwrap() - 2).to_string();
+                let terms = if left == right {
+                    vec![(left, "1")]
+                } else {
+                    vec![(left, "1"), (right, "-1")]
+                };
+                let atom = intern(&mut table, &terms, Relation::LessEqual, &constant);
+                let literal = if next(3) == 0 {
+                    atom.complement()
+                } else {
+                    atom
+                };
+                if let Recipe::Bounds(tags) = table.recipe_for(literal).unwrap() {
+                    for &tag in tags {
+                        graph.assert(table.bound(tag).unwrap());
+                    }
+                }
+            }
+            if graph.check(&control, &table).unwrap().is_some() {
+                continue;
+            }
+            let nodes = graph.potential.len();
+            let everything: Vec<usize> = (0..nodes).collect();
+            let far = Delta::bound(rational(1_000_000), false, false);
+            for root in 0..nodes {
+                for reverse in [false, true] {
+                    let mut work = Work {
+                        left: usize::MAX,
+                        control: &control,
+                        spent: None,
+                    };
+                    let full = graph
+                        .paths(root, reverse, &everything, &far, &mut work)
+                        .unwrap()
+                        .unwrap();
+                    let goals: Vec<usize> = (0..nodes).filter(|_| next(2) == 0).collect();
+                    let limit = Delta::bound(
+                        rational(i64::try_from(next(12)).unwrap()),
+                        false,
+                        next(2) == 0,
+                    );
+                    let pruned = graph
+                        .paths(root, reverse, &goals, &limit, &mut work)
+                        .unwrap()
+                        .unwrap();
+                    // The reduced distance a search found to `node`, from its reported distance.
+                    let reduced = |distance: &Delta, node: usize| {
+                        if reverse {
+                            distance
+                                .sub(&graph.potential[root])
+                                .add(&graph.potential[node])
+                        } else {
+                            distance
+                                .add(&graph.potential[root])
+                                .sub(&graph.potential[node])
+                        }
+                    };
+                    for &goal in &goals {
+                        let within = full.distance[goal]
+                            .as_ref()
+                            .is_some_and(|distance| reduced(distance, goal) <= limit);
+                        if within {
+                            assert_eq!(pruned.distance[goal], full.distance[goal]);
+                            assert_eq!(
+                                parents(&pruned, &graph, goal, reverse),
+                                parents(&full, &graph, goal, reverse)
+                            );
+                            compared += 1;
+                        } else {
+                            assert!(pruned.distance[goal]
+                                .as_ref()
+                                .is_none_or(|distance| reduced(distance, goal) > limit));
+                        }
+                    }
+                    graph.recycle(full);
+                    graph.recycle(pruned);
+                }
+            }
+        }
+        assert!(compared > 500, "{compared}");
     }
 
     fn accepts_path_conflict(
@@ -537,18 +653,26 @@ impl Graph {
         &self,
         root: usize,
         reverse: bool,
+        goals: &[usize],
+        limit: &Delta,
         work: &mut Work<'_>,
     ) -> Result<Option<Paths>, StopReason> {
         work.control.poll()?;
-        let result = self.paths_body(root, reverse, work);
+        let result = self.paths_body(root, reverse, goals, limit, work);
         work.control.poll()?;
         result
     }
 
+    /// Shortest paths from `root` over reduced costs, exact at every node of `goals` within reduced distance
+    /// `limit` of the root. The search stops once each goal is settled or the nearest unsettled node lies beyond
+    /// `limit`: an unsettled goal then holds no distance or one above `limit`, and every settled node keeps the
+    /// distance and parent a full search would give it.
     fn paths_body(
         &self,
         root: usize,
         reverse: bool,
+        goals: &[usize],
+        limit: &Delta,
         work: &mut Work<'_>,
     ) -> Result<Option<Paths>, StopReason> {
         #[cfg(test)]
@@ -558,46 +682,20 @@ impl Graph {
             .borrow_mut()
             .pop()
             .unwrap_or_else(|| Search::with_nodes(self.potential.len()));
-        let mut queue = BinaryHeap::new();
-        paths.set(root, Delta::zero(), None);
-        queue.push(Reverse((Delta::zero(), root)));
-        while let Some(Reverse((value, node))) = queue.pop() {
-            if !work.take()? {
-                self.recycle(paths);
-                return Ok(None);
+        let mut unsettled = 0_usize;
+        for &node in goals {
+            if !paths.goal[node] {
+                paths.goal[node] = true;
+                unsettled += 1;
             }
-            if paths.distance[node].as_ref() != Some(&value) {
-                continue;
-            }
-            let adjacency = if reverse {
-                &self.incoming[node]
-            } else {
-                &self.outgoing[node]
-            };
-            for &index in adjacency {
-                if !work.take()? {
-                    self.recycle(paths);
-                    return Ok(None);
-                }
-                let edge = &self.edges[index];
-                if self.strongest[&(edge.from, edge.to)] != index {
-                    continue;
-                }
-                let next_node = if reverse { edge.from } else { edge.to };
-                let reduced = edge
-                    .weight
-                    .add(&self.potential[edge.from])
-                    .sub(&self.potential[edge.to]);
-                debug_assert!(reduced >= Delta::zero());
-                let next = value.add(&reduced);
-                if paths.distance[next_node]
-                    .as_ref()
-                    .is_none_or(|old| next < *old)
-                {
-                    paths.set(next_node, next.clone(), Some(index));
-                    queue.push(Reverse((next, next_node)));
-                }
-            }
+        }
+        let searched = self.settle(root, reverse, &mut paths, unsettled, limit, work);
+        for &node in goals {
+            paths.goal[node] = false;
+        }
+        if !searched? {
+            self.recycle(paths);
+            return Ok(None);
         }
         // The search is charged one unit per graph node, as a scan of every node is; only the reached nodes
         // hold a distance, and `touched` lists each of them once.
@@ -621,6 +719,68 @@ impl Graph {
             };
         }
         Ok(Some(paths))
+    }
+
+    /// Dijkstra's search over reduced costs from `root` until `unsettled` marked goals are settled or the nearest
+    /// unsettled node lies beyond `limit`. Returns false when the work runs out.
+    fn settle(
+        &self,
+        root: usize,
+        reverse: bool,
+        paths: &mut Paths,
+        mut unsettled: usize,
+        limit: &Delta,
+        work: &mut Work<'_>,
+    ) -> Result<bool, StopReason> {
+        let mut queue = BinaryHeap::new();
+        paths.set(root, Delta::zero(), None);
+        queue.push(Reverse((Delta::zero(), root)));
+        while let Some(Reverse((value, node))) = queue.pop() {
+            if !work.take()? {
+                return Ok(false);
+            }
+            if paths.distance[node].as_ref() != Some(&value) {
+                continue;
+            }
+            if value > *limit {
+                break;
+            }
+            if paths.goal[node] {
+                unsettled -= 1;
+                if unsettled == 0 {
+                    break;
+                }
+            }
+            let adjacency = if reverse {
+                &self.incoming[node]
+            } else {
+                &self.outgoing[node]
+            };
+            for &index in adjacency {
+                if !work.take()? {
+                    return Ok(false);
+                }
+                let edge = &self.edges[index];
+                if !edge.strong {
+                    continue;
+                }
+                let next_node = if reverse { edge.from } else { edge.to };
+                let reduced = edge
+                    .weight
+                    .add(&self.potential[edge.from])
+                    .sub(&self.potential[edge.to]);
+                debug_assert!(reduced >= Delta::zero());
+                let next = value.add(&reduced);
+                if paths.distance[next_node]
+                    .as_ref()
+                    .is_none_or(|old| next < *old)
+                {
+                    paths.set(next_node, next.clone(), Some(index));
+                    queue.push(Reverse((next, next_node)));
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Keeps an emptied search for the next path search.
@@ -849,23 +1009,40 @@ impl Graph {
                 } else {
                     &self.targets.from[root]
                 };
-                let mut pending = false;
+                // The pending targets' far endpoints, and the largest reduced distance at which one is implied:
+                // a target from `u` to `v` of weight `w` is implied by a path of reduced cost at most
+                // `w + potential(u) - potential(v)`.
+                let mut goals = Vec::new();
+                let mut limit: Option<Delta> = None;
+                let mut exhausted = false;
                 for &tag in candidates {
                     if !work.take()? {
+                        exhausted = true;
                         break;
                     }
                     let literal = table.bound(tag).unwrap().literal;
                     if pending_target(table, literal, asserted, inequalities_only)
                         && !proposals.emitted.contains(&literal)
                     {
-                        pending = true;
-                        break;
+                        let target = self.targets.rows
+                            [usize::try_from(tag).expect("bound capacity")]
+                        .as_ref()
+                        .unwrap();
+                        let endpoint = if reverse { target.from } else { target.to };
+                        let reduced = target
+                            .weight
+                            .add(&self.potential[target.from])
+                            .sub(&self.potential[target.to]);
+                        if limit.as_ref().is_none_or(|limit| reduced > *limit) {
+                            limit = Some(reduced);
+                        }
+                        goals.push(endpoint);
                     }
                 }
-                if !pending {
+                let Some(limit) = limit.filter(|_| !exhausted) else {
                     continue;
-                }
-                let Some(paths) = self.paths(root, reverse, &mut work)? else {
+                };
+                let Some(paths) = self.paths(root, reverse, &goals, &limit, &mut work)? else {
                     break;
                 };
                 for &tag in candidates {

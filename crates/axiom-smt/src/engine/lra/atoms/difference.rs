@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 use std::rc::Rc;
 
 use crate::check_control::{CheckControl, StopReason};
+use crate::engine::hash::FxHashMap;
 use crate::exact::ExactRational;
 
 use super::super::delta::{rational, Delta};
@@ -77,6 +78,8 @@ struct Edge {
     weight: Delta,
     tag: u32,
     previous: Option<usize>,
+    /// Whether the edge is the strongest between its endpoints, the one `strongest` maps them to.
+    strong: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -91,7 +94,7 @@ pub(super) struct Graph {
     potential: Vec<Delta>,
     repairs: Vec<Vec<(usize, Delta)>>,
     applied: usize,
-    strongest: BTreeMap<(usize, usize), usize>,
+    strongest: FxHashMap<(usize, usize), usize>,
     budget: Rc<DifferenceBudget>,
     /// Reusable search state of a potential repair: only the nodes in `touched` hold entries, so a
     /// repair costs the nodes it reaches rather than the whole graph.
@@ -107,6 +110,8 @@ pub(super) struct Search {
     pub(super) distance: Vec<Option<Delta>>,
     pub(super) parent: Vec<Option<usize>>,
     pub(super) touched: Vec<usize>,
+    /// The nodes a path search must settle; set only during the search.
+    pub(super) goal: Vec<bool>,
 }
 
 impl Search {
@@ -115,6 +120,7 @@ impl Search {
             distance: vec![None; nodes],
             parent: vec![None; nodes],
             touched: Vec::new(),
+            goal: vec![false; nodes],
         }
     }
 
@@ -150,7 +156,7 @@ impl Graph {
             potential: vec![Delta::zero(); nodes],
             repairs: Vec::new(),
             applied: 0,
-            strongest: BTreeMap::new(),
+            strongest: FxHashMap::default(),
             budget: Rc::new(DifferenceBudget::new(usize::MAX)),
             repair: Search::with_nodes(nodes),
             path_scratch: std::cell::RefCell::new(Vec::new()),
@@ -209,7 +215,11 @@ impl Graph {
         };
         let weight = Self::weight(bound);
         let previous = self.strongest.get(&(from, to)).copied();
-        if previous.is_none_or(|index| weight < self.edges[index].weight) {
+        let strong = previous.is_none_or(|index| weight < self.edges[index].weight);
+        if strong {
+            if let Some(index) = previous {
+                self.edges[index].strong = false;
+            }
             self.strongest.insert((from, to), self.edges.len());
         }
         self.edges.push(Edge {
@@ -218,6 +228,7 @@ impl Graph {
             weight,
             tag: bound.tag,
             previous,
+            strong,
         });
         true
     }
@@ -240,8 +251,10 @@ impl Graph {
             let index = self.edges.len() - 1;
             let edge = self.edges.pop().expect("edge above mark");
             let key = (edge.from, edge.to);
-            if self.strongest.get(&key) == Some(&index) {
+            if edge.strong {
+                debug_assert_eq!(self.strongest.get(&key), Some(&index));
                 if let Some(previous) = edge.previous {
+                    self.edges[previous].strong = true;
                     self.strongest.insert(key, previous);
                 } else {
                     self.strongest.remove(&key);

@@ -344,6 +344,13 @@ fn rational_sum(
     (right, right_denom): (i64, u64),
     subtract: bool,
 ) -> Option<ExactRational> {
+    if left_denom == 1 && right_denom == 1 {
+        let (left, right) = (i128::from(left), i128::from(right));
+        return Some(rational_from_reduced_parts(
+            if subtract { left - right } else { left + right },
+            1,
+        ));
+    }
     let common = gcd(left_denom, right_denom);
     let left_scale = right_denom / common;
     let right_scale = left_denom / common;
