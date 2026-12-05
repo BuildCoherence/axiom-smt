@@ -3,12 +3,15 @@ use crate::query::{CheckLimits, Logic, SessionConfig};
 use crate::session::Session;
 use crate::term::Term;
 
+mod closed_points;
+
 struct Rebuild<'a> {
     snapshot: &'a QuerySnapshot,
     interpretation: &'a Interpretation,
     control: &'a CheckControl,
     session: Session,
     environment: Vec<Sort>,
+    bound_terms: Option<Vec<Term>>,
     nodes: usize,
     budget: usize,
 }
@@ -89,11 +92,18 @@ impl Rebuild<'_> {
                 {
                     return Err(Failure::Invalid);
                 }
-                self.session
-                    .bound_variable(index, expected)
-                    .map_err(|_| Failure::Invalid)?
+                match &self.bound_terms {
+                    Some(terms) => *terms.get(position).ok_or(Failure::Invalid)?,
+                    None => self
+                        .session
+                        .bound_variable(index, expected)
+                        .map_err(|_| Failure::Invalid)?,
+                }
             }
             OriginalKind::Forall | OriginalKind::Exists => {
+                if self.bound_terms.is_some() {
+                    return Err(Failure::Unsupported);
+                }
                 let &[body] = children.as_slice() else {
                     return Err(Failure::Invalid);
                 };
@@ -176,6 +186,16 @@ impl Rebuild<'_> {
     }
 }
 
+pub(crate) fn try_closed_points(
+    snapshot: &QuerySnapshot,
+    interpretation: &Interpretation,
+    control: &CheckControl,
+    node_budget: usize,
+) -> Result<Option<Evaluation>, Failure> {
+    let mut remaining_nodes = node_budget;
+    closed_points::validate(snapshot, interpretation, control, &mut remaining_nodes)
+}
+
 pub(crate) fn validate(
     snapshot: &QuerySnapshot,
     interpretation: &Interpretation,
@@ -195,6 +215,12 @@ pub(crate) fn validate(
         }
         sort(snapshot, signature.result)?;
     }
+    let mut remaining_nodes = node_budget;
+    if let Some(evaluation) =
+        closed_points::validate(snapshot, interpretation, control, &mut remaining_nodes)?
+    {
+        return Ok(evaluation);
+    }
     let originals = snapshot.original_view().map_err(Failure::Originals)?;
     let roots: Vec<_> = originals
         .assertions()
@@ -211,8 +237,9 @@ pub(crate) fn validate(
         })
         .map_err(|_| Failure::Unsupported)?,
         environment: Vec::new(),
+        bound_terms: None,
         nodes: 0,
-        budget: node_budget,
+        budget: remaining_nodes,
     };
     let mut terms = roots
         .iter()

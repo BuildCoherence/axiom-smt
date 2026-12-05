@@ -456,3 +456,194 @@ fn unresolved_witnesses_do_not_establish_truth_or_erase_later_false_instances() 
         );
     }
 }
+
+#[test]
+fn wide_closed_exists_forall_sat_with_witness_one() {
+    for width in [32, 65] {
+        let source = format!(
+            "(assert (exists ((x (_ BitVec {width})))
+                (forall ((y (_ BitVec {width}))) (and (= x (_ bv1 {width})) (= y y)))))"
+        );
+        let (_session, snapshot) = capture(&source);
+        let result = try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+        )
+        .unwrap();
+        let evaluation = result.unwrap_or_else(|| panic!("{source}: witness one must be selected"));
+        assert_eq!(evaluation.roots, [true], "{source}");
+    }
+}
+
+#[test]
+fn closed_exists_forall_zero_only_witness_remains_recoverable() {
+    let source = "(assert (exists ((x (_ BitVec 32)))
+        (forall ((y (_ BitVec 16))) (= x (_ bv0 32)))))";
+    let (_session, snapshot) = capture(source);
+    let result = try_closed_points(
+        &snapshot,
+        &Interpretation::default(),
+        &CheckControl::new(&CheckLimits::default()),
+        1_000_000,
+    )
+    .unwrap();
+    let evaluation = result.unwrap_or_else(|| panic!("witness zero must be selected"));
+    assert_eq!(evaluation.roots, [true]);
+}
+
+#[test]
+fn mixed_bool_and_wide_closed_exists_forall_keeps_debruijn_indices() {
+    let source = "(assert (exists ((flag Bool) (x (_ BitVec 32)))
+        (forall ((y (_ BitVec 65)) (z (_ BitVec 16)))
+            (and flag (= x (_ bv1 32))
+                 (ite flag (= z z) (= y y))))))";
+    let (_session, snapshot) = capture(source);
+    let result = try_closed_points(
+        &snapshot,
+        &Interpretation::default(),
+        &CheckControl::new(&CheckLimits::default()),
+        1_000_000,
+    )
+    .unwrap();
+    let evaluation = result.unwrap_or_else(|| panic!("mixed closed points must be selected"));
+    assert_eq!(evaluation.roots, [true]);
+}
+
+#[test]
+fn false_closed_exists_forall_is_not_validated() {
+    let source = "(assert (exists ((x (_ BitVec 1))) (forall ((y (_ BitVec 1))) (= x y))))";
+    let (_session, snapshot) = capture(source);
+    assert!(
+        matches!(
+            try_closed_points(
+                &snapshot,
+                &Interpretation::default(),
+                &CheckControl::new(&CheckLimits::default()),
+                1_000_000,
+            ),
+            Ok(None)
+        ),
+        "{source}"
+    );
+    assert!(check(source).is_err(), "{source}");
+}
+
+#[test]
+fn closed_exists_forall_retains_the_side_false_assertion() {
+    let source = "(assert (exists ((x (_ BitVec 32)))
+        (forall ((y (_ BitVec 16))) (= x (_ bv1 32)))))(assert false)";
+    let (_session, snapshot) = capture(source);
+    let outcome = try_closed_points(
+        &snapshot,
+        &Interpretation::default(),
+        &CheckControl::new(&CheckLimits::default()),
+        1_000_000,
+    )
+    .unwrap();
+    let all_roots_true = outcome
+        .as_ref()
+        .is_some_and(|evaluation| evaluation.roots.iter().all(|value| *value));
+    assert!(!all_roots_true, "{source}");
+}
+
+#[test]
+fn closed_exists_forall_requiring_a_later_witness_declines_both_guesses() {
+    let source = "(assert (exists ((x (_ BitVec 32)))
+        (forall ((y (_ BitVec 16))) (= x (_ bv2 32)))))";
+    let (_session, snapshot) = capture(source);
+    let outcome = try_closed_points(
+        &snapshot,
+        &Interpretation::default(),
+        &CheckControl::new(&CheckLimits::default()),
+        1_000_000,
+    )
+    .unwrap();
+    assert!(
+        outcome.is_none(),
+        "{source}: both guesses must decline while a later witness exists"
+    );
+}
+
+#[test]
+fn closed_exists_forall_obeys_source_node_budget_and_cancellation() {
+    let source = "(assert (exists ((x (_ BitVec 32)))
+        (forall ((y (_ BitVec 16))) (= x x))))";
+    let (_session, snapshot) = capture(source);
+    assert!(matches!(
+        try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            0
+        ),
+        Err(Failure::Budget)
+    ));
+    let limits = CheckLimits {
+        timeout: Some(std::time::Duration::ZERO),
+        ..Default::default()
+    };
+    assert!(matches!(
+        try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&limits),
+            1_000_000,
+        ),
+        Err(Failure::Stopped(_))
+    ));
+}
+
+#[test]
+fn closed_points_keep_universal_variables_distinct() {
+    let (_, snapshot) = capture(
+        "(assert (exists ((e (_ BitVec 2)))
+            (forall ((x (_ BitVec 2)) (y (_ BitVec 2))) (= x y))))",
+    );
+    assert!(matches!(
+        try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+        ),
+        Ok(None)
+    ));
+}
+
+#[test]
+fn closed_points_keep_false_quantified_side_assertions() {
+    let (_, snapshot) = capture(
+        "(assert (exists ((e (_ BitVec 2)))
+            (forall ((x (_ BitVec 2))) (= e (_ bv1 2)))))
+         (assert (forall ((y (_ BitVec 2))) (= y (_ bv0 2))))",
+    );
+    assert!(matches!(
+        try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+        ),
+        Ok(None)
+    ));
+}
+
+#[test]
+fn closed_points_leave_alternating_witnesses_to_existing_search() {
+    let (_, snapshot) = capture(
+        "(assert (exists ((e (_ BitVec 2)))
+            (forall ((x (_ BitVec 2)))
+                (exists ((z (_ BitVec 2))) (= z x)))))",
+    );
+    assert!(matches!(
+        try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+        ),
+        Ok(None)
+    ));
+}

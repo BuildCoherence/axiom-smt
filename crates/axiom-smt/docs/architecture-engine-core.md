@@ -45,7 +45,7 @@ flowchart LR
     subgraph this["src/engine"]
         C["Engine core"]:::component
     end
-    C -->|"certificate sink, theory payload, ordered contradiction witnesses, retained certificate issuer"| A["src/certify"]:::neighbour
+    C -->|"certificate sink, theory payload, ordered contradiction witnesses, retained certificate issuer, closed BV witness validation"| A["src/certify"]:::neighbour
     A -->|"quantified::bit_vector::refute"| C
     S -->|"bv_compose::decide_bv_certified_with_limits, bv_compose::CertifiedBvOutcome, bv_compose::AcceptedBvUnsat, bv_compose::AcceptedBvUnsat::matches, bv_binding::bind"| C
     S -->|"bv_preprocess::propose_model"| C
@@ -677,6 +677,20 @@ assertion or projection term. The engine invalidates the remaining dependent cac
 theory links. The engine introduces reappearing terms through fresh native variables and checked current introductions.
 Held-term validation renews a missing Boolean-argument proxy or term `ite` definition on the held node through the
 ordinary encoder, then validates the term again. A repeated check runs no encoder and renews nothing.
+
+### Closed witness validation
+
+Before instance search, the quantified engine asks `quantified_eval::bit_vector::validate_closed_points` for a closed-query model proposal.
+The validator admits outer existential binders followed by universal binders and a body with no quantifier.
+The validator tries uniform typed one and zero existential values.
+Fresh nullary constants represent distinct universal binders across every original root.
+The validator rebuilds all original assertions and assumptions, then negates their conjunction.
+`CheckedQuantifiedBvGround::check` checks the private ground capture and binds its refutation receipt through `matches`.
+The engine returns an empty interpretation and no witnesses only after that check succeeds.
+The original model validator independently validates the candidate before SAT publication.
+The `refute` entry skips witness proposals.
+Inconclusive guesses return to existing search under the same check control.
+The original model validator shares its source-node allowance across guesses and its existing fallback.
 
 ### Bounded integer model proposals
 

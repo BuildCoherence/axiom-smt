@@ -877,6 +877,19 @@ fn solve_inner_with_ground_nodes(
             evaluator::sort(&snapshot, sort).map_err(|_| Incomplete::Originals)?;
         }
     }
+    if symbolic {
+        if let Ok(Some(evaluation)) =
+            evaluator::validate_closed_points(&snapshot, control, EVALUATION_NODES)
+        {
+            if !evaluation.roots.is_empty() && evaluation.roots.iter().all(|&value| value) {
+                return Ok(Outcome::Candidate {
+                    interpretation: evaluator::Interpretation::default(),
+                    witnesses: Vec::new(),
+                });
+            }
+        }
+        control.poll().map_err(Incomplete::Stopped)?;
+    }
     let uf_arrays = matches!(
         snapshot.config().logic,
         Logic::UfBv | Logic::Abv | Logic::Aufbv | Logic::QfUfBv | Logic::QfAbv | Logic::QfAufbv

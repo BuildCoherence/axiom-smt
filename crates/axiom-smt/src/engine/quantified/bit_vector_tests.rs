@@ -767,3 +767,16 @@ fn a_kept_round_without_new_instances_is_decided_fresh_before_unknown() {
     );
     assert_eq!(answers, [CheckStatus::Sat]);
 }
+
+#[test]
+fn native_solve_closed_generic_exists_forall_sat_and_native_false_not_sat() {
+    let source_sat = "(assert (exists ((x (_ BitVec 32)))
+        (forall ((y (_ BitVec 16))) (and (= x (_ bv1 32)) (= y y)))))";
+    let (_, answers) = run(&format!("{source_sat}(check-sat)"));
+    assert_eq!(answers, [CheckStatus::Sat], "{source_sat}");
+
+    let source_false = "(assert (exists ((x (_ BitVec 1)))
+        (forall ((y (_ BitVec 1))) (= x y))))";
+    let (_, answers) = run(&format!("{source_false}(check-sat)"));
+    assert_ne!(answers[0], CheckStatus::Sat, "{source_false}");
+}
