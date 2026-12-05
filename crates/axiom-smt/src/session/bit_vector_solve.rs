@@ -10,6 +10,8 @@ use crate::term::Operator;
 const AIG_BUDGET: AigBudget = AigBudget::CONTROLLED;
 const ZERO_MODEL_WORK: usize = 1024;
 
+mod mask_model;
+
 fn zero_candidate(
     snapshot: &QuerySnapshot,
     lowered: &bv_query::LoweredQuery,
@@ -280,19 +282,26 @@ pub(super) fn propose(
             return Err(FinalizeError::Artifact(ArtifactError::AnswerContextMismatch).into())
         }
     };
-    let elimination =
-        if elimination == Elimination::Run && mask_fragment(&lowered.problem, control)? {
-            Elimination::Skip
-        } else {
-            elimination
-        };
+    let masks = mask_fragment(&lowered.problem, control)?;
+    let elimination = if elimination == Elimination::Run && masks {
+        Elimination::Skip
+    } else {
+        elimination
+    };
 
     let limits = ComposeLimits {
         elimination,
         edge_pivots: true,
         ..ComposeLimits::for_budget(&AIG_BUDGET)
     };
-    let result = if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
+    let mask_candidate = if masks {
+        mask_model::propose(&snapshot, &lowered, control)?
+    } else {
+        None
+    };
+    let result = if let Some(candidate) = mask_candidate {
+        Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
+    } else if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
         Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
     } else {
         bv_preprocess::decide_preprocessed_checked_with_remains(
