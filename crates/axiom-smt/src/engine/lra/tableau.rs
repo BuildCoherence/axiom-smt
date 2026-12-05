@@ -489,8 +489,11 @@ mod integer_patch {
 
 type Row = FxHashMap<u32, ExactRational>;
 
-/// Pivots in one check after which the entering variable is the row's first eligible one: Bland's rule, which cannot
-/// cycle, in place of the fewest-entries choice.
+/// Repeated leavings in one check after which the entering variable is the row's first eligible one: Bland's rule,
+/// which cannot cycle, in place of the fewest-entries choice. A pivot repeats when its leaving variable already left
+/// the basis in the check. Each variable leaves once without repeating, so a check reaches Bland's rule after at most
+/// as many pivots as variables plus this threshold. Z3 and Yices count repeated leavings the same way; counting every
+/// pivot instead hands a large first check to Bland's rule while it is still far from feasible.
 const BLAND_AFTER: usize = 1000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -597,6 +600,10 @@ pub(crate) struct Simplex {
     next_boundary: u64,
     feasible: bool,
     pivots: usize,
+    /// The variables that left the basis in the current check, and how many pivots had a leaving variable already in
+    /// it.
+    left_basis: FxHashSet<u32>,
+    repeated: usize,
     first_eligible: bool,
     /// Exactly the variables whose bounds cross: a bound assertion adds a variable whose bounds it crosses, and a
     /// backtrack removes each variable whose bounds it uncrosses.
@@ -898,8 +905,8 @@ impl Simplex {
     }
 
     /// The variable to enter for `basic`, which violates its `side` bound: among the row's eligible variables, the
-    /// one in the fewest rows (the least fill-in), the first on a tie; after `BLAND_AFTER` pivots in the check, the
-    /// first eligible. A table configured with `use_blands_rule` always takes the first eligible.
+    /// one in the fewest rows (the least fill-in), the first on a tie; after `BLAND_AFTER` repeated leavings in the
+    /// check, the first eligible. A table configured with `use_blands_rule` always takes the first eligible.
     fn entering(&self, basic: u32, side: Side) -> Option<u32> {
         let eligible = self.rows[index(basic)]
             .as_ref()
@@ -909,7 +916,7 @@ impl Simplex {
                 self.eligible(variable, Self::blocking_side(side, coefficient))
                     .then_some(variable)
             });
-        if self.first_eligible || self.pivots >= BLAND_AFTER {
+        if self.first_eligible || self.repeated >= BLAND_AFTER {
             eligible.min()
         } else {
             eligible.min_by_key(|&variable| (self.columns[index(variable)].len(), variable))
@@ -992,6 +999,8 @@ impl Simplex {
     fn search(&mut self, control: &CheckControl, pivot_budget: usize) -> CheckResult {
         self.feasible = false;
         self.pivots = 0;
+        self.left_basis.clear();
+        self.repeated = 0;
         #[cfg(test)]
         if !self.reference && crate::engine::recompute_switch::gate_numerator_scan() {
             self.peak_bits = self.current_numerator_bits();
@@ -1023,6 +1032,9 @@ impl Simplex {
                 .expect("violated bound")
                 .value
                 .clone();
+            if !self.left_basis.insert(basic) {
+                self.repeated += 1;
+            }
             self.pivot(basic, entering);
             self.update(basic, target);
             self.pivots += 1;
@@ -1475,9 +1487,11 @@ mod tests {
     }
 
     #[test]
-    fn blands_rule_chooses_after_the_pivot_threshold() {
-        let (mut simplex, sum, x, _) = two_candidates();
+    fn blands_rule_chooses_after_the_repeated_leaving_threshold() {
+        let (mut simplex, sum, x, y) = two_candidates();
         simplex.pivots = BLAND_AFTER;
+        assert_eq!(simplex.entering(sum, Side::Lower), Some(y));
+        simplex.repeated = BLAND_AFTER;
         assert_eq!(simplex.entering(sum, Side::Lower), Some(x));
     }
 

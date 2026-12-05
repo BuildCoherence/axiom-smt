@@ -662,7 +662,7 @@ fn hub_registered_generated_problems_match_loop_and_original_assertions() {
     assert_eq!(equal, 5000);
     assert_eq!(sat, 2504);
     assert_eq!(unsat, 2496);
-    assert_eq!(totals, [23875, 43015, 4745, 1605]);
+    assert_eq!(totals, [23875, 43057, 4745, 1605]);
     assert_eq!(unsat_clauses, 2721);
     println!("hub problems={equal} sat_original_true={sat} unsat={unsat} checks={} pivots={} conflicts={} accepted={} unsat_clauses={unsat_clauses} unsat_accepted={unsat_clauses} splits={} counts_equal=yes", totals[0], totals[1], totals[2], totals[2], totals[3]);
 }
@@ -1252,7 +1252,7 @@ fn hub_real_node_generated_problems_match_loop_and_original_assertions() {
     assert_eq!(equal, 5000);
     assert_eq!(sat, 2504);
     assert_eq!(unsat, 2496);
-    assert_eq!(totals, [23875, 43015, 4745, 1605]);
+    assert_eq!(totals, [23875, 43057, 4745, 1605]);
     assert_eq!(unsat_clauses, 2721);
     println!("hub_real_nodes problems={equal} sat_original_true={sat} unsat={unsat} checks={} pivots={} conflicts={} accepted={} unsat_clauses={unsat_clauses} unsat_accepted={unsat_clauses} splits={} counts_equal=yes", totals[0], totals[1], totals[2], totals[2], totals[3]);
 }

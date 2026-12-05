@@ -183,9 +183,9 @@ fn checked_generated_terms_accept_originals_and_lemma_conflicts() {
         [
             23875,
             if cfg!(feature = "certify") {
-                43010
+                43052
             } else {
-                43015
+                43057
             },
             4745,
             1605
