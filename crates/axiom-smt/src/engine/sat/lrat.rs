@@ -12,6 +12,110 @@ use std::hash::BuildHasher;
 #[derive(Default)]
 pub(crate) struct NoLrat;
 
+/// Candidate sets up to this size are scheduled by repeated sweeps; larger ones by counting each candidate's
+/// unassigned literals, which visits each candidate literal a bounded number of times.
+const SWEEP_CANDIDATES: usize = 64;
+
+/// Orders RUP hints by unit propagation over the candidates, as the sweeps do, in time linear in their literals.
+///
+/// `values` holds the negated clause. Each emitted hint is unit, or falsified as the last hint, under the negated clause
+/// and the units of the hints before it, and no candidate is emitted twice.
+fn schedule_by_counts(
+    clauses: &ProofClauseTable,
+    values: &mut [crate::engine::lit::LBool],
+    touched_values: &mut Vec<Lit>,
+    pending: &[ProofClauseId],
+) -> Result<Box<[crate::certify::AcceptedClauseId]>, crate::certify::CertificateError> {
+    use crate::certify::CertificateError;
+    use crate::engine::lit::LBool;
+    // Unassigned literals of each open candidate; a candidate closes once satisfied or emitted.
+    let mut open = vec![true; pending.len()];
+    let mut unassigned = vec![0u32; pending.len()];
+    // The open candidates holding each unassigned literal.
+    let mut holders: FxHashMap<Lit, Vec<u32>> = FxHashMap::default();
+    let mut ready = Vec::new();
+    for (position, id) in pending.iter().enumerate() {
+        let premise = &clauses[id.index()];
+        if !premise.live {
+            return Err(CertificateError::RupHintDeleted);
+        }
+        if premise
+            .canonical
+            .iter()
+            .any(|lit| values[lit.index()] == LBool::True)
+        {
+            open[position] = false;
+            continue;
+        }
+        let position = u32::try_from(position).expect("candidate count fits u32");
+        for &lit in &premise.canonical {
+            if values[lit.index()] == LBool::Undef {
+                unassigned[position as usize] += 1;
+                holders.entry(lit).or_default().push(position);
+            }
+        }
+        if unassigned[position as usize] <= 1 {
+            ready.push(position);
+        }
+    }
+    let mut hints = Vec::new();
+    let mut next = 0;
+    while next < ready.len() {
+        let position = ready[next] as usize;
+        next += 1;
+        if !open[position] {
+            continue;
+        }
+        let premise = &clauses[pending[position].index()];
+        let mut unit = None;
+        let mut satisfied = false;
+        let mut nonunit = false;
+        for &lit in &premise.canonical {
+            match values[lit.index()] {
+                LBool::True => {
+                    satisfied = true;
+                    break;
+                }
+                LBool::Undef if unit.is_none() => unit = Some(lit),
+                LBool::Undef => nonunit = true,
+                LBool::False => {}
+            }
+        }
+        if satisfied {
+            open[position] = false;
+            continue;
+        }
+        if nonunit {
+            continue;
+        }
+        open[position] = false;
+        hints.push(premise.accepted.ok_or(CertificateError::RupHintMissing)?);
+        let Some(lit) = unit else {
+            return Ok(hints.into_boxed_slice());
+        };
+        touched_values.push(lit);
+        values[lit.index()] = LBool::True;
+        values[(!lit).index()] = LBool::False;
+        if let Some(satisfied) = holders.get(&lit) {
+            for &other in satisfied {
+                open[other as usize] = false;
+            }
+        }
+        if let Some(shortened) = holders.get(&!lit) {
+            for &other in shortened {
+                let other = other as usize;
+                if open[other] {
+                    unassigned[other] -= 1;
+                    if unassigned[other] <= 1 {
+                        ready.push(other as u32);
+                    }
+                }
+            }
+        }
+    }
+    Err(CertificateError::RupConflictExpected)
+}
+
 pub(crate) trait ClauseIds: Default {
     const ENABLED: bool;
     type Source: Default;
@@ -613,6 +717,9 @@ impl ProofIds {
         let pending = &mut self.pending;
         pending.sort_unstable();
         pending.dedup();
+        if pending.len() > SWEEP_CANDIDATES {
+            return schedule_by_counts(&self.clauses, values, &mut self.touched_values, pending);
+        }
         let mut hints = Vec::new();
         loop {
             let mut progress = false;
@@ -1196,6 +1303,166 @@ pub(super) mod tests {
         assert!(policy.clauses[retained.unwrap().index()].live);
         policy.backtrack(&[Lit(0)]);
         assert!(policy.deletions().is_empty());
+    }
+
+    /// Replays `hints` under the checker's rule: each is distinct and unit under the negated clause and the units of
+    /// the hints before it, except the last, which is falsified.
+    fn replays(
+        policy: &ProofIds,
+        clause: &[Lit],
+        hints: &[crate::certify::AcceptedClauseId],
+    ) -> bool {
+        let mut values: FxHashMap<Lit, bool> = FxHashMap::default();
+        for &lit in clause {
+            values.insert(lit, false);
+            values.insert(!lit, true);
+        }
+        let mut seen = std::collections::HashSet::new();
+        for (position, hint) in hints.iter().enumerate() {
+            if !seen.insert(*hint) {
+                return false;
+            }
+            let premise = &policy.clauses[policy.accepted[hint].index()];
+            if premise
+                .canonical
+                .iter()
+                .any(|lit| values.get(lit) == Some(&true))
+            {
+                return false;
+            }
+            let open: Vec<Lit> = premise
+                .canonical
+                .iter()
+                .copied()
+                .filter(|lit| !values.contains_key(lit))
+                .collect();
+            match open.as_slice() {
+                [] => return position + 1 == hints.len(),
+                &[unit] => {
+                    values.insert(unit, true);
+                    values.insert(!unit, false);
+                }
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Whether unit propagation over `premises` from the negated clause reaches a conflict.
+    fn propagation_refutes(clause: &[Lit], premises: &[Vec<Lit>]) -> bool {
+        let mut values: FxHashMap<Lit, bool> = FxHashMap::default();
+        for &lit in clause {
+            values.insert(lit, false);
+            values.insert(!lit, true);
+        }
+        loop {
+            let mut progress = false;
+            for premise in premises {
+                if premise.iter().any(|lit| values.get(lit) == Some(&true)) {
+                    continue;
+                }
+                let open: Vec<Lit> = premise
+                    .iter()
+                    .copied()
+                    .filter(|lit| !values.contains_key(lit))
+                    .collect();
+                match open.as_slice() {
+                    [] => return true,
+                    &[unit] => {
+                        values.insert(unit, true);
+                        values.insert(!unit, false);
+                        progress = true;
+                    }
+                    _ => {}
+                }
+            }
+            if !progress {
+                return false;
+            }
+        }
+    }
+
+    #[test]
+    fn scheduled_hints_replay_exactly_when_unit_propagation_refutes() {
+        use crate::engine::lit::Var;
+        let seed = accepted_unit();
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+        let mut receipts = 0;
+        let mut refuted = [0; 2];
+        for round in 0..400 {
+            let variables = 8 + next(40) as u32;
+            let literal = |next: &mut dyn FnMut(u64) -> u64| {
+                Var(next(u64::from(variables)) as u32).lit(next(2) == 0)
+            };
+            // Both the sweeps (up to `SWEEP_CANDIDATES`) and the counts (above it) schedule these sets.
+            let count = if round % 2 == 0 {
+                2 + next(63)
+            } else {
+                65 + next(400)
+            };
+            let mut premises = Vec::new();
+            for _ in 0..count {
+                let width = 1 + next(4);
+                let mut premise: Vec<Lit> = (0..width).map(|_| literal(&mut next)).collect();
+                premise.sort_unstable();
+                premise.dedup();
+                premises.push(premise);
+            }
+            // A chain x0 -> x1 -> ... -> xk listed backwards, which sweeps in ID order resolve one link at a time.
+            if round % 3 == 0 {
+                let length = 1 + next(u64::from(variables - 1)) as u32;
+                for link in (0..length).rev() {
+                    premises.push(vec![Var(link).neg(), Var(link + 1).pos()]);
+                }
+                premises.push(vec![Var(length).neg()]);
+            }
+            let width = 1 + next(3);
+            let mut clause: Vec<Lit> = (0..width).map(|_| literal(&mut next)).collect();
+            if round % 3 == 0 {
+                clause.push(Var(0).neg());
+            }
+            clause.sort_unstable();
+            clause.dedup();
+            if clause.iter().any(|&lit| clause.contains(&!lit)) {
+                continue;
+            }
+            let mut policy = ProofIds::default();
+            let mut ids = Vec::new();
+            for premise in &premises {
+                receipts += 1;
+                ids.push(
+                    policy
+                        .premise(premise.clone(), receipt(seed, receipts))
+                        .unwrap(),
+                );
+            }
+            let expected = propagation_refutes(&clause, &premises);
+            let scheduled = policy.schedule(&clause, &ids, variables as usize + 1);
+            match scheduled {
+                Ok(hints) => {
+                    assert!(
+                        expected,
+                        "round {round}: scheduled a refutation propagation lacks"
+                    );
+                    assert!(
+                        replays(&policy, &clause, &hints),
+                        "round {round}: hints do not replay"
+                    );
+                }
+                Err(error) => {
+                    assert!(!expected, "round {round}: missed a refutation");
+                    assert_eq!(error, crate::certify::CertificateError::RupConflictExpected);
+                }
+            }
+            refuted[usize::from(expected)] += 1;
+        }
+        assert!(refuted[0] > 40 && refuted[1] > 40, "{refuted:?}");
     }
 
     #[test]

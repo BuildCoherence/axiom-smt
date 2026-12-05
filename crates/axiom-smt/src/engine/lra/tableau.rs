@@ -638,7 +638,7 @@ fn accumulate_entry(
     match row.entry(variable) {
         Entry::Occupied(mut entry) => {
             let sum = entry.get().add(&coefficient);
-            if sum == rational(0) {
+            if sum.is_zero() {
                 entry.remove();
                 columns[index(variable)].remove(&basic);
             } else {
@@ -646,7 +646,7 @@ fn accumulate_entry(
             }
         }
         Entry::Vacant(entry) => {
-            if coefficient != rational(0) {
+            if !coefficient.is_zero() {
                 entry.insert(coefficient);
                 columns[index(variable)].insert(basic);
             }
@@ -658,14 +658,14 @@ fn accumulate(row: &mut Row, variable: u32, coefficient: ExactRational) {
     match row.entry(variable) {
         Entry::Occupied(mut entry) => {
             let sum = entry.get().add(&coefficient);
-            if sum == rational(0) {
+            if sum.is_zero() {
                 entry.remove();
             } else {
                 *entry.get_mut() = sum;
             }
         }
         Entry::Vacant(entry) => {
-            if coefficient != rational(0) {
+            if !coefficient.is_zero() {
                 entry.insert(coefficient);
             }
         }
@@ -931,8 +931,8 @@ impl Simplex {
         let inverse = reciprocal(&old.remove(&entering).expect("eligible coefficient"));
         let mut replacement = Row::default();
         replacement.insert(leaving, inverse.clone());
-        let positive_unit = inverse == rational(1);
-        let negative_unit = inverse == rational(-1);
+        let positive_unit = inverse.is_integer(1);
+        let negative_unit = inverse.is_integer(-1);
         for (variable, coefficient) in old {
             let factor = if positive_unit {
                 coefficient.neg()
@@ -948,8 +948,8 @@ impl Simplex {
                 .as_mut()
                 .expect("a column's basic row");
             let coefficient = row.remove(&entering).expect("a column's entry");
-            let positive_unit = coefficient == rational(1);
-            let negative_unit = coefficient == rational(-1);
+            let positive_unit = coefficient.is_integer(1);
+            let negative_unit = coefficient.is_integer(-1);
             for (&variable, factor) in &replacement {
                 let product = if positive_unit {
                     factor.clone()

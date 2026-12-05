@@ -70,10 +70,10 @@ impl Delta {
         if coefficient.is_zero() {
             return Self::zero();
         }
-        if *coefficient == rational(1) {
+        if coefficient.is_integer(1) {
             return self.clone();
         }
-        if *coefficient == rational(-1) {
+        if coefficient.is_integer(-1) {
             return Self {
                 real: self.real.neg(),
                 infinitesimal: self.infinitesimal.neg(),

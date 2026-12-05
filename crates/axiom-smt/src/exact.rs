@@ -602,6 +602,21 @@ impl ExactRational {
     }
 
     pub(crate) fn mul(&self, other: &Self) -> Self {
+        if let (
+            RationalRepr::Small {
+                numer: left,
+                denom: 1,
+            },
+            RationalRepr::Small {
+                numer: right,
+                denom: 1,
+            },
+        ) = (&self.0, &other.0)
+        {
+            if let Some(numer) = left.checked_mul(*right) {
+                return Self(RationalRepr::Small { numer, denom: 1 });
+            }
+        }
         match (self.as_small(), other.as_small()) {
             (Some((left, left_denom)), Some((right, right_denom))) => {
                 let left_divisor = gcd(left.unsigned_abs(), right_denom);
@@ -685,6 +700,11 @@ impl ExactRational {
             RationalRepr::Small { numer, .. } => *numer < 0,
             RationalRepr::Big(value) => value < &0,
         }
+    }
+
+    /// Whether the value is the integer `value`.
+    pub(crate) fn is_integer(&self, value: i64) -> bool {
+        matches!(&self.0, RationalRepr::Small { numer, denom: 1 } if *numer == value)
     }
 
     pub(crate) fn is_zero(&self) -> bool {
