@@ -12,19 +12,23 @@ use std::hash::BuildHasher;
 #[derive(Default)]
 pub(crate) struct NoLrat;
 
-/// Candidate sets up to this size are scheduled by repeated sweeps; larger ones by counting each candidate's
-/// unassigned literals, which visits each candidate literal a bounded number of times.
+/// Sweeps that schedule RUP hints before more than `SWEEP_CANDIDATES` remaining candidates move to counting each
+/// candidate's unassigned literals, which visits each candidate literal a bounded number of times. Candidates in an
+/// order close to their propagation order finish within a few sweeps without building the counts.
+const SWEEPS_BEFORE_COUNTS: usize = 4;
 const SWEEP_CANDIDATES: usize = 64;
 
-/// Orders RUP hints by unit propagation over the candidates, as the sweeps do, in time linear in their literals.
+/// Continues ordering RUP hints by unit propagation over the remaining candidates, as the sweeps do, in time linear in
+/// their literals.
 ///
-/// `values` holds the negated clause. Each emitted hint is unit, or falsified as the last hint, under the negated clause
-/// and the units of the hints before it, and no candidate is emitted twice.
+/// `values` holds the negated clause and the units of `hints`. Each emitted hint is unit, or falsified as the last
+/// hint, under the negated clause and the units of the hints before it, and no candidate is emitted twice.
 fn schedule_by_counts(
     clauses: &ProofClauseTable,
     values: &mut [crate::engine::lit::LBool],
     touched_values: &mut Vec<Lit>,
     pending: &[ProofClauseId],
+    mut hints: Vec<crate::certify::AcceptedClauseId>,
 ) -> Result<Box<[crate::certify::AcceptedClauseId]>, crate::certify::CertificateError> {
     use crate::certify::CertificateError;
     use crate::engine::lit::LBool;
@@ -58,7 +62,6 @@ fn schedule_by_counts(
             ready.push(position);
         }
     }
-    let mut hints = Vec::new();
     let mut next = 0;
     while next < ready.len() {
         let position = ready[next] as usize;
@@ -717,11 +720,19 @@ impl ProofIds {
         let pending = &mut self.pending;
         pending.sort_unstable();
         pending.dedup();
-        if pending.len() > SWEEP_CANDIDATES {
-            return schedule_by_counts(&self.clauses, values, &mut self.touched_values, pending);
-        }
         let mut hints = Vec::new();
+        let mut sweeps = 0;
         loop {
+            if sweeps == SWEEPS_BEFORE_COUNTS && pending.len() > SWEEP_CANDIDATES {
+                return schedule_by_counts(
+                    &self.clauses,
+                    values,
+                    &mut self.touched_values,
+                    pending,
+                    hints,
+                );
+            }
+            sweeps += 1;
             let mut progress = false;
             let mut i = 0;
             while i < pending.len() {
@@ -1400,7 +1411,7 @@ pub(super) mod tests {
             let literal = |next: &mut dyn FnMut(u64) -> u64| {
                 Var(next(u64::from(variables)) as u32).lit(next(2) == 0)
             };
-            // Both the sweeps (up to `SWEEP_CANDIDATES`) and the counts (above it) schedule these sets.
+            // Sets of either size; `long_chains_before_padding_finish_with_the_counts` forces the counts.
             let count = if round % 2 == 0 {
                 2 + next(63)
             } else {
@@ -1414,13 +1425,21 @@ pub(super) mod tests {
                 premise.dedup();
                 premises.push(premise);
             }
-            // A chain x0 -> x1 -> ... -> xk listed backwards, which sweeps in ID order resolve one link at a time.
+            // Two chains from x0 whose ends a clause refutes together: refutations of several steps.
             if round % 3 == 0 {
-                let length = 1 + next(u64::from(variables - 1)) as u32;
+                let length = 1 + next(u64::from((variables - 1) / 2)) as u32;
+                let second = |step: u32| {
+                    if step == 0 {
+                        Var(0)
+                    } else {
+                        Var(length + step)
+                    }
+                };
+                premises.push(vec![Var(length).neg(), second(length).neg()]);
                 for link in (0..length).rev() {
                     premises.push(vec![Var(link).neg(), Var(link + 1).pos()]);
+                    premises.push(vec![second(link).neg(), second(link + 1).pos()]);
                 }
-                premises.push(vec![Var(length).neg()]);
             }
             let width = 1 + next(3);
             let mut clause: Vec<Lit> = (0..width).map(|_| literal(&mut next)).collect();
@@ -1463,6 +1482,54 @@ pub(super) mod tests {
             refuted[usize::from(expected)] += 1;
         }
         assert!(refuted[0] > 40 && refuted[1] > 40, "{refuted:?}");
+    }
+
+    #[test]
+    fn long_chains_before_padding_finish_with_the_counts() {
+        use crate::engine::lit::Var;
+        // Two chains from x0 listed against their propagation order, between the clause refuting their ends and
+        // clauses over unassigned variables. Each emitted link's slot takes a padding clause, so every sweep
+        // advances each chain one link, and after `SWEEPS_BEFORE_COUNTS` sweeps more than `SWEEP_CANDIDATES`
+        // candidates remain for the counts.
+        const LENGTH: u32 = 12;
+        const PADDING: u32 = 80;
+        let second = |step: u32| {
+            if step == 0 {
+                Var(0)
+            } else {
+                Var(LENGTH + step)
+            }
+        };
+        let mut premises = vec![vec![Var(LENGTH).neg(), second(LENGTH).neg()]];
+        for link in (0..LENGTH).rev() {
+            premises.push(vec![Var(link).neg(), Var(link + 1).pos()]);
+            premises.push(vec![second(link).neg(), second(link + 1).pos()]);
+        }
+        let free = 2 * LENGTH + 1;
+        for pad in 0..PADDING {
+            premises.push(vec![
+                Var(free + 2 * pad).pos(),
+                Var(free + 2 * pad + 1).pos(),
+            ]);
+        }
+        assert!(premises.len() - 2 * SWEEPS_BEFORE_COUNTS > SWEEP_CANDIDATES);
+        let seed = accepted_unit();
+        let mut policy = ProofIds::default();
+        let ids: Vec<_> = premises
+            .iter()
+            .zip(1..)
+            .map(|(premise, index)| {
+                policy
+                    .premise(premise.clone(), receipt(seed, index))
+                    .unwrap()
+            })
+            .collect();
+        let clause = [Var(0).neg()];
+        let hints = policy
+            .schedule(&clause, &ids, (free + 2 * PADDING) as usize)
+            .unwrap();
+        assert_eq!(hints.len(), 2 * LENGTH as usize + 1);
+        assert!(replays(&policy, &clause, &hints));
     }
 
     #[test]
