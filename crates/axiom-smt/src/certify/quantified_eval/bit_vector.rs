@@ -9,6 +9,7 @@ use crate::term::quantified::{OriginalFormulaRef, OriginalKind};
 use crate::term::{Declaration, Operator, Sort};
 
 mod symbolic;
+pub(crate) use symbolic::propose_universal;
 pub(crate) use symbolic::validate as validate_symbolically;
 
 /// Validates constant witnesses for closed quantified formulas.

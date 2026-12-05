@@ -407,10 +407,15 @@ use the existing checked BV route. Both builds publish quantified `sat` only aft
 and assumptions against the printed model. Finite enumeration permits widths at most 12 and products at most 4096, with
 4096 assignments shared across the check. A single existential witness or universal counterexample may decide its
 quantifier at any admitted width; nested quantifiers still require exact evaluation. If finite evaluation exceeds its
-budget and instance growth stalls, pure BV models can instead pass an independent symbolic check of every original
+budget, pure BV models can instead pass an independent symbolic check of every original
 assertion and assumption. This check substitutes the model's scalar values, negates the conjunction, and requires a
-checked quantified BV refutation. Model certification repeats the same check. A bounded or unfinished validation keeps
+checked ground or quantified BV refutation. Model certification repeats the same check. A bounded or unfinished validation keeps
 the answer unknown. This fallback does not extend UF or array model validation.
+
+Universal-prefix BV formulas may also find model proposals through ground instances and counterexamples while retaining
+shared bodies. The original-model check still authorizes publication. The
+[native quantified BV tests](../../src/engine/quantified/bit_vector_tests.rs) cover shared universal bodies, independent
+prefixes, false assumptions, and wide constant bindings.
 
 Both builds publish quantified `unsat` only after checking substituted instances, fresh witnesses, and a bound BV
 refutation at `Lemma` evidence. The certify build prints every live named original in source order as its core, after an

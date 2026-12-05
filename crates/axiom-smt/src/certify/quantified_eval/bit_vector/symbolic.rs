@@ -1,9 +1,13 @@
 use super::*;
+use crate::check_control::ResourceKind;
 use crate::query::{CheckLimits, Logic, SessionConfig};
 use crate::session::Session;
 use crate::term::Term;
+use std::collections::HashMap;
 
 mod closed_points;
+mod universals;
+pub(crate) use universals::propose as propose_universal;
 
 struct Rebuild<'a> {
     snapshot: &'a QuerySnapshot,
@@ -12,6 +16,9 @@ struct Rebuild<'a> {
     session: Session,
     environment: Vec<Sort>,
     bound_terms: Option<Vec<Term>>,
+    global_terms: Option<HashMap<Declaration, Term>>,
+    cache: HashMap<OriginalFormulaRef, (Term, usize)>,
+    last_height: usize,
     nodes: usize,
     budget: usize,
 }
@@ -49,6 +56,15 @@ impl Rebuild<'_> {
             return Err(Failure::Budget);
         }
         self.nodes += 1;
+        if self.bound_terms.is_some() {
+            if let Some(&(term, height)) = self.cache.get(&root) {
+                if depth + height - 1 > MAX_DEPTH {
+                    return Err(Failure::Budget);
+                }
+                self.last_height = height;
+                return Ok(term);
+            }
+        }
         let (kind, result, children, binders) = match root {
             OriginalFormulaRef::Ground(term) => {
                 let node = self.snapshot.term(term).ok_or(Failure::Invalid)?;
@@ -79,6 +95,7 @@ impl Rebuild<'_> {
             }
         };
         let expected = self.mapped_sort(result)?;
+        let mut height = 1;
         let term = match kind {
             OriginalKind::Bound(index) => {
                 let position = self
@@ -113,6 +130,7 @@ impl Rebuild<'_> {
                 let original_len = self.environment.len();
                 self.environment.extend_from_slice(&binders);
                 let mut body = self.formula(body, depth + 1)?;
+                height = self.last_height + 1;
                 self.environment.truncate(original_len);
                 for binder in binders.into_iter().rev() {
                     let binder = self.mapped_sort(binder)?;
@@ -136,12 +154,19 @@ impl Rebuild<'_> {
                 {
                     return Err(Failure::Invalid);
                 }
-                let value = self
-                    .interpretation
-                    .constants
-                    .get(&declaration)
-                    .ok_or(Failure::Invalid)?;
-                self.value(value)?
+                if let Some(global_terms) = self.global_terms.as_ref() {
+                    let Some(&mapped) = global_terms.get(&declaration) else {
+                        return Err(Failure::Invalid);
+                    };
+                    mapped
+                } else {
+                    let value = self
+                        .interpretation
+                        .constants
+                        .get(&declaration)
+                        .ok_or(Failure::Invalid)?;
+                    self.value(value)?
+                }
             }
             OriginalKind::Ground(operator) => {
                 if !binders.is_empty() {
@@ -149,7 +174,11 @@ impl Rebuild<'_> {
                 }
                 let arguments = children
                     .into_iter()
-                    .map(|child| self.formula(child, depth + 1))
+                    .map(|child| {
+                        let term = self.formula(child, depth + 1)?;
+                        height = height.max(self.last_height + 1);
+                        Ok(term)
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 if let Operator::BitVector(operation) = operator {
                     let descriptor = self
@@ -182,6 +211,13 @@ impl Rebuild<'_> {
         if self.session.term_sort(term).map_err(|_| Failure::Invalid)? != expected {
             return Err(Failure::Invalid);
         }
+        if self.bound_terms.is_some() {
+            self.cache.try_reserve(1).map_err(|_| {
+                Failure::Stopped(self.control.exhaust(ResourceKind::Memory).unwrap_err())
+            })?;
+            self.cache.insert(root, (term, height));
+        }
+        self.last_height = height;
         Ok(term)
     }
 }
@@ -221,6 +257,11 @@ pub(crate) fn validate(
     {
         return Ok(evaluation);
     }
+    if let Some(evaluation) =
+        universals::validate(snapshot, interpretation, control, remaining_nodes)?
+    {
+        return Ok(evaluation);
+    }
     let originals = snapshot.original_view().map_err(Failure::Originals)?;
     let roots: Vec<_> = originals
         .assertions()
@@ -238,6 +279,9 @@ pub(crate) fn validate(
         .map_err(|_| Failure::Unsupported)?,
         environment: Vec::new(),
         bound_terms: None,
+        global_terms: None,
+        cache: HashMap::new(),
+        last_height: 0,
         nodes: 0,
         budget: remaining_nodes,
     };

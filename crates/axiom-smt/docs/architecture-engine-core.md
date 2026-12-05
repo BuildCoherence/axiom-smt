@@ -45,7 +45,7 @@ flowchart LR
     subgraph this["src/engine"]
         C["Engine core"]:::component
     end
-    C -->|"certificate sink, theory payload, ordered contradiction witnesses, retained certificate issuer, closed BV witness validation"| A["src/certify"]:::neighbour
+    C -->|"certificate sink, theory payload, ordered contradiction witnesses, retained certificate issuer, closed BV witness validation, universal BV DAG models"| A["src/certify"]:::neighbour
     A -->|"quantified::bit_vector::refute"| C
     S -->|"bv_compose::decide_bv_certified_with_limits, bv_compose::CertifiedBvOutcome, bv_compose::AcceptedBvUnsat, bv_compose::AcceptedBvUnsat::matches, bv_binding::bind"| C
     S -->|"bv_preprocess::propose_model"| C
@@ -677,6 +677,18 @@ assertion or projection term. The engine invalidates the remaining dependent cac
 theory links. The engine introduces reappearing terms through fresh native variables and checked current introductions.
 Held-term validation renews a missing Boolean-argument proxy or term `ite` definition on the held node through the
 ordinary encoder, then validates the term again. A repeated check runs no encoder and renews nothing.
+
+### Shared universal models
+
+Before owned quantified lowering, the BV engine measures the original DAG's occurrence expansion under the existing
+node and depth limits. If the owned expansion exceeds its allowance, `quantified_eval::bit_vector::propose_universal`
+may propose a model for nullary scalar globals and universal-prefix bodies. It copies source descriptors into private
+QF_BV captures, retains every assertion and assumption, and shares terms only within one fixed binder context.
+Typed zero, one, and maximum tuples seed the existing bounded counterexample loop. Ground SAT supplies only global
+values or another tuple; ground UNSAT of sampled instances supplies no original refutation. A model proposal requires
+a checked refutation of the complete fixed-model counterexample query. The ordinary original-model validator rebuilds
+and checks that query independently before publication. Inconclusive proposals use the existing lowering under the same
+control; the refutation-only entry skips proposals.
 
 ### Closed witness validation
 

@@ -983,6 +983,171 @@ impl ExpansionBudget {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Preflight {
+    pub(crate) cost: usize,
+    pub(crate) height: usize,
+}
+
+impl Preflight {
+    pub(crate) fn fits(&self) -> bool {
+        self.cost <= MAX_OWNED_NODES
+    }
+
+    pub(crate) fn may_help(&self) -> bool {
+        self.cost > MAX_OWNED_NODES
+    }
+}
+
+pub(crate) fn preflight(
+    snapshot: &QuerySnapshot,
+    root: OriginalFormulaRef,
+    control: &CheckControl,
+) -> Result<Preflight, Incomplete> {
+    control.poll().map_err(Incomplete::Stopped)?;
+    let view = snapshot
+        .original_view()
+        .map_err(|_| Incomplete::Originals)?;
+    let mut memo = HashMap::new();
+    let mut visiting = HashSet::new();
+    let (cost, height) =
+        preflight_step(snapshot, &view, root, 0, control, &mut memo, &mut visiting)?;
+    Ok(Preflight { cost, height })
+}
+
+fn preflight_query(
+    snapshot: &QuerySnapshot,
+    control: &CheckControl,
+) -> Result<Preflight, Incomplete> {
+    let view = snapshot
+        .original_view()
+        .map_err(|_| Incomplete::Originals)?;
+    let mut memo = HashMap::new();
+    let mut visiting = HashSet::new();
+    let mut result = Preflight { cost: 0, height: 0 };
+    for root in view
+        .assertions()
+        .map(|fact| fact.root)
+        .chain(view.assumptions().map(|fact| fact.root))
+    {
+        let (cost, height) =
+            preflight_step(snapshot, &view, root, 0, control, &mut memo, &mut visiting)?;
+        result.cost = saturated_cost(result.cost, cost);
+        result.height = result.height.max(height);
+    }
+    Ok(result)
+}
+
+fn preflight_step(
+    snapshot: &QuerySnapshot,
+    view: &crate::query::quantified::OriginalQueryView<'_>,
+    reference: OriginalFormulaRef,
+    depth: usize,
+    control: &CheckControl,
+    memo: &mut HashMap<OriginalFormulaRef, (usize, usize)>,
+    visiting: &mut HashSet<OriginalFormulaRef>,
+) -> Result<(usize, usize), Incomplete> {
+    if depth > MAX_DEPTH {
+        return Err(Incomplete::Depth);
+    }
+    control.poll().map_err(Incomplete::Stopped)?;
+    if let Some(&entry) = memo.get(&reference) {
+        if depth + entry.1 - 1 > MAX_DEPTH {
+            return Err(Incomplete::Depth);
+        }
+        return Ok(entry);
+    }
+    visiting.try_reserve(1).map_err(|_| memory_stop(control))?;
+    if !visiting.insert(reference) {
+        // A captured node that references itself cannot be expanded.
+        return Err(Incomplete::Originals);
+    }
+    let result = preflight_expand(snapshot, view, reference, depth, control, memo, visiting);
+    visiting.remove(&reference);
+    let (cost, height) = result?;
+    memo.try_reserve(1).map_err(|_| memory_stop(control))?;
+    memo.insert(reference, (cost, height));
+    Ok((cost, height))
+}
+
+fn preflight_expand(
+    snapshot: &QuerySnapshot,
+    view: &crate::query::quantified::OriginalQueryView<'_>,
+    reference: OriginalFormulaRef,
+    depth: usize,
+    control: &CheckControl,
+    memo: &mut HashMap<OriginalFormulaRef, (usize, usize)>,
+    visiting: &mut HashSet<OriginalFormulaRef>,
+) -> Result<(usize, usize), Incomplete> {
+    match reference {
+        OriginalFormulaRef::Syntax(id) => {
+            let node = view.node(id).map_err(|_| Incomplete::Originals)?;
+            match node.kind {
+                OriginalKind::Bound(_) => Ok((1, 1)),
+                OriginalKind::Forall | OriginalKind::Exists => {
+                    let weight = if node.kind == OriginalKind::Exists {
+                        3
+                    } else {
+                        1
+                    };
+                    let body = node.arguments.first().ok_or(Incomplete::Originals)?;
+                    let (body_cost, body_height) = preflight_step(
+                        snapshot,
+                        view,
+                        OriginalFormulaRef::Syntax(*body),
+                        depth + 1,
+                        control,
+                        memo,
+                        visiting,
+                    )?;
+                    Ok((saturated_cost(weight, body_cost), 1 + body_height))
+                }
+                OriginalKind::Ground(_) => {
+                    let mut cost = 1usize;
+                    let mut height = 1usize;
+                    for &argument in node.arguments {
+                        let (child_cost, child_height) = preflight_step(
+                            snapshot,
+                            view,
+                            OriginalFormulaRef::Syntax(argument),
+                            depth + 1,
+                            control,
+                            memo,
+                            visiting,
+                        )?;
+                        cost = saturated_cost(cost, child_cost);
+                        height = height.max(1 + child_height);
+                    }
+                    Ok((cost, height))
+                }
+            }
+        }
+        OriginalFormulaRef::Ground(term) => {
+            let node = snapshot.term(term).ok_or(Incomplete::Originals)?;
+            let mut cost = 1usize;
+            let mut height = 1usize;
+            for argument_term in node.arguments.iter().copied() {
+                let (child_cost, child_height) = preflight_step(
+                    snapshot,
+                    view,
+                    OriginalFormulaRef::Ground(argument_term),
+                    depth + 1,
+                    control,
+                    memo,
+                    visiting,
+                )?;
+                cost = saturated_cost(cost, child_cost);
+                height = height.max(1 + child_height);
+            }
+            Ok((cost, height))
+        }
+    }
+}
+
+fn saturated_cost(cost: usize, child: usize) -> usize {
+    cost.saturating_add(child).min(MAX_OWNED_NODES + 1)
+}
+
 impl Formula {
     pub(crate) fn copy_with(&self, control: &CheckControl) -> Result<Self, Incomplete> {
         self.copy_with_budget(MAX_OWNED_NODES, control)

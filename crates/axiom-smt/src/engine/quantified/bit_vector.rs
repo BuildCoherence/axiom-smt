@@ -871,6 +871,22 @@ fn solve_inner_with_ground_nodes(
     ground_nodes: u64,
 ) -> Result<Outcome, Incomplete> {
     let mut snapshot = snapshot.clone();
+    if symbolic
+        && matches!(snapshot.config().logic, Logic::Bv | Logic::QfBv)
+        && super::preflight_query(&snapshot, control)?.may_help()
+    {
+        match evaluator::propose_universal(&snapshot, control, EVALUATION_NODES, lemma_budget) {
+            Ok(Some(interpretation)) => {
+                return Ok(Outcome::Candidate {
+                    interpretation,
+                    witnesses: Vec::new(),
+                })
+            }
+            Err(evaluator::Failure::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
+            _ => {}
+        }
+        control.poll().map_err(Incomplete::Stopped)?;
+    }
     let mut lowering = Lowering::of_query_controlled(&snapshot, control)?;
     for atom in &lowering.atoms {
         for &sort in atom.binders.iter() {

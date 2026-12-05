@@ -119,6 +119,9 @@ pub(super) fn validate(
             .map_err(|_| Failure::Unsupported)?,
             environment: Vec::new(),
             bound_terms: Some(Vec::new()),
+            global_terms: None,
+            cache: HashMap::new(),
+            last_height: 0,
             nodes: 0,
             budget: *remaining_nodes,
         };
@@ -129,6 +132,7 @@ pub(super) fn validate(
                 .try_reserve_exact(prefixes.len())
                 .map_err(|_| memory(control))?;
             for prefix in &prefixes {
+                rebuild.cache.clear();
                 rebuild.environment.clear();
                 rebuild
                     .environment

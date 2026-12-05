@@ -48,6 +48,35 @@ fn partial(source: &str, value: bool) -> Result<Evaluation, Failure> {
 }
 
 #[test]
+fn shared_symbolic_subtrees_preserve_original_depth_budget() {
+    let (_session, seed) = capture("(assert true)");
+    let boolean = seed.bool_sort();
+    let mut builder = crate::query::quantified::QuantifiedFixtureBuilder::new(&seed).unwrap();
+    let variable = builder.bound(&[boolean], 0).unwrap();
+    let mut shared = variable;
+    for _ in 0..300 {
+        shared = builder.ground(Operator::Not, boolean, &[shared]).unwrap();
+    }
+    let mut deep = shared;
+    for _ in 0..301 {
+        deep = builder.ground(Operator::Not, boolean, &[deep]).unwrap();
+    }
+    let body = builder
+        .ground(Operator::Or, boolean, &[shared, deep])
+        .unwrap();
+    let root = builder
+        .quantifier(&[], OriginalKind::Forall, &[boolean], body)
+        .unwrap();
+    builder.assertion(seed.assertions()[0].id, root).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let snapshot = builder.finish(&control).unwrap();
+    assert!(matches!(
+        validate(&snapshot, &Interpretation::default(), &control, 1_000_000),
+        Err(Failure::Budget)
+    ));
+}
+
+#[test]
 fn partial_model_evaluation_proves_boolean_guards_without_assigning_wide_binders() {
     for body in [
         "(or p (= x (_ bv0 32)))",

@@ -780,3 +780,87 @@ fn native_solve_closed_generic_exists_forall_sat_and_native_false_not_sat() {
     let (_, answers) = run(&format!("{source_false}(check-sat)"));
     assert_ne!(answers[0], CheckStatus::Sat, "{source_false}");
 }
+
+fn dag_asserts(roots: &[(&str, &str)], final_body: &str) -> String {
+    let mut body = final_body.to_string();
+    for i in (1..=24usize).rev() {
+        let prev = i - 1;
+        body = format!("(let ((s{i} (bvadd s{prev} s{prev}))) {body})");
+    }
+    let mut out = String::new();
+    for &(a, b) in roots {
+        out.push_str(&format!(
+            "(assert (forall (({a} (_ BitVec 65)) ({b} (_ BitVec 65)))\n  (let ((s0 (bvxor {a} {b}))) {body})))\n"
+        ));
+    }
+    out
+}
+
+fn dag_source(prelude: &str, roots: &[(&str, &str)], final_body: &str, tail: &str) -> String {
+    let mut source = String::from("(declare-const c (_ BitVec 65))\n");
+    source.push_str(prelude);
+    source.push_str(&dag_asserts(roots, final_body));
+    source.push_str(tail);
+    source
+}
+
+const MAIN_BODY: &str = "(= (bvand s24 c) s24)";
+const FALSE_BODY: &str = "(= (bvand s24 c) (_ bv1 65))";
+
+#[test]
+fn universal_shared_dag_checks_sat_publicly() {
+    let (_, answers) = run(&dag_source("", &[("x", "y")], MAIN_BODY, "(check-sat)"));
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
+fn false_assertion_stays_not_sat() {
+    let (_, answers) = run(&dag_source("", &[("x", "y")], FALSE_BODY, "(check-sat)"));
+    assert_ne!(
+        answers[0],
+        CheckStatus::Sat,
+        "false assertion must remain NOTSAT"
+    );
+}
+
+#[test]
+fn false_bool_temporary_assumption_stays_not_sat() {
+    let source = dag_source(
+        "(declare-const tempBool Bool)\n(assert (not tempBool))\n",
+        &[("x", "y")],
+        MAIN_BODY,
+        "(check-sat-assuming (tempBool))",
+    );
+    let (_, answers) = run(&source);
+    assert_ne!(
+        answers[0],
+        CheckStatus::Sat,
+        "false Bool temporary assumption must remain NOTSAT"
+    );
+}
+
+#[test]
+fn multiple_independent_universal_roots_check_sat_publicly() {
+    let (_, answers) = run(&dag_source(
+        "",
+        &[("x", "y"), ("u", "v")],
+        MAIN_BODY,
+        "(check-sat)",
+    ));
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
+fn high_bit_fixed_global_stays_not_sat() {
+    let (_, answers) = run(&dag_source(
+        "(assert (= c (_ bv18446744073709551616 65)))\n",
+        &[("x", "y")],
+        MAIN_BODY,
+        "(check-sat)",
+    ));
+    assert_ne!(
+        answers[0],
+        CheckStatus::Sat,
+        "65-bit high-bit-fixed global must remain NOTSAT"
+    );
+}
