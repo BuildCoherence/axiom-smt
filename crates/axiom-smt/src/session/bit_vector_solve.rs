@@ -92,6 +92,7 @@ pub(super) struct CheckedUnsat {
     evidence: crate::certify::UnsatEvidenceLevel,
     uf_receipt: Option<Box<crate::engine::uf_bv::AcceptedUfUnsat>>,
     quantified: Option<Box<crate::certify::quantified::QuantifiedRefutation>>,
+    finite_domain: Option<Box<crate::certify::finite_domain_bv::Refutation>>,
 }
 
 impl CheckedUnsat {
@@ -111,6 +112,7 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: None,
             quantified: None,
+            finite_domain: None,
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -131,6 +133,7 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: Some(receipt),
             quantified: None,
+            finite_domain: None,
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -152,6 +155,22 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: None,
             quantified: Some(Box::new(receipt)),
+            finite_domain: None,
+        };
+        checked.validate(snapshot)?;
+        Ok(checked)
+    }
+
+    pub(super) fn finite_domain(
+        snapshot: &QuerySnapshot,
+        receipt: crate::certify::finite_domain_bv::Refutation,
+    ) -> Result<Self, ArtifactError> {
+        let checked = Self {
+            snapshot: snapshot.clone(),
+            evidence: crate::certify::UnsatEvidenceLevel::Lemma,
+            uf_receipt: None,
+            quantified: None,
+            finite_domain: Some(Box::new(receipt)),
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -170,6 +189,10 @@ impl CheckedUnsat {
                 .is_some_and(|receipt| !receipt.validates())
             || self
                 .quantified
+                .as_ref()
+                .is_some_and(|receipt| !receipt.refutes(snapshot))
+            || self
+                .finite_domain
                 .as_ref()
                 .is_some_and(|receipt| !receipt.refutes(snapshot))
         {
