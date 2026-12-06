@@ -224,6 +224,44 @@ fn fp_array_route_global_aliases_resets_and_refusals() {
 }
 
 #[test]
+fn bit_vector_array_scripts_hand_nested_arrays_to_the_fp_route() {
+    let nested = "(Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8)))";
+    // The native prefix keeps scopes and declarations made before the first nested array.
+    let prefix = "(set-logic QF_ABV)(declare-fun a () (_ BitVec 4))(assert (bvugt a #x2))";
+    let body = format!("(declare-fun m () {nested})(declare-fun n () {nested})(assert (= n (store m a (store (select m a) #x1 #x07))))(assert (= (select (select n a) #x1) (select (select m #x5) #x1)))(assert (not (= a #x5)))");
+    let script = format!("(set-option :produce-models true){prefix}(push 1)(assert (= a #x0))(pop 1){body}(check-sat)(get-value (a (select (select m #x5) #x1)))");
+    let out = run(&script, &[]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(text.starts_with("sat\n"), "{text}");
+    assert!(
+        text.contains("((select (select m #x5) #x1) (_ bv7 8))"),
+        "{text}"
+    );
+    assert!(!text.contains("(a (_ bv0 4))"), "{text}");
+    let out = run(
+        &format!("{prefix}{body}(check-sat)"),
+        &["--competition=single-query"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"sat\n");
+    // A nested array script with no model the route can judge stays unknown.
+    let out = run(
+        &format!("(set-logic QF_ABV)(declare-fun m () {nested})(assert (= (select m #x1) (select m #x2)))(check-sat)"),
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"unknown\n");
+    // Scripts without nested arrays keep the native answers, refutations included.
+    let out = run(
+        "(set-logic QF_ABV)(declare-fun b () (Array (_ BitVec 4) (_ BitVec 8)))(assert (not (= (select (store b #x1 #x02) #x1) #x02)))(check-sat)",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"unsat\n");
+}
+
+#[test]
 fn fp_nested_array_route_models_updated_rows_and_refuses_other_shapes() {
     let nested = "(Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8)))";
     let declarations = format!("(set-logic QF_ABVFP)(declare-fun m () {nested})(declare-fun n () {nested})(declare-fun a () (_ BitVec 4))(declare-fun x () Float32)");

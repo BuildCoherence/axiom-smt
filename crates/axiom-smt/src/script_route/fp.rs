@@ -11,7 +11,7 @@ use crate::reader::{Node, SExpr, SExprKind, Syntax, TokenKind};
 use crate::session::CheckStatus;
 
 mod existential;
-mod nested;
+pub(super) mod nested;
 mod retained;
 
 #[cfg(test)]

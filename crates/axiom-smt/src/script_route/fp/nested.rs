@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::certify::fp::{atom, items, reserved, symbol, Environment};
 use crate::check_control::CheckControl;
-use crate::reader::{SExpr, SExprKind, Token, TokenKind};
+use crate::reader::{Node, NodeKind, SExpr, SExprKind, Token, TokenKind};
 use crate::term::floating_point::Sort;
 
 const MAX_DEPTH: usize = 512;
@@ -118,6 +118,27 @@ fn mentions_nested(expr: &SExpr) -> bool {
             if let [head, _, element] = children.as_slice() {
                 if atom(head) == Some("Array")
                     && matches!(items(element), Ok([inner, _, _]) if atom(inner) == Some("Array"))
+                {
+                    return true;
+                }
+            }
+            pending.extend(children);
+        }
+    }
+    false
+}
+
+/// Whether a command mentions an array sort whose element sort is an array sort.
+pub(in crate::script_route) fn mentions_nested_form(form: Node<'_>) -> bool {
+    let is_array =
+        |node: Node<'_>| matches!(node.kind(), NodeKind::Atom(token) if token.text() == "Array");
+    let mut pending = vec![form];
+    while let Some(node) = pending.pop() {
+        if let NodeKind::List(items) = node.kind() {
+            let children = items.iter().collect::<Vec<_>>();
+            if let [head, _, element] = children.as_slice() {
+                if is_array(*head)
+                    && matches!(element.kind(), NodeKind::List(inner) if inner.iter().next().is_some_and(is_array))
                 {
                     return true;
                 }
