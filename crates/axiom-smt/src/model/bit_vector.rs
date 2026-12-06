@@ -745,6 +745,17 @@ pub(crate) fn certify_quantified_interpretation(
         1_000_000,
         witnesses,
     )
+    .or_else(|failure| match failure {
+        quantified::Failure::Budget | quantified::Failure::Undetermined
+            if matches!(
+                snapshot.config().logic,
+                crate::query::Logic::UfBv | crate::query::Logic::QfUfBv
+            ) =>
+        {
+            quantified::validate_symbolically(&snapshot, interpretation, control, 1_000_000)
+        }
+        failure => Err(failure),
+    })
     .map_err(|failure| match failure {
         quantified::Failure::Stopped(reason) => ProducerFailure::Stopped(reason),
         _ => ProducerFailure::Invalid(BitVectorModelError::Incomplete),

@@ -26,6 +26,9 @@ const LEMMAS: usize = 4096;
 const EVALUATION_NODES: usize = 1_000_000;
 const INITIAL_TERMS_PER_SORT: usize = 32;
 
+#[path = "bit_vector_samples.rs"]
+mod samples;
+
 pub(crate) enum Outcome {
     Unsat(QuantifiedRefutation),
     Candidate {
@@ -871,11 +874,49 @@ fn solve_inner_with_ground_nodes(
     ground_nodes: u64,
 ) -> Result<Outcome, Incomplete> {
     let mut snapshot = snapshot.clone();
+    if symbolic
+        && matches!(
+            snapshot.config().logic,
+            Logic::Bv | Logic::QfBv | Logic::UfBv | Logic::QfUfBv
+        )
+        && {
+            let preflight = super::preflight_query(&snapshot, control)?;
+            preflight.may_help() || matches!(snapshot.config().logic, Logic::UfBv | Logic::QfUfBv)
+        }
+    {
+        match evaluator::propose_universal(&snapshot, control, EVALUATION_NODES, lemma_budget) {
+            Ok(Some(interpretation)) => {
+                return Ok(Outcome::Candidate {
+                    interpretation,
+                    witnesses: Vec::new(),
+                })
+            }
+            Err(evaluator::Failure::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
+            _ => {}
+        }
+        if let Some(proof) = samples::refute(&snapshot, control, ground_nodes) {
+            return Ok(Outcome::Unsat(proof));
+        }
+        control.poll().map_err(Incomplete::Stopped)?;
+    }
     let mut lowering = Lowering::of_query_controlled(&snapshot, control)?;
     for atom in &lowering.atoms {
         for &sort in atom.binders.iter() {
             evaluator::sort(&snapshot, sort).map_err(|_| Incomplete::Originals)?;
         }
+    }
+    if symbolic {
+        if let Ok(Some(evaluation)) =
+            evaluator::validate_closed_points(&snapshot, control, EVALUATION_NODES)
+        {
+            if !evaluation.roots.is_empty() && evaluation.roots.iter().all(|&value| value) {
+                return Ok(Outcome::Candidate {
+                    interpretation: evaluator::Interpretation::default(),
+                    witnesses: Vec::new(),
+                });
+            }
+        }
+        control.poll().map_err(Incomplete::Stopped)?;
     }
     let uf_arrays = matches!(
         snapshot.config().logic,

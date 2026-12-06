@@ -1,7 +1,23 @@
 use super::*;
+use crate::check_control::ResourceKind;
 use crate::query::{CheckLimits, Logic, SessionConfig};
 use crate::session::Session;
 use crate::term::Term;
+use std::collections::HashMap;
+
+mod closed_points;
+mod universals;
+pub(crate) use universals::propose as propose_universal;
+
+/// Explicit image of one original global in the private capture.
+///
+/// `Constant` is a fresh zero-arity declaration applied with zero arguments;
+/// `Function` is a fresh full-arity declaration applied with every original argument.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GlobalImage {
+    Constant,
+    Function,
+}
 
 struct Rebuild<'a> {
     snapshot: &'a QuerySnapshot,
@@ -9,6 +25,10 @@ struct Rebuild<'a> {
     control: &'a CheckControl,
     session: Session,
     environment: Vec<Sort>,
+    bound_terms: Option<Vec<Term>>,
+    global_declarations: Option<HashMap<Declaration, (Declaration, GlobalImage)>>,
+    cache: HashMap<OriginalFormulaRef, (Term, usize)>,
+    last_height: usize,
     nodes: usize,
     budget: usize,
 }
@@ -40,12 +60,116 @@ impl Rebuild<'_> {
         .map_err(|_| Failure::Invalid)
     }
 
+    fn application(
+        &mut self,
+        declaration: Declaration,
+        result: Sort,
+        children: Vec<OriginalFormulaRef>,
+        binders: &[Sort],
+        depth: usize,
+    ) -> Result<(Term, usize), Failure> {
+        let mut height = 1;
+        let term = {
+            let signature = self
+                .snapshot
+                .declaration(declaration)
+                .ok_or(Failure::Invalid)?;
+            if children.len() != signature.arguments.len()
+                || signature.result != result
+                || !binders.is_empty()
+            {
+                return Err(Failure::Invalid);
+            }
+            let mut arguments = Vec::new();
+            arguments.try_reserve(children.len()).map_err(|_| {
+                Failure::Stopped(self.control.exhaust(ResourceKind::Memory).unwrap_err())
+            })?;
+            for (child, &argument_sort) in children.into_iter().zip(&signature.arguments) {
+                let term = self.formula(child, depth + 1)?;
+                height = height.max(self.last_height + 1);
+                let expected = self.mapped_sort(argument_sort)?;
+                if self.session.term_sort(term).map_err(|_| Failure::Invalid)? != expected {
+                    return Err(Failure::Invalid);
+                }
+                arguments.push(term);
+            }
+            if let Some(global_declarations) = self.global_declarations.as_ref() {
+                let Some(&(mapped, image)) = global_declarations.get(&declaration) else {
+                    return Err(Failure::Invalid);
+                };
+                let arguments = match image {
+                    GlobalImage::Constant => &[][..],
+                    GlobalImage::Function => &arguments[..],
+                };
+                self.session
+                    .apply(mapped, arguments)
+                    .map_err(|_| Failure::Invalid)?
+            } else if arguments.is_empty() {
+                let value = self
+                    .interpretation
+                    .constants
+                    .get(&declaration)
+                    .ok_or(Failure::Invalid)?;
+                self.value(value)?
+            } else {
+                let function = self
+                    .interpretation
+                    .functions
+                    .get(&declaration)
+                    .ok_or(Failure::Invalid)?;
+                let mut value = self.value(&function.default)?;
+                for row in function.rows.iter().rev() {
+                    self.control.poll().map_err(Failure::Stopped)?;
+                    if row.arguments.len() != arguments.len() {
+                        return Err(Failure::Invalid);
+                    }
+                    let mut conditions = Vec::new();
+                    conditions.try_reserve(arguments.len()).map_err(|_| {
+                        Failure::Stopped(self.control.exhaust(ResourceKind::Memory).unwrap_err())
+                    })?;
+                    for (&argument, expected) in arguments.iter().zip(&row.arguments) {
+                        self.control.poll().map_err(Failure::Stopped)?;
+                        let expected = self.value(expected)?;
+                        conditions.push(
+                            self.session
+                                .construct(Operator::Equal, &[argument, expected])
+                                .map_err(|_| Failure::Invalid)?,
+                        );
+                    }
+                    let condition = match conditions.as_slice() {
+                        [only] => *only,
+                        _ => self
+                            .session
+                            .construct(Operator::And, &conditions)
+                            .map_err(|_| Failure::Invalid)?,
+                    };
+                    let result = self.value(&row.result)?;
+                    value = self
+                        .session
+                        .construct(Operator::Ite, &[condition, result, value])
+                        .map_err(|_| Failure::Invalid)?;
+                }
+                value
+            }
+        };
+        Ok((term, height))
+    }
+
     fn formula(&mut self, root: OriginalFormulaRef, depth: usize) -> Result<Term, Failure> {
         self.control.poll().map_err(Failure::Stopped)?;
         if depth > MAX_DEPTH || self.nodes >= self.budget {
             return Err(Failure::Budget);
         }
         self.nodes += 1;
+        if self.bound_terms.is_some() {
+            if let Some(&(term, height)) = self.cache.get(&root) {
+                if depth + height - 1 > MAX_DEPTH {
+                    return Err(Failure::Budget);
+                }
+                self.last_height = height;
+                return Ok(term);
+            }
+        }
         let (kind, result, children, binders) = match root {
             OriginalFormulaRef::Ground(term) => {
                 let node = self.snapshot.term(term).ok_or(Failure::Invalid)?;
@@ -76,6 +200,7 @@ impl Rebuild<'_> {
             }
         };
         let expected = self.mapped_sort(result)?;
+        let mut height = 1;
         let term = match kind {
             OriginalKind::Bound(index) => {
                 let position = self
@@ -89,11 +214,18 @@ impl Rebuild<'_> {
                 {
                     return Err(Failure::Invalid);
                 }
-                self.session
-                    .bound_variable(index, expected)
-                    .map_err(|_| Failure::Invalid)?
+                match &self.bound_terms {
+                    Some(terms) => *terms.get(position).ok_or(Failure::Invalid)?,
+                    None => self
+                        .session
+                        .bound_variable(index, expected)
+                        .map_err(|_| Failure::Invalid)?,
+                }
             }
             OriginalKind::Forall | OriginalKind::Exists => {
+                if self.bound_terms.is_some() {
+                    return Err(Failure::Unsupported);
+                }
                 let &[body] = children.as_slice() else {
                     return Err(Failure::Invalid);
                 };
@@ -103,6 +235,7 @@ impl Rebuild<'_> {
                 let original_len = self.environment.len();
                 self.environment.extend_from_slice(&binders);
                 let mut body = self.formula(body, depth + 1)?;
+                height = self.last_height + 1;
                 self.environment.truncate(original_len);
                 for binder in binders.into_iter().rev() {
                     let binder = self.mapped_sort(binder)?;
@@ -116,22 +249,10 @@ impl Rebuild<'_> {
                 body
             }
             OriginalKind::Ground(Operator::Apply(declaration)) => {
-                let signature = self
-                    .snapshot
-                    .declaration(declaration)
-                    .ok_or(Failure::Invalid)?;
-                if !children.is_empty()
-                    || !signature.arguments.is_empty()
-                    || signature.result != result
-                {
-                    return Err(Failure::Invalid);
-                }
-                let value = self
-                    .interpretation
-                    .constants
-                    .get(&declaration)
-                    .ok_or(Failure::Invalid)?;
-                self.value(value)?
+                let (term, subtree_height) =
+                    self.application(declaration, result, children, &binders, depth)?;
+                height = subtree_height;
+                term
             }
             OriginalKind::Ground(operator) => {
                 if !binders.is_empty() {
@@ -139,7 +260,11 @@ impl Rebuild<'_> {
                 }
                 let arguments = children
                     .into_iter()
-                    .map(|child| self.formula(child, depth + 1))
+                    .map(|child| {
+                        let term = self.formula(child, depth + 1)?;
+                        height = height.max(self.last_height + 1);
+                        Ok(term)
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 if let Operator::BitVector(operation) = operator {
                     let descriptor = self
@@ -172,8 +297,25 @@ impl Rebuild<'_> {
         if self.session.term_sort(term).map_err(|_| Failure::Invalid)? != expected {
             return Err(Failure::Invalid);
         }
+        if self.bound_terms.is_some() {
+            self.cache.try_reserve(1).map_err(|_| {
+                Failure::Stopped(self.control.exhaust(ResourceKind::Memory).unwrap_err())
+            })?;
+            self.cache.insert(root, (term, height));
+        }
+        self.last_height = height;
         Ok(term)
     }
+}
+
+pub(crate) fn try_closed_points(
+    snapshot: &QuerySnapshot,
+    interpretation: &Interpretation,
+    control: &CheckControl,
+    node_budget: usize,
+) -> Result<Option<Evaluation>, Failure> {
+    let mut remaining_nodes = node_budget;
+    closed_points::validate(snapshot, interpretation, control, &mut remaining_nodes)
 }
 
 pub(crate) fn validate(
@@ -182,6 +324,10 @@ pub(crate) fn validate(
     control: &CheckControl,
     node_budget: usize,
 ) -> Result<Evaluation, Failure> {
+    if matches!(snapshot.config().logic, Logic::UfBv | Logic::QfUfBv) {
+        return universals::validate(snapshot, interpretation, control, node_budget)?
+            .ok_or(Failure::Unsupported);
+    }
     if !matches!(snapshot.config().logic, Logic::Bv | Logic::QfBv)
         || !interpretation.arrays.is_empty()
         || !interpretation.functions.is_empty()
@@ -194,6 +340,17 @@ pub(crate) fn validate(
             return Err(Failure::Unsupported);
         }
         sort(snapshot, signature.result)?;
+    }
+    let mut remaining_nodes = node_budget;
+    if let Some(evaluation) =
+        closed_points::validate(snapshot, interpretation, control, &mut remaining_nodes)?
+    {
+        return Ok(evaluation);
+    }
+    if let Some(evaluation) =
+        universals::validate(snapshot, interpretation, control, remaining_nodes)?
+    {
+        return Ok(evaluation);
     }
     let originals = snapshot.original_view().map_err(Failure::Originals)?;
     let roots: Vec<_> = originals
@@ -211,8 +368,12 @@ pub(crate) fn validate(
         })
         .map_err(|_| Failure::Unsupported)?,
         environment: Vec::new(),
+        bound_terms: None,
+        global_declarations: None,
+        cache: HashMap::new(),
+        last_height: 0,
         nodes: 0,
-        budget: node_budget,
+        budget: remaining_nodes,
     };
     let mut terms = roots
         .iter()

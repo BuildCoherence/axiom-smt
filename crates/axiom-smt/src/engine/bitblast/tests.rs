@@ -266,7 +266,7 @@ fn negate_matches_the_reference_at_every_width() {
     for width in 1..=4u32 {
         let mut aig = Aig::new();
         let a = input_word(&mut aig, width).expect("the width is one");
-        let negated = negate(&mut aig, &a);
+        let negated = negate(&mut aig, &a).unwrap();
         for xa in 0..1u64 << width {
             let mut assign = HashMap::new();
             assign_word(&mut assign, &a, xa);
@@ -528,7 +528,9 @@ fn borrow_predicates_avoid_constructing_unobserved_difference_gates() {
         let mut full = Aig::new();
         let a = input_word(&mut full, width).unwrap();
         let b = input_word(&mut full, width).unwrap();
-        let old = super::sub_borrow(&mut full, &a, &b, AigLit::FALSE).1;
+        let old = super::sub_borrow(&mut full, &a, &b, AigLit::FALSE)
+            .unwrap()
+            .1;
         let mut pruned = Aig::new();
         let a = input_word(&mut pruned, width).unwrap();
         let b = input_word(&mut pruned, width).unwrap();
@@ -1016,7 +1018,7 @@ fn the_sat_engine_pins_every_operation_at_width_three() {
             3,
             |g| {
                 let a = input_word(g, 3).expect("w");
-                (a.clone(), negate(g, &a))
+                (a.clone(), negate(g, &a).unwrap())
             },
             ref_negate,
         ),
@@ -1546,7 +1548,7 @@ fn the_gate_counts_at_width_four() {
     });
     let negate_gates = gates_of(|g| {
         let a = input_word(g, 4).expect("the width is one");
-        negate(g, &a);
+        negate(g, &a).expect("a width of four");
         4
     });
     let distinct_gates = gates_of(|g| {

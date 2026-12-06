@@ -76,9 +76,11 @@
 //! [`QuantifiedChecker::finalize`], and only when every step was accepted, a
 //! contradiction was reached, and the query's original syntax is still live.
 
-use crate::check_control::{CheckControl, StopReason};
+use crate::certify::bv_eval::Value;
+use crate::check_control::{CheckControl, ResourceKind, StopReason};
 use crate::query::quantified::OriginalAssertionView;
 use crate::query::quantified::OriginalQueryView;
+use crate::query::Logic;
 use crate::query::QueryCaptureIdentity;
 use crate::query::QuerySnapshot;
 use crate::term::quantified::{
@@ -86,7 +88,8 @@ use crate::term::quantified::{
     OriginalPatternId, OriginalRootId,
 };
 use crate::term::Term;
-use crate::term::{Operator, Sort};
+use crate::term::{Operator, Sort, SortDescriptor};
+use std::collections::HashSet;
 
 #[path = "quantified_lemma.rs"]
 mod lemma;
@@ -139,6 +142,22 @@ pub struct UniversalInstanceClaim {
     pub vector: Box<[ClaimNode]>,
     /// The claimed instance.
     pub claimed: ClaimNode,
+}
+
+/// A sampled universal instance: which original assertion, which root universal
+/// binder block in it, and one closed value per binder of the block, outermost
+/// binder first (bound index zero is the innermost variable). The values are
+/// closed by construction: a Boolean binder takes a Boolean, a bit-vector
+/// binder takes a word of its declared width.
+#[derive(Debug)]
+pub(crate) struct SampledInstanceClaim {
+    /// The original assertion this instance is of.
+    pub(crate) assertion_id: crate::session::AssertionId,
+    /// The root universal binder block inside the assertion.
+    pub(crate) block: OriginalBinderLocation,
+    /// One closed value per binder of the block, outermost binder first: entry
+    /// `i` is the value of binder `i`, and bound index `j` is binder `k - 1 - j`.
+    pub(crate) vector: Box<[Value]>,
 }
 
 /// Node budget for the reconstruction and comparison.
@@ -336,6 +355,135 @@ fn instance(
         &Substitution::Instance(&claim.vector),
         meter,
     )
+}
+
+/// The sampled-instance check: the claim must name the query's own root universal
+/// block in a bit-vector logic, its values must be closed scalars of their
+/// binders' sorts, and the block's body must hold no nested quantifiers or
+/// source operations the ground query cannot hold. The values are closed by
+/// construction, so no walk of their shape is needed.
+fn sampled_instance(
+    snapshot: &QuerySnapshot,
+    claim: &SampledInstanceClaim,
+    meter: &mut Meter<'_>,
+) -> Result<(), Verdict> {
+    let view = original_view(snapshot)?;
+    let (_, block) = authenticated_block(&view, claim.assertion_id, &claim.block)?;
+    if !claim.block.path.is_empty() {
+        return Err(Verdict::Refused(Refusal::NotARootUniversalBlock));
+    }
+    if block.kind != OriginalKind::Forall {
+        return Err(Verdict::Refused(Refusal::NotARootUniversalBlock));
+    }
+    if block.sort != snapshot.bool_sort() {
+        return Err(Verdict::Refused(Refusal::NotARootUniversalBlock));
+    }
+    if block.binders.is_empty() {
+        return Err(Verdict::Refused(Refusal::NotARootUniversalBlock));
+    }
+    if block.arguments.len() != 1 {
+        return Err(Verdict::Refused(Refusal::NotARootUniversalBlock));
+    }
+    match snapshot.config().logic {
+        Logic::Bv | Logic::QfBv => {}
+        _ => return Err(Verdict::Refused(Refusal::IllFormedFact)),
+    }
+    let binders = block.binders;
+    if claim.vector.len() != binders.len() {
+        return Err(Verdict::Refused(Refusal::WrongLength {
+            expected: described(binders.len()),
+            found: described(claim.vector.len()),
+        }));
+    }
+    for (position, (&binder, value)) in binders.iter().zip(claim.vector.iter()).enumerate() {
+        meter.charge(1)?;
+        let position = described(position);
+        let scalar = match snapshot.sort_descriptor(binder) {
+            Some(SortDescriptor::Boolean) => matches!(value, Value::Bool(_)),
+            Some(SortDescriptor::BitVector(width)) => match value {
+                Value::Word(word) => word.width() == width.get(),
+                Value::Bool(_) => false,
+            },
+            _ => false,
+        };
+        if !scalar {
+            return Err(Verdict::Refused(Refusal::SortMismatch { position }));
+        }
+    }
+    check_sampled_body(&view, &block, snapshot, meter)?;
+    Ok(())
+}
+
+/// The nodes of the block's body, which must carry no nested quantifiers and no
+/// source operator the ground query cannot hold. The values are closed by
+/// construction, so no shape walk of them is needed.
+fn check_sampled_body(
+    view: &OriginalQueryView<'_>,
+    block: &OriginalNodeView<'_>,
+    snapshot: &QuerySnapshot,
+    meter: &mut Meter<'_>,
+) -> Result<(), Verdict> {
+    fn memory(meter: &Meter<'_>) -> Verdict {
+        Verdict::Stopped(meter.control.exhaust(ResourceKind::Memory).unwrap_err())
+    }
+    let mut stack = Vec::new();
+    stack.try_reserve(1).map_err(|_| memory(meter))?;
+    stack.push(block.arguments[0]);
+    let mut visited = HashSet::new();
+    visited.try_reserve(1).map_err(|_| memory(meter))?;
+    while let Some(node_id) = stack.pop() {
+        meter.charge(1)?;
+        if visited.contains(&node_id) {
+            continue;
+        }
+        visited.try_reserve(1).map_err(|_| memory(meter))?;
+        visited.insert(node_id);
+        let node = view
+            .node(node_id)
+            .map_err(|_| Verdict::Refused(Refusal::IllFormedFact))?;
+        match snapshot.sort_descriptor(node.sort) {
+            Some(SortDescriptor::Boolean | SortDescriptor::BitVector(_)) => {}
+            _ => return Err(Verdict::Refused(Refusal::IllFormedFact)),
+        }
+        match node.kind {
+            OriginalKind::Bound(index) => {
+                let index = usize::try_from(index).unwrap_or(usize::MAX);
+                if index >= block.binders.len() {
+                    return Err(Verdict::Refused(Refusal::IllFormedFact));
+                }
+                if node.sort != block.binders[block.binders.len() - 1 - index] {
+                    return Err(Verdict::Refused(Refusal::IllFormedFact));
+                }
+                if !node.arguments.is_empty() || !node.binders.is_empty() {
+                    return Err(Verdict::Refused(Refusal::IllFormedFact));
+                }
+            }
+            OriginalKind::Ground(operator) => {
+                if !node.binders.is_empty() {
+                    return Err(Verdict::Refused(Refusal::IllFormedFact));
+                }
+                if let Operator::Apply(declaration) = operator {
+                    let signature = snapshot
+                        .declaration(declaration)
+                        .ok_or(Verdict::Refused(Refusal::IllFormedFact))?;
+                    if !signature.arguments.is_empty()
+                        || !node.arguments.is_empty()
+                        || signature.result != node.sort
+                    {
+                        return Err(Verdict::Refused(Refusal::IllFormedFact));
+                    }
+                }
+                stack
+                    .try_reserve(node.arguments.len())
+                    .map_err(|_| memory(meter))?;
+                stack.extend(node.arguments.iter().copied());
+            }
+            OriginalKind::Forall | OriginalKind::Exists => {
+                return Err(Verdict::Refused(Refusal::IllFormedFact));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn original_view(snapshot: &QuerySnapshot) -> Result<OriginalQueryView<'_>, Verdict> {
@@ -1112,9 +1260,20 @@ impl QuantifiedRefutation {
     }
 }
 
+/// The formula of one accepted fact of a stream.
+#[derive(Debug)]
+enum FactFormula {
+    /// The claimed tree of a checked step (universal instance, Skolem witness,
+    /// pattern instance, original premise, lemma).
+    Owned(ClaimNode),
+    /// A sampled universal instance: the values are closed by construction, so
+    /// no claimed tree carries them.
+    Sampled(SampledInstanceClaim),
+}
+
 #[derive(Debug)]
 struct Fact {
-    formula: ClaimNode,
+    formula: FactFormula,
     scope: u32,
     live: bool,
 }
@@ -1289,12 +1448,39 @@ impl<'s> QuantifiedChecker<'s> {
         }
     }
 
+    /// Check a sampled instance claim and accept it as a fact. A bad claim
+    /// poisons the stream, as any other refused step does.
+    pub(crate) fn admit_sampled_instance(
+        &mut self,
+        claim: SampledInstanceClaim,
+        budget: &InstanceBudget,
+        control: &CheckControl,
+    ) -> Result<FactId, Verdict> {
+        if self.poisoned {
+            return Err(Verdict::Refused(Refusal::Poisoned));
+        }
+        let mut meter = Meter::new(budget, control);
+        match sampled_instance(self.snapshot, &claim, &mut meter) {
+            Ok(()) => match self.facts.try_reserve(1) {
+                Ok(()) => Ok(self.accept_formula(FactFormula::Sampled(claim))),
+                Err(_) => self.poison(Verdict::Stopped(
+                    meter.control.exhaust(ResourceKind::Memory).unwrap_err(),
+                )),
+            },
+            Err(verdict) => self.poison(verdict),
+        }
+    }
+
     fn poison<T>(&mut self, verdict: Verdict) -> Result<T, Verdict> {
         self.poisoned = true;
         Err(verdict)
     }
 
     fn accept(&mut self, formula: ClaimNode) -> FactId {
+        self.accept_formula(FactFormula::Owned(formula))
+    }
+
+    fn accept_formula(&mut self, formula: FactFormula) -> FactId {
         let id = FactId(described(self.facts.len()));
         self.facts.push(Fact {
             formula,
@@ -1304,7 +1490,16 @@ impl<'s> QuantifiedChecker<'s> {
         id
     }
 
+    /// The formula of a live fact; a sampled instance is answered honestly,
+    /// without a claimed tree, for the callers that only see trees.
     fn live_fact(&self, id: FactId) -> Result<&ClaimNode, Verdict> {
+        match self.live_formula(id)? {
+            FactFormula::Owned(formula) => Ok(formula),
+            FactFormula::Sampled(_) => Err(Verdict::Refused(Refusal::IllFormedFact)),
+        }
+    }
+
+    fn live_formula(&self, id: FactId) -> Result<&FactFormula, Verdict> {
         usize::try_from(id.0)
             .ok()
             .and_then(|index| self.facts.get(index))
@@ -1853,3 +2048,7 @@ mod tests {
         assert!(!std::mem::needs_drop::<Frame<'static>>());
     }
 }
+
+#[cfg(test)]
+#[path = "quantified_sampled_tests.rs"]
+mod sampled_tests;

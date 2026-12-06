@@ -76,7 +76,7 @@ fn build_circuit(op: &str, width: u32) -> Option<(Aig<'static>, Vec<Word>, Res)>
     let (inputs, result) = match op {
         "bvneg" => {
             let x = one_input(&mut aig, width);
-            let r = negate(&mut aig, &x);
+            let r = negate(&mut aig, &x).unwrap();
             (vec![x], Res::Word(r))
         }
         "bvnego" => {

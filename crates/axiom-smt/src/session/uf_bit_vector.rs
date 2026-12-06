@@ -162,7 +162,17 @@ fn propose_arrays_with_limits(
     let mut query = match lower_private_arrays(&snapshot, &roles, control) {
         Ok(query) => query,
         Err(bv_query::Error::Stopped(reason)) => return Err(ProducerFailure::Stopped(reason)),
-        Err(bv_query::Error::Unsupported(_)) => return Ok(incomplete()),
+        Err(bv_query::Error::Unsupported(_)) => {
+            if let Some(receipt) = crate::certify::finite_domain_bv::refute(&snapshot, control) {
+                let checked = CheckedUnsat::finite_domain(&snapshot, receipt)
+                    .map_err(FinalizeError::Artifact)?;
+                return Ok(FinalDecision::Proposed(ProposedResult::new(
+                    ResultKind::BitVectorUnsat(Box::new(checked)),
+                )));
+            }
+            control.poll().map_err(ProducerFailure::Stopped)?;
+            return Ok(incomplete());
+        }
         Err(bv_query::Error::Invalid(_)) => {
             return Err(FinalizeError::Artifact(ArtifactError::AnswerContextMismatch).into())
         }

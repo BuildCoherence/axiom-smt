@@ -1416,6 +1416,208 @@ fn ground_lowering_budget_bounds_shared_expansion() {
     assert_eq!(control.poll(), Err(reason));
 }
 
+fn shared_tree_snapshot_n(depth: usize) -> (Session, crate::query::QuerySnapshot) {
+    let mut session = Session::new();
+    let boolean = session.bool_sort();
+    let function = session.declare("f", &[boolean, boolean], boolean).unwrap();
+    let mut term = session.bool_const(true).unwrap();
+    for _ in 0..depth {
+        term = session.apply(function, &[term, term]).unwrap();
+    }
+    let assertion = session.assert(term, None).unwrap();
+    let seed = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let mut builder = QuantifiedFixtureBuilder::new(&seed).unwrap();
+    let mut node = builder
+        .ground(Operator::BoolConst(true), boolean, &[])
+        .unwrap();
+    for _ in 0..depth {
+        node = builder
+            .ground(Operator::Apply(function), boolean, &[node, node])
+            .unwrap();
+    }
+    builder.assertion(assertion, node).unwrap();
+    let snapshot = builder.finish(&control()).unwrap();
+    (session, snapshot)
+}
+
+fn captured_root(
+    snapshot: &crate::query::QuerySnapshot,
+) -> crate::term::quantified::OriginalFormulaRef {
+    let view = snapshot.original_view().unwrap();
+    view.assertions().next().unwrap().root
+}
+
+#[test]
+fn preflight_counts_occurrence_cost_and_height_of_a_shared_dag() {
+    let (_session, snapshot) = shared_tree_snapshot(false);
+    let preflight = super::preflight(&snapshot, captured_root(&snapshot), &control()).unwrap();
+    assert_eq!(preflight.cost, 2usize.pow(19) - 1);
+    assert_eq!(preflight.height, 19);
+    assert!(preflight.fits());
+    assert!(!preflight.may_help());
+}
+
+#[test]
+fn preflight_counts_a_shared_dag_and_its_forall_once_per_occurrence() {
+    let (_session, snapshot) = shared_tree_snapshot(true);
+    let preflight = super::preflight(&snapshot, captured_root(&snapshot), &control()).unwrap();
+    assert_eq!(preflight.cost, 2usize.pow(19));
+    assert_eq!(preflight.height, 20);
+    assert!(preflight.fits());
+}
+
+#[test]
+fn preflight_saturates_occurrence_cost_at_cap_plus_one() {
+    let (_session, snapshot) = shared_tree_snapshot_n(23);
+    let preflight = super::preflight(&snapshot, captured_root(&snapshot), &control()).unwrap();
+    assert_eq!(preflight.cost, super::MAX_OWNED_NODES + 1);
+    assert_eq!(preflight.height, 24);
+    assert!(!preflight.fits());
+    assert!(preflight.may_help());
+}
+
+#[test]
+fn preflight_counts_a_captured_ground_dag_once_per_occurrence() {
+    let mut session = Session::new();
+    let boolean = session.bool_sort();
+    let function = session.declare("f", &[boolean, boolean], boolean).unwrap();
+    let mut term = session.bool_const(true).unwrap();
+    for _ in 0..18 {
+        term = session.apply(function, &[term, term]).unwrap();
+    }
+    session.assert(term, None).unwrap();
+    let seed = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let snapshot = QuantifiedFixtureBuilder::new(&seed)
+        .unwrap()
+        .finish(&control())
+        .unwrap();
+    let preflight = super::preflight(&snapshot, captured_root(&snapshot), &control()).unwrap();
+    assert_eq!(preflight.cost, 2usize.pow(19) - 1);
+    assert_eq!(preflight.height, 19);
+    assert!(preflight.fits());
+}
+
+#[test]
+fn preflight_exists_costs_three() {
+    let mut session = Session::new();
+    let boolean = session.bool_sort();
+    let predicate = session.declare("p", &[boolean], boolean).unwrap();
+    let yes = session.bool_const(true).unwrap();
+    let assertion = session.assert(yes, None).unwrap();
+    let seed = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let mut builder = QuantifiedFixtureBuilder::new(&seed).unwrap();
+    let x = builder.bound(&[boolean], 0).unwrap();
+    let body = builder
+        .ground(Operator::Apply(predicate), boolean, &[x])
+        .unwrap();
+    let root = builder
+        .quantifier(
+            &[],
+            crate::term::quantified::OriginalKind::Exists,
+            &[boolean],
+            body,
+        )
+        .unwrap();
+    builder.assertion(assertion, root).unwrap();
+    let snapshot = builder.finish(&control()).unwrap();
+    let preflight = super::preflight(&snapshot, captured_root(&snapshot), &control()).unwrap();
+    assert_eq!(preflight.cost, 5);
+    assert_eq!(preflight.height, 3);
+    assert!(preflight.fits());
+}
+
+#[test]
+fn preflight_refuses_a_chain_deeper_than_the_walk() {
+    let build = |depth: usize| {
+        let mut session = Session::new();
+        let boolean = session.bool_sort();
+        let p = session.declare("p", &[], boolean).unwrap();
+        let yes = session.bool_const(true).unwrap();
+        let assertion = session.assert(yes, None).unwrap();
+        let seed = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        let mut builder = QuantifiedFixtureBuilder::new(&seed).unwrap();
+        let mut node = builder.ground(Operator::Apply(p), boolean, &[]).unwrap();
+        for _ in 0..depth {
+            node = builder.ground(Operator::Not, boolean, &[node]).unwrap();
+        }
+        builder.assertion(assertion, node).unwrap();
+        builder.finish(&control()).unwrap()
+    };
+    let snapshot = build(super::MAX_DEPTH - 1);
+    let preflight = super::preflight(&snapshot, captured_root(&snapshot), &control()).unwrap();
+    assert_eq!(preflight.height, super::MAX_DEPTH);
+    assert!(preflight.fits());
+    let snapshot = build(super::MAX_DEPTH + 1);
+    assert_eq!(
+        super::preflight(&snapshot, captured_root(&snapshot), &control()),
+        Err(Incomplete::Depth)
+    );
+}
+
+#[test]
+fn preflight_memo_hit_preserves_the_depth_limit() {
+    let mut session = Session::new();
+    let boolean = session.bool_sort();
+    let yes = session.bool_const(true).unwrap();
+    let assertion = session.assert(yes, None).unwrap();
+    let seed = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let mut builder = QuantifiedFixtureBuilder::new(&seed).unwrap();
+    let mut shared = builder
+        .ground(Operator::BoolConst(true), boolean, &[])
+        .unwrap();
+    for _ in 0..300 {
+        shared = builder.ground(Operator::Not, boolean, &[shared]).unwrap();
+    }
+    let mut deep = shared;
+    for _ in 0..300 {
+        deep = builder.ground(Operator::Not, boolean, &[deep]).unwrap();
+    }
+    let root = builder
+        .ground(Operator::And, boolean, &[shared, deep])
+        .unwrap();
+    builder.assertion(assertion, root).unwrap();
+    let snapshot = builder.finish(&control()).unwrap();
+    assert_eq!(
+        super::preflight(&snapshot, captured_root(&snapshot), &control()),
+        Err(Incomplete::Depth)
+    );
+}
+
+#[test]
+fn preflight_query_counts_assumptions_after_shared_roots() {
+    let mut session = Session::new();
+    let boolean = session.bool_sort();
+    let function = session.declare("f", &[boolean, boolean], boolean).unwrap();
+    let symbol = session.declare("a", &[], boolean).unwrap();
+    let assumption = session.apply(symbol, &[]).unwrap();
+    let yes = session.bool_const(true).unwrap();
+    let first = session.assert(yes, None).unwrap();
+    let second = session.assert(yes, None).unwrap();
+    let seed = session
+        .prepare_query(&[assumption], CheckLimits::default())
+        .unwrap();
+    let mut builder = QuantifiedFixtureBuilder::new(&seed).unwrap();
+    let leaf = builder
+        .ground(Operator::BoolConst(true), boolean, &[])
+        .unwrap();
+    let mut shared = leaf;
+    for _ in 0..22 {
+        shared = builder
+            .ground(Operator::Apply(function), boolean, &[shared, shared])
+            .unwrap();
+    }
+    let atom = builder
+        .ground(Operator::Apply(symbol), boolean, &[])
+        .unwrap();
+    builder.assertion(first, shared).unwrap();
+    builder.assertion(second, leaf).unwrap();
+    builder.assumption(0, atom, atom, false).unwrap();
+    let snapshot = builder.finish(&control()).unwrap();
+    let aggregate = super::preflight_query(&snapshot, &control()).unwrap();
+    assert_eq!(aggregate.cost, super::MAX_OWNED_NODES + 1);
+    assert!(aggregate.may_help());
+}
+
 #[test]
 fn initial_lowering_budget_is_shared_across_roots_and_assumptions() {
     let mut session = Session::new();

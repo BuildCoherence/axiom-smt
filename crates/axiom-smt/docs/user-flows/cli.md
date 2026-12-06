@@ -71,6 +71,20 @@ abstraction using the same check control and remaining time. Default builds and 
 existing behavior. `tests/cli_quantified_arithmetic.rs` checks empty fixtures, ground models, unsupported sorts, live
 quantifiers, and profile isolation.
 
+In the certify single-query profile, `ABV` can also return `sat` for some formulas containing
+`(exists ((v E)) (= a (store b i v)))`, including nested array element sorts. Either equality orientation is accepted;
+the binder's name must not occur in `a`, `b`, or `i`. In the same profile, `ABV` can also return `sat` for a single
+bit-vector existential with one direct unsigned upper bound on the bound variable, finitely many excluded values, and
+no other body term mentioning the bound variable. A returned model must satisfy every original assertion; unsupported
+forms and incomplete searches return `unknown`.
+
+In the certify single-query profile, on wider logics whose original source stays in the pure word vocabulary —
+nullary declarations with Boolean or bit-vector results, quantifier binders over Boolean or bit-vector sorts, and at
+least one bit-vector term — the runner may return `sat` after the original passes typed validation: the live
+commands are replayed through the checked bit-vector route, whose own original-model check is mandatory. Unsupported
+or incomplete originals retain the existing path; this proposal publishes only `sat`, never `unsat`, and default
+builds and other profiles are unchanged.
+
 The runner can use `push`, `pop`, `reset`, and `reset-assertions`; each check rebuilds the abstraction from the live
 scope. Literals supplied to `check-sat-assuming` apply to that query only. With core production enabled before
 `set-logic`, `get-unsat-core` removes names when the smaller subset still has a checked refutation. UFDT checks may
@@ -189,7 +203,8 @@ publishing `unsat`, the solver checks root normalization, operator circuits, and
 which trusts CDCL. Within the solving bounds, false assertions and contradictory assumptions return `unsat`. The
 evaluator compares Boolean `distinct` operands pairwise; three or more Boolean values cannot all differ.
 
-Solving bounds widths at 4096 bits. Query lowering checks index capacity and uses fallible storage reservations. Root
+Ground bit-vector solving supports widths above 4096 bits under the check's resource limits. Query lowering checks index
+capacity and uses fallible storage reservations. Root
 work and retained wire-reference growth poll the check's deadline, cancellation, and attached memory governor; they have
 no fixed query-term, root-visit, or retained-slot cutoff. A failed reservation for query storage reports memory
 exhaustion, subject to stop priority. Circuit construction and operation comparison follow the check's timeout,
@@ -198,9 +213,8 @@ report memory exhaustion on failure, subject to stop priority. Packed literal in
 `distinct` supports at most three operands. A larger admitted shape returns `unknown`; `(get-info :reason-unknown)`
 reports `(:reason-unknown incomplete)`.
 
-An unused declaration whose width exceeds the solving bound also produces incomplete reasoning. Timeout, cancellation,
-and resource stops retain their stop reasons. No answer artifact accompanies `unknown`. Memory pressure while an
-assertion is lowered withholds that assertion instead of rejecting it; until its scope level is popped, checks return
+Timeout, cancellation, and resource stops retain their stop reasons. No answer artifact accompanies `unknown`. Memory
+pressure while an assertion is lowered withholds that assertion instead of rejecting it; until its scope level is popped, checks return
 `unknown` with `(:reason-unknown memout)`.
 
 After `sat`, a runner with `:produce-models true` can request `get-model` and `get-value`, including expressions using
@@ -393,10 +407,15 @@ use the existing checked BV route. Both builds publish quantified `sat` only aft
 and assumptions against the printed model. Finite enumeration permits widths at most 12 and products at most 4096, with
 4096 assignments shared across the check. A single existential witness or universal counterexample may decide its
 quantifier at any admitted width; nested quantifiers still require exact evaluation. If finite evaluation exceeds its
-budget and instance growth stalls, pure BV models can instead pass an independent symbolic check of every original
+budget, pure BV models can instead pass an independent symbolic check of every original
 assertion and assumption. This check substitutes the model's scalar values, negates the conjunction, and requires a
-checked quantified BV refutation. Model certification repeats the same check. A bounded or unfinished validation keeps
-the answer unknown. This fallback does not extend UF or array model validation.
+checked ground or quantified BV refutation. Model certification repeats the same check. A bounded or unfinished validation keeps
+the answer unknown. Universal-prefix scalar UFBV queries can use the fixed-table check below. Array models retain finite evaluation limits.
+
+Universal-prefix BV formulas may also find model proposals through ground instances and counterexamples while retaining
+shared bodies. The original-model check still authorizes publication. The
+[native quantified BV tests](../../src/engine/quantified/bit_vector_tests.rs) cover shared universal bodies, independent
+prefixes, false assumptions, and wide constant bindings.
 
 Both builds publish quantified `unsat` only after checking substituted instances, fresh witnesses, and a bound BV
 refutation at `Lemma` evidence. The certify build prints every live named original in source order as its core, after an
@@ -419,7 +438,10 @@ existing checked QF_UFBV or QF_AUFBV route. It retains the receipt for those exa
 arena epoch. Caller-supplied roles, a foreign receipt, and an unchecked native result cannot authorize an answer.
 
 Before quantified `sat`, the independent judge evaluates every original assertion and assumption against total UF tables
-and array values. The scalar quantifier bounds described for BV still apply. After `sat`, `get-model` prints those
+and array values. Universal-prefix UFBV queries can also retain shared bodies while searching ground instances for a
+total scalar-function model. If finite evaluation cannot finish, an independent check substitutes every function table
+and its default into every original assertion and assumption, then requires a checked refutation of their negated
+conjunction. The scalar quantifier bounds described for BV still apply. After `sat`, `get-model` prints those
 function tables and array defaults with finite stores; scalar `get-value` uses the same interpretations, including
 off-row defaults. Functions over or into arrays, nested arrays, and unfinished search or evaluation return `unknown`
 without model access. Proof export and CLI capture remain refused. Scopes and resets retire originals and model handles

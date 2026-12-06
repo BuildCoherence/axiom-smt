@@ -30,6 +30,7 @@ mod conjunct;
     reason = "The independent datatype evaluator has no production caller; only test builds reach it."
 )]
 pub(crate) mod dt_eval;
+pub(crate) mod finite_domain_bv;
 pub(crate) mod fp;
 mod handoff;
 mod hash;

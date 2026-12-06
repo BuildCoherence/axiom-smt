@@ -16,6 +16,10 @@ use crate::reader::{FormReader, ReadOutcome, SExpr, SExprKind, TokenKind};
 mod bit_vector;
 mod datatype;
 mod function_table;
+mod prefix_exists;
+
+#[cfg(test)]
+mod prefix_exists_tests;
 
 #[cfg(test)]
 mod datatype_tests;
@@ -224,6 +228,11 @@ fn exceptional_operator(form: &SExpr) -> Option<&str> {
 enum Task<'e> {
     Eval(&'e SExpr),
     StoreExists(&'e SExpr),
+    PrefixExists {
+        width: u32,
+        exclusions: usize,
+        guards: usize,
+    },
     Apply(&'e SExpr, usize),
     Bind(&'e SExpr),
     Leave,
@@ -330,6 +339,30 @@ impl Judge {
                         }
                         match reserved(head) {
                             Some("exists") => {
+                                let unshadowed =
+                                    ["and", "not", "=", "bvult", "bvugt"].iter().all(|name| {
+                                        !macros.contains_key(*name)
+                                            && self.lookup(&frames, name).is_none()
+                                    });
+                                if let Some(pattern) = if unshadowed {
+                                    prefix_exists::recognize(e)?
+                                } else {
+                                    None
+                                } {
+                                    tasks.push(Task::PrefixExists {
+                                        width: pattern.width,
+                                        exclusions: pattern.excluded.len(),
+                                        guards: pattern.guards.len(),
+                                    });
+                                    for guard in pattern.guards.into_iter().rev() {
+                                        tasks.push(Task::Eval(guard));
+                                    }
+                                    for excluded in pattern.excluded.into_iter().rev() {
+                                        tasks.push(Task::Eval(excluded));
+                                    }
+                                    tasks.push(Task::Eval(pattern.upper));
+                                    continue;
+                                }
                                 let (sort, array, base, index) = store_exists(e)?;
                                 tasks.push(Task::StoreExists(sort));
                                 tasks.extend([index, base, array].map(Task::Eval));
@@ -373,6 +406,23 @@ impl Judge {
                         }
                     }
                 },
+                Task::PrefixExists {
+                    width,
+                    exclusions,
+                    guards,
+                } => {
+                    let count = 1usize
+                        .checked_add(exclusions)
+                        .and_then(|n| n.checked_add(guards))
+                        .ok_or("prefix existential arity")?;
+                    let start = values
+                        .len()
+                        .checked_sub(count)
+                        .ok_or("prefix existential values")?;
+                    let value = prefix_exists::decide(width, exclusions, guards, &values[start..])?;
+                    values.truncate(start);
+                    values.push(value);
+                }
                 Task::StoreExists(sort) => {
                     let index = values.pop().ok_or("existential index")?;
                     let base = values.pop().ok_or("existential base")?;

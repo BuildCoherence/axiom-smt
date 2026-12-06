@@ -307,7 +307,7 @@ fn correlated_operand_cuts_require_a_matching_structural_receipt() {
         .iter()
         .position(|op| op.source == absorbed)
         .unwrap();
-    let record = bv_record(&compiled.operations[index]).unwrap();
+    let record = bv_record(&compiled.operations[index], &control()).unwrap();
     assert!(matches!(
         check_bv_op(&accepted, &record),
         Err(BvOpError::WordMismatch { .. })

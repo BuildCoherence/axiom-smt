@@ -2,6 +2,66 @@ use super::*;
 use crate::query::{CancellationToken, CheckLimits};
 use crate::reader::{FormReader, ReadOutcome};
 
+#[cfg(feature = "certify")]
+#[test]
+fn native_word_model_replay_checks_wide_quantified_source_and_profile() {
+    let source = "(assert (forall ((x (_ BitVec 65)))
+        (= ((_ extract 64 0) (concat (_ bv0 1) x)) x)))";
+    for enabled in [false, true] {
+        let mut driver = Driver::new("AUFBVDTLIA").unwrap();
+        driver.set_ground_checks(enabled);
+        commands(&mut driver, source);
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            if enabled {
+                Decision::Sat
+            } else {
+                Decision::Unknown
+            }
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn native_word_model_replay_keeps_false_roots_and_existing_refutations() {
+    for source in [
+        "(assert (forall ((x (_ BitVec 4))) (distinct x x)))",
+        "(assert (forall ((x (_ BitVec 4))) (= x x)))(assert false)",
+        "(declare-const i Int)(assert (forall ((x (_ BitVec 4))) (= x x)))
+            (assert (distinct i i))",
+        "(declare-fun f ((_ BitVec 4)) (_ BitVec 4))
+            (assert (forall ((x (_ BitVec 4))) (distinct (f x) (f x))))",
+    ] {
+        let mut driver = Driver::new("AUFBVDTLIA").unwrap();
+        driver.set_ground_checks(true);
+        commands(&mut driver, source);
+        assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn native_word_model_replay_keeps_query_assumptions() {
+    let mut driver = Driver::new("AUFBVDTLIA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const p Bool)
+        (assert (forall ((x (_ BitVec 4))) (and p (= x x))))",
+    );
+    let mut reader = FormReader::new("word assumption");
+    reader.feed(b"(check-sat-assuming ((not p)))").unwrap();
+    reader.finish();
+    let ReadOutcome::Item(form) = reader.next_form().unwrap() else {
+        panic!("missing assumption")
+    };
+    assert_eq!(
+        driver.check_assuming(form, control()).unwrap().unwrap(),
+        Decision::Unsat
+    );
+}
+
 #[test]
 fn deep_let_scopes_preserve_checked_boolean_answers() {
     for value in [false, true] {
@@ -409,6 +469,58 @@ fn quantified_abv_checked_models_follow_push_and_pop() {
     assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
     driver.pop(Some(1)).unwrap().unwrap();
     assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn nested_array_store_exists_models_satisfy_original_assertions() {
+    for equation in ["(= a (store b #b01 x))", "(= (store b #b01 x) a)"] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-const a (Array (_ BitVec 2) (Array (_ BitVec 1) (_ BitVec 1))))
+                 (declare-const b (Array (_ BitVec 2) (Array (_ BitVec 1) (_ BitVec 1))))
+                 (assert (exists ((x (Array (_ BitVec 1) (_ BitVec 1)))) {equation}))
+                 (assert (= (select (select a #b01) #b1) #b1))"
+            ),
+        );
+        let token = CancellationToken::new();
+        token.cancel();
+        assert_eq!(
+            driver
+                .check(Rc::new(CheckControl::new(&CheckLimits {
+                    cancellation: Some(token),
+                    ..CheckLimits::default()
+                })))
+                .unwrap(),
+            Decision::Unknown
+        );
+        assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(
+            &mut driver,
+            "(assert (distinct (select (select a #b10) #b1) (select (select b #b10) #b1)))",
+        );
+        assert_ne!(driver.check(control()).unwrap(), Decision::Sat);
+        driver.pop(Some(1)).unwrap().unwrap();
+        assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_ground_models_cannot_witness_a_false_array_quantifier() {
+    for assertion in [
+        "(assert (exists ((x (Array (_ BitVec 1) (_ BitVec 1)))) (distinct x x)))",
+        "(assert (forall ((x (Array (_ BitVec 1) (_ BitVec 1)))) false))",
+    ] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(&mut driver, assertion);
+        assert_ne!(driver.check(control()).unwrap(), Decision::Sat);
+    }
 }
 
 #[cfg(feature = "certify")]

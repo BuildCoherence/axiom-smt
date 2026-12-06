@@ -5,9 +5,12 @@ use crate::engine::encode::bv_terminal::Elimination;
 use crate::engine::ir::{BvKind, IrKind};
 use crate::engine::{bv_binding, bv_preprocess, bv_query};
 use crate::model::{certify_bit_vector, BitVectorModelError};
+use crate::term::Operator;
 
 const AIG_BUDGET: AigBudget = AigBudget::CONTROLLED;
 const ZERO_MODEL_WORK: usize = 1024;
+
+mod mask_model;
 
 fn zero_candidate(
     snapshot: &QuerySnapshot,
@@ -89,6 +92,7 @@ pub(super) struct CheckedUnsat {
     evidence: crate::certify::UnsatEvidenceLevel,
     uf_receipt: Option<Box<crate::engine::uf_bv::AcceptedUfUnsat>>,
     quantified: Option<Box<crate::certify::quantified::QuantifiedRefutation>>,
+    finite_domain: Option<Box<crate::certify::finite_domain_bv::Refutation>>,
 }
 
 impl CheckedUnsat {
@@ -108,6 +112,7 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: None,
             quantified: None,
+            finite_domain: None,
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -128,6 +133,7 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: Some(receipt),
             quantified: None,
+            finite_domain: None,
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -149,6 +155,22 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: None,
             quantified: Some(Box::new(receipt)),
+            finite_domain: None,
+        };
+        checked.validate(snapshot)?;
+        Ok(checked)
+    }
+
+    pub(super) fn finite_domain(
+        snapshot: &QuerySnapshot,
+        receipt: crate::certify::finite_domain_bv::Refutation,
+    ) -> Result<Self, ArtifactError> {
+        let checked = Self {
+            snapshot: snapshot.clone(),
+            evidence: crate::certify::UnsatEvidenceLevel::Lemma,
+            uf_receipt: None,
+            quantified: None,
+            finite_domain: Some(Box::new(receipt)),
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -167,6 +189,10 @@ impl CheckedUnsat {
                 .is_some_and(|receipt| !receipt.validates())
             || self
                 .quantified
+                .as_ref()
+                .is_some_and(|receipt| !receipt.refutes(snapshot))
+            || self
+                .finite_domain
                 .as_ref()
                 .is_some_and(|receipt| !receipt.refutes(snapshot))
         {
@@ -218,6 +244,13 @@ pub(super) fn compose_error(
                 Ok(()) => Ok(incomplete()),
             }
         }
+        E::Word(crate::engine::bitblast::WordError::AllocationFailed) => {
+            Err(ProducerFailure::Stopped(
+                control
+                    .exhaust(crate::check_control::ResourceKind::Memory)
+                    .expect_err("allocation failure exhausts memory"),
+            ))
+        }
         E::EvaluatorArtifact { .. }
         | E::MissingVariable(_)
         | E::UndefinedBit(_)
@@ -227,6 +260,29 @@ pub(super) fn compose_error(
         | E::WidthMismatch(_) => Err(FinalizeError::BitVector(Box::new(error)).into()),
         _ => Ok(FinalDecision::CertificateRejected),
     }
+}
+
+fn mask_fragment(
+    problem: &crate::engine::ir::BvProblem,
+    control: &CheckControl,
+) -> Result<bool, ProducerFailure<FinalizeError>> {
+    let mut has_and = false;
+    for node in problem.nodes() {
+        control.poll().map_err(ProducerFailure::Stopped)?;
+        match node.kind {
+            IrKind::BitVector(BvKind::And) => has_and = true,
+            IrKind::BitVector(
+                BvKind::Constant(_) | BvKind::Extract(_, _) | BvKind::BitSelect(_),
+            ) => {}
+            IrKind::Ground(Operator::BoolConst(_)) => {}
+            IrKind::Ground(
+                Operator::Equal | Operator::Distinct | Operator::And | Operator::Or | Operator::Not,
+            ) => {}
+            IrKind::Ground(Operator::Apply(_)) if node.arguments.is_empty() => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(has_and)
 }
 
 #[cold]
@@ -249,12 +305,26 @@ pub(super) fn propose(
             return Err(FinalizeError::Artifact(ArtifactError::AnswerContextMismatch).into())
         }
     };
+    let masks = mask_fragment(&lowered.problem, control)?;
+    let elimination = if elimination == Elimination::Run && masks {
+        Elimination::Skip
+    } else {
+        elimination
+    };
+
     let limits = ComposeLimits {
         elimination,
         edge_pivots: true,
         ..ComposeLimits::for_budget(&AIG_BUDGET)
     };
-    let result = if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
+    let mask_candidate = if masks {
+        mask_model::propose(&snapshot, &lowered, control)?
+    } else {
+        None
+    };
+    let result = if let Some(candidate) = mask_candidate {
+        Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
+    } else if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
         Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
     } else {
         bv_preprocess::decide_preprocessed_checked_with_remains(

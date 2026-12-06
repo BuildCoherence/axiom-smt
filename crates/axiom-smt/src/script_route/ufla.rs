@@ -35,6 +35,10 @@ mod modulo_model;
 pub(super) use mixed::literal_false_root;
 mod model;
 mod model_screen;
+#[cfg(feature = "certify")]
+mod prefix_exists;
+#[cfg(all(test, feature = "certify"))]
+mod prefix_exists_tests;
 mod refine;
 mod sort;
 mod term;
@@ -118,6 +122,63 @@ fn head_control(control: &CheckControl, work: usize) -> CheckControl {
         Some(left) => bounded.within(left / 2),
         None => bounded,
     }
+}
+
+#[cfg(feature = "certify")]
+pub(super) fn mixed_ground_model(
+    levels: &[Vec<SExpr>],
+    control: &Rc<CheckControl>,
+) -> Result<Option<Decision>, String> {
+    control
+        .poll()
+        .map_err(|stop| format!("stopped: {stop:?}"))?;
+    let Some(commands) = ground_commands(levels, control)? else {
+        return prefix_ground_model(levels, control);
+    };
+    let script = term::ReadCache::mixed(false).read(levels)?;
+    let model = match mixed::solve(&script, levels, false, control)? {
+        Ok(model) => model,
+        Err(_) => return Ok(None),
+    };
+    let printed = model::print(&script, &model)?;
+    judge::judge(&commands, &printed)
+        .map_err(|reason| format!("model refused by the judge: {reason}"))?;
+    control
+        .poll()
+        .map_err(|stop| format!("stopped: {stop:?}"))?;
+    Ok(Some(Decision::Sat))
+}
+
+#[cfg(feature = "certify")]
+fn prefix_ground_model(
+    levels: &[Vec<SExpr>],
+    control: &Rc<CheckControl>,
+) -> Result<Option<Decision>, String> {
+    let Some(expanded) = prefix_exists::expand(levels, control)? else {
+        return Ok(None);
+    };
+    if ground_commands(&expanded, control)?.is_none() {
+        return Ok(None);
+    }
+    let script = term::ReadCache::mixed(false).read(&expanded)?;
+    let model = match mixed::solve(&script, &expanded, false, control) {
+        Ok(Ok(model)) => model,
+        Ok(Err(_)) | Err(_) => {
+            control
+                .poll()
+                .map_err(|stop| format!("stopped: {stop:?}"))?;
+            return Ok(None);
+        }
+    };
+    let printed = model::print(&script, &model)?;
+    let projected = projected_definitions(levels, control)?;
+    let judged: Vec<&SExpr> = projected.iter().flat_map(|level| level.iter()).collect();
+    judge::judge(&judged, &printed)
+        .map_err(|reason| format!("model refused by the judge: {reason}"))?;
+    control
+        .poll()
+        .map_err(|stop| format!("stopped: {stop:?}"))?;
+    Ok(Some(Decision::Sat))
 }
 
 fn combination_control(control: &CheckControl, work: usize) -> CheckControl {

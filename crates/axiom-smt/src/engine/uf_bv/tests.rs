@@ -542,8 +542,8 @@ fn a_satisfiable_query_refines_on_the_reused_search_after_round_zero() {
 }
 
 #[test]
-fn native_word_function_rounds_keep_model_checks_and_the_wide_fallback() {
-    for width in [4, u64::BITS, u64::BITS + 1] {
+fn function_rounds_keep_model_checks_at_any_width() {
+    for width in [4, u64::BITS, u64::BITS + 1, 256] {
         let mut fixture = conflicting_fixture_width(false, width);
         let sort = fixture.arena.view(fixture.x).unwrap().sort;
         let application = fixture
@@ -583,12 +583,8 @@ fn native_word_function_rounds_keep_model_checks_and_the_wide_fallback() {
             panic!("a function can return one");
         };
         let counters = crate::engine::bv_compose::census::take();
-        if width <= u64::BITS {
-            assert_eq!(counters.bve_variables, 0);
-            assert!(!counters.bve_prefix_checked);
-        } else {
-            assert!(counters.bve_prefix_checked);
-        }
+        assert_eq!(counters.bve_variables, 0);
+        assert!(!counters.bve_prefix_checked);
         assert_eq!(
             (stats.rounds, stats.reused_rounds, stats.fresh_rounds),
             (1, 0, 1)

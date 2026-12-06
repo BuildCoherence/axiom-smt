@@ -162,12 +162,6 @@ fn register_sort(snapshot: &QuerySnapshot, arena: &mut IrArena, sort: Sort) -> R
     let width = snapshot
         .bit_vector_width(sort)
         .ok_or(Error::Unsupported(Unsupported::Sort(sort)))?;
-    if width > MAX_BV_WIDTH {
-        return Err(Error::Unsupported(Unsupported::Width {
-            width,
-            limit: MAX_BV_WIDTH,
-        }));
-    }
     arena.register_captured_bv_sort(
         sort,
         NonZeroU32::new(width).ok_or(Error::Invalid(Invalid::DescriptorMismatch))?,

@@ -9,7 +9,7 @@ use crate::engine::bv_compose::{
 use crate::engine::encode::bv_terminal::{BveRemains, Reason};
 use crate::engine::hash::{FxHashMap, FxHashSet};
 use crate::engine::ir::{BvKind, BvProblem, IrId, IrKind};
-use crate::term::Operator;
+use crate::term::{Operator, Sort};
 
 const MAX_WORK: usize = 16_000_000;
 
@@ -49,6 +49,143 @@ fn positions(source: &BvProblem, work: &mut Work<'_>) -> Result<FxHashMap<IrId, 
         }
     }
     Ok(result)
+}
+
+fn zero_constants(
+    source: &BvProblem,
+    work: &mut Work<'_>,
+) -> Result<FxHashMap<(Sort, u32), IrId>, Error> {
+    let mut zeros = FxHashMap::default();
+    for node in source.nodes() {
+        work.charge(1)?;
+        if !matches!(node.kind, IrKind::BitVector(BvKind::Constant(_)))
+            || !node.arguments.is_empty()
+            || node.constant.is_none()
+            || node.width.is_none()
+        {
+            continue;
+        }
+        let Some(bits) = node.constant.as_deref() else {
+            continue;
+        };
+        work.charge(bits.len())?;
+        if !bits.iter().all(|&bit| !bit) {
+            continue;
+        }
+        let width = node.width.unwrap().get();
+        zeros.try_reserve(1).map_err(|_| Error::Allocation)?;
+        zeros.entry((node.sort, width)).or_insert(node.id);
+    }
+    Ok(zeros)
+}
+
+fn resolve_alias(
+    redirects: &FxHashMap<IrId, IrId>,
+    id: IrId,
+    work: &mut Work<'_>,
+) -> Result<Option<IrId>, Error> {
+    let limit = redirects.len().saturating_add(1);
+    let mut current = id;
+    let mut hops = 0usize;
+    loop {
+        work.charge(1)?;
+        let Some(&next) = redirects.get(&current) else {
+            return Ok(Some(current));
+        };
+        if hops >= limit {
+            return Ok(None);
+        }
+        hops += 1;
+        current = next;
+    }
+}
+
+fn additive_addends(
+    source: &BvProblem,
+    positions: &FxHashMap<IrId, usize>,
+    redirects: &FxHashMap<IrId, IrId>,
+    side: IrId,
+    work: &mut Work<'_>,
+) -> Result<Option<[IrId; 2]>, Error> {
+    let Some(resolved_side) = resolve_alias(redirects, side, work)? else {
+        return Ok(None);
+    };
+    let Some(&position) = positions.get(&resolved_side) else {
+        return Ok(None);
+    };
+    work.charge(1)?;
+    let node = source.nodes().get(position).ok_or(Error::Invalid)?;
+    match node.kind {
+        IrKind::BitVector(BvKind::Add) => {
+            let [left, right] = node.arguments.as_ref() else {
+                return Ok(None);
+            };
+            if node.width.is_none() || node.constant.is_some() {
+                return Ok(None);
+            }
+            for child in [left, right] {
+                work.charge(1)?;
+                let child = source
+                    .nodes()
+                    .get(*positions.get(child).ok_or(Error::Invalid)?)
+                    .ok_or(Error::Invalid)?;
+                if child.sort != node.sort || child.width != node.width {
+                    return Ok(None);
+                }
+            }
+            let Some(resolved_left) = resolve_alias(redirects, *left, work)? else {
+                return Ok(None);
+            };
+            let Some(resolved_right) = resolve_alias(redirects, *right, work)? else {
+                return Ok(None);
+            };
+            Ok(Some([resolved_left, resolved_right]))
+        }
+        IrKind::BitVector(BvKind::Shl) => {
+            // Universal modular identity shl(t, 1) == t + t.
+            let [value, shift] = node.arguments.as_ref() else {
+                return Ok(None);
+            };
+            let Some(resolved_shift) = resolve_alias(redirects, *shift, work)? else {
+                return Ok(None);
+            };
+            let Some(&shift_position) = positions.get(&resolved_shift) else {
+                return Ok(None);
+            };
+            let shift_node = source.nodes().get(shift_position).ok_or(Error::Invalid)?;
+            if !matches!(shift_node.kind, IrKind::BitVector(BvKind::Constant(_)))
+                || !shift_node.arguments.is_empty()
+                || shift_node.sort != node.sort
+                || shift_node.width != node.width
+            {
+                return Ok(None);
+            }
+            let Some(bits) = shift_node.constant.as_deref() else {
+                return Ok(None);
+            };
+            work.charge(bits.len())?;
+            if bits.first().copied() != Some(true)
+                || bits
+                    .get(1..)
+                    .is_some_and(|tail| tail.iter().any(|&bit| bit))
+                || Some(bits.len()) != node.width.map(|width| width.get() as usize)
+            {
+                return Ok(None);
+            }
+            let Some(resolved_value) = resolve_alias(redirects, *value, work)? else {
+                return Ok(None);
+            };
+            let Some(&value_position) = positions.get(&resolved_value) else {
+                return Ok(None);
+            };
+            let value_node = source.nodes().get(value_position).ok_or(Error::Invalid)?;
+            if value_node.sort != node.sort || value_node.width != node.width {
+                return Ok(None);
+            }
+            Ok(Some([resolved_value, resolved_value]))
+        }
+        _ => Ok(None),
+    }
 }
 
 fn lift_allowance(
@@ -246,6 +383,7 @@ fn attempt<'a>(
     reserve(&mut roots, source.roots().len())?;
     let mut redirects = FxHashMap::default();
     let mut dropped = FxHashSet::default();
+    let zeros = zero_constants(source, &mut work)?;
     for root in source.roots() {
         work.charge(1)?;
         let premise = Root {
@@ -265,6 +403,151 @@ fn attempt<'a>(
             || node.width.is_some()
             || node.constant.is_some()
         {
+            continue;
+        }
+        // General common-addend cancellation: (a+b) = (c+d) with a matched common
+        // addend cancels to b = d (modulo 2^width). One-bit left shifts derive as t + t.
+        let mut general = false;
+        for (base_left, base_right) in [(*left, *right), (*right, *left)] {
+            work.charge(1)?;
+            let Some([l_0, l_1]) =
+                additive_addends(source, &positions, &redirects, base_left, &mut work)?
+            else {
+                continue;
+            };
+            let Some([r_0, r_1]) =
+                additive_addends(source, &positions, &redirects, base_right, &mut work)?
+            else {
+                continue;
+            };
+            let addends: [[IrId; 2]; 2] = [[l_0, l_1], [r_0, r_1]];
+            for i in 0..2 {
+                for j in 0..2 {
+                    work.charge(1)?;
+                    if addends[0][i] != addends[1][j] {
+                        continue;
+                    }
+                    let remaining = [addends[0][1 - i], addends[1][1 - j]];
+                    if remaining[0] == remaining[1] {
+                        continue;
+                    }
+                    let variable = remaining[0];
+                    let rhs = remaining[1];
+                    let x = source
+                        .nodes()
+                        .get(*positions.get(&variable).ok_or(Error::Invalid)?)
+                        .ok_or(Error::Invalid)?;
+                    let t = source
+                        .nodes()
+                        .get(*positions.get(&rhs).ok_or(Error::Invalid)?)
+                        .ok_or(Error::Invalid)?;
+                    if redirects.contains_key(&variable)
+                        || !matches!(x.kind, IrKind::Ground(Operator::Apply(_)))
+                        || !x.arguments.is_empty()
+                        || x.constant.is_some()
+                        || x.width.is_none()
+                        || x.width != t.width
+                        || x.sort != t.sort
+                        || (x.width.is_some_and(|width| width.get() == 1)
+                            && matches!(t.kind, IrKind::Ground(Operator::Apply(_)))
+                            && t.arguments.is_empty())
+                    {
+                        continue;
+                    }
+                    reserve(&mut definitions, 1)?;
+                    redirects.try_reserve(1).map_err(|_| Error::Allocation)?;
+                    dropped.try_reserve(1).map_err(|_| Error::Allocation)?;
+                    definitions.push(SubstitutionDefinition {
+                        premise,
+                        variable,
+                        rhs,
+                    });
+                    redirects.insert(variable, rhs);
+                    dropped.insert(root.ordinal);
+                    general = true;
+                    break;
+                }
+                if general {
+                    break;
+                }
+            }
+            if general {
+                break;
+            }
+        }
+        if general {
+            continue;
+        }
+        // Modular self-shift: X = X + Y (or X = Y + X) forces Y = 0 (mod 2^width).
+        let mut shifted = false;
+        for (x_id, add_id) in [(*left, *right), (*right, *left)] {
+            work.charge(1)?;
+            let x = source
+                .nodes()
+                .get(*positions.get(&x_id).ok_or(Error::Invalid)?)
+                .ok_or(Error::Invalid)?;
+            if !matches!(x.kind, IrKind::Ground(Operator::Apply(_)))
+                || !x.arguments.is_empty()
+                || x.constant.is_some()
+                || !matches!(x.width, Some(width) if width.get() > 1)
+            {
+                continue;
+            }
+            let add = source
+                .nodes()
+                .get(*positions.get(&add_id).ok_or(Error::Invalid)?)
+                .ok_or(Error::Invalid)?;
+            if add.kind != IrKind::BitVector(BvKind::Add)
+                || add.width != x.width
+                || add.sort != x.sort
+            {
+                continue;
+            }
+            let [a, b] = add.arguments.as_ref() else {
+                continue;
+            };
+            let other = if *a == x_id {
+                Some(*b)
+            } else if *b == x_id {
+                Some(*a)
+            } else {
+                None
+            };
+            let Some(other) = other else {
+                continue;
+            };
+            let y = source
+                .nodes()
+                .get(*positions.get(&other).ok_or(Error::Invalid)?)
+                .ok_or(Error::Invalid)?;
+            if !matches!(y.kind, IrKind::Ground(Operator::Apply(_)))
+                || !y.arguments.is_empty()
+                || y.constant.is_some()
+                || y.width != add.width
+                || y.sort != add.sort
+            {
+                continue;
+            }
+            let Some(&zero) = zeros.get(&(y.sort, y.width.unwrap().get())) else {
+                continue;
+            };
+            if redirects.contains_key(&other) {
+                continue;
+            }
+            reserve(&mut definitions, 1)?;
+            redirects.try_reserve(1).map_err(|_| Error::Allocation)?;
+            dropped.try_reserve(1).map_err(|_| Error::Allocation)?;
+            definitions.push(SubstitutionDefinition {
+                premise,
+                variable: other,
+                rhs: zero,
+            });
+            redirects.insert(other, zero);
+            dropped.insert(root.ordinal);
+            shifted = true;
+            break;
+        }
+        if shifted {
             continue;
         }
         for (variable, rhs) in [(*left, *right), (*right, *left)] {

@@ -820,12 +820,7 @@ fn compose_certified_round(
         // independently checks the original round; word preprocessing remains on ordinary UF.
         decide_bv_certified_with_limits(&problem, &limits.aig, &compose, control)
     } else {
-        compose.elimination = if !refinement.reduced.applications.is_empty()
-            && problem
-                .widths()
-                .iter()
-                .all(|(_, width)| width.get() <= u64::BITS)
-        {
+        compose.elimination = if !refinement.reduced.applications.is_empty() {
             Elimination::Skip
         } else {
             Elimination::Run

@@ -376,7 +376,11 @@ fn bv_first_layer_width_bound_is_four() {
         .position(|op| op.operator == "bvadd")
         .unwrap();
     let op_source = compiled.operations[index].source;
-    assert!(check_bv_op(&accepted, &bv_record(&compiled.operations[index]).unwrap()).is_ok());
+    assert!(check_bv_op(
+        &accepted,
+        &bv_record(&compiled.operations[index], &control()).unwrap()
+    )
+    .is_ok());
     let mut mutated = compiled;
     mutated.operations[index].width = 5;
     mutated.sealed_operations = mutated.operations.clone();
@@ -385,7 +389,10 @@ fn bv_first_layer_width_bound_is_four() {
         Err(ComposeError::Compare(source, CompareError::Shape(BvOpError::OperandLength { expected: 5, got: 4, .. }))) if source == op_source)
     );
     assert!(matches!(
-        check_bv_op(&accepted, &bv_record(&mutated.operations[index]).unwrap()),
+        check_bv_op(
+            &accepted,
+            &bv_record(&mutated.operations[index], &control()).unwrap()
+        ),
         Err(BvOpError::WidthTooLarge { width: 5 })
     ));
 }
@@ -1637,7 +1644,7 @@ mod operand_checks {
         let mut counts = Counts::new();
         let mut checker = CircuitChecker::new(&accepted);
         for record in &compiled.operations {
-            let adapted = bv_record(record).unwrap();
+            let adapted = bv_record(record, &control()).unwrap();
             let dependent = match check_bv_op(&accepted, &adapted) {
                 Ok(checked) => usize::from(!checked.dependent_wires.is_empty()),
                 Err(BvOpError::WordMismatch { .. } | BvOpError::PredicateMismatch { .. }) => {
@@ -1816,12 +1823,12 @@ mod operand_checks {
             result: vec![BitRoot::True],
         };
         assert!(
-            matches!(bv_record(&record), Err(ComposeError::UnrepresentableOperation(id)) if id == source)
+            matches!(bv_record(&record, &control()), Err(ComposeError::UnrepresentableOperation(id)) if id == source)
         );
         record.operator = "not";
         record.result.push(BitRoot::False);
         assert!(
-            matches!(bv_record(&record), Err(ComposeError::UnrepresentableOperation(id)) if id == source)
+            matches!(bv_record(&record, &control()), Err(ComposeError::UnrepresentableOperation(id)) if id == source)
         );
         let problem = f.problem(&[]);
         let mut compiled = compile_bv(&problem, &budget(), &control()).unwrap();
@@ -1851,7 +1858,7 @@ mod operand_checks {
                 operands: vec![vec![BitRoot::True], vec![BitRoot::False]],
                 result: vec![BitRoot::False],
             };
-            let adapted = bv_record(&record).unwrap();
+            let adapted = bv_record(&record, &control()).unwrap();
             assert_eq!(adapted.operands, record.operands);
             let result = match adapted.result {
                 BvResult::Word(bits) => bits,
@@ -1877,7 +1884,7 @@ mod operand_checks {
             .iter()
             .find(|record| record.operator == "bvadd")
             .unwrap();
-        let adapted = bv_record(record).unwrap();
+        let adapted = bv_record(record, &control()).unwrap();
         assert_eq!(record.result[1], record.operands[1][2]);
         let accepted = check_bv_op(&token, &adapted).expect("shared gate keeps its definition");
         assert_eq!(accepted.independent_wires, vec![0, 5, 9]);
@@ -1906,7 +1913,7 @@ mod operand_checks {
     fn shared_result_with_wrong_polarity_is_refused() {
         let (compiled, index) = shared_result_fixture();
         let token = check_bit_blast(&compiled.payload).unwrap();
-        let mut record = bv_record(&compiled.operations[index]).unwrap();
+        let mut record = bv_record(&compiled.operations[index], &control()).unwrap();
         let BvResult::Word(bits) = &mut record.result else {
             unreachable!()
         };
@@ -1959,7 +1966,7 @@ mod operand_checks {
         }
         assert_eq!(payload.roots, vec![BitRoot::True]);
         let token = check_bit_blast(payload).expect("altered arena has its exact CNF");
-        let record = bv_record(&compiled.operations[index]).unwrap();
+        let record = bv_record(&compiled.operations[index], &control()).unwrap();
         assert!(
             matches!(check_bv_op(&token, &record), Err(BvOpError::WordMismatch { operands, bit: 1, .. }) if operands == vec![7, 6])
         );
@@ -1985,7 +1992,7 @@ mod operand_checks {
             ],
             result: vec![BitRoot::True, BitRoot::False, BitRoot::True, BitRoot::False],
         };
-        let adapted = bv_record(&record).unwrap();
+        let adapted = bv_record(&record, &control()).unwrap();
         assert_eq!(adapted.width, 4);
         assert!(matches!(adapted.result, BvResult::Word(ref bits) if bits.len() == 4));
         assert_eq!(
@@ -2009,7 +2016,7 @@ mod operand_checks {
             ]],
             result: vec![BitRoot::True],
         };
-        let adapted = bv_record(&record).unwrap();
+        let adapted = bv_record(&record, &control()).unwrap();
         assert_eq!(adapted.op.parameter, BvParameter::Bit(2));
         assert_eq!(
             check_bv_op(&payload, &adapted)
@@ -2258,4 +2265,63 @@ fn allocation_bridge_returns_memory_stop() {
     assert!(matches!(result, Err(ComposeError::Stopped(actual)) if actual == reason));
     assert_eq!(check_control.poll(), Err(reason));
     assert!(bridge_with(&aig, &lowered, &control()).is_ok());
+}
+
+#[test]
+fn bv_record_refuses_allocation_and_cancellation_with_typed_stop() {
+    let (problem, _) = row_problem("bvadd", 4, &[1, 2], "3", false);
+    let compiled = compile_bv(&problem, &budget(), &control()).unwrap();
+    let index = compiled
+        .operations
+        .iter()
+        .position(|operation| operation.operator == "bvadd")
+        .unwrap();
+    let record = &compiled.operations[index];
+    let reason = StopReason::ResourceExhausted(crate::check_control::ResourceKind::Memory);
+    let check_control = control();
+    let result = crate::engine::sat::tests::refusing_allocations_from(1, || {
+        bv_record(record, &check_control)
+    });
+    assert!(matches!(result, Err(ComposeError::Stopped(actual)) if actual == reason));
+    assert_eq!(check_control.poll(), Err(reason));
+    assert!(bv_record(record, &control()).is_ok());
+    let token = CancellationToken::new();
+    token.cancel();
+    let stopped = CheckControl::new(&CheckLimits {
+        cancellation: Some(token),
+        ..CheckLimits::default()
+    });
+    assert!(matches!(
+        bv_record(record, &stopped),
+        Err(ComposeError::Stopped(StopReason::Cancelled))
+    ));
+}
+
+#[test]
+fn sealed_snapshot_copies_reserve_and_refuse_allocation() {
+    use crate::certify::bitblast_work::WorkError;
+    let (problem, _) = row_problem("bvadd", 4, &[1, 2], "3", false);
+    let compiled = compile_bv(&problem, &budget(), &control()).unwrap();
+    let check_control = control();
+    let mut work = Work::new(&check_control, usize::MAX).unwrap();
+    let manifest = sealed_manifest(&mut work, &compiled.manifest).unwrap();
+    assert_eq!(&manifest, &compiled.manifest);
+    let mut work = Work::new(&check_control, usize::MAX).unwrap();
+    let operations = sealed_operations(&mut work, &compiled.operations).unwrap();
+    assert_eq!(&operations, &compiled.operations);
+    let reason = StopReason::ResourceExhausted(crate::check_control::ResourceKind::Memory);
+    let check_control = control();
+    let mut work = Work::new(&check_control, usize::MAX).unwrap();
+    let result = crate::engine::sat::tests::refusing_allocations_from(1, || {
+        sealed_operations(&mut work, &compiled.operations)
+    });
+    assert!(matches!(result, Err(WorkError::Stopped(actual)) if actual == reason));
+    assert_eq!(check_control.poll(), Err(reason));
+    let check_control = control();
+    let mut work = Work::new(&check_control, usize::MAX).unwrap();
+    let result = crate::engine::sat::tests::refusing_allocations_from(1, || {
+        sealed_manifest(&mut work, &compiled.manifest)
+    });
+    assert!(matches!(result, Err(WorkError::Stopped(actual)) if actual == reason));
+    assert_eq!(check_control.poll(), Err(reason));
 }

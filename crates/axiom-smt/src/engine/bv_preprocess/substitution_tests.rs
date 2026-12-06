@@ -42,11 +42,20 @@ fn lower(session: &mut Session) -> BvProblem {
 }
 
 fn problem(assertions: &str) -> BvProblem {
-    lower(&mut session(&format!(
-        "(declare-const a (_ BitVec 4)) (declare-const b (_ BitVec 4))
-        (declare-const x (_ BitVec 4)) (declare-const y (_ BitVec 4))
-        (declare-const z (_ BitVec 4)) {assertions}"
-    )))
+    problem_width(assertions, 4)
+}
+
+fn problem_width(assertions: &str, width: u32) -> BvProblem {
+    let text = format!(
+        "(declare-const a (_ BitVec {})) (declare-const b (_ BitVec {})) (declare-const x (_ BitVec {})) (declare-const y (_ BitVec {})) (declare-const z (_ BitVec {})) {assertions}",
+        width, width, width, width, width
+    );
+    lower(&mut session(&text))
+}
+
+fn bv_lit(value: u32, width: u32) -> String {
+    let digits = (width as usize + 3) / 4;
+    format!("#x{value:0digits$x}")
 }
 
 fn budget() -> AigBudget {
@@ -236,6 +245,137 @@ fn unconditional_additive_redirects_reach_the_checked_terminal_without_definitio
             Ok(())
         })
         .unwrap();
+    }
+}
+
+#[test]
+fn modular_self_shift_equalities_fold_the_self_shifted_variable() {
+    // X = X + Y forces Y = 0 (mod 2^width); the self-shift equation folds Y onto the zero literal.
+    for width in [4u32, 8] {
+        for assertions in [
+            "(assert (= a (bvadd a b)))",
+            "(assert (= a (bvadd b a)))",
+            "(assert (= b (bvadd a b)))",
+            "(assert (= x (bvadd x x)))",
+        ] {
+            let source = problem_width(
+                &format!("{assertions} (assert (= z {}))", bv_lit(0, width)),
+                width,
+            );
+            let control = control();
+            let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+            assert!(checked.definitions >= 1, "width {width}: {assertions}");
+            crate::engine::bv_preprocess::with_checked_roots(
+                &source,
+                &control,
+                MAX_WORK,
+                |input| {
+                    assert!(input.nodes().len() < source.nodes().len());
+                    Ok(())
+                },
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn general_common_addend_equalities_fold_the_cancelled_variable() {
+    // (a+b) = (c+d) with a matched common addend cancels: b = d (mod 2^width).
+    // A one-bit constant left shift is derived as t + t.
+    for width in [4u32, 8] {
+        let shifted = format!("(assert (= (bvshl z {}) (bvadd z x)))", bv_lit(1, width));
+        for assertions in [
+            "(assert (= (bvadd a b) (bvadd a x)))",
+            "(assert (= (bvadd a b) (bvadd x a)))",
+            "(assert (= (bvadd b a) (bvadd a x)))",
+            "(assert (= (bvadd b a) (bvadd x a)))",
+            shifted.as_str(),
+        ] {
+            let source = problem_width(
+                &format!("{assertions} (assert (= y {}))", bv_lit(1, width)),
+                width,
+            );
+            let control = control();
+            let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+            assert!(checked.definitions >= 1, "width {width}: {assertions}");
+            crate::engine::bv_preprocess::with_checked_roots(
+                &source,
+                &control,
+                MAX_WORK,
+                |input| {
+                    assert!(input.nodes().len() < source.nodes().len());
+                    Ok(())
+                },
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn shift_one_equalities_use_the_universal_addend_identity() {
+    // shl(z, 1) = z + x is a common-addend equation through shl(z, 1) == z + z.
+    let source = problem("(assert (= (bvshl z #x1) (bvadd z x)))");
+    let control = control();
+    let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+    assert!(checked.definitions >= 1);
+    assert!(checked.proof_words.is_empty());
+}
+
+#[test]
+fn modular_self_shift_equalities_without_zero_literal_fall_back() {
+    // X = X + Y forces Y = 0 modulo 2^width regardless of the source vocabulary; the fold is valid algebra.
+    // When the source contains no zero literal, the frozen source-node vocabulary lacks the required zero-RHS
+    // node, so the producer cannot construct the target definition and correctly refuses this fold. The un-folded
+    // route remains sound and unaffected.
+    let source = problem("(assert (= a (bvadd a b)))");
+    let control = control();
+    assert!(prepare(&source, &control, MAX_WORK).unwrap().is_none());
+}
+
+#[test]
+fn non_self_shift_equations_use_the_standard_path() {
+    let source = problem("(assert (= x (bvadd a b)))");
+    let control = control();
+    let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+    assert!(checked.definitions >= 1);
+    assert!(checked.proof_words.is_empty());
+}
+
+#[test]
+fn modular_self_shift_preserves_satisfiable_answers() {
+    // X = X + Y forces Y = 0, so the remaining assertion on X stays satisfiable.
+    // The zero literal in the source lets the self-shift fold fire.
+    for width in [4u32, 8] {
+        let text = format!(
+            "(declare-const a (_ BitVec {})) (declare-const b (_ BitVec {})) (declare-const z (_ BitVec {}))\n        (assert (= z {})) (assert (= a (bvadd a b))) (assert (not (= a {})))",
+            width, width, width, bv_lit(0, width), bv_lit(0, width)
+        );
+        let mut session = session(&text);
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            crate::session::CheckStatus::Sat,
+            "width {width}"
+        );
+    }
+}
+
+#[test]
+fn modular_self_shift_completes_inconsistent_assertions_to_unsat() {
+    // X = X + Y forces Y = 0, contradicting Y = 1.
+    // The zero literal in the source lets the self-shift fold fire.
+    for width in [4u32, 8] {
+        let text = format!(
+            "(declare-const a (_ BitVec {})) (declare-const b (_ BitVec {})) (declare-const z (_ BitVec {}))\n        (assert (= z {})) (assert (= a (bvadd a b))) (assert (= b {}))",
+            width, width, width, bv_lit(0, width), bv_lit(1, width)
+        );
+        let mut session = session(&text);
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            crate::session::CheckStatus::Unsat,
+            "width {width}"
+        );
     }
 }
 
