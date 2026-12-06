@@ -1519,6 +1519,7 @@ pub(super) use partial_assignment::search as partial_model;
 #[path = "nonlinear_model_repair.rs"]
 mod repair;
 pub(super) use repair::bounded as bounded_model;
+pub(super) use repair::covered as covered_model;
 
 #[path = "nonlinear_refinement.rs"]
 mod refinement;

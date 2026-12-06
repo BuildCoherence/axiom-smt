@@ -46,6 +46,11 @@ const WRAPPED_SUM: &str = "(declare-const x Int)(declare-const y Int)\
 const FACTORS: &str = "(declare-const x Int)(declare-const y Int)\
     (assert (= (* x y) 391))(assert (> x 1))(assert (> y 1))";
 
+/// Satisfiable with factors `3`, `17` and `23`; its degree-three product is outside the factor
+/// cover, so only the width encodings propose its models.
+const CUBIC_FACTORS: &str = "(declare-const x Int)(declare-const y Int)(declare-const z Int)\
+    (assert (= (* x y z) 1173))(assert (> x 1))(assert (> y 1))(assert (> z 1))";
+
 const WIDE_MODULO: &str = "(declare-const x Int)(declare-const y Int)\
     (assert (not (and (>= x 0) (<= x 0))))\
     (assert (and (let ((r (mod x 4294967296)))\
@@ -222,7 +227,7 @@ fn integer_publication_refuses_a_faulty_decode_through_the_real_search() {
         assert!(integer(&model, "x") < 0);
         assert_eq!(integer(&model, "x") * integer(&model, "y"), -391);
         assert!(published(&originals(FACTORS), model, &control()).is_none());
-        assert!(search(&query(FACTORS), RealSyntaxLogic::QfNia, &control()).is_none());
+        assert!(search(&query(CUBIC_FACTORS), RealSyntaxLogic::QfNia, &control()).is_none());
         let (answer, model) = script(FACTORS).check_model(Rc::new(control()));
         assert_eq!(answer, ScriptAnswer::Sat);
         let model = model.unwrap();
@@ -239,6 +244,11 @@ fn integer_publication_refuses_a_faulty_decode_through_the_real_search() {
     }
     let model = found(FACTORS);
     assert_eq!(integer(&model, "x") * integer(&model, "y"), 391);
+    let model = found(CUBIC_FACTORS);
+    assert_eq!(
+        integer(&model, "x") * integer(&model, "y") * integer(&model, "z"),
+        1173
+    );
 }
 
 #[test]

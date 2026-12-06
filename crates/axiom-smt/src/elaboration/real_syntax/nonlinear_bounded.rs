@@ -107,6 +107,15 @@ pub(super) fn search(
     #[allow(clippy::disallowed_methods, reason = "R B072")]
     let elapsed = || started.elapsed();
     let remaining = || share.saturating_sub(elapsed());
+    // An exact linearization under small factor domains answers template-coefficient queries
+    // before uniform-width encodings, which cannot hold their large linear values.
+    let covering = control.within(FACTOR_PROBE_TIME.min(remaining()));
+    if let Some(model) = super::nonlinear_abstraction::covered_model(&originals, &covering) {
+        if let Some(model) = published(&source.originals, model, control) {
+            return Some(model);
+        }
+    }
+    control.poll().ok()?;
     let separable = control.within(NUMERAL_PROBE_TIME.min(remaining()));
     if let Some(model) =
         super::nonlinear_abstraction::separable_integer_model(&source.originals, &separable)
