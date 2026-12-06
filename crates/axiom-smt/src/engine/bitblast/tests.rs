@@ -661,6 +661,39 @@ fn multiply_matches_the_reference_at_every_width() {
 }
 
 #[test]
+fn constant_products_match_the_reference_on_either_side_at_every_width() {
+    let mut dense = 0usize;
+    for width in 1..=6u32 {
+        for constant in 0..1u64 << width {
+            for constant_first in [false, true] {
+                let mut aig = Aig::new();
+                let x = input_word(&mut aig, width).expect("the width is one");
+                let c = const_word(constant, width).expect("the width is one");
+                let product = if constant_first {
+                    multiply(&mut aig, &c, &x)
+                } else {
+                    multiply(&mut aig, &x, &c)
+                }
+                .expect("matching widths");
+                for value in 0..1u64 << width {
+                    let mut assign = HashMap::new();
+                    assign_word(&mut assign, &x, value);
+                    assert_eq!(
+                        word_value(&aig, &product, &assign),
+                        ref_mul(value, constant, width),
+                        "width {width}: {value} * {constant}"
+                    );
+                }
+            }
+            let negated = constant.wrapping_neg() & ((1u64 << width) - 1);
+            dense += usize::from(negated.count_ones() + 1 < constant.count_ones());
+        }
+    }
+    // The sparser-negation recipe runs on a share of these constants, -2 at width 4 among them.
+    assert!(dense > 0);
+}
+
+#[test]
 fn full_multiply_gives_the_exact_twice_width_product_at_every_width() {
     let mut cases = 0usize;
     for width in 1..=4u32 {

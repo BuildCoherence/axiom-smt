@@ -1454,6 +1454,11 @@ Guard: type:CertifiedFiniteCandidate. See: § 3 "Pipeline".
   operands as a multiset. Rejected: one canonical operand order for every product, which re-oriented distinct
   products and lost structural sharing between their multiplier circuits.
 
+- **A dense constant factor multiplies by its sparser negation.** When a product's constant operand has at least two
+  more set bits than its two's complement negation, the multiplier builds the product by that negation and negates
+  it, keeping the constant's side; the circuit checker accepts that recipe beside the generic one. Rejected: rewriting
+  the term to a negated product before lowering, which changes the captured query the binding checks compare.
+
 - **Finite UF SAT requires exhaustive original evaluation.** Finite ground expansion supplies proposals, while a private
   receipt owns the exact validated candidate and original binding. Rejected: accepting saturation, partial conflict
   models, or absence of finite counterexamples as SAT evidence. Unsuccessful cardinality searches never establish UNSAT.

@@ -92,6 +92,64 @@ fn minus_one_product_still_accepts_the_generic_multiplication_recipe() {
     }
 }
 
+/// A product by -2: its negation, 2, is the sparser factor.
+fn dense_constant_product(width: usize, constant_first: bool) -> (Gates, Record) {
+    let mut gates = Gates::default();
+    let input: Vec<_> = (0..width).map(|_| gates.input()).collect();
+    let factor: Vec<_> = (0..width).map(|bit| bit == 1).collect();
+    let reference = Reference::negated_constant_product(
+        &factor,
+        constant_first,
+        &mut crate::certify::bitblast_work::Work::new(
+            &crate::check_control::CheckControl::new(&crate::query::CheckLimits::default()),
+            16_000_000,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let results = gates.lower(&reference, std::slice::from_ref(&input));
+    let constant: Vec<_> = (0..width)
+        .map(|bit| {
+            if bit == 0 {
+                BitRoot::False
+            } else {
+                BitRoot::True
+            }
+        })
+        .collect();
+    let operands = if constant_first {
+        vec![constant, input]
+    } else {
+        vec![input, constant]
+    };
+    (
+        gates,
+        record(BvOpKind::Bv(BvOp::Mul), width, operands, results),
+    )
+}
+
+#[test]
+fn dense_constant_product_accepts_the_negated_sparser_product_and_rejects_faults() {
+    for width in [4, 5, 8, 33, 65] {
+        for constant_first in [false, true] {
+            let (gates, record) = dense_constant_product(width, constant_first);
+            let payload = gates.accepted();
+            let accepted = check_bv_op_circuit(&payload, &record).unwrap();
+            assert!(accepted.matches(&payload, &record));
+            let mut faulty = record.clone();
+            let BvResult::Word(bits) = &mut faulty.result else {
+                unreachable!();
+            };
+            bits[width / 2] = invert(bits[width / 2]);
+            wrong(&gates, &faulty);
+            let mut faulty = record.clone();
+            let constant = usize::from(!constant_first);
+            faulty.operands[constant][width - 1] = BitRoot::False;
+            wrong(&gates, &faulty);
+        }
+    }
+}
+
 #[test]
 fn less_equal_circuits_bind_signedness_operand_order_and_complement() {
     for width in [1, 4, 32, 65] {

@@ -117,6 +117,34 @@ impl Reference {
         };
         arena.finish(results)
     }
+
+    /// The product of operand 0 and the constant `factor`, least significant bit first and as
+    /// wide as the operand, negated by subtraction from zero: a multiplier's recipe for a
+    /// constant operand whose negation, `factor`, is the sparser. `factor_first` makes the
+    /// constant the first factor, as the operand it stands for was.
+    pub(super) fn negated_constant_product(
+        factor: &[bool],
+        factor_first: bool,
+        work: &mut Work<'_>,
+    ) -> Result<Self, WorkError> {
+        let width = factor.len();
+        let mut arena = Arena::new(work)?;
+        let mut operand = arena.work.vector(width)?;
+        for bit in 0..width {
+            operand.push(arena.push(Node::Operand { operand: 0, bit })?);
+        }
+        let mut constant = arena.work.vector(width)?;
+        for &bit in factor {
+            constant.push(if bit { arena.truth() } else { arena.falsity() });
+        }
+        let product = if factor_first {
+            arena.multiply_columns(&constant, &operand, width)?
+        } else {
+            arena.multiply_columns(&operand, &constant, width)?
+        };
+        let negated = arena.negate(&product)?;
+        arena.finish(negated)
+    }
 }
 
 struct Arena<'a, 'b> {

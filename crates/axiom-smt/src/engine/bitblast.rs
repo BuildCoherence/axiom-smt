@@ -594,7 +594,53 @@ pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordEr
     if b.bits.iter().all(|&bit| bit == AigLit::TRUE) {
         return negate(aig, a);
     }
+    // A dense constant factor, -2 say, would add a partial product per set bit; its sparser
+    // negation does the same product with few, and one negation restores the sign. The
+    // orientation stays: the constant keeps its side.
+    if let Some(negation) = sparser_negation(b)? {
+        let product = multiply_columns(aig, a, &negation, a.width() as usize)?;
+        return negate(aig, &product);
+    }
+    if let Some(negation) = sparser_negation(a)? {
+        let product = multiply_columns(aig, &negation, b, a.width() as usize)?;
+        return negate(aig, &product);
+    }
     multiply_columns(aig, a, b, a.width() as usize)
+}
+
+/// The negation of a constant word, when it has at least two set bits fewer than the word: a
+/// product by the word is then the negation of the product by it. `None` for a word with a
+/// non-constant bit.
+fn sparser_negation(word: &Word) -> Result<Option<Word>, WordError> {
+    let mut set = 0usize;
+    for &bit in &word.bits {
+        if bit == AigLit::TRUE {
+            set += 1;
+        } else if bit != AigLit::FALSE {
+            return Ok(None);
+        }
+    }
+    // Two's complement: the bits up to the lowest set one stay, every bit above it flips.
+    let mut bits = reserve_word_edges(word.bits.len())?;
+    let mut negated_set = 0usize;
+    let mut below = true;
+    for &bit in &word.bits {
+        let negated = if below {
+            bit
+        } else if bit == AigLit::TRUE {
+            AigLit::FALSE
+        } else {
+            AigLit::TRUE
+        };
+        if bit == AigLit::TRUE {
+            below = false;
+        }
+        if negated == AigLit::TRUE {
+            negated_set += 1;
+        }
+        bits.push(negated);
+    }
+    Ok((negated_set + 1 < set).then(|| Word::of(bits)))
 }
 
 pub(crate) fn mul_unsigned_overflow(

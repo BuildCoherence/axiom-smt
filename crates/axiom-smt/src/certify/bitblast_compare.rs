@@ -135,6 +135,33 @@ impl<'a, I: Clone + Eq> CircuitChecker<'a, I> {
                     Err(error) => return Err(error),
                 }
             }
+            // A constant factor whose negation is the sparser: the product by that negation,
+            // negated, which equals the product modulo two to the width. The second factor is
+            // tried first, as the multiplier does.
+            if record.operands.len() == 2 {
+                for constant in [1, 0] {
+                    let Some(factor) = sparser_negation(&record.operands[constant], work)? else {
+                        continue;
+                    };
+                    let reference =
+                        Reference::negated_constant_product(&factor, constant == 0, work)?;
+                    match compare_operands_cached(
+                        self.token,
+                        std::slice::from_ref(&record.operands[1 - constant]),
+                        &result_bits,
+                        &reference,
+                        work,
+                        &mut self.table,
+                    ) {
+                        Ok(()) => return accept_record(self.token, record, work),
+                        Err(
+                            CompareError::MissingReferencePair { .. }
+                            | CompareError::ResultMismatch { .. },
+                        ) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
         }
         let mut lengths = work.vector(record.operands.len())?;
         for operand in &record.operands {
@@ -369,6 +396,37 @@ fn compare_operands_cached<'a, I: Clone + Eq, B: Copy + Into<BitRoot>>(
         }
     }
     Ok(())
+}
+
+/// The two's complement negation of an operand whose every bit is a constant, least significant
+/// first, when it has at least two set bits fewer than the operand.
+fn sparser_negation<B: Copy + Into<BitRoot>>(
+    operand: &[B],
+    work: &mut Work<'_>,
+) -> Result<Option<Vec<bool>>, WorkError> {
+    let mut bits = work.vector(operand.len())?;
+    let mut set = 0usize;
+    for &bit in operand {
+        work.step()?;
+        match bit.into() {
+            BitRoot::True => {
+                bits.push(true);
+                set += 1;
+            }
+            BitRoot::False => bits.push(false),
+            BitRoot::Wire(_) => return Ok(None),
+        }
+    }
+    // The complement plus one.
+    let mut carry = true;
+    let mut negated_set = 0usize;
+    for bit in &mut bits {
+        let complement = !*bit;
+        *bit = complement ^ carry;
+        carry &= complement;
+        negated_set += usize::from(*bit);
+    }
+    Ok((negated_set + 1 < set).then_some(bits))
 }
 
 fn accept_record<I: Clone + Eq, B: Copy, O: Copy>(
