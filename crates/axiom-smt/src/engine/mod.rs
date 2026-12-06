@@ -25,6 +25,7 @@ pub(crate) mod bv_binding;
     reason = "Internal construction and comparison entry points support production-path fixtures."
 )]
 pub(crate) mod bv_compose;
+pub(crate) mod bv_local_search;
 #[allow(
     dead_code,
     reason = "Internal construction and comparison entry points support production-path fixtures."

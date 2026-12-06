@@ -24,6 +24,8 @@ pub(crate) struct Counters {
     pub(crate) operations: usize,
     pub(crate) wide_operations: usize,
     pub(crate) original_model_check: &'static str,
+    /// Whether local search proposed the published model.
+    pub(crate) local_search_model: bool,
     pub(crate) phase_ns: BTreeMap<&'static str, u128>,
     phase_started: Option<Instant>,
 }
