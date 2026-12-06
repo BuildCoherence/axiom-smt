@@ -5,7 +5,9 @@
 //! The other reads the frozen problem's nodes. Each reader names operators through its own table, written from the
 //! SMT-LIB spellings; neither uses the lowering's operator mapping. Interning makes equal canonical nodes the same id,
 //! so when every root of the problem, in order, is the id of the captured assertion or assumption at that position,
-//! the problem states exactly the captured query, and a refutation of the problem refutes the query.
+//! the problem states exactly the captured query, and a refutation of the problem refutes the query. A product's
+//! canonical node holds its operands in one order: multiplication commutes, so the lowering may merge commuted
+//! products and the query stated is the same.
 
 use num_bigint::BigUint;
 
@@ -56,7 +58,11 @@ struct Store {
 }
 
 impl Store {
-    fn intern(&mut self, node: Node) -> Result<u32, Unbound> {
+    fn intern(&mut self, mut node: Node) -> Result<u32, Unbound> {
+        // Multiplication commutes, so both operand orders are one canonical product.
+        if node.shape == Shape::Operator("bvmul", 0, 0) {
+            node.arguments.sort_unstable();
+        }
         let next = u32::try_from(self.ids.len())
             .map_err(|_| Unbound::Lowered("more canonical nodes than u32 ids".to_string()))?;
         Ok(*self.ids.entry(node).or_insert(next))

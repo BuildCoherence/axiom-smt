@@ -1449,6 +1449,11 @@ Guard: type:CertifiedFiniteCandidate. See: § 3 "Pipeline".
   factors; constants remain opaque. Rejected: constructing normalized word terms, which changes model identities;
   importing the separate substitution entry, which bypasses the public route and its checked binding.
 
+- **Commuted products share one lowered node.** Bit-vector lowering reuses an earlier product for the same operands
+  written in the other order and keeps every other product's written order. Both binding checks compare a product's
+  operands as a multiset. Rejected: one canonical operand order for every product, which re-oriented distinct
+  products and lost structural sharing between their multiplier circuits.
+
 - **Finite UF SAT requires exhaustive original evaluation.** Finite ground expansion supplies proposals, while a private
   receipt owns the exact validated candidate and original binding. Rejected: accepting saturation, partial conflict
   models, or absence of finite counterexamples as SAT evidence. Unsuccessful cardinality searches never establish UNSAT.

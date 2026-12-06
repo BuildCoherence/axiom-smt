@@ -7,7 +7,7 @@ use crate::reader::{ReadOutcome, SExprReader};
 use crate::session::Session;
 
 const SAT: &str = "(assert (= x (bvmul a b))) (assert (= y x))
-    (assert (= y (bvmul b a))) (assert (= a #x2)) (assert (= b #x3))";
+    (assert (= y (bvneg (bvmul (bvneg b) a)))) (assert (= a #x2)) (assert (= b #x3))";
 
 fn control() -> CheckControl {
     CheckControl::new(&CheckLimits::default())
