@@ -30,7 +30,7 @@ fn depth(depth: usize, height: usize) -> Result<(), Verdict> {
     if depth
         .checked_add(height)
         .and_then(|end| end.checked_sub(1))
-        .is_none_or(|end| end > crate::engine::quantified::MAX_DEPTH)
+        .is_none_or(|end| end > crate::certify::quantified_eval::bit_vector::MAX_DEPTH)
     {
         return Err(Verdict::Refused(Refusal::DepthOverflow));
     }

@@ -8,6 +8,7 @@ use crate::query::Logic;
 use crate::query::QuerySnapshot;
 use crate::term::{BitVectorOperator, Declaration, Operator, Sort, Term};
 
+use super::aig::AigBudget;
 use super::ir::{BvComparison, BvError, BvKind, BvOverflow, BvProblem, IrArena, IrError, IrId};
 
 pub(crate) const MAX_BV_WIDTH: u32 = 4096;
@@ -312,6 +313,13 @@ fn lower_terms(
         let index = u32::try_from(index).map_err(|_| Error::Invalid(Invalid::IdentitySpace))?;
         let node = table.node(index);
         let sort = target.sort(&mut arena, node.sort)?;
+        // A word wider than the AIG's variable space can never be bit-blasted.
+        if let Some(width) = snapshot.bit_vector_width(node.sort) {
+            let limit = u32::try_from(AigBudget::CONTROLLED.max_vars).unwrap_or(u32::MAX);
+            if width > limit {
+                return Err(Error::Unsupported(Unsupported::Width { width, limit }));
+            }
+        }
         let mut arguments = Vec::new();
         reserve(&mut arguments, table.args(index).len(), control)?;
         for &argument in table.args(index) {

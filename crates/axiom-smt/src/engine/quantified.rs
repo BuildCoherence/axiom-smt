@@ -990,6 +990,7 @@ pub(crate) struct Preflight {
 }
 
 impl Preflight {
+    #[cfg(test)]
     pub(crate) fn fits(&self) -> bool {
         self.cost <= MAX_OWNED_NODES
     }
@@ -999,6 +1000,7 @@ impl Preflight {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn preflight(
     snapshot: &QuerySnapshot,
     root: OriginalFormulaRef,

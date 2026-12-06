@@ -54,7 +54,7 @@ fn problem_width(assertions: &str, width: u32) -> BvProblem {
 }
 
 fn bv_lit(value: u32, width: u32) -> String {
-    let digits = (width as usize + 3) / 4;
+    let digits = (width as usize).div_ceil(4);
     format!("#x{value:0digits$x}")
 }
 

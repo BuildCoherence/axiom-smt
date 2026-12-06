@@ -21,7 +21,8 @@ pub(crate) fn validate_closed_points(
     symbolic::try_closed_points(snapshot, &Interpretation::default(), control, node_budget)
 }
 
-const MAX_DEPTH: usize = 512;
+/// The deepest term the bit-vector certifiers walk.
+pub(crate) const MAX_DEPTH: usize = 512;
 pub(crate) const MAX_ASSIGNMENTS: usize = 4096;
 
 #[derive(Debug)]

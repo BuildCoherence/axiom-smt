@@ -1,9 +1,10 @@
-//! Bounded list transition systems decided by a slot reduction to QF_UF.
+//! Bounded list transition systems decided by a slot reduction to propositional logic.
 //!
 //! A script is admitted when its lists are moved between places by guarded steps that conserve
 //! their elements, so that no place of any model holds more than the bound `N`, the element total
 //! of the ground initial state (`shape`). The reduction gives each list `N` occupancy Booleans and
-//! `N` cells and each enumeration an uninterpreted sort of distinct constants (`reduce`). Its UNSAT
+//! `N` cells, and each enumeration element the Booleans of its constructor index in binary
+//! (`reduce`). Its UNSAT
 //! stands only when the checking certificate accepted the reduced query's refutation and the
 //! validator, re-deriving the shape and re-translating every original assertion, finds that query
 //! to be exactly the reduction of the original (`bind`); its SAT stands only when the independent
@@ -185,12 +186,19 @@ impl Refused {
 #[derive(Clone, Debug)]
 pub(crate) enum Value {
     Bool(Term),
-    Element(Term),
+    /// The Booleans of an element's constructor index, least significant first.
+    Element(Vec<Term>),
     List {
         occupied: Vec<Term>,
-        cells: Vec<Term>,
+        cells: Vec<Vec<Term>>,
     },
     Record(Vec<Value>),
+}
+
+/// The Booleans that spell a constructor index of an enumeration with `constructors`
+/// constructors: none for one constructor.
+pub(super) fn code_width(constructors: usize) -> usize {
+    (usize::BITS - constructors.saturating_sub(1).leading_zeros()) as usize
 }
 
 fn unsat(bound: SlotBound) -> Run {
@@ -271,14 +279,9 @@ pub(super) fn post_order(
 /// The spelling of the reduction's symbols, shared by the reduction and the validator so that the
 /// validator can match the solved query's declarations to its own.
 pub(super) mod names {
-    /// The uninterpreted sort of enumeration `sort`.
-    pub(crate) fn enumeration(sort: usize) -> String {
-        format!("slot_E{sort}")
-    }
-
-    /// The constant of constructor `constructor` of enumeration `sort`.
-    pub(crate) fn constructor(sort: usize, constructor: usize) -> String {
-        format!("slot_k{sort}_{constructor}")
+    /// Bit `bit` of the element whose symbols `name` spells.
+    pub(crate) fn bit(name: &str, bit: usize) -> String {
+        format!("{name}_b{bit}")
     }
 
     /// One part of an original symbol's value: `field` of a record, slot `cell` of a list, its

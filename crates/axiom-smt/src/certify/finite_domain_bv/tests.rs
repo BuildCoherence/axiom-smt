@@ -158,7 +158,7 @@ fn shared_terms_do_not_bypass_the_existing_depth_limit() {
     session.assert(shared, None).unwrap();
     session.assert(b, None).unwrap();
     let mut root = session.construct(Operator::Not, &[shared]).unwrap();
-    for _ in 0..crate::engine::quantified::MAX_DEPTH {
+    for _ in 0..crate::certify::quantified_eval::bit_vector::MAX_DEPTH {
         root = session.construct(Operator::Implies, &[b, root]).unwrap();
     }
     session.assert(root, None).unwrap();

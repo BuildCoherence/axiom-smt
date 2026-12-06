@@ -130,7 +130,8 @@ struct Builder<'a> {
 }
 
 fn depth(at: usize, height: usize) -> Option<()> {
-    (at.checked_add(height)?.checked_sub(1)? <= crate::engine::quantified::MAX_DEPTH).then_some(())
+    (at.checked_add(height)?.checked_sub(1)? <= super::quantified_eval::bit_vector::MAX_DEPTH)
+        .then_some(())
 }
 
 impl Builder<'_> {

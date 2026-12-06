@@ -864,7 +864,7 @@ fn additive_addends<P: RewriteView>(
             {
                 return Ok(None);
             }
-            let Some(bits) = shift_node.constant.as_deref() else {
+            let Some(bits) = shift_node.constant else {
                 return Ok(None);
             };
             work.charge(bits.len())?;

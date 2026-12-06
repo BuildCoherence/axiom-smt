@@ -2,8 +2,8 @@
 //! translation of every original assertion into the normal form of `reduce`, in a context of its
 //! own, compared node for node with the exact snapshot the checking certificate refuted.
 //!
-//! The snapshot must hold no assumption and no definition, declare exactly the reference's
-//! symbols (each nullary, of the reference's sort, one declaration per name) and sorts, and assert
+//! The snapshot must hold no assumption, no definition and no sort, declare exactly the
+//! reference's symbols (each a nullary Boolean, one declaration per name), and assert
 //! the reference's wellformedness constraints in order, then the translation of each original
 //! assertion in order.
 
@@ -17,18 +17,18 @@ use crate::query::QuerySnapshot;
 use crate::term::{Context, Declaration, Operator, Sort, Term};
 
 use super::names::{self, Part};
-use super::{post_order, symbol_index, Admitted, Refused, SortShape, Value};
+use super::{code_width, post_order, symbol_index, Admitted, Refused, SortShape, Value};
 
 struct Reference<'a> {
     target: Context,
     source: &'a bridge::Input,
     admitted: &'a Admitted,
     roles: HashMap<Declaration, Role>,
-    sorts: Vec<Option<Sort>>,
-    constructors: Vec<Vec<Term>>,
+    /// Each enumeration's constructor codes; empty for other sorts.
+    constructors: Vec<Vec<Vec<Term>>>,
     symbols: FxHashMap<String, Sort>,
     originals: FxHashMap<Declaration, Value>,
-    heads: FxHashMap<usize, Term>,
+    heads: FxHashMap<usize, Vec<Term>>,
     tails: FxHashMap<usize, Value>,
     wellformed: Vec<(String, usize, Term)>,
 }
@@ -105,46 +105,38 @@ fn unbound(reason: &str) -> Refused {
 impl<'a> Reference<'a> {
     fn new(source: &'a bridge::Input, admitted: &'a Admitted) -> Result<Self, String> {
         let mut target = Context::try_new().map_err(target_error)?;
-        let mut sorts = Vec::new();
+        let truths = [
+            target.bool_const(false).map_err(target_error)?,
+            target.bool_const(true).map_err(target_error)?,
+        ];
         let mut constructors = Vec::new();
-        let mut wellformed = Vec::new();
-        let mut symbols = FxHashMap::default();
         for (index, shape) in admitted.shapes.iter().enumerate() {
             if *shape != SortShape::Enumeration {
-                sorts.push(None);
                 constructors.push(Vec::new());
                 continue;
             }
-            let sort = target
-                .fresh_sort(names::enumeration(index))
-                .map_err(target_error)?;
             let count = source.signature.sorts[index].constructors.len();
-            let mut constants = Vec::with_capacity(count);
-            for constructor in 0..count {
-                let name = names::constructor(index, constructor);
-                let declaration = target.declare(&name, &[], sort).map_err(target_error)?;
-                symbols.insert(name, sort);
-                constants.push(target.apply(declaration, &[]).map_err(target_error)?);
-            }
-            if count >= 2 {
-                let distinct = target.distinct(&constants).map_err(target_error)?;
-                wellformed.push((names::enumeration(index), 0, distinct));
-            }
-            sorts.push(Some(sort));
-            constructors.push(constants);
+            let width = code_width(count);
+            let codes = (0..count)
+                .map(|constructor| {
+                    (0..width)
+                        .map(|bit| truths[(constructor >> bit) & 1])
+                        .collect()
+                })
+                .collect();
+            constructors.push(codes);
         }
         Ok(Self {
             target,
             source,
             admitted,
             roles: roles(&source.signature),
-            sorts,
             constructors,
-            symbols,
+            symbols: FxHashMap::default(),
             originals: FxHashMap::default(),
             heads: FxHashMap::default(),
             tails: FxHashMap::default(),
-            wellformed,
+            wellformed: Vec::new(),
         })
     }
 
@@ -234,12 +226,48 @@ impl<'a> Reference<'a> {
         }
     }
 
+    fn same_bits(
+        &mut self,
+        left: &[Term],
+        right: &[Term],
+        parts: &mut Vec<Term>,
+    ) -> Result<(), String> {
+        if left.len() != right.len() {
+            return Err("slot reference element widths".into());
+        }
+        for (l, r) in left.iter().zip(right) {
+            parts.push(self.same(*l, *r)?);
+        }
+        Ok(())
+    }
+
+    fn same_elements(&mut self, left: &[Term], right: &[Term]) -> Result<Term, String> {
+        let mut parts = Vec::new();
+        self.same_bits(left, right, &mut parts)?;
+        self.all(parts)
+    }
+
+    fn choose_bits(
+        &mut self,
+        condition: Term,
+        then: &[Term],
+        otherwise: &[Term],
+    ) -> Result<Vec<Term>, String> {
+        if then.len() != otherwise.len() {
+            return Err("slot reference element widths".into());
+        }
+        let mut bits = Vec::with_capacity(then.len());
+        for (t, o) in then.iter().zip(otherwise) {
+            bits.push(self.choose(condition, *t, *o)?);
+        }
+        Ok(bits)
+    }
+
     fn same_values(&mut self, left: &Value, right: &Value) -> Result<Term, String> {
         let mut parts = Vec::new();
         match (left, right) {
-            (Value::Bool(l), Value::Bool(r)) | (Value::Element(l), Value::Element(r)) => {
-                return self.same(*l, *r)
-            }
+            (Value::Bool(l), Value::Bool(r)) => return self.same(*l, *r),
+            (Value::Element(l), Value::Element(r)) => return self.same_elements(l, r),
             (
                 Value::List {
                     occupied: lo,
@@ -254,7 +282,7 @@ impl<'a> Reference<'a> {
                     parts.push(self.same(lo[slot], ro[slot])?);
                 }
                 for slot in 0..lc.len() {
-                    parts.push(self.same(lc[slot], rc[slot])?);
+                    self.same_bits(&lc[slot], &rc[slot], &mut parts)?;
                 }
             }
             (Value::Record(l), Value::Record(r)) => {
@@ -276,7 +304,7 @@ impl<'a> Reference<'a> {
         match (then, otherwise) {
             (Value::Bool(t), Value::Bool(o)) => Ok(Value::Bool(self.choose(condition, *t, *o)?)),
             (Value::Element(t), Value::Element(o)) => {
-                Ok(Value::Element(self.choose(condition, *t, *o)?))
+                Ok(Value::Element(self.choose_bits(condition, t, o)?))
             }
             (
                 Value::List {
@@ -294,7 +322,7 @@ impl<'a> Reference<'a> {
                 }
                 let mut cells = Vec::new();
                 for slot in 0..tc.len() {
-                    cells.push(self.choose(condition, tc[slot], oc[slot])?);
+                    cells.push(self.choose_bits(condition, &tc[slot], &oc[slot])?);
                 }
                 Ok(Value::List { occupied, cells })
             }
@@ -320,21 +348,39 @@ impl<'a> Reference<'a> {
         self.target.apply(declaration, &[]).map_err(target_error)
     }
 
-    fn element_domain(&mut self, term: Term, sort: usize) -> Result<Term, String> {
-        let members = self.constructors[sort]
-            .clone()
-            .into_iter()
-            .map(|constant| self.same(term, constant))
-            .collect::<Result<Vec<_>, _>>()?;
-        self.any(members)
+    /// The index `bits` spell is at most the last constructor of `sort`, folded from the least
+    /// significant bit.
+    fn element_domain(&mut self, bits: &[Term], sort: usize) -> Result<Term, String> {
+        let last = self.constructors[sort].len().saturating_sub(1);
+        let mut bounded = self.truth(true)?;
+        for (index, &bit) in bits.iter().enumerate() {
+            let clear = self.negate(bit)?;
+            bounded = if (last >> index) & 1 == 1 {
+                self.any(vec![clear, bounded])?
+            } else {
+                self.all(vec![clear, bounded])?
+            };
+        }
+        Ok(bounded)
     }
 
-    fn element(&mut self, name: String, sort: usize) -> Result<Term, String> {
-        let target = self.sorts[sort].ok_or("slot reference element sort")?;
-        let term = self.symbol(name.clone(), target)?;
-        let domain = self.element_domain(term, sort)?;
-        self.wellformed.push((name, 0, domain));
-        Ok(term)
+    fn element_bits(&mut self, name: &str, sort: usize) -> Result<Vec<Term>, String> {
+        if self.admitted.shapes[sort] != SortShape::Enumeration {
+            return Err("slot reference element sort".into());
+        }
+        let boolean = self.target.bool_sort();
+        (0..code_width(self.constructors[sort].len()))
+            .map(|bit| self.symbol(names::bit(name, bit), boolean))
+            .collect()
+    }
+
+    fn element(&mut self, name: String, sort: usize) -> Result<Vec<Term>, String> {
+        let bits = self.element_bits(&name, sort)?;
+        let domain = self.element_domain(&bits, sort)?;
+        if !self.holds(domain, true) {
+            self.wellformed.push((name, 0, domain));
+        }
+        Ok(bits)
     }
 
     fn list(&mut self, sort: usize, spell: &dyn Fn(Part) -> String) -> Result<Value, String> {
@@ -342,22 +388,24 @@ impl<'a> Reference<'a> {
             return Err("slot reference list sort".into());
         };
         let group = spell(Part::Whole);
-        let padding = self.constructors[element][0];
-        let element_sort = self.sorts[element].ok_or("slot reference element sort")?;
+        let padding = self.constructors[element][0].clone();
         let boolean = self.target.bool_sort();
         let mut occupied: Vec<Term> = Vec::new();
         let mut cells = Vec::new();
         let mut rules = Vec::new();
         for slot in 0..self.slots() {
             let occupancy = self.symbol(spell(Part::Occupied(slot)), boolean)?;
-            let cell = self.symbol(spell(Part::Cell(slot)), element_sort)?;
+            let cell = self.element_bits(&spell(Part::Cell(slot)), element)?;
             if let Some(&before) = occupied.last() {
                 let vacant = self.negate(occupancy)?;
                 rules.push(self.any(vec![vacant, before])?);
             }
-            let padded = self.same(cell, padding)?;
+            let padded = self.same_elements(&cell, &padding)?;
             rules.push(self.any(vec![occupancy, padded])?);
-            rules.push(self.element_domain(cell, element)?);
+            let domain = self.element_domain(&cell, element)?;
+            if !self.holds(domain, true) {
+                rules.push(domain);
+            }
             occupied.push(occupancy);
             cells.push(cell);
         }
@@ -463,7 +511,9 @@ impl<'a> Reference<'a> {
         let slots = self.slots();
         match role {
             Role::Constructor(index, constructor) => match self.admitted.shapes[index] {
-                SortShape::Enumeration => Ok(Value::Element(self.constructors[index][constructor])),
+                SortShape::Enumeration => Ok(Value::Element(
+                    self.constructors[index][constructor].clone(),
+                )),
                 SortShape::Record => Ok(Value::Record(arguments.to_vec())),
                 SortShape::List {
                     cons,
@@ -476,7 +526,7 @@ impl<'a> Reference<'a> {
                         let unoccupied = self.truth(false)?;
                         return Ok(Value::List {
                             occupied: vec![unoccupied; slots],
-                            cells: vec![self.constructors[element][0]; slots],
+                            cells: vec![self.constructors[element][0].clone(); slots],
                         });
                     }
                     let (Value::Element(first), Value::List { occupied, cells }) =
@@ -486,10 +536,10 @@ impl<'a> Reference<'a> {
                     };
                     let occupancy = self.truth(true)?;
                     let mut shifted_occupied = vec![occupancy];
-                    let mut shifted_cells = vec![*first];
+                    let mut shifted_cells = vec![first.clone()];
                     for slot in 0..slots - 1 {
                         shifted_occupied.push(occupied[slot]);
-                        shifted_cells.push(cells[slot]);
+                        shifted_cells.push(cells[slot].clone());
                     }
                     Ok(Value::List {
                         occupied: shifted_occupied,
@@ -508,14 +558,18 @@ impl<'a> Reference<'a> {
                     };
                     if field == head {
                         let empty = match self.heads.get(&index) {
-                            Some(&term) => term,
+                            Some(bits) => bits.clone(),
                             None => {
-                                let term = self.element(names::empty_head(index), element)?;
-                                self.heads.insert(index, term);
-                                term
+                                let bits = self.element(names::empty_head(index), element)?;
+                                self.heads.insert(index, bits.clone());
+                                bits
                             }
                         };
-                        return Ok(Value::Element(self.choose(occupied[0], cells[0], empty)?));
+                        return Ok(Value::Element(self.choose_bits(
+                            occupied[0],
+                            &cells[0],
+                            &empty,
+                        )?));
                     }
                     let empty = match self.tails.get(&index) {
                         Some(value) => value.clone(),
@@ -533,17 +587,17 @@ impl<'a> Reference<'a> {
                         return Err("slot reference empty tail".into());
                     };
                     let unoccupied = self.truth(false)?;
-                    let padding = self.constructors[element][0];
+                    let padding = self.constructors[element][0].clone();
                     let mut next_occupied = Vec::new();
                     let mut next_cells = Vec::new();
                     for slot in 0..slots {
                         let (o, c) = if slot + 1 < slots {
-                            (occupied[slot + 1], cells[slot + 1])
+                            (occupied[slot + 1], cells[slot + 1].clone())
                         } else {
-                            (unoccupied, padding)
+                            (unoccupied, padding.clone())
                         };
                         next_occupied.push(self.choose(occupied[0], o, empty_occupied[slot])?);
-                        next_cells.push(self.choose(occupied[0], c, empty_cells[slot])?);
+                        next_cells.push(self.choose_bits(occupied[0], &c, &empty_cells[slot])?);
                     }
                     Ok(Value::List {
                         occupied: next_occupied,
@@ -555,8 +609,8 @@ impl<'a> Reference<'a> {
             Role::Tester(index, constructor) => {
                 match (self.admitted.shapes[index], &arguments[0]) {
                     (SortShape::Enumeration, Value::Element(element)) => {
-                        let constant = self.constructors[index][constructor];
-                        Ok(Value::Bool(self.same(*element, constant)?))
+                        let constant = self.constructors[index][constructor].clone();
+                        Ok(Value::Bool(self.same_elements(element, &constant)?))
                     }
                     (SortShape::List { cons, .. }, Value::List { occupied, .. }) => {
                         let first = occupied[0];
@@ -589,28 +643,8 @@ impl<'a> Reference<'a> {
         }
         let mut sorts: FxHashMap<Sort, Sort> = FxHashMap::default();
         sorts.insert(snapshot.bool_sort(), self.target.bool_sort());
-        let mut sort_names = FxHashMap::default();
-        for (sort, captured) in snapshot.live_sorts() {
-            let name = captured
-                .name
-                .clone()
-                .ok_or_else(|| unbound("an unnamed sort"))?;
-            let index = self
-                .sorts
-                .iter()
-                .position(|&target| {
-                    target.is_some_and(|target| {
-                        self.target.sort_name(target).ok().flatten() == Some(name.as_str())
-                    })
-                })
-                .ok_or_else(|| unbound("a sort the reduction does not declare"))?;
-            if sort_names.insert(name, sort).is_some() {
-                return Err(unbound("a sort declared twice"));
-            }
-            sorts.insert(sort, self.sorts[index].expect("an enumeration sort"));
-        }
-        if sort_names.len() != self.sorts.iter().flatten().count() {
-            return Err(unbound("a missing sort"));
+        if snapshot.live_sorts().next().is_some() {
+            return Err(unbound("a sort the reduction does not declare"));
         }
         let mut declarations: FxHashMap<Declaration, String> = FxHashMap::default();
         let mut seen_names = FxHashMap::default();

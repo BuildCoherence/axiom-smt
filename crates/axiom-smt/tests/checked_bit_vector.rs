@@ -153,10 +153,10 @@ fn oversized_width_is_reasoned_incomplete_through_cli_and_session() {
 }
 
 #[test]
-fn unused_oversized_width_is_incomplete_before_model_defaults_through_cli_and_session() {
+fn unused_oversized_width_is_sat_through_cli_and_session() {
     paired(
         "(declare-const unused (_ BitVec 4294967295))",
-        CheckStatus::Unknown(UnknownReason::IncompleteReasoning),
+        CheckStatus::Sat,
     );
 }
 

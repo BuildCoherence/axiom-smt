@@ -80,7 +80,7 @@ pub(crate) fn reserve_word_edges(width: usize) -> Result<Vec<AigLit>, WordError>
 /// allocation failure.
 fn constant_edges(width: usize, lit: AigLit) -> Result<Vec<AigLit>, WordError> {
     let mut bits = reserve_word_edges(width)?;
-    bits.extend(std::iter::repeat(lit).take(width));
+    bits.extend(std::iter::repeat_n(lit, width));
     Ok(bits)
 }
 

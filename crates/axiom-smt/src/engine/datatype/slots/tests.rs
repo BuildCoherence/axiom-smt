@@ -8,7 +8,7 @@ use crate::engine::hash::FxHashMap;
 use crate::query::{CheckLimits, QuerySnapshot};
 use crate::reader::{ReadOutcome, SExpr, SExprKind, SExprReader};
 use crate::session::Session;
-use crate::term::{Declaration, Operator, Sort, Term};
+use crate::term::{Declaration, Operator, Term};
 
 use super::{admit, bind, reduce, solve, Admitted, Refusal, Refused, SlotBound, Slotted};
 use super::{SortShape, SLOT_UNSAT_EVIDENCE};
@@ -845,7 +845,6 @@ fn guard_and_leaf_mutants_meet_the_rule_they_break() {
 enum Defect {
     None,
     Assumption,
-    MergedSort,
     UnknownSort,
     FunctionWithArguments,
     UnknownSymbol,
@@ -860,36 +859,22 @@ fn rebuilt(snapshot: &QuerySnapshot, defect: Defect) -> QuerySnapshot {
     let mut session = Session::try_new().expect("a session");
     let mut sorts = FxHashMap::default();
     sorts.insert(snapshot.bool_sort(), session.bool_sort());
-    let mut merged = None;
-    for (sort, captured) in snapshot.live_sorts() {
-        let name = captured.name.clone().expect("a named sort");
-        let target = match (defect, merged) {
-            (Defect::MergedSort, Some(first)) => first,
-            _ => session.declare_sort(name).expect("a sort"),
-        };
-        merged.get_or_insert(target);
-        sorts.insert(sort, target);
-    }
+    assert_eq!(
+        snapshot.live_sorts().count(),
+        0,
+        "a reduction declares no sort"
+    );
     if let Defect::UnknownSort = defect {
         session.declare_sort("slot_extra").expect("a sort");
     }
-    let mut booleans = Vec::new();
-    let mut elements: Vec<(&str, Sort, Declaration)> = Vec::new();
-    for (declaration, captured) in snapshot.live_declarations() {
-        if captured.result == snapshot.bool_sort() {
-            booleans.push(declaration);
-        } else {
-            elements.push((captured.name.as_str(), captured.result, declaration));
-        }
-    }
-    // The first two elements of one sort by name: the first is read as the second.
-    elements.sort_by_key(|&(name, _, _)| name);
-    let (_, sort, from) = elements[0];
-    let (_, _, to) = *elements
-        .iter()
-        .skip(1)
-        .find(|&&(_, other, _)| other == sort)
-        .expect("two elements of one sort");
+    let mut booleans: Vec<(&str, Declaration)> = snapshot
+        .live_declarations()
+        .map(|(declaration, captured)| (captured.name.as_str(), declaration))
+        .collect();
+    // The first two symbols by name, all Booleans: the first is read as the second.
+    booleans.sort_by_key(|&(name, _)| name);
+    let (_, from) = booleans[0];
+    let (_, to) = booleans[1];
     let table = snapshot.term_table();
     let mut declarations = FxHashMap::default();
     for (declaration, captured) in snapshot.live_declarations() {
@@ -958,7 +943,7 @@ fn rebuilt(snapshot: &QuerySnapshot, defect: Defect) -> QuerySnapshot {
     }
     let assumptions = match defect {
         Defect::Assumption => vec![session
-            .apply(declarations[&booleans[0]], &[])
+            .apply(declarations[&booleans[0].1], &[])
             .expect("a Boolean")],
         _ => Vec::new(),
     };
@@ -998,7 +983,6 @@ fn the_binding_refuses_each_defect_of_a_rebuilt_query() {
             Defect::Assumption,
             "slot binding: the query has assumptions",
         ),
-        (Defect::MergedSort, "slot binding: a missing sort"),
         (
             Defect::UnknownSort,
             "slot binding: a sort the reduction does not declare",
@@ -1025,8 +1009,7 @@ fn the_binding_refuses_each_defect_of_a_rebuilt_query() {
             "slot binding: the query has definitions",
         ),
     ];
-    // Four binding checks have no case here and stay as defence in depth:
-    // "a sort declared twice": `Session` refuses the second declaration first;
+    // Three binding checks have no case here and stay as defence in depth:
     // "one name declared twice": `Session` refuses the second declaration first;
     // "a symbol of the wrong sort": every symbol is applied, so the node-sort check meets it too;
     // "a node of the wrong sort": `Session` types each application from its checked operator and

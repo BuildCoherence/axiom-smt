@@ -420,9 +420,21 @@ fn collector_routed_mixed_check() {
 
 #[test]
 fn collector_native_fallback_check() {
-    let summary = capture_script("(set-logic QF_UFBV)(declare-sort S 0)(declare-const s S)(declare-fun value (S) (_ BitVec 8))(assert (= (value s) #x01))(push 1)(assert (= (value s) #x02))(check-sat)", "SingleQuery").unwrap();
+    // The opaque producer `next` keeps the native check's finite-domain refutation out, so the
+    // undecided native check falls back to the native-prefix refutation.
+    let summary = capture_script("(set-logic QF_UFBV)(declare-sort S 0)(declare-const s S)(declare-fun next (S) S)(declare-fun value (S) (_ BitVec 8))(assert (= (value (next s)) #x01))(push 1)(assert (= (value (next s)) #x02))(check-sat)", "SingleQuery").unwrap();
     assert_eq!(summary.native_checks, 1);
     assert_eq!(summary.native_fallbacks, 1);
+    assert_eq!(summary.statuses, [crate::session::CheckStatus::Unsat]);
+}
+
+#[test]
+fn collector_native_finite_domain_check() {
+    // A scalar opaque query: the native check refutes it over its finite domain without the
+    // fallback.
+    let summary = capture_script("(set-logic QF_UFBV)(declare-sort S 0)(declare-const s S)(declare-fun value (S) (_ BitVec 8))(assert (= (value s) #x01))(push 1)(assert (= (value s) #x02))(check-sat)", "SingleQuery").unwrap();
+    assert_eq!(summary.native_checks, 1);
+    assert_eq!(summary.native_fallbacks, 0);
     assert_eq!(summary.statuses, [crate::session::CheckStatus::Unsat]);
 }
 
