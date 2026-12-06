@@ -219,6 +219,7 @@ fn scalar_uf_counterexamples_preserve_fixed_rows_and_off_row_defaults() {
             &HashMap::new(),
             &functions,
             &HashMap::new(),
+            false,
             &CheckControl::new(&CheckLimits::default()),
         )
         .unwrap()
@@ -257,6 +258,7 @@ fn fixed_binary_uf_rows_require_both_argument_equalities() {
         &HashMap::new(),
         &functions,
         &HashMap::new(),
+        false,
         &CheckControl::new(&CheckLimits::default()),
     )
     .unwrap()

@@ -995,3 +995,40 @@ fn compact_universal_function_models_are_checked_without_owned_expansion() {
     );
     assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
 }
+
+#[test]
+fn stuck_rounds_leave_nested_quantifiers_free_in_counterexamples() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 4))) (or (= x #x3)
+        (exists ((y (_ BitVec 4))) (= (bvadd x y) #x0)))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let lowering = Lowering::of_query(&snapshot).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let (constants, functions, witnesses) = (HashMap::new(), HashMap::new(), HashMap::new());
+    let search = |atom, free_nested| {
+        counterexample(
+            &snapshot,
+            &lowering,
+            atom,
+            &constants,
+            &functions,
+            &witnesses,
+            free_nested,
+            &control,
+        )
+    };
+    let mut relaxed = 0;
+    for index in 0..lowering.atoms.len() {
+        let atom = AtomId(index as u32);
+        match search(atom, false) {
+            // The outer universal: refused with its nested quantifier, proposed with it free.
+            Err(_) => {
+                let tuple = search(atom, true).unwrap().unwrap();
+                assert_ne!(tuple, [Value::Word(Word::from_u64(4, 3))]);
+                relaxed += 1;
+            }
+            // Without nested quantifiers the relaxed search adds nothing.
+            Ok(_) => assert_eq!(search(atom, true).unwrap(), None),
+        }
+    }
+    assert_eq!(relaxed, 1);
+}

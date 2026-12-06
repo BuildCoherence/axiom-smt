@@ -258,6 +258,10 @@ struct Counterexample<'a> {
     bound: Vec<Term>,
     control: &'a CheckControl,
     nodes: usize,
+    /// Whether nested quantified subformulas are free Booleans rather than refused.
+    free_nested: bool,
+    /// The free Booleans standing for nested quantified subformulas.
+    free: usize,
 }
 
 impl Counterexample<'_> {
@@ -349,11 +353,26 @@ impl Counterexample<'_> {
                 }
                 .map_err(|_| Incomplete::Originals)
             }
+            // A nested quantified subformula is a free Boolean: the search then finds binder
+            // values at which the body is false under some truth of its nested quantifiers. Such
+            // values only propose an instance, and every instance of the atom is sound.
+            Formula::Forall { .. } | Formula::Atom(_) if self.free_nested => {
+                let sort = self.session.bool_sort();
+                let declaration = self
+                    .session
+                    .declare(format!("q{}", self.free), &[], sort)
+                    .map_err(|_| Incomplete::Originals)?;
+                self.free += 1;
+                self.session
+                    .apply(declaration, &[])
+                    .map_err(|_| Incomplete::Originals)
+            }
             Formula::Forall { .. } | Formula::Atom(_) => Err(Incomplete::Originals),
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn counterexample(
     snapshot: &QuerySnapshot,
     lowering: &Lowering,
@@ -361,6 +380,7 @@ fn counterexample(
     constants: &HashMap<Declaration, Value>,
     functions: &HashMap<Declaration, UfInterpretation>,
     witnesses: &HashMap<u32, Value>,
+    free_nested: bool,
     control: &CheckControl,
 ) -> Result<Option<Vec<Value>>, Incomplete> {
     let entry = &lowering.atoms[atom.0 as usize];
@@ -373,6 +393,8 @@ fn counterexample(
         bound: Vec::new(),
         control,
         nodes: 0,
+        free_nested,
+        free: 0,
     };
     let mut declarations = Vec::new();
     for &sort in &entry.binders {
@@ -401,6 +423,10 @@ fn counterexample(
         declarations.push(declaration);
     }
     let body = query.formula(&entry.body, 0)?;
+    if free_nested && query.free == 0 {
+        // Without nested quantifiers the search is the one already made.
+        return Ok(None);
+    }
     let negated = query
         .session
         .construct(Operator::Not, &[body])
@@ -1080,6 +1106,7 @@ fn solve_inner_with_ground_nodes(
                 &interpretation.constants,
                 &interpretation.functions,
                 &witnesses,
+                false,
                 control,
             ) {
                 proposed.push((atom, tuple));
@@ -1165,7 +1192,36 @@ fn solve_inner_with_ground_nodes(
             if ground_rounds.retry_fresh() {
                 continue;
             }
-            return Ok(Outcome::Unknown);
+            // No instance is new: before giving up, propose counterexamples that leave the
+            // atoms' nested quantified subformulas free.
+            for index in 0..lowering.atoms.len() {
+                let atom = AtomId(index as u32);
+                let Ok(Some(values)) = counterexample(
+                    &snapshot,
+                    &lowering,
+                    atom,
+                    &interpretation.constants,
+                    &interpretation.functions,
+                    &witnesses,
+                    true,
+                    control,
+                ) else {
+                    continue;
+                };
+                let binders = lowering.atoms[index].binders.clone();
+                let tuple = values
+                    .iter()
+                    .zip(binders.iter())
+                    .map(|(value, &sort)| literal(&mut snapshot, sort, value))
+                    .collect::<Result<Vec<_>, _>>()?;
+                match lowering.instantiate_with(atom, &tuple, lemma_budget, control) {
+                    Ok(()) | Err(Incomplete::Budget | Incomplete::Lemmas) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            if lowering.lemmas.len() == before {
+                return Ok(Outcome::Unknown);
+            }
         }
         first_round = false;
     }
