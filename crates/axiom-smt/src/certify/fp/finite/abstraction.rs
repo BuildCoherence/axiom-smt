@@ -237,6 +237,7 @@ impl<'a> Projection<'a> {
                     .map_err(|e| format!("abstract array sort: {e:?}"))?
             }
             Sort::Real => return Err("unbounded Real abstraction is unavailable".into()),
+            Sort::NestedArray(_, _) => return Err("nested array abstraction is unavailable".into()),
         };
         let declaration = self
             .session
@@ -264,7 +265,9 @@ impl<'a> Projection<'a> {
             Value::Float(f, bits) => Some(self.bits(*bits, f.width())?),
             Value::Rounding(v) => Some(self.bits(*v as u128, 3)?),
             Value::Real(_) => None,
-            Value::Array(_) => return Err("abstract constant arrays are unavailable".into()),
+            Value::Array(_) | Value::Nested(_) => {
+                return Err("abstract constant arrays are unavailable".into())
+            }
         };
         Ok(Typed {
             sort: value.sort(),

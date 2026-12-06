@@ -453,6 +453,8 @@ Before FP lowering, a live bare Boolean false assertion can refute the query wit
 independent source expansion identifies its occurrence; the checked integer path replays that original assertion. Both
 builds require a current Full receipt supported by that occurrence. The floating-point script route separately reads its
 live scoped commands through `fp::front::Input`, then lowers the typed graph into the owned BV Session pipeline. The
+front refuses nested array sorts; the route instead reads a flattened script over concatenated indices, whose models
+publish only after restatement over the nested sorts and judgment against the original commands. The
 ordinary FP/BV route retains the graph and private Session across checks. Assertion appends lower only new nodes; push
 and pop mirror private Session assertion scopes. Declaration, definition, alias, and global-command changes rebuild
 preparation. Popping such commands also rebuilds preparation. FP/Real binding and quantified preparation read each query

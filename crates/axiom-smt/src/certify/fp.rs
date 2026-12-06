@@ -12,7 +12,7 @@ mod array;
 pub(crate) mod finite;
 mod number;
 pub(crate) mod quantified;
-use array::Array;
+use array::{Array, Nested};
 use number::Float;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -23,6 +23,8 @@ pub(crate) enum Value {
     Float(Format, u128),
     Rounding(u8),
     Array(Array),
+    /// Boxed: a nested array is rare and would widen every value.
+    Nested(Box<Nested>),
 }
 
 impl Value {
@@ -34,6 +36,7 @@ impl Value {
             Self::Float(f, _) => Sort::Float(*f),
             Self::Rounding(_) => Sort::Rounding,
             Self::Array(a) => a.sort(),
+            Self::Nested(a) => a.sort(),
         }
     }
     pub(crate) fn text(&self) -> String {
@@ -55,6 +58,7 @@ impl Value {
             Self::Rounding(r) => ROUNDING_NAMES[*r as usize].into(),
             Self::Bits(w, v) => format!("(_ bv{v} {w})"),
             Self::Array(a) => a.text(),
+            Self::Nested(a) => a.text(),
             Self::Float(f, bits) => {
                 let sign = bits >> (f.width() - 1);
                 let exponent = (bits >> (f.precision - 1)) & ((1 << f.exponent) - 1);
@@ -82,6 +86,7 @@ impl Value {
             (sort, Self::Array(array)) if sort.array_parts().is_some() => {
                 Ok(Self::Array(array.decode(sort)?))
             }
+            (sort, Self::Nested(nested)) if nested.sort() == sort => Ok(Self::Nested(nested)),
             (Sort::Float(f), Self::Bits(w, v)) if w == f.width() => Ok(Self::Float(
                 f,
                 v.to_u128().ok_or("FP model value too wide")?,
@@ -100,6 +105,51 @@ impl Value {
             _ => Err("BV model decoding sort mismatch".into()),
         }
     }
+}
+
+/// A printed model of a script whose nested constants were declared at their flattened sorts,
+/// restated over the nested sorts: each such constant's flattened array becomes the nested
+/// array it denotes. Only judging the result against the original script makes it a model.
+pub(crate) fn unflatten_model(
+    printed: &str,
+    nested: &[(String, Sort)],
+    control: &CheckControl,
+) -> Result<String, String> {
+    let models = parse(printed)?;
+    let [model] = models.as_slice() else {
+        return Err("missing printed FP model".into());
+    };
+    let empty = Environment::default();
+    let mut text = String::from("(");
+    for form in items(model)? {
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let xs = items(form)?;
+        if xs.len() != 5 || atom(&xs[0]) != Some("define-fun") || !items(&xs[2])?.is_empty() {
+            return Err("invalid FP model definition".into());
+        }
+        let name = symbol(&xs[1])?;
+        let value = empty.eval(&xs[4], &HashMap::new(), control)?;
+        let value = match nested.iter().find(|(n, _)| n == name) {
+            Some((_, sort)) => {
+                let flattened = sort.flattened().ok_or("nested array sort")?;
+                let Value::Array(array) = value else {
+                    return Err("flattened nested array value".into());
+                };
+                Value::Nested(Box::new(Nested::unflatten(
+                    &array.decode(flattened)?,
+                    *sort,
+                )?))
+            }
+            None => value,
+        };
+        text.push_str(&format!(
+            "\n (define-fun |{name}| () {} {})",
+            value.sort().text(),
+            value.text()
+        ));
+    }
+    text.push_str("\n)");
+    Ok(text)
 }
 
 fn parse(text: &str) -> Result<Vec<SExpr>, String> {
@@ -185,7 +235,7 @@ pub(crate) struct Environment {
 }
 
 impl Environment {
-    fn read_sort(&self, expr: &SExpr) -> Result<Sort, String> {
+    pub(crate) fn read_sort(&self, expr: &SExpr) -> Result<Sort, String> {
         if let Ok(n) = symbol(expr) {
             return match n {
                 "Bool" => Ok(Sort::Bool),
@@ -378,8 +428,20 @@ impl Environment {
         let indexed = items(head)?;
         if let [qualifier, operator, sort] = indexed {
             if reserved(qualifier, "as") && atom(operator) == Some("const") {
+                let constant = self.read_sort(sort)?;
+                if let (Some((index, inner)), [Value::Array(default)]) =
+                    (constant.nested_parts(), args.as_slice())
+                {
+                    if default.sort() == inner {
+                        return Ok(Value::Nested(Box::new(Nested {
+                            index,
+                            default: default.clone(),
+                            rows: Default::default(),
+                        })));
+                    }
+                }
                 if let (Some((index, element)), [default]) =
-                    (self.read_sort(sort)?.array_parts(), args.as_slice())
+                    (constant.array_parts(), args.as_slice())
                 {
                     return Ok(Value::Array(Array {
                         index,
@@ -476,6 +538,7 @@ impl Environment {
 fn equal(a: &Value, b: &Value, ieee: bool) -> bool {
     match (a, b) {
         (Value::Array(a), Value::Array(b)) => a.equal(b),
+        (Value::Nested(a), Value::Nested(b)) => a.equal(b),
         (Value::Float(f, a), Value::Float(g, b)) if f == g => Float {
             format: *f,
             bits: *a,
@@ -539,6 +602,16 @@ fn apply(n: &str, args: &[Value]) -> Result<Value, String> {
         match (n, args) {
             ("select", [Value::Array(a), Value::Bits(width, index)]) if *width == a.index => {
                 return Ok(a.value(a.select(index)));
+            }
+            ("select", [Value::Nested(a), Value::Bits(width, index)]) if *width == a.index => {
+                return Ok(Value::Array(a.select(index).clone()));
+            }
+            ("store", [Value::Nested(a), Value::Bits(width, index), Value::Array(row)])
+                if *width == a.index && row.sort() == a.default.sort() =>
+            {
+                let mut result = a.clone();
+                result.rows.insert(index.clone(), row.clone());
+                return Ok(Value::Nested(result));
             }
             ("store", [Value::Array(a), Value::Bits(iw, index), value])
                 if *iw == a.index && value.sort() == a.element =>

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use super::{atom, items, parse, reserved, symbol, Array, Environment, Function, Value};
+use super::{atom, items, parse, reserved, symbol, Array, Environment, Function, Nested, Value};
 use crate::check_control::CheckControl;
 use crate::reader::{SExpr, SExprKind};
 use crate::term::floating_point::Sort;
@@ -149,6 +149,16 @@ fn default_value(sort: Sort) -> Value {
             default: Integer::new(),
             rows: Default::default(),
         }),
+        Sort::NestedArray(index, inner) => {
+            let Value::Array(default) = default_value(inner.sort()) else {
+                unreachable!("scalar inner array")
+            };
+            Value::Nested(Box::new(Nested {
+                index,
+                default,
+                rows: Default::default(),
+            }))
+        }
     }
 }
 

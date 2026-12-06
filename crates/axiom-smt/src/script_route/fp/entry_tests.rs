@@ -116,7 +116,7 @@ fn fp_quantified_counterexample_models_require_all_original_assertions() {
     let mut driver = driver("(declare-const a Float32)(assert (= a (_ NaN 8 24)))(assert (forall ((x Float32)) (not (fp.isNegative (fp.abs x)))))");
     driver.quantified = true;
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));
-    assert!(driver.decide(&control).is_err());
+    assert!(driver.decide(None, &control).is_err());
     assert_eq!(driver.check(control.clone()).unwrap(), Decision::Sat);
     let printed = driver.model(&control).unwrap();
     let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
@@ -173,7 +173,7 @@ fn fp_exact_refutation_recovers_after_unsuccessful_native_candidate_search() {
     let commands = driver.levels.iter().flatten().collect::<Vec<_>>();
     assert!(!fp::finite::abstraction::refute(&commands, &control).unwrap());
     assert!(fp::finite::abstraction::refute_exact(&commands, &control).unwrap());
-    assert!(driver.decide(&control).is_err());
+    assert!(driver.decide(None, &control).is_err());
     assert_eq!(driver.check(control).unwrap(), Decision::Unsat);
     assert!(!driver.has_model());
 }
@@ -183,7 +183,7 @@ fn fp_finite_refutation_is_independent_of_backend_model_access() {
     let mut driver = driver("(assert (fp.eq (_ NaN 3 3) (_ NaN 3 3)))");
     let control = Rc::new(CheckControl::new(&CheckLimits::default()));
     assert_eq!(
-        driver.decide(&control).err().unwrap(),
+        driver.decide(None, &control).err().unwrap(),
         "FP search has no SAT candidate; FP UNSAT is unavailable"
     );
     assert_eq!(driver.check(control).unwrap(), Decision::Unsat);

@@ -259,6 +259,9 @@ impl Input {
 
     fn read_sort(&self, expr: &SExpr) -> Result<Sort, String> {
         let result = sort(expr, &self.aliases)?;
+        if result.nested_parts().is_some() {
+            return Err("nested FP arrays are searched only after flattening".into());
+        }
         if result == Sort::Real && !self.allow_reals {
             return Err("Real requires an FP/Real logic".into());
         }
