@@ -1,4 +1,4 @@
-//! Nested arrays on the FP route, flattened for search.
+//! Flattening of nested bit-vector arrays.
 //!
 //! An array from `I`-bit indices to arrays from `J`-bit indices denotes exactly one array from
 //! `I+J`-bit indices, outer index high: `(select (select m i) j)` reads `(select m' (concat i j))`.
@@ -8,23 +8,25 @@
 //! array at that same index, which then is the flattened array itself. Any other use of a row,
 //! and any nested array outside constant declarations and assertions, refuses the script.
 //!
-//! The flattened script only steers search: its models are restated over the nested sorts and
-//! judged against the original commands, and no refutation of it is an answer.
+//! Flattening maps the models of the original script one-to-one onto the models of the flattened
+//! script, so a refutation of the flattened script refutes the original. A model of the flattened
+//! script becomes an answer only after [`super::unflatten_model`] restates it over the nested
+//! sorts and the original commands judge it.
 
 use std::collections::{HashMap, HashSet};
 
-use crate::certify::fp::{atom, items, reserved, symbol, Environment};
+use super::{atom, items, reserved, symbol, Environment};
 use crate::check_control::CheckControl;
-use crate::reader::{Node, NodeKind, SExpr, SExprKind, Token, TokenKind};
+use crate::reader::{SExpr, SExprKind, Token, TokenKind};
 use crate::term::floating_point::Sort;
 
 const MAX_DEPTH: usize = 512;
 
 /// A script whose nested constants are declared at their flattened sorts.
-pub(super) struct Flattened {
-    pub(super) commands: Vec<SExpr>,
+pub(crate) struct Flattened {
+    pub(crate) commands: Vec<SExpr>,
     /// Each nested constant with its original sort.
-    pub(super) nested: Vec<(String, Sort)>,
+    pub(crate) nested: Vec<(String, Sort)>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -128,27 +130,6 @@ fn mentions_nested(expr: &SExpr) -> bool {
     false
 }
 
-/// Whether a command mentions an array sort whose element sort is an array sort.
-pub(in crate::script_route) fn mentions_nested_form(form: Node<'_>) -> bool {
-    let is_array =
-        |node: Node<'_>| matches!(node.kind(), NodeKind::Atom(token) if token.text() == "Array");
-    let mut pending = vec![form];
-    while let Some(node) = pending.pop() {
-        if let NodeKind::List(items) = node.kind() {
-            let children = items.iter().collect::<Vec<_>>();
-            if let [head, _, element] = children.as_slice() {
-                if is_array(*head)
-                    && matches!(element.kind(), NodeKind::List(inner) if inner.iter().next().is_some_and(is_array))
-                {
-                    return true;
-                }
-            }
-            pending.extend(children);
-        }
-    }
-    false
-}
-
 fn flat_sort(template: &SExpr, width: u32, element: &SExpr) -> SExpr {
     list(
         template,
@@ -168,7 +149,7 @@ fn flat_sort(template: &SExpr, width: u32, element: &SExpr) -> SExpr {
 }
 
 /// Flattens the nested arrays of `commands`, or returns `None` when they mention none.
-pub(super) fn flatten(
+pub(crate) fn flatten(
     commands: &[&SExpr],
     control: &CheckControl,
 ) -> Result<Option<Flattened>, String> {

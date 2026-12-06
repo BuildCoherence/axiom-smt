@@ -304,6 +304,18 @@ fn fp_nested_array_route_models_updated_rows_and_refuses_other_shapes() {
         assert!(out.status.success(), "{out:?}");
         assert_eq!(out.stdout, b"sat\n", "{assertions}");
     }
+    // Flattening preserves satisfiability, so checked refutations of the flattened script stand.
+    for assertions in [
+        "(assert (= (select (select m a) #x3) #x41))(assert (= (select (select (store m a (store (select m a) #x3 #x55)) a) #x3) #x41))",
+        "(assert (= n (store m a (store (select m a) #x1 #x07))))(assert (= m n))(assert (= (select (select m a) #x1) #x08))",
+    ] {
+        let out = run(
+            &format!("{declarations}(assert (fp.isNaN x)){assertions}(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"unsat\n", "{assertions}");
+    }
     for assertion in [
         // A row of another array is not a point update of this one.
         "(assert (= n (store m a (select n #x1))))",

@@ -680,7 +680,7 @@ fn serve_inner(
     if open.state.native_prefix
         && !native_bit_vector_logic(&open.logic)
         && if open.logic == NESTED_ARRAY_LOGIC {
-            fp::nested::mentions_nested_form(form)
+            fp::mentions_nested_form(form)
         } else {
             mixed_syntax(form)
         }

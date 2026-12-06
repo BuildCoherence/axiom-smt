@@ -10,6 +10,7 @@ use crate::term::floating_point::{
 
 mod array;
 pub(crate) mod finite;
+pub(crate) mod nested;
 mod number;
 pub(crate) mod quantified;
 use array::{Array, Nested};
