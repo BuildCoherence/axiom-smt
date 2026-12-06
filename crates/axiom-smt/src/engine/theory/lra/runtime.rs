@@ -134,6 +134,7 @@ impl LraPlugin {
             confirmed: false,
             integer_point: None,
             rounding_violation: None,
+            split_draws: super::super::lia::SplitDraws::new(),
             cut_reasons: Vec::new(),
             bound_pairs: BTreeSet::new(),
             split_admissions: Vec::new(),

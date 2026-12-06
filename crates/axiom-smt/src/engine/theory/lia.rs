@@ -272,16 +272,53 @@ pub(super) fn companion_bound(atom: &IntegerAtom) -> Option<CompanionBound> {
     }
 }
 
+/// The unbounded splits of one search that take the most fractional variable before draws take over. Sized
+/// above the 256 to 511 splits with which that rule finds unbd-sage6 (Bromberger), and far below the more
+/// than 131,000 it took without an answer on a termination-template factor cover (VeryMax walk.t2). Draws
+/// from 2048 or 4096 splits on came too late for that cover's time slice.
+const FRACTIONAL_SPLITS: usize = 1024;
+
+/// How one search chooses among unbounded split candidates: the most fractional for its first
+/// `FRACTIONAL_SPLITS`, then the more fractional of two draws from xorshift64 with a fixed seed, so a search
+/// repeats exactly.
+#[derive(Clone, Debug)]
+pub(super) struct SplitDraws {
+    state: u64,
+    unbounded: usize,
+}
+
+impl SplitDraws {
+    pub(super) fn new() -> Self {
+        Self {
+            state: 0x9E37_79B9_7F4A_7C15,
+            unbounded: 0,
+        }
+    }
+
+    /// A draw below `count`, which is positive.
+    fn below(&mut self, count: usize) -> usize {
+        let mut state = self.state;
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        self.state = state;
+        let count = u64::try_from(count).expect("a candidate count fits in u64");
+        usize::try_from(state % count).expect("a draw below a usize count")
+    }
+}
+
 /// The branch-and-bound split variable: the integer variable with the
 /// smallest finite span between its current bounds, ties by the smaller
-/// variable number, unbounded variables last.
+/// variable number; when no fractional variable has both bounds, an
+/// unbounded one chosen by `draws`.
 pub(super) fn choose_split_variable(
     model: &[ExactRational],
     integer: &[bool],
     lower: &[Option<ExactRational>],
     upper: &[Option<ExactRational>],
+    draws: &mut SplitDraws,
 ) -> Option<usize> {
-    choose_split_with_poll(model, integer, lower, upper, &mut || Ok(()))
+    choose_split_with_poll(model, integer, lower, upper, draws, &mut || Ok(()))
         .expect("uncontrolled selection cannot stop")
 }
 
@@ -290,15 +327,21 @@ fn choose_split_with_poll(
     integer: &[bool],
     lower: &[Option<ExactRational>],
     upper: &[Option<ExactRational>],
+    draws: &mut SplitDraws,
     poll: &mut impl FnMut() -> Result<(), StopReason>,
 ) -> Result<Option<usize>, StopReason> {
+    let fractional = |index: usize, value: &ExactRational| {
+        integer[index] && value.denominator() != ExactInteger::from(1_i64)
+    };
+    let fixed = draws.unbounded < FRACTIONAL_SPLITS;
     let mut bounded: Option<(ExactRational, usize)> = None;
     // The unbounded variable whose value lies nearest a half: branching on it moves the relaxation the most.
-    let mut unbounded: Option<(ExactRational, usize)> = None;
+    let mut nearest: Option<(ExactRational, usize)> = None;
+    let mut unbounded = 0usize;
     let half = rational(1).div(&rational(2)).expect("two is nonzero");
-    for (index, (is_integer, value)) in integer.iter().zip(model).enumerate() {
+    for (index, value) in model.iter().enumerate().take(integer.len()) {
         poll()?;
-        if !is_integer || value.denominator() == ExactInteger::from(1_i64) {
+        if !fractional(index, value) {
             continue;
         }
         match (&lower[index], &upper[index]) {
@@ -313,15 +356,59 @@ fn choose_split_with_poll(
                 }
             }
             _ if bounded.is_none() => {
-                let distance = value.sub(&rational_of(&floor_of(value))).sub(&half).abs();
-                if unbounded.as_ref().is_none_or(|(best, _)| distance < *best) {
-                    unbounded = Some((distance, index));
+                unbounded += 1;
+                if fixed {
+                    let distance = value.sub(&rational_of(&floor_of(value))).sub(&half).abs();
+                    if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
+                        nearest = Some((distance, index));
+                    }
                 }
             }
             _ => {}
         }
     }
-    Ok(bounded.or(unbounded).map(|(_, index)| index))
+    if let Some((_, index)) = bounded {
+        return Ok(Some(index));
+    }
+    if unbounded == 0 {
+        return Ok(None);
+    }
+    draws.unbounded += 1;
+    if let Some((_, index)) = nearest {
+        return Ok(Some(index));
+    }
+    // A search past its most fractional splits keeps re-splitting the variables that rule favors while the
+    // relaxation drifts away from an integer point along the others; draws among every unbounded candidate
+    // cannot. Z3 branches on a random fractional column when none is bounded
+    // (`int_branch::find_inf_int_base_column`). Of two drawn candidates the more fractional is split, which
+    // keeps most of the rule's pull on the relaxation.
+    let drawn = [draws.below(unbounded), draws.below(unbounded)];
+    let mut picked = [None, None];
+    let mut position = 0usize;
+    for (index, value) in model.iter().enumerate().take(integer.len()) {
+        poll()?;
+        if !fractional(index, value) {
+            continue;
+        }
+        for (pick, &draw) in picked.iter_mut().zip(&drawn) {
+            if draw == position {
+                *pick = Some(index);
+            }
+        }
+        position += 1;
+    }
+    let [Some(first), Some(second)] = picked else {
+        unreachable!("the draws name counted unbounded variables")
+    };
+    let distance = |index: usize| {
+        let value = &model[index];
+        value.sub(&rational_of(&floor_of(value))).sub(&half).abs()
+    };
+    Ok(Some(if distance(second) < distance(first) {
+        second
+    } else {
+        first
+    }))
 }
 
 /// The shape every split and bound clause must have: exactly two
@@ -423,7 +510,14 @@ pub(super) fn step(
     for &literal in solver.assertion_order() {
         bounds.assert(solver.table(), literal);
     }
-    step_with_bounds(solver, integer, branch_budget, control, &bounds)
+    step_with_bounds(
+        solver,
+        integer,
+        branch_budget,
+        control,
+        &bounds,
+        &mut SplitDraws::new(),
+    )
 }
 
 /// The final integrality step: the split variable of the feasible model, if
@@ -434,6 +528,7 @@ pub(super) fn step_with_bounds(
     branch_budget: usize,
     control: &CheckControl,
     bounds: &DirectBounds,
+    draws: &mut SplitDraws,
 ) -> LiaStep {
     let result = (|| {
         let mut work = WorkPoll::new(control)?;
@@ -447,7 +542,9 @@ pub(super) fn step_with_bounds(
             assert_eq!(upper, scanned.1);
         });
         let variable =
-            choose_split_with_poll(&model.values, integer, lower, upper, &mut || work.tick())?;
+            choose_split_with_poll(&model.values, integer, lower, upper, draws, &mut || {
+                work.tick()
+            })?;
         Ok(match variable {
             None => LiaStep::IntegerModel(model),
             Some(_) if branch_budget == 0 => LiaStep::Budget,

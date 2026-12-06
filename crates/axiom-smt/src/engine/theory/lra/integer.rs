@@ -349,6 +349,7 @@ impl LraPlugin {
             self.integer_bounds
                 .as_ref()
                 .expect("integer mode has bounds"),
+            &mut self.split_draws,
         ) {
             super::super::lia::LiaStep::IntegerModel(model) => {
                 self.integer_point = Some(model);

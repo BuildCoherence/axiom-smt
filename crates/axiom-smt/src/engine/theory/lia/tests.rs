@@ -19,7 +19,7 @@ use super::table_tests::{control, input, model_of, solver, verify, ID, PIVOT_BUD
 use super::{
     choose_split_variable, companion_bound, normalize_all_integer_atom, one,
     original_assertions_hold, parse_row, q, split_clause_is_valid, two, AtomTable, CompanionBound,
-    Expression as Expr, IntegerAtom,
+    Expression as Expr, IntegerAtom, SplitDraws,
 };
 
 fn atom_form(terms: &[(u32, &str)], value: &str, relation: Relation) -> IntegerAtom {
@@ -169,7 +169,13 @@ fn the_split_prefers_the_smallest_span() {
     let lower = vec![Some(q("0")), Some(q("0"))];
     let upper = vec![Some(q("3")), Some(q("7"))];
     assert_eq!(
-        choose_split_variable(&model, &[true, true], &lower, &upper),
+        choose_split_variable(
+            &model,
+            &[true, true],
+            &lower,
+            &upper,
+            &mut SplitDraws::new()
+        ),
         Some(0)
     );
 }
@@ -180,15 +186,52 @@ fn the_split_leaves_unbounded_variables_last() {
     let lower = vec![Some(q("0")), None];
     let upper = vec![Some(q("3")), None];
     assert_eq!(
-        choose_split_variable(&model, &[true, true], &lower, &upper),
+        choose_split_variable(
+            &model,
+            &[true, true],
+            &lower,
+            &upper,
+            &mut SplitDraws::new()
+        ),
         Some(0)
     );
     let lower = vec![None, None];
     let upper = vec![None, None];
     assert_eq!(
-        choose_split_variable(&model, &[true, true], &lower, &upper),
+        choose_split_variable(
+            &model,
+            &[true, true],
+            &lower,
+            &upper,
+            &mut SplitDraws::new()
+        ),
         Some(0)
     );
+}
+
+#[test]
+fn unbounded_splits_take_the_most_fractional_then_draws_reach_every_candidate() {
+    // Variable 1 is integral and variable 3 real: neither is ever split. Variables 0 and 4 lie at a half.
+    let model = vec![q("1/2"), q("2"), q("7/3"), q("5/4"), q("-3/2")];
+    let integer = [true, true, true, false, true];
+    let unbounded = vec![None; model.len()];
+    let picks = |draws: &mut SplitDraws, count: usize| -> Vec<usize> {
+        (0..count)
+            .map(|_| {
+                choose_split_variable(&model, &integer, &unbounded, &unbounded, draws).unwrap()
+            })
+            .collect()
+    };
+    let mut draws = SplitDraws::new();
+    assert!(picks(&mut draws, super::FRACTIONAL_SPLITS)
+        .iter()
+        .all(|&pick| pick == 0));
+    let drawn = picks(&mut draws, 64);
+    let mut again = SplitDraws::new();
+    picks(&mut again, super::FRACTIONAL_SPLITS);
+    assert_eq!(drawn, picks(&mut again, 64));
+    let reached: BTreeSet<usize> = drawn.into_iter().collect();
+    assert_eq!(reached, BTreeSet::from([0, 2, 4]));
 }
 
 #[test]
@@ -197,7 +240,13 @@ fn the_split_breaks_span_ties_by_variable_number() {
     let lower = vec![Some(q("0")), Some(q("1"))];
     let upper = vec![Some(q("4")), Some(q("5"))];
     assert_eq!(
-        choose_split_variable(&model, &[true, true], &lower, &upper),
+        choose_split_variable(
+            &model,
+            &[true, true],
+            &lower,
+            &upper,
+            &mut SplitDraws::new()
+        ),
         Some(0)
     );
 }
@@ -208,12 +257,24 @@ fn the_split_ignores_integral_models() {
     let lower = vec![Some(q("1")), None];
     let upper = vec![Some(q("3")), None];
     assert_eq!(
-        choose_split_variable(&model, &[true, true], &lower, &upper),
+        choose_split_variable(
+            &model,
+            &[true, true],
+            &lower,
+            &upper,
+            &mut SplitDraws::new()
+        ),
         Some(1)
     );
     let model = vec![q("2"), q("3")];
     assert_eq!(
-        choose_split_variable(&model, &[true, true], &lower, &upper),
+        choose_split_variable(
+            &model,
+            &[true, true],
+            &lower,
+            &upper,
+            &mut SplitDraws::new()
+        ),
         None
     );
 }
