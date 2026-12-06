@@ -74,6 +74,7 @@ pub(crate) fn decide_for_core(
         None,
         FirstAttempt::InputSize,
         bound_propagation,
+        false,
     )
 }
 
@@ -106,6 +107,28 @@ pub(crate) fn decide_model(
     pivot_budget: usize,
 ) -> (Decision, Option<RealModel>) {
     decide_within_model(input, control, pivot_budget, Route::BUILD, NODE_BUDGET)
+}
+
+/// `decide_model` searching for a model: disequalities split only once the model takes their excluded value, so a
+/// refutation can come later than `decide_model`'s.
+pub(crate) fn propose_model(
+    input: &mut impl Read,
+    control: Rc<CheckControl>,
+    pivot_budget: usize,
+) -> (Decision, Option<RealModel>) {
+    let (decision, model, _) = decide_within_observed_budget(
+        input,
+        control,
+        pivot_budget,
+        Route::BUILD,
+        NODE_BUDGET,
+        false,
+        None,
+        FirstAttempt::InputSize,
+        false,
+        true,
+    );
+    (decision, model)
 }
 
 pub(crate) fn decide_model_with_bounds(
@@ -219,6 +242,7 @@ fn decide_within_observed(
         relaxation,
         FirstAttempt::InputSize,
         false,
+        false,
     )
 }
 
@@ -240,6 +264,7 @@ fn decide_within_observed_budget(
     relaxation: Option<RelaxationBinding<'_>>,
     first_attempt_allowance: FirstAttempt,
     bound_propagation: bool,
+    lazy_disequalities: bool,
 ) -> (Decision, Option<RealModel>, Option<Vec<usize>>) {
     let parsed = match read(input, &control) {
         Ok(parsed) => parsed,
@@ -306,6 +331,7 @@ fn decide_within_observed_budget(
         model_phases: native_real,
         bound_propagation: bound_propagation && native_real && route == Route::Certified,
         difference_graph: difference_logic,
+        lazy_disequalities,
     };
     let held = Rc::clone(&control);
     #[cfg(feature = "certify")]
@@ -383,6 +409,7 @@ pub(crate) fn decide_refinement(
             None,
             FirstAttempt::Unbounded,
             false,
+            false,
         );
         return (decision, model);
     }
@@ -444,6 +471,7 @@ pub(crate) fn decide_quantified_candidate(
         None,
         first,
         native,
+        false,
     );
     (decision, model)
 }
@@ -678,6 +706,7 @@ mod tests {
             None,
             FirstAttempt::Bounded(cap),
             false,
+            false,
         )
     }
 
@@ -708,6 +737,7 @@ mod tests {
                             false,
                             if relaxed { Some(&binding) } else { None },
                             allowance,
+                            false,
                             false,
                         );
                         assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");
@@ -785,6 +815,7 @@ mod tests {
                         FirstAttempt::Unbounded
                     },
                     false,
+                    false,
                 );
                 assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");
                 assert_eq!(
@@ -809,6 +840,7 @@ mod tests {
             true,
             None,
             FirstAttempt::Bounded(0),
+            false,
             false,
         );
         assert!(matches!(decision, Decision::CheckedUnsat), "{decision:?}");

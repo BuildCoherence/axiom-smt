@@ -45,7 +45,7 @@ const LARGE_NUMERAL_ENCODE_TIME: Duration = Duration::from_secs(1);
 const WIDE_PROBE_TIME: Duration = Duration::from_secs(6);
 const WIDE_PROBE_SYMBOLS: usize = 64;
 
-/// The factor cover's time before the integer widths, and before the real cell search.
+/// The factor cover's time before the integer widths.
 #[allow(clippy::disallowed_methods, reason = "R B072")]
 pub(super) const FACTOR_PROBE_TIME: Duration = Duration::from_secs(3);
 

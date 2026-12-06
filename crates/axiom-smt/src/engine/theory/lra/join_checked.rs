@@ -256,6 +256,7 @@ fn check_lowered_observed(
             observe_support,
             search,
             policy.bound_propagation,
+            policy.lazy_disequalities,
         )
     };
     let first = attempt(policy.first_search(attempt_pivots));

@@ -35,6 +35,13 @@ const CHECKED_REFINEMENT_ROUNDS: usize = 16;
     reason = "L: fixed nonlinear proposal ceiling; parent deadlines and work limits still apply"
 )]
 const PROPOSAL_TIME: std::time::Duration = std::time::Duration::from_millis(100);
+/// The real factor cover's time before the cell search. Its linearizations search for models with lazy disequality
+/// splits, which often need some seconds where an exhausted unsatisfiable domain gives its time to the next.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed factor-cover ceiling; parent deadlines and work limits still apply"
+)]
+const COVER_TIME: std::time::Duration = std::time::Duration::from_secs(6);
 
 /// The linear abstraction of the originals: its script, the abstraction's name of every original
 /// node, and which nodes are fresh symbols.
@@ -553,7 +560,7 @@ fn exhausted(
     // Once per decision, before the cell search: real templates whose spurious abstract models
     // the repairs above cannot move often hold a model with small integer coefficients.
     if !integer && std::mem::take(uncovered) {
-        let covering = control.within(super::nonlinear_bounded::FACTOR_PROBE_TIME);
+        let covering = control.within(COVER_TIME);
         if let Some(model) = repair::covered(originals, &covering) {
             return (ScriptAnswer::Sat, Some(model), None);
         }

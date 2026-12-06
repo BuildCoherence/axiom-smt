@@ -49,7 +49,7 @@ pub(crate) use driver::RelaxationBinding;
 pub(crate) use driver::{decide, decide_for_core, NODE_BUDGET};
 pub(crate) use driver::{
     decide_model, decide_model_with_bounds, decide_quantified_candidate, decide_refinement,
-    decide_relaxation,
+    decide_relaxation, propose_model,
 };
 #[cfg(test)]
 pub(crate) use driver::{decide_on, decide_within, Route};

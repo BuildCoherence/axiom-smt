@@ -709,8 +709,9 @@ fn cover_constraints(
 /// are small: one factor of every monomial takes each value of its domain in turn ([`cover`]), so
 /// the monomial is a linear multiple of its other factor, and the domains widen through
 /// [`COVER_DOMAINS`] while `control` lasts, each attempt taking its [`COVER_WEIGHTS`] share of the
-/// time left. A proposal answers only after the originals' own evaluation judges it a model; a
-/// domain without one says nothing.
+/// time left. A real linearization is searched for a model with lazy disequality splits, since an
+/// unsatisfiable domain only passes its time on. A proposal answers only after the originals' own
+/// evaluation judges it a model; a domain without one says nothing.
 pub(in super::super) fn covered(
     originals: &Originals,
     control: &CheckControl,
@@ -760,7 +761,7 @@ pub(in super::super) fn covered(
             row.model
                 .filter(|_| matches!(row.outcome, super::Outcome::CheckedSat))
         } else {
-            let (decision, model) = super::super::lowering::decide_model(
+            let (decision, model) = super::super::lowering::propose_model(
                 &mut script.as_bytes(),
                 Rc::clone(&active),
                 usize::MAX,

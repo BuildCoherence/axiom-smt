@@ -32,6 +32,9 @@ pub(crate) struct SearchPolicy {
     pub(crate) bound_propagation: bool,
     /// A model-phase search still selects the checked difference graph when the atoms' profile admits it.
     pub(crate) difference_graph: bool,
+    /// Disequalities split only once the model takes their excluded value: a search for models, whose refutations
+    /// come later.
+    pub(crate) lazy_disequalities: bool,
 }
 
 impl SearchPolicy {

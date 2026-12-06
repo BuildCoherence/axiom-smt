@@ -105,6 +105,8 @@ pub(crate) struct AtomSolver {
     contradictions: BTreeMap<Literal, u32>,
     /// Asserted disequalities that may still lack a split, newest last.
     unsplit: Vec<Literal>,
+    /// Whether a disequality is split only once the model takes its excluded value, rather than once asserted.
+    lazy_disequalities: bool,
     explanations: Vec<Explanation>,
     feasible: bool,
     last_pivots: usize,
@@ -121,6 +123,14 @@ impl AtomSolver {
         Ok(key)
     }
 
+    /// Splits each disequality only once a feasible final check's model takes its excluded value, as Z3 and Yices
+    /// do, rather than once it is asserted: searches for models then branch on no strict side of a disequality the
+    /// model already satisfies, while refutations get their case splits later.
+    pub(crate) fn split_disequalities_lazily(&mut self) {
+        self.lazy_disequalities = true;
+        self.unsplit.clear();
+    }
+
     pub(crate) fn new(mut table: AtomTable) -> Self {
         table.seal_rows();
         Self {
@@ -132,6 +142,7 @@ impl AtomSolver {
             disequalities: BTreeSet::new(),
             contradictions: BTreeMap::new(),
             unsplit: Vec::new(),
+            lazy_disequalities: false,
             explanations: Vec::new(),
             feasible: false,
             last_pivots: 0,
@@ -218,7 +229,7 @@ impl AtomSolver {
         self.invalidate_difference_model();
         if disequality {
             self.disequalities.insert(literal);
-            if !self.splits.contains(&literal) {
+            if !self.lazy_disequalities && !self.splits.contains(&literal) {
                 self.unsplit.push(literal);
             }
         }
@@ -254,7 +265,7 @@ impl AtomSolver {
     }
 
     /// The feasible end of a check at final effort: every asserted disequality is split, and one already split must
-    /// not hold its value in the model.
+    /// not hold its value in the model. Under lazy disequalities an unsplit one the model satisfies stays unsplit.
     fn test_disequalities(&mut self) -> Result<Check, Error> {
         // One epsilon serves every split disequality of this check: the
         // table does not change until the check returns.
@@ -265,6 +276,15 @@ impl AtomSolver {
                 else {
                     unreachable!("a disequality literal has a disequality recipe");
                 };
+                if self.lazy_disequalities
+                    && !self.model_takes_value(
+                        &normalized.terms,
+                        &normalized.value,
+                        &mut epsilon,
+                    )?
+                {
+                    continue;
+                }
                 self.splits.insert(literal);
                 let clause = self.table.split(&normalized)?;
                 return Ok(Check::SplitNeeded { clause });
