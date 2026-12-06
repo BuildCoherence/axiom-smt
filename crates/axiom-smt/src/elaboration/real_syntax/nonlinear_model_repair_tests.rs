@@ -414,13 +414,20 @@ fn affine_model_search_publishes_an_exact_coupled_model() {
 }
 
 fn covered_attempt(body: &str) -> Option<RealModel> {
+    covered_attempt_in(super::super::super::RealSyntaxLogic::QfNia, body)
+}
+
+fn covered_attempt_in(
+    logic: super::super::super::RealSyntaxLogic,
+    body: &str,
+) -> Option<RealModel> {
     let control = CheckControl::new(&CheckLimits::default());
-    let script = format!("(set-logic QF_NIA){body}(check-sat)");
-    let originals = super::super::tests::originals_of(
-        &script,
-        super::super::super::RealSyntaxLogic::QfNia,
-        &control,
-    );
+    let name = match logic {
+        super::super::super::RealSyntaxLogic::QfNia => "QF_NIA",
+        _ => "QF_NRA",
+    };
+    let script = format!("(set-logic {name}){body}(check-sat)");
+    let originals = super::super::tests::originals_of(&script, logic, &control);
     let found = covered(&originals, &control)?;
     let roots = RealRoots {
         assertions: originals.roots.clone().into(),
@@ -506,6 +513,48 @@ fn factor_cover_refuses_terms_outside_degree_two_polynomials() {
     assert!(covered_attempt(
         "(declare-const x Int)(declare-const y Int)\
          (assert (= (* x (div y 2)) 30))(assert (> x 1))",
+    )
+    .is_none());
+}
+
+fn real_value(model: &RealModel, name: &str) -> rug::Rational {
+    let index = model
+        .symbols
+        .iter()
+        .position(|symbol| symbol.name == name)
+        .expect("declared symbol");
+    match &model.values[model.symbol_values[index].expect("assigned") as usize] {
+        RealEvalValue::Real(value) => {
+            rug::Rational::from((value.numerator().clone(), value.denominator().clone()))
+        }
+        other => panic!("{name} is not a real: {other:?}"),
+    }
+}
+
+#[test]
+fn factor_cover_finds_real_models_with_fractional_other_factors() {
+    // The covering factor takes integer values above its strict bound; the other factor of each
+    // product is then a real solved exactly by the linear relaxation.
+    let found = covered_attempt_in(
+        super::super::super::RealSyntaxLogic::QfNra,
+        "(declare-const c Real)(declare-const l Real)(declare-const s Real)\
+         (assert (> c 1))(assert (= (* c l) 1))(assert (= (+ (* c c) s) (/ 1 3)))",
+    )
+    .expect("a model");
+    let c = real_value(&found, "c");
+    let l = real_value(&found, "l");
+    assert_eq!(*c.denom(), 1);
+    assert!(c > 1);
+    assert_ne!(*l.denom(), 1);
+    assert_eq!(c * l, 1);
+}
+
+#[test]
+fn factor_cover_publishes_no_real_model_outside_its_integer_domains() {
+    // Only an irrational x squares to 2, and no domain value of the covering factor is one.
+    assert!(covered_attempt_in(
+        super::super::super::RealSyntaxLogic::QfNra,
+        "(declare-const x Real)(assert (= (* x x) 2))",
     )
     .is_none());
 }

@@ -349,25 +349,45 @@ pub(in super::super) fn bounded(
     Some(model)
 }
 
-/// The originals' integer formula with each degree-two monomial a fresh variable: the script text
-/// before its query, and each monomial's fresh name with its two factor symbols.
+/// The originals' integer or real formula with each degree-two monomial a fresh variable: the
+/// script text before its query, each monomial's fresh name with its two factor symbols, and
+/// whether the arithmetic is integer.
 struct Linearized {
     text: String,
     monomials: Vec<(String, [u32; 2])>,
+    integer: bool,
 }
 
 /// `originals` printed over linear terms, symbol `i` as `v{i}` and each degree-two monomial as a
-/// fresh variable shared by every occurrence; `None` for a Real symbol, a term of degree above two,
-/// a non-integral coefficient or any form outside Booleans, comparisons and integer polynomials.
+/// fresh variable shared by every occurrence; `None` for Int and Real symbols together, a term of
+/// degree above two, a non-integral integer coefficient or any form outside Booleans, comparisons
+/// and polynomials.
 fn linearized(originals: &Originals, meter: &mut Meter<'_>) -> Option<Linearized> {
     let nodes = &originals.nodes;
-    let polynomials = super::search::integer_polynomials(nodes, meter.control)?;
-    let mut text = String::from("(set-logic QF_LIA)\n");
+    let integer = originals
+        .symbols
+        .iter()
+        .all(|symbol| symbol.result_sort != RealSort::Real);
+    let (arithmetic, sort_name) = if integer {
+        (RealSort::Int, "Int")
+    } else {
+        (RealSort::Real, "Real")
+    };
+    let polynomials = if integer {
+        super::search::integer_polynomials(nodes, meter.control)?
+    } else {
+        super::search::polynomials(nodes, meter.control)?
+    };
+    let mut text = String::from(if integer {
+        "(set-logic QF_LIA)\n"
+    } else {
+        "(set-logic QF_LRA)\n"
+    });
     for (id, symbol) in originals.symbols.iter().enumerate() {
         meter.take(1).ok()?;
         let sort = match symbol.result_sort {
-            RealSort::Int => "Int",
             RealSort::Boolean => "Bool",
+            ref sort if *sort == arithmetic => sort_name,
             _ => return None,
         };
         writeln!(text, "(declare-fun v{id} () {sort})").ok()?;
@@ -379,7 +399,7 @@ fn linearized(originals: &Originals, meter: &mut Meter<'_>) -> Option<Linearized
             meter.take(1).ok()?;
             let name = match monomial.as_slice() {
                 [] => {
-                    terms.push(numeral(coefficient, true)?);
+                    terms.push(numeral(coefficient, integer)?);
                     continue;
                 }
                 [(symbol, 1)] => format!("v{symbol}"),
@@ -392,7 +412,7 @@ fn linearized(originals: &Originals, meter: &mut Meter<'_>) -> Option<Linearized
             terms.push(if *coefficient == 1 {
                 name
             } else {
-                format!("(* {} {name})", numeral(coefficient, true)?)
+                format!("(* {} {name})", numeral(coefficient, integer)?)
             });
         }
         Some(match terms.len() {
@@ -428,8 +448,7 @@ fn linearized(originals: &Originals, meter: &mut Meter<'_>) -> Option<Linearized
             | K::GreaterEqual
             | K::Equal
             | K::Distinct
-                if node.args.len() == 2
-                    && nodes.get(node.args[0] as usize)?.sort == RealSort::Int =>
+                if node.args.len() == 2 && nodes.get(node.args[0] as usize)?.sort == arithmetic =>
             {
                 let left = polynomials.get(node.args[0] as usize)?.as_ref()?;
                 let right = polynomials.get(node.args[1] as usize)?.as_ref()?;
@@ -511,7 +530,7 @@ fn linearized(originals: &Originals, meter: &mut Meter<'_>) -> Option<Linearized
             .collect::<Option<_>>()?
     };
     for (name, _) in &monomials {
-        writeln!(text, "(declare-fun {name} () Int)").ok()?;
+        writeln!(text, "(declare-fun {name} () {sort_name})").ok()?;
     }
     text.push_str(&definitions);
     for root in originals.roots.iter() {
@@ -522,7 +541,11 @@ fn linearized(originals: &Originals, meter: &mut Meter<'_>) -> Option<Linearized
         )
         .ok()?;
     }
-    Some(Linearized { text, monomials })
+    Some(Linearized {
+        text,
+        monomials,
+        integer,
+    })
 }
 
 /// One covering factor symbol and each monomial it makes linear, with the monomial's other factor.
@@ -633,14 +656,15 @@ fn cover_domain(factor: &Factor, bound: u32) -> (Rational, Rational) {
     (start, end)
 }
 
-/// The exact case split of `cover` under `bound`: per factor, one case per value fixing the factor
-/// and every monomial it covers to that value's multiple of the other factor.
+/// The exact case split of `cover` under `bound`: per factor, one case per integer value fixing
+/// the factor and every monomial it covers to that value's multiple of the other factor.
 fn cover_constraints(
-    monomials: &[(String, [u32; 2])],
+    linearized: &Linearized,
     cover: &[Factor],
     bound: u32,
     meter: &mut Meter<'_>,
 ) -> Option<Vec<String>> {
+    let (monomials, integer) = (&linearized.monomials, linearized.integer);
     let mut cases_left = COVER_CASES;
     let mut constraints = Vec::new();
     for factor in cover {
@@ -650,16 +674,21 @@ fn cover_constraints(
         while value <= high {
             meter.take(factor.monomials.len() + 1).ok()?;
             cases_left = cases_left.checked_sub(1)?;
-            let mut case = format!("(and (= v{} {})", factor.symbol, numeral(&value, true)?);
+            let mut case = format!("(and (= v{} {})", factor.symbol, numeral(&value, integer)?);
             for &(index, other) in &factor.monomials {
                 let name = &monomials.get(index)?.0;
                 if value == 0 {
-                    write!(case, " (= {name} 0)").ok()?;
+                    write!(case, " (= {name} {})", numeral(&value, integer)?).ok()?;
                 } else if other == factor.symbol {
                     let square = Rational::from(&value * &value);
-                    write!(case, " (= {name} {})", numeral(&square, true)?).ok()?;
+                    write!(case, " (= {name} {})", numeral(&square, integer)?).ok()?;
                 } else {
-                    write!(case, " (= {name} (* {} v{other}))", numeral(&value, true)?).ok()?;
+                    write!(
+                        case,
+                        " (= {name} (* {} v{other}))",
+                        numeral(&value, integer)?
+                    )
+                    .ok()?;
                 }
             }
             case.push(')');
@@ -675,12 +704,13 @@ fn cover_constraints(
     Some(constraints)
 }
 
-/// A model of the integer originals proposed by exactly linearizing their degree-two monomials
-/// under small factor domains, as for termination templates whose coefficients are small: one
-/// factor of every monomial takes each value of its domain in turn ([`cover`]), so the monomial is
-/// a linear multiple of its other factor, and the domains widen through [`COVER_DOMAINS`] while
-/// `control` lasts, each attempt taking its [`COVER_WEIGHTS`] share of the time left. A proposal answers only
-/// after the originals' own evaluation judges it a model; a domain without one says nothing.
+/// A model of the integer or real originals proposed by exactly linearizing their degree-two
+/// monomials under small integer factor domains, as for termination templates whose coefficients
+/// are small: one factor of every monomial takes each value of its domain in turn ([`cover`]), so
+/// the monomial is a linear multiple of its other factor, and the domains widen through
+/// [`COVER_DOMAINS`] while `control` lasts, each attempt taking its [`COVER_WEIGHTS`] share of the
+/// time left. A proposal answers only after the originals' own evaluation judges it a model; a
+/// domain without one says nothing.
 pub(in super::super) fn covered(
     originals: &Originals,
     control: &CheckControl,
@@ -705,8 +735,7 @@ pub(in super::super) fn covered(
     let attempts = if artificial { COVER_DOMAINS.len() } else { 1 };
     for (index, &bound) in COVER_DOMAINS[..attempts].iter().enumerate() {
         control.poll().ok()?;
-        let Some(constraints) = cover_constraints(&linearized.monomials, &cover, bound, &mut meter)
-        else {
+        let Some(constraints) = cover_constraints(&linearized, &cover, bound, &mut meter) else {
             break;
         };
         let weights: u32 = COVER_WEIGHTS[index..attempts].iter().sum();
@@ -719,18 +748,26 @@ pub(in super::super) fn covered(
             writeln!(script, "(assert {constraint})").ok()?;
         }
         script.push_str("(check-sat)\n");
-        let row = super::int_lowering::run_relaxation(
-            &mut script.as_bytes(),
-            "factor cover",
-            super::super::RealSyntaxLogic::QfLia,
-            Rc::clone(&active),
-            limits,
-            None,
-        );
-        let Some(hint) = row
-            .model
-            .filter(|_| matches!(row.outcome, super::Outcome::CheckedSat))
-        else {
+        let hint = if linearized.integer {
+            let row = super::int_lowering::run_relaxation(
+                &mut script.as_bytes(),
+                "factor cover",
+                super::super::RealSyntaxLogic::QfLia,
+                Rc::clone(&active),
+                limits,
+                None,
+            );
+            row.model
+                .filter(|_| matches!(row.outcome, super::Outcome::CheckedSat))
+        } else {
+            let (decision, model) = super::super::lowering::decide_model(
+                &mut script.as_bytes(),
+                Rc::clone(&active),
+                usize::MAX,
+            );
+            model.filter(|_| matches!(decision, Decision::CheckedSat))
+        };
+        let Some(hint) = hint else {
             continue;
         };
         let proposed = candidate(originals, &hint);

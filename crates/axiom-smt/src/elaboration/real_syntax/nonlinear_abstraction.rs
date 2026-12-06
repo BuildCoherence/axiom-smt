@@ -530,8 +530,10 @@ fn parameter_point_with_bounds(
     Some(model_of(originals, values))
 }
 
-/// The end of the refinement rounds: on the Real lane a model search over the originals, starting
-/// from the last spurious model, may still find a model every assertion holds on exactly.
+/// The end of the refinement rounds: on the Real lane the factor cover, while `uncovered` (once per
+/// decision), then a model search over the originals, starting from the last spurious model, may
+/// still find a model every assertion holds on exactly.
+#[allow(clippy::too_many_arguments)]
 fn exhausted(
     originals: &Originals,
     roots: &RealRoots,
@@ -539,6 +541,7 @@ fn exhausted(
     limits: &Limits,
     control: &CheckControl,
     integer: bool,
+    uncovered: &mut bool,
     reason: String,
 ) -> (ScriptAnswer, Option<RealModel>, Option<Printed>) {
     if let Some(model) = repair::search(originals, integer, last, control) {
@@ -546,6 +549,14 @@ fn exhausted(
     }
     if let Some(model) = partial_model(originals, integer, Some(last), control) {
         return (ScriptAnswer::Sat, Some(model), None);
+    }
+    // Once per decision, before the cell search: real templates whose spurious abstract models
+    // the repairs above cannot move often hold a model with small integer coefficients.
+    if !integer && std::mem::take(uncovered) {
+        let covering = control.within(super::nonlinear_bounded::FACTOR_PROBE_TIME);
+        if let Some(model) = repair::covered(originals, &covering) {
+            return (ScriptAnswer::Sat, Some(model), None);
+        }
     }
     let mut printed = None;
     let sorts: Option<Vec<RealSort>> = originals
@@ -1256,6 +1267,7 @@ fn decide(
     let mut claims = Vec::new();
     let mut last = None;
     let mut prefix_result = None;
+    let mut uncovered = true;
     let rounds = if logic.is_integer() {
         REFINEMENT_ROUNDS
     } else {
@@ -1333,6 +1345,7 @@ fn decide(
                         &limits,
                         &control,
                         false,
+                        &mut uncovered,
                         reason,
                     );
                     *printed = at_root;
@@ -1391,6 +1404,7 @@ fn decide(
                         &limits,
                         &control,
                         false,
+                        &mut uncovered,
                         reason,
                     );
                     if result.0 == ScriptAnswer::Sat {
@@ -1419,6 +1433,7 @@ fn decide(
                         &limits,
                         &control,
                         logic.is_integer(),
+                        &mut uncovered,
                         reason,
                     );
                     *printed = at_root;
@@ -1450,6 +1465,7 @@ fn decide(
                     &limits,
                     &control,
                     logic.is_integer(),
+                    &mut uncovered,
                     reason,
                 );
                 *printed = at_root;
