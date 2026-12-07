@@ -259,7 +259,7 @@ fn arithmetic_preparation_fixed_work_probe() {
                 previous: previous.as_ref(),
                 preparation: &mut preparation,
             }),
-            false,
+            IntegerSearch::Ordinary,
         );
         if index < 2 {
             assert_eq!(

@@ -191,6 +191,7 @@ impl Input {
             integer_vars: BTreeSet::new(),
             branch_budget: 0,
             integer_branching: super::integer_join::Branching::Combinations,
+            lazy_disequalities: false,
         }
     }
 }

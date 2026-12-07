@@ -93,9 +93,13 @@ impl LraPlugin {
                 usize::try_from(table.problem_variables()).unwrap(),
             )
         });
+        let mut solver = AtomSolver::new(table);
+        if input.lazy_disequalities {
+            solver.split_disequalities_lazily();
+        }
         Self {
             id,
-            solver: Box::new(AtomSolver::new(table)),
+            solver: Box::new(solver),
             prepared,
             bindings: FxHashMap::default(),
             physical: BTreeMap::new(),

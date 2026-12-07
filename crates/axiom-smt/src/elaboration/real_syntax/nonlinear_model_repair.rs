@@ -709,7 +709,7 @@ fn cover_constraints(
 /// are small: one factor of every monomial takes each value of its domain in turn ([`cover`]), so
 /// the monomial is a linear multiple of its other factor, and the domains widen through
 /// [`COVER_DOMAINS`] while `control` lasts, each attempt taking its [`COVER_WEIGHTS`] share of the
-/// time left. A real linearization is searched for a model with lazy disequality splits, since an
+/// time left. Each linearization is searched for a model with lazy disequality splits, since an
 /// unsatisfiable domain only passes its time on. A proposal answers only after the originals' own
 /// evaluation judges it a model; a domain without one says nothing.
 pub(in super::super) fn covered(
@@ -750,13 +750,12 @@ pub(in super::super) fn covered(
         }
         script.push_str("(check-sat)\n");
         let hint = if linearized.integer {
-            let row = super::int_lowering::run_relaxation(
+            let row = super::int_lowering::propose_relaxation(
                 &mut script.as_bytes(),
                 "factor cover",
                 super::super::RealSyntaxLogic::QfLia,
                 Rc::clone(&active),
                 limits,
-                None,
             );
             row.model
                 .filter(|_| matches!(row.outcome, super::Outcome::CheckedSat))

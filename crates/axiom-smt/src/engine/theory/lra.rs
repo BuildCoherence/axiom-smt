@@ -36,6 +36,8 @@ pub(super) struct Input {
     pub(super) integer_vars: BTreeSet<u32>,
     pub(super) branch_budget: usize,
     pub(super) integer_branching: integer_join::Branching,
+    /// Disequalities split only once the model takes their excluded value: a search for models.
+    pub(super) lazy_disequalities: bool,
 }
 
 fn affine_form(input: &Input, node: IrId) -> Result<Form, HubError> {

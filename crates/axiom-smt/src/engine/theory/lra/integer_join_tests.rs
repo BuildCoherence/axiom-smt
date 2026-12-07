@@ -190,6 +190,47 @@ fn native_disequality_split_is_checked() {
     assert!(result.costs[3] > 0);
 }
 
+/// `low <= x`, `x <= high` and `x != 5` over one integer.
+fn bounded_disequality(low: &str, high: &str) -> Problem {
+    let atom = |relation, value: &str| InputAtom {
+        left: variable(0),
+        relation,
+        right: constant(value),
+    };
+    problem(
+        1,
+        vec![
+            atom(Relation::GreaterEqual, low),
+            atom(Relation::LessEqual, high),
+            atom(Relation::Distinct, "5"),
+        ],
+        vec![Node::Atom(0), Node::Atom(1), Node::Atom(2)],
+        vec![0, 1, 2],
+    )
+}
+
+#[test]
+fn lazy_integer_search_splits_only_disequalities_its_model_violates() {
+    let model = |run: JoinRun| match run.answer {
+        JoinAnswer::CheckedSat { values } => (values[0].clone(), run.costs[3]),
+        other => panic!("expected a checked integer model, got {other:?}"),
+    };
+    let far = bounded_disequality("1", "3");
+    let (_, eager_splits) = model(check_integer(&far, control(), 16, PIVOT_BUDGET));
+    assert!(eager_splits > 0);
+    let (value, lazy_splits) = model(check_integer_lazily(&far, control(), 16, PIVOT_BUDGET));
+    assert_ne!(value, q("5"));
+    assert_eq!(lazy_splits, 0);
+    let (value, lazy_splits) = model(check_integer_lazily(
+        &bounded_disequality("5", "6"),
+        control(),
+        16,
+        PIVOT_BUDGET,
+    ));
+    assert_eq!(value, q("6"));
+    assert!(lazy_splits > 0);
+}
+
 #[test]
 fn original_control_cancellation_is_preserved() {
     let token = CancellationToken::new();

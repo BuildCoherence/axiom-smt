@@ -45,9 +45,18 @@ const LARGE_NUMERAL_ENCODE_TIME: Duration = Duration::from_secs(1);
 const WIDE_PROBE_TIME: Duration = Duration::from_secs(6);
 const WIDE_PROBE_SYMBOLS: usize = 64;
 
-/// The factor cover's time before the integer widths.
+/// The factor cases' time after the integer widths.
 #[allow(clippy::disallowed_methods, reason = "R B072")]
-pub(super) const FACTOR_PROBE_TIME: Duration = Duration::from_secs(3);
+const FACTOR_PROBE_TIME: Duration = Duration::from_secs(3);
+
+/// The factor cover's time before the integer widths and the real cell search. Its linearizations
+/// search for models with lazy disequality splits, which often need some seconds where an
+/// exhausted unsatisfiable domain gives its time to the next.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed factor-cover ceiling; parent deadlines and work limits still apply"
+)]
+pub(super) const COVER_TIME: Duration = Duration::from_secs(6);
 
 /// The search takes at most this fraction of a check timeout's remaining time.
 const TIMEOUT_DIVISOR: u32 = 2;
@@ -110,7 +119,7 @@ pub(super) fn search(
     let remaining = || share.saturating_sub(elapsed());
     // An exact linearization under small factor domains answers template-coefficient queries
     // before uniform-width encodings, which cannot hold their large linear values.
-    let covering = control.within(FACTOR_PROBE_TIME.min(remaining()));
+    let covering = control.within(COVER_TIME.min(remaining()));
     if let Some(model) = super::nonlinear_abstraction::covered_model(&originals, &covering) {
         if let Some(model) = published(&source.originals, model, control) {
             return Some(model);

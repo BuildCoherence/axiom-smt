@@ -436,7 +436,6 @@ fn check_terms_mode<M: Mode>(
         make_mode,
         search,
         false,
-        false,
     )
 }
 
@@ -483,7 +482,6 @@ pub(super) fn check_with_support(
         observe_support,
         runtime::Search::LeastFill(None),
         false,
-        false,
     )
 }
 
@@ -498,7 +496,6 @@ pub(super) fn check_with_search(
     observe_support: bool,
     search: runtime::Search,
     bound_propagation: bool,
-    lazy_disequalities: bool,
 ) -> Result<Run, Failure> {
     check_with_mode(
         encoding,
@@ -511,7 +508,6 @@ pub(super) fn check_with_search(
         Lemma,
         search,
         bound_propagation,
-        lazy_disequalities,
     )
 }
 
@@ -527,7 +523,6 @@ fn check_with_mode<M: Mode>(
     make_mode: impl FnOnce(RealArithmeticContext) -> M,
     search: runtime::Search,
     bound_propagation: bool,
-    lazy_disequalities: bool,
 ) -> Result<Run, Failure> {
     let (mut prepared, encoded) = prepare_with_mode(
         encoding,
@@ -540,14 +535,6 @@ fn check_with_mode<M: Mode>(
         search,
         bound_propagation,
     )?;
-    if lazy_disequalities {
-        prepared
-            .solver
-            .theory_mut()
-            .arithmetic_mut(super::ARITHMETIC)
-            .solver
-            .split_disequalities_lazily();
-    }
     let mut stopped = None;
     let mut phase = Phase::Setup;
     let (booleans, reason) = match encoded {

@@ -48,7 +48,12 @@ pub(crate) fn check_lowered_default_model(
 ) -> Result<(Decision, Option<RealModel>), JoinRefusal> {
     let mut model = None;
     let decision = match build(boolean, arena, roots, declared, frozen, &control)? {
-        Ok(built) => {
+        Ok(mut built) => {
+            if policy.lazy_disequalities {
+                Rc::get_mut(&mut built.input)
+                    .expect("fresh arithmetic input is unshared")
+                    .lazy_disequalities = true;
+            }
             let attempt_pivots = super::first_attempt_pivots(
                 built.input.forms.values(),
                 policy.first_attempt_allowance,
@@ -60,7 +65,6 @@ pub(crate) fn check_lowered_default_model(
                 &control,
                 pivot_budget,
                 policy.first_search(attempt_pivots),
-                policy.lazy_disequalities,
                 |_, atoms| atoms,
                 &mut model,
                 &mut exhausted,
@@ -72,7 +76,6 @@ pub(crate) fn check_lowered_default_model(
                     &control,
                     pivot_budget,
                     runtime::Search::FirstEligible,
-                    policy.lazy_disequalities,
                     |_, atoms| atoms,
                     &mut model,
                     &mut false,
@@ -107,7 +110,6 @@ pub(crate) fn check_lowered_default_planted(
                 &control,
                 pivot_budget,
                 runtime::Search::LeastFill(None),
-                false,
                 |solver, mut atoms| {
                     if let Plant::UnboundAtom(position) = plant {
                         atoms[position] = solver.new_var().pos();
@@ -134,7 +136,6 @@ fn run(
     control: &Rc<CheckControl>,
     pivot_budget: usize,
     search: runtime::Search,
-    lazy_disequalities: bool,
     bind: impl FnOnce(&mut DefaultSolver, Vec<Lit>) -> Vec<Lit>,
     evaluated: &mut Option<RealModel>,
     attempt_exhausted: &mut bool,
@@ -169,11 +170,6 @@ fn run(
         Err(reason) => return Decision::Stopped(Phase::Setup, reason),
     };
     search.configure(hub.arithmetic_mut(ARITHMETIC));
-    if lazy_disequalities {
-        hub.arithmetic_mut(ARITHMETIC)
-            .solver
-            .split_disequalities_lazily();
-    }
     let count = hub.arithmetic(ARITHMETIC).solver.table().atom_count();
     let plugin = hub.arithmetic(ARITHMETIC);
     let atoms: Vec<Lit> = input

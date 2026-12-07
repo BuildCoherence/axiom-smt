@@ -260,7 +260,7 @@ pub(in crate::elaboration::real_syntax) fn run_nonlinear_refinement(
         Some(&mut full),
         None,
         None,
-        false,
+        IntegerSearch::Ordinary,
     )
 }
 

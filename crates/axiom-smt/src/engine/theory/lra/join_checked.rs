@@ -222,8 +222,12 @@ fn check_lowered_observed(
             })
         }
     };
-    #[cfg(all(test, feature = "certify"))]
     let mut input = input;
+    if policy.lazy_disequalities {
+        Rc::get_mut(&mut input)
+            .expect("fresh arithmetic input is unshared")
+            .lazy_disequalities = true;
+    }
     #[cfg(all(test, feature = "certify"))]
     if mode == Mode::ColumnsReversed {
         Rc::get_mut(&mut input).unwrap().variables[declared..].reverse();
@@ -256,7 +260,6 @@ fn check_lowered_observed(
             observe_support,
             search,
             policy.bound_propagation,
-            policy.lazy_disequalities,
         )
     };
     let first = attempt(policy.first_search(attempt_pivots));

@@ -136,7 +136,7 @@ fn full_refutation_obeys_original_relaxation_binding() {
         Some(&mut full),
         None,
         None,
-        false,
+        IntegerSearch::Ordinary,
     );
     assert!(matches!(
         row.outcome,
@@ -177,7 +177,7 @@ fn full_publication_observes_cancellation_after_proof_acceptance() {
         Some(&mut full),
         None,
         None,
-        false,
+        IntegerSearch::Ordinary,
     );
     assert!(full.receipt.is_some());
     let (row, receipt, support) = finish_full(row, full, &control);

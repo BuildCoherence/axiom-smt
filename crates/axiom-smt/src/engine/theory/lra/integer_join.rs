@@ -194,7 +194,9 @@ mod tests;
 
 #[path = "integer_join_default.rs"]
 mod integer_join_default;
-pub(crate) use integer_join_default::{check_integer_default, NativeIntegerSearch};
+pub(crate) use integer_join_default::{
+    check_integer_default, check_integer_default_lazily, NativeIntegerSearch,
+};
 
 #[path = "integer_join_checked.rs"]
 mod integer_join_checked;
@@ -203,7 +205,7 @@ mod integer_join_checked;
 pub(crate) use integer_join_checked::check;
 pub(crate) use integer_join_checked::{
     check_integer, check_integer_for_core, check_integer_full, check_integer_full_with_branching,
-    check_integer_saved_phases, CheckedIntegerSearch,
+    check_integer_lazily, check_integer_saved_phases, CheckedIntegerSearch,
 };
 
 #[path = "integer_join_preparation.rs"]
