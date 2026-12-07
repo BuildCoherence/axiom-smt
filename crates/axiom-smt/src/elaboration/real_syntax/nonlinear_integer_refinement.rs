@@ -8,14 +8,8 @@ use rug::Rational;
 // inconclusive integer round leaves the caller's model search available.
 const WORK: usize = 4_194_304;
 const PAIRS: usize = 4096;
-/// The general strategy's work once every strategy has stopped. Its time bounds it instead.
+/// The escalated general strategy's work: its caller's time bounds it instead.
 const ESCALATED_WORK: usize = WORK * 4096;
-/// The escalated general strategy's time, which the model search after it gives up.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "L: fixed escalated-refinement ceiling, capped by the check control's own deadline"
-)]
-const ESCALATED_TIME: std::time::Duration = std::time::Duration::from_secs(3);
 const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
@@ -76,23 +70,25 @@ pub(super) fn check(
             return next;
         }
     }
-    // Termination lassos often stop the general strategy on its work or round limit. Given far
-    // more work and no round limit, many refute within a few seconds.
-    if parent.poll().is_ok() {
-        let control = Rc::new(parent.within(ESCALATED_TIME));
-        let escalated = check_with_strategy(
-            script,
-            logic,
-            control,
-            ESCALATED_WORK,
-            PAIRS,
-            Strategy::Escalated,
-        );
-        if !matches!(escalated.0, ScriptAnswer::Unknown(_)) {
-            return escalated;
-        }
-    }
     result
+}
+
+/// The general strategy with [`ESCALATED_WORK`] and no round limit, within `control`. Termination
+/// lassos often stop [`check`]'s strategies on their work or round limit; given far more, many
+/// refute within seconds.
+pub(super) fn check_escalated(
+    script: &str,
+    logic: RealSyntaxLogic,
+    control: Rc<CheckControl>,
+) -> (ScriptAnswer, Option<RealModel>) {
+    check_with_strategy(
+        script,
+        logic,
+        control,
+        ESCALATED_WORK,
+        PAIRS,
+        Strategy::Escalated,
+    )
 }
 
 fn check_with_limits(

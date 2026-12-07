@@ -1108,6 +1108,15 @@ pub(super) fn check_integer_refinement(
     integer_refinement::check(script, logic, control)
 }
 
+/// The integer refinement's escalated general strategy alone, within `control`.
+pub(super) fn check_integer_refinement_escalated(
+    script: &str,
+    logic: RealSyntaxLogic,
+    control: Rc<CheckControl>,
+) -> (ScriptAnswer, Option<RealModel>) {
+    integer_refinement::check_escalated(script, logic, control)
+}
+
 /// [`check_printed`] without the printed root, for tests that read the answer and rational model.
 #[cfg(test)]
 pub(super) fn check(

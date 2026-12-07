@@ -500,10 +500,17 @@ impl ArithmeticScript {
                     refined
                 } else {
                     let bounded = (single_query && logic == RealSyntaxLogic::QfNia)
-                        .then(|| super::nonlinear_bounded::search(&script, logic, &control))
+                        .then(|| {
+                            super::nonlinear_bounded::search_or_refute(&script, logic, &control)
+                        })
                         .flatten();
                     match bounded {
-                        Some(model) => (ScriptAnswer::Sat, Some(model)),
+                        Some(super::nonlinear_bounded::Bounded::Model(model)) => {
+                            (ScriptAnswer::Sat, Some(model))
+                        }
+                        Some(super::nonlinear_bounded::Bounded::Unsat) => {
+                            (ScriptAnswer::Unsat, None)
+                        }
                         None => {
                             let mut preparation = self
                                 .integer_preparation
