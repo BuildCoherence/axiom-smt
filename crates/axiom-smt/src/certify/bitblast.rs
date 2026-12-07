@@ -309,11 +309,6 @@ pub(crate) fn check_bit_blast_with_inner<I: Clone + Eq>(
     }
     let mut expected: Vec<(ClauseKey, Origin)> =
         work.vector(expected_capacity).map_err(resource)?;
-    let mut by_clause: IdentityHashMap<ClauseKey, usize> = IdentityHashMap::default();
-    work.map(&mut by_clause, expected_count).map_err(resource)?;
-    let mut next_slot = work.filled(expected_count, usize::MAX).map_err(resource)?;
-    let mut chain_tail = work.filled(expected_count, usize::MAX).map_err(resource)?;
-    let mut used = work.filled(expected_count, false).map_err(resource)?;
     let mut claimed: Vec<Option<u32>> = work
         .filled(payload.num_vars as usize, None)
         .map_err(resource)?;
@@ -375,6 +370,29 @@ pub(crate) fn check_bit_blast_with_inner<I: Clone + Eq>(
         expected.push((key, Origin::Root(index as u32)));
     }
 
+    drop(claimed);
+    // The producer emits each gate's three clauses in wire order and then the root units, so the
+    // payload usually lists the expected clauses slot by slot: equal lengths and equal clauses at
+    // every position are a bijection, the same multiset the general match below establishes.
+    if payload.clauses.len() == expected.len() {
+        let mut aligned = true;
+        for (clause, (key, _)) in payload.clauses.iter().zip(&expected) {
+            work.step().map_err(resource)?;
+            if ClauseKey::canonical(clause) != Some(*key) {
+                aligned = false;
+                break;
+            }
+        }
+        if aligned {
+            drop(expected);
+            return AcceptedBitBlast::accept(payload, control).map_err(ProducerFailure::Stopped);
+        }
+    }
+    let mut by_clause: IdentityHashMap<ClauseKey, usize> = IdentityHashMap::default();
+    work.map(&mut by_clause, expected_count).map_err(resource)?;
+    let mut next_slot = work.filled(expected_count, usize::MAX).map_err(resource)?;
+    let mut chain_tail = work.filled(expected_count, usize::MAX).map_err(resource)?;
+    let mut used = work.filled(expected_count, false).map_err(resource)?;
     // Slots of equal expected clauses form a chain in slot order; the head is the first unused slot.
     for (slot, (key, _)) in expected.iter().enumerate() {
         work.step().map_err(resource)?;
@@ -427,7 +445,7 @@ pub(crate) fn check_bit_blast_with_inner<I: Clone + Eq>(
             .into());
         }
     }
-    drop((claimed, expected, by_clause, next_slot, chain_tail, used));
+    drop((expected, by_clause, next_slot, chain_tail, used));
     AcceptedBitBlast::accept(payload, control).map_err(ProducerFailure::Stopped)
 }
 
