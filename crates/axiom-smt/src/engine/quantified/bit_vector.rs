@@ -683,6 +683,46 @@ fn push_arguments<'f>(
     }
 }
 
+/// The polls the core search behind a checked replay may spend, about a second of a hard search:
+/// a ground query whose refutation is itself hard is cheaper to replay whole.
+const CORE_POLLS: usize = 256;
+
+/// The facts whose ground assertions an uncertified refutation of `lowered` needs, in order, or
+/// `None` when that search does not refute within [`CORE_POLLS`] or the assertions do not match
+/// the facts one to one.
+fn core_facts<F: Copy>(
+    ground: &GroundQuery,
+    lowered: &LoweredQuery,
+    facts: &[F],
+    control: &CheckControl,
+) -> Result<Option<Vec<F>>, Incomplete> {
+    let assertions = ground.snapshot().assertions();
+    if assertions.len() != facts.len() {
+        return Ok(None);
+    }
+    let mut search = ExtendingBv::new(ComposeLimits::for_budget(&AigBudget::CONTROLLED), control);
+    let core = match search.append(&lowered.problem, control) {
+        Ok(_) => search.core(control, CORE_POLLS),
+        Err(error) => Err(error),
+    };
+    drop(search);
+    let core: std::collections::HashSet<IrId> = match core {
+        Ok(Some(core)) => core.into_iter().collect(),
+        Ok(None) => return Ok(None),
+        Err(ComposeError::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
+        Err(_) => return Ok(None),
+    };
+    let ids: HashMap<Term, IrId> = lowered.terms.iter().copied().collect();
+    Ok(Some(
+        facts
+            .iter()
+            .zip(assertions)
+            .filter(|(_, assertion)| ids.get(&assertion.term).is_some_and(|id| core.contains(id)))
+            .map(|(&fact, _)| fact)
+            .collect(),
+    ))
+}
+
 /// Whether `formula` holds a quantified subformula.
 fn has_nested(formula: &Formula) -> bool {
     let mut stack = vec![formula];
@@ -1336,6 +1376,7 @@ fn rounds(
         }
         let mut checker = QuantifiedChecker::new(&snapshot);
         let mut facts = Vec::new();
+        let mut lowered_ground = None;
         for step in steps {
             facts.extend(
                 checker
@@ -1343,7 +1384,7 @@ fn rounds(
                     .map_err(|_| Incomplete::Originals)?,
             );
         }
-        let ground = checker
+        let mut ground = checker
             .ground_query(
                 &facts,
                 &InstanceBudget {
@@ -1360,14 +1401,16 @@ fn rounds(
             }
         } else {
             let lowered = lower(ground.snapshot(), control)?;
-            match ground_rounds.decide(&ground, &lowered, control)? {
+            let decided = match ground_rounds.decide(&ground, &lowered, control)? {
                 BvOutcome::Satisfiable(candidate) => Some(evaluator::Interpretation {
                     constants: decoded(ground.snapshot(), &lowered, &candidate)?,
                     ..Default::default()
                 }),
                 BvOutcome::Unsatisfiable => None,
                 _ => return Ok(Rounds::Decided(Outcome::Unknown)),
-            }
+            };
+            lowered_ground = Some(lowered);
+            decided
         };
         let Some(private) = private else {
             if nesting.is_some() {
@@ -1375,6 +1418,43 @@ fn rounds(
             }
             // The replay decides the round afresh; the kept search must not share its memory peak.
             drop(ground_rounds);
+            let budget = InstanceBudget {
+                nodes: ground_nodes,
+            };
+            let subset = match lowered_ground.take() {
+                Some(lowered) => core_facts(&ground, &lowered, &facts, control)?,
+                None => None,
+            };
+            // Most facts of a long refinement play no part in the refutation, so the checked
+            // replay first decides the ones an uncertified core search needs.
+            if let Some(subset) = subset.filter(|subset| subset.len() < facts.len()) {
+                if let Ok(core) = checker.ground_query(&subset, &budget, control) {
+                    if checker.ground_bv_refuted(core, control).is_ok() {
+                        return checker
+                            .finalize()
+                            .map(|proof| Rounds::Decided(Outcome::Unsat(proof)))
+                            .map_err(|_| Incomplete::Originals);
+                    }
+                }
+                control.poll().map_err(Incomplete::Stopped)?;
+                // A refused query poisons the stream: the round's steps start a fresh one.
+                let mut steps = lowering.certificate_with(&snapshot, ground_nodes, control)?;
+                if let Some(alter) = alter {
+                    alter(&mut steps);
+                }
+                checker = QuantifiedChecker::new(&snapshot);
+                facts.clear();
+                for step in steps {
+                    facts.extend(
+                        checker
+                            .step(step, &InstanceBudget::default(), control)
+                            .map_err(|_| Incomplete::Originals)?,
+                    );
+                }
+                ground = checker
+                    .ground_query(&facts, &budget, control)
+                    .map_err(|_| Incomplete::Originals)?;
+            }
             checker
                 .ground_bv_refuted(ground, control)
                 .map_err(|_| Incomplete::Originals)?;
