@@ -642,7 +642,9 @@ Residual refutations exclude other original assertions; sampled candidates retai
     Typed extract, extension, and concat preimages append authenticated projection descriptors under the shared selection allowance. A later stage combines same-sort Skolem terms across word binders, setting direct shift-amount binders to
     zero. The stage closes other binders before reusing single-variable preimages. Each new eligible atom is visited
     once. When a quantified atom nests quantifiers in its body, BV rounds instead check the atoms that must hold: those
-    occurring positively in a root or in a lemma that matters. An atom whose body nests quantifiers takes its
+    occurring positively in a root or in a lemma that matters, unless the candidate makes them false. Each root is
+    monotone in each occurrence, so such an atom needs only the Skolem lemma that justifies it where that lemma
+    matters. An atom whose body nests quantifiers takes its
     counterexample from a recursive round loop on the closed query `exists xs. not body` under the candidate; that loop
     reports an unchecked refuted ground search as the atom holding, and its constants only name an instance. These
     rounds add only the counterexamples and, at the top level, the comparison preimages of atoms that must hold, each

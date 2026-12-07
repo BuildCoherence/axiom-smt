@@ -152,6 +152,21 @@ fn alternating_quantifiers_are_decided_by_recursive_counterexamples() {
 }
 
 #[test]
+fn an_atom_the_candidate_makes_false_need_not_hold() {
+    // The trivial existentials are atoms whose value no root depends on in the direction the
+    // candidate gives them. Requiring them to hold anyway proposed only instances already made,
+    // and the refinement never reached the middle universal's refutation.
+    let (_, answers) = run("(declare-const c (_ BitVec 32))
+        (assert (forall ((x (_ BitVec 32))) (and
+            (exists ((y (_ BitVec 32))) (forall ((z (_ BitVec 32)))
+                (bvsgt #x00000061 (bvadd (bvmul x #x0000003d) (bvmul z #xffffffa4)
+                    (bvmul #x00000005 y) (bvmul #xffffffba c)))))
+            (exists ((y (_ BitVec 32))) true)
+            (exists ((y (_ BitVec 32)) (w (_ BitVec 32))) true))))(check-sat)");
+    assert_eq!(answers, [CheckStatus::Unsat]);
+}
+
+#[test]
 fn the_lemma_ceiling_preserves_a_refuting_partial_batch() {
     let (mut session, _) = run("(assert (forall ((x (_ BitVec 1))) false))");
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();

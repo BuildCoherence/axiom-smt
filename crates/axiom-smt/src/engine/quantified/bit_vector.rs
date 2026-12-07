@@ -750,8 +750,8 @@ fn has_nested(formula: &Formula) -> bool {
 /// The atoms that must hold for the ground search's candidate to be a model: those occurring
 /// positively in a root, or in a lemma that matters, an instance lemma of an atom that must hold
 /// or a Skolem lemma of an atom that may be false. The candidate is a model once none of these
-/// atoms has a counterexample and every atom is Skolemized: an atom occurring only negatively may
-/// be false, which its Skolem lemma justifies.
+/// atoms it makes true has a counterexample and every atom is Skolemized: an atom occurring only
+/// negatively may be false, which its Skolem lemma justifies.
 fn must_hold(lowering: &Lowering) -> Vec<bool> {
     fn walk(formula: &Formula, polarity: u8, head: Option<AtomId>, marks: &mut [u8]) {
         let mut stack = vec![(formula, polarity)];
@@ -799,6 +799,29 @@ fn must_hold(lowering: &Lowering) -> Vec<bool> {
         }
     }
     marks.iter().map(|&mark| mark & POSITIVE != 0).collect()
+}
+
+/// The value the ground candidate `model` gives each atom of `lowering`, where the ground names it.
+fn atom_values(
+    lowering: &Lowering,
+    ground: &GroundQuery,
+    model: &evaluator::Interpretation,
+    control: &CheckControl,
+) -> Result<Vec<Option<bool>>, Incomplete> {
+    let mut values = Vec::with_capacity(lowering.atoms.len());
+    for index in 0..lowering.atoms.len() {
+        control.poll().map_err(Incomplete::Stopped)?;
+        let claim = lowering.atom_claim(AtomId(index as u32), control)?;
+        values.push(
+            ground
+                .atom_declaration(&claim, control)
+                .and_then(|declaration| match model.constants.get(&declaration) {
+                    Some(Value::Bool(value)) => Some(*value),
+                    _ => None,
+                }),
+        );
+    }
+    Ok(values)
 }
 
 fn seeds(snapshot: &QuerySnapshot, binders: &[Sort], ones: bool) -> Result<Vec<Value>, Incomplete> {
@@ -1520,6 +1543,11 @@ fn rounds(
             return Ok(Rounds::Decided(Outcome::Unknown));
         }
         let mut proposed = Vec::new();
+        let values = if pure {
+            atom_values(&lowering, &ground, &private, control)?
+        } else {
+            Vec::new()
+        };
         let holds = must_hold(&lowering);
         // An atom the candidate makes false is justified only by its Skolem lemma.
         let unjustified = lowering.atoms.iter().any(|entry| !entry.skolemized);
@@ -1527,6 +1555,10 @@ fn rounds(
         let mut refuted = false;
         let mut undetermined = false;
         for (index, &must) in holds.iter().enumerate() {
+            // An atom the candidate makes false needs no counterexample's absence: its Skolem
+            // lemma justifies it where that lemma matters, and elsewhere each root, monotone in
+            // each occurrence, holds whatever the atom's value. Its counterexample still proposes.
+            let must = must && values.get(index).copied().flatten() != Some(false);
             let atom = AtomId(index as u32);
             let binders = &lowering.atoms[index].binders;
             if first_round && !pure {
