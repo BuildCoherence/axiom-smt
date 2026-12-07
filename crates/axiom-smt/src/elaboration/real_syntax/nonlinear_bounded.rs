@@ -49,14 +49,22 @@ const WIDE_PROBE_SYMBOLS: usize = 64;
 #[allow(clippy::disallowed_methods, reason = "R B072")]
 const FACTOR_PROBE_TIME: Duration = Duration::from_secs(3);
 
-/// The factor cover's time before the integer widths and the real cell search. Its linearizations
-/// search for models with lazy disequality splits, which often need some seconds where an
-/// exhausted unsatisfiable domain gives its time to the next.
+/// The factor cover's time before the real cell search. Its linearizations search for models with
+/// lazy disequality splits, which often need some seconds where an exhausted unsatisfiable domain
+/// gives its time to the next.
 #[allow(
     clippy::disallowed_methods,
     reason = "L: fixed factor-cover ceiling; parent deadlines and work limits still apply"
 )]
 pub(super) const COVER_TIME: Duration = Duration::from_secs(6);
+
+/// The factor cover's time before the integer widths. Termination templates' integer
+/// linearizations often need 3-5 s in the narrowest domain, which takes half the cover's time.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed integer factor-cover ceiling; parent deadlines and work limits still apply"
+)]
+const INTEGER_COVER_TIME: Duration = Duration::from_secs(10);
 
 /// The escalated integer refinement's time after the factor cover.
 #[allow(
@@ -156,7 +164,7 @@ fn search_stages(
     let remaining = || share.saturating_sub(elapsed());
     // An exact linearization under small factor domains answers template-coefficient queries
     // before uniform-width encodings, which cannot hold their large linear values.
-    let covering = control.within(COVER_TIME.min(remaining()));
+    let covering = control.within(INTEGER_COVER_TIME.min(remaining()));
     if let Some(model) = super::nonlinear_abstraction::covered_model(&originals, &covering) {
         if let Some(model) = published(&source.originals, model, control) {
             return Some(Bounded::Model(model));
