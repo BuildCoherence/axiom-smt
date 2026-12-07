@@ -169,6 +169,28 @@ fn repeated_cell_boundaries_observe_the_child_work_limit() {
 }
 
 #[test]
+fn cell_samples_keep_sturm_members_within_a_small_size_cap() {
+    // 3x^8 - 7x^6 + 2x^5 + 9x^3 - 4x + 1 has four real roots, near -1.777, -0.683, 0.333 and
+    // 0.447. Its Sturm remainders reach 548-bit coefficients over the rationals and 46 bits as
+    // primitive integer polynomials, so a 64-bit cap still isolates every root.
+    let p = [1, -4, 0, 9, 0, 2, -7, 0, 3].map(|c| q(c, 1));
+    let samples = cell_samples(&p, 64).unwrap();
+    let cells = [
+        (q(-100, 1), q(-1777, 1000)),
+        (q(-1776, 1000), q(-683, 1000)),
+        (q(-682, 1000), q(332, 1000)),
+        (q(333, 1000), q(446, 1000)),
+        (q(447, 1000), q(100, 1)),
+    ];
+    for (low, high) in &cells {
+        assert!(
+            samples.iter().any(|s| s > low && s < high),
+            "no sample in ({low}, {high}): {samples:?}"
+        );
+    }
+}
+
+#[test]
 fn cell_samples_fall_between_and_beyond_the_roots() {
     // x^2 - 2: roots at -sqrt 2 and sqrt 2.
     let samples = cell_samples(&[q(-2, 1), q(0, 1), q(1, 1)], 1 << 20).unwrap();
