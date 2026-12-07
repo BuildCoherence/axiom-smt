@@ -1466,6 +1466,12 @@ Guard: type:CertifiedFiniteCandidate. See: § 3 "Pipeline".
   constant the digits shorten, which also re-shaped floating-point significand products by random-looking constants
   and slowed their files; replacing the negation recipe by signed digits.
 
+- **The public UF-BV route seeds congruence eagerly only up to a thousand pairs.** Larger forecasts start lazy and
+  install the pairs each candidate violates, since every eager lemma compares whole argument tuples. Rejected: the
+  internal 4096-pair seed, which built millions of gates for wide Certora queries before the first search; seeding by
+  forecast bits, which split neither way on measured files; always refining lazily, which lost queries whose few
+  wide pairs refute in one eager round.
+
 - **Finite UF SAT requires exhaustive original evaluation.** Finite ground expansion supplies proposals, while a private
   receipt owns the exact validated candidate and original binding. Rejected: accepting saturation, partial conflict
   models, or absence of finite counterexamples as SAT evidence. Unsuccessful cardinality searches never establish UNSAT.
