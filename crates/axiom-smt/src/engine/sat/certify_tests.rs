@@ -540,6 +540,21 @@ fn rejected_uncached_lazy_explanation_precedes_antecedent_assertions() {
 }
 
 #[test]
+fn a_refused_explanation_leaves_no_analysis_marks_for_the_next_conflict() {
+    let mut solver = explanation_fixture(TransientSite::CachedExplanation);
+    let conflict = Conflict::Binary(Var(0).neg(), Var(1).neg(), ArtifactId::LOCAL);
+    assert!(matches!(
+        solver.analyze(conflict),
+        Err(ConsumptionError::Certificate(_))
+    ));
+    assert!(solver.seen.iter().all(|&mark| mark == 0));
+    assert!(solver.analyzed.is_empty() && solver.minimized.is_empty());
+    solver.certificate.reject = None;
+    let (jump, _, _) = solver.analyze(conflict).unwrap();
+    assert_eq!((jump, solver.learnt.as_slice()), (0, &[Var(0).neg()][..]));
+}
+
+#[test]
 fn cached_and_uncached_theory_reasons_share_certificate_hook() {
     for cache in [false, true] {
         let site = if cache {

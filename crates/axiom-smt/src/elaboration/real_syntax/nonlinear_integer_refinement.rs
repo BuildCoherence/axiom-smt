@@ -7,8 +7,15 @@ use rug::Rational;
 // Polling work is shared across preparation, proposals and checked refutations, so an
 // inconclusive integer round leaves the caller's model search available.
 const WORK: usize = 4_194_304;
-const ATTEMPT_WORK: usize = WORK / 8;
 const PAIRS: usize = 4096;
+/// The general strategy's work once every strategy has stopped. Its time bounds it instead.
+const ESCALATED_WORK: usize = WORK * 4096;
+/// The escalated general strategy's time, which the model search after it gives up.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed escalated-refinement ceiling, capped by the check control's own deadline"
+)]
+const ESCALATED_TIME: std::time::Duration = std::time::Duration::from_secs(2);
 const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
@@ -65,6 +72,15 @@ pub(super) fn check(
         let next = check_with_strategy(script, logic, Rc::clone(&parent), work, PAIRS, strategy);
         if !matches!(next.0, ScriptAnswer::Unknown(_)) {
             return next;
+        }
+    }
+    // Termination lassos often stop the general strategy's rounds on work alone. Given far more,
+    // many refute within a second or two.
+    if parent.poll().is_ok() {
+        let control = Rc::new(parent.within(ESCALATED_TIME));
+        let escalated = check_with_limits(script, logic, control, ESCALATED_WORK, PAIRS);
+        if !matches!(escalated.0, ScriptAnswer::Unknown(_)) {
+            return escalated;
         }
     }
     result
@@ -207,7 +223,7 @@ fn check_with_strategy(
                 if models {
                     Rc::clone(&control)
                 } else {
-                    Rc::new(control.within_work(ATTEMPT_WORK))
+                    Rc::new(control.within_work(work / 8))
                 },
                 limits,
             ),
@@ -229,7 +245,7 @@ fn check_with_strategy(
                 .replace(" Int", " Real");
             super::super::lowering::decide_model(
                 &mut proposal.as_bytes(),
-                Rc::new(control.within_work(ATTEMPT_WORK)),
+                Rc::new(control.within_work(work / 8)),
                 limits.pivots,
             )
             .1
