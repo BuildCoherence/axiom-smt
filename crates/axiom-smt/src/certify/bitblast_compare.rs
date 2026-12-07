@@ -135,6 +135,32 @@ impl<'a, I: Clone + Eq> CircuitChecker<'a, I> {
                     Err(error) => return Err(error),
                 }
             }
+            // A constant factor with few signed digits: the other factor's shifted copies, added
+            // and subtracted by the digits, which sum to the factor modulo two to the width.
+            if record.operands.len() == 2 {
+                for constant in [1, 0] {
+                    let Some(digits) = few_signed_digits(&record.operands[constant], work)? else {
+                        continue;
+                    };
+                    let operand = &record.operands[1 - constant];
+                    let reference = Reference::signed_digit_product(operand.len(), &digits, work)?;
+                    match compare_operands_cached(
+                        self.token,
+                        std::slice::from_ref(operand),
+                        &result_bits,
+                        &reference,
+                        work,
+                        &mut self.table,
+                    ) {
+                        Ok(()) => return accept_record(self.token, record, work),
+                        Err(
+                            CompareError::MissingReferencePair { .. }
+                            | CompareError::ResultMismatch { .. },
+                        ) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
             // A constant factor whose negation is the sparser: the product by that negation,
             // negated, which equals the product modulo two to the width. The second factor is
             // tried first, as the multiplier does.
@@ -396,6 +422,48 @@ fn compare_operands_cached<'a, I: Clone + Eq, B: Copy + Into<BitRoot>>(
         }
     }
     Ok(())
+}
+
+/// The non-adjacent signed binary digits, as (subtracted, position) from the least significant,
+/// of an operand whose every bit is a constant, when they are at most half its set bits and at
+/// least two fewer than both those and one more than its negation's set bits.
+fn few_signed_digits<B: Copy + Into<BitRoot>>(
+    operand: &[B],
+    work: &mut Work<'_>,
+) -> Result<Option<Vec<(bool, usize)>>, WorkError> {
+    let mut bits = work.vector(operand.len())?;
+    for &bit in operand {
+        work.step()?;
+        match bit.into() {
+            BitRoot::True => bits.push(true),
+            BitRoot::False => bits.push(false),
+            BitRoot::Wire(_) => return Ok(None),
+        }
+    }
+    let set = bits.iter().filter(|&&bit| bit).count();
+    // The negation's set bits: the complement plus one.
+    let mut carry = true;
+    let mut negated_set = 0usize;
+    for &bit in &bits {
+        let complement = !bit;
+        negated_set += usize::from(complement ^ carry);
+        carry &= complement;
+    }
+    // Scan the value from the least significant bit with a pending carry: an odd remainder takes
+    // digit +1 when it is 1 modulo 4 and -1, carrying one up, when it is 3.
+    let mut digits = work.vector(operand.len())?;
+    let mut carry = false;
+    for (position, &bit) in bits.iter().enumerate() {
+        work.step()?;
+        if bit == carry {
+            continue;
+        }
+        let subtract = bits.get(position + 1).copied().unwrap_or(false);
+        digits.push((subtract, position));
+        carry = subtract;
+    }
+    let few = 2 * digits.len() <= set && digits.len() + 2 <= set.min(negated_set + 1);
+    Ok(few.then_some(digits))
 }
 
 /// The two's complement negation of an operand whose every bit is a constant, least significant

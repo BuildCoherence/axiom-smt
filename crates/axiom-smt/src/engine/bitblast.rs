@@ -594,6 +594,14 @@ pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordEr
     if b.bits.iter().all(|&bit| bit == AigLit::TRUE) {
         return negate(aig, a);
     }
+    // A constant factor such as 65599 = 2^16 + 2^6 - 1 adds a partial product per set bit; its
+    // signed digits, when far fewer, add or subtract one shifted copy each.
+    if let Some(digits) = signed_digits(b)? {
+        return shift_add(aig, a, &digits);
+    }
+    if let Some(digits) = signed_digits(a)? {
+        return shift_add(aig, b, &digits);
+    }
     // A dense constant factor, -2 say, would add a partial product per set bit; its sparser
     // negation does the same product with few, and one negation restores the sign. The
     // orientation stays: the constant keeps its side.
@@ -606,6 +614,80 @@ pub(crate) fn multiply(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordEr
         return negate(aig, &product);
     }
     multiply_columns(aig, a, b, a.width() as usize)
+}
+
+/// The non-adjacent signed binary digits of a constant word, least significant first, as
+/// (subtracted, position): the fewest nonzero digits whose signed sum of powers of two is the
+/// word modulo two to its width. `None` for a word with a non-constant bit, or unless the digits
+/// are at most half the word's set bits and at least two fewer than both those and one more than
+/// its negation's: a constant of a few runs of ones, not one whose bits merely look random.
+fn signed_digits(word: &Word) -> Result<Option<Vec<(bool, usize)>>, WordError> {
+    let width = word.bits.len();
+    let mut set = 0usize;
+    let mut lowest = None;
+    for (position, &bit) in word.bits.iter().enumerate() {
+        if bit == AigLit::TRUE {
+            set += 1;
+            lowest.get_or_insert(position);
+        } else if bit != AigLit::FALSE {
+            return Ok(None);
+        }
+    }
+    let Some(lowest) = lowest else {
+        return Ok(None);
+    };
+    // The negation keeps the bits up to the lowest set one and flips every bit above it.
+    let negated_set = 1 + (width - 1 - lowest) - (set - 1);
+    let mut digits = Vec::new();
+    let mut carry = false;
+    for position in 0..width {
+        let bit = word.bits[position] == AigLit::TRUE;
+        if bit == carry {
+            // Digit 0; a carry into a set bit moves on.
+            continue;
+        }
+        // The value at this position is odd: by the next bit, 1 or 3 modulo 4.
+        let next = position + 1 < width && word.bits[position + 1] == AigLit::TRUE;
+        let subtract = next;
+        digits
+            .try_reserve(1)
+            .map_err(|_| WordError::AllocationFailed)?;
+        digits.push((subtract, position));
+        carry = subtract;
+    }
+    let few = 2 * digits.len() <= set && digits.len() + 2 <= set.min(negated_set + 1);
+    Ok(few.then_some(digits))
+}
+
+/// The product of a word and the constant whose signed digits are given: the word shifted to
+/// each digit's position, added or subtracted, starting from the lowest added copy and taking
+/// the others from the least significant.
+fn shift_add(aig: &mut Aig, word: &Word, digits: &[(bool, usize)]) -> Result<Word, WordError> {
+    let width = word.bits.len();
+    let shifted = |position: usize| -> Result<Word, WordError> {
+        let mut bits = constant_edges(position, AigLit::FALSE)?;
+        bits.try_reserve_exact(width - position)
+            .map_err(|_| WordError::AllocationFailed)?;
+        bits.extend_from_slice(&word.bits[..width - position]);
+        Ok(Word::of(bits))
+    };
+    let first = digits.iter().position(|&(subtract, _)| !subtract);
+    let mut product = match first {
+        Some(index) => shifted(digits[index].1)?,
+        None => Word::of(constant_edges(width, AigLit::FALSE)?),
+    };
+    for (index, &(subtract, position)) in digits.iter().enumerate() {
+        if Some(index) == first {
+            continue;
+        }
+        let copy = shifted(position)?;
+        product = if subtract {
+            sub(aig, &product, &copy)?
+        } else {
+            add(aig, &product, &copy)?
+        };
+    }
+    Ok(product)
 }
 
 /// The negation of a constant word, when it has at least two set bits fewer than the word: a

@@ -1459,6 +1459,13 @@ Guard: type:CertifiedFiniteCandidate. See: § 3 "Pipeline".
   it, keeping the constant's side; the circuit checker accepts that recipe beside the generic one. Rejected: rewriting
   the term to a negated product before lowering, which changes the captured query the binding checks compare.
 
+- **A constant factor with few signed digits multiplies by shifted copies.** When the constant's non-adjacent signed
+  binary digits are at most half its set bits and at least two fewer than both those and one more than its
+  negation's, the multiplier adds or subtracts the other factor shifted to each digit, from the lowest added copy;
+  the checker derives the digits from the recorded constant bits and rebuilds that recipe. Rejected: recoding every
+  constant the digits shorten, which also re-shaped floating-point significand products by random-looking constants
+  and slowed their files; replacing the negation recipe by signed digits.
+
 - **Finite UF SAT requires exhaustive original evaluation.** Finite ground expansion supplies proposals, while a private
   receipt owns the exact validated candidate and original binding. Rejected: accepting saturation, partial conflict
   models, or absence of finite counterexamples as SAT evidence. Unsuccessful cardinality searches never establish UNSAT.
