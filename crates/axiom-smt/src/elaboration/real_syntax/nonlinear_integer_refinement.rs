@@ -14,7 +14,7 @@ const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
     General,
-    /// The general strategy's rounds without a round limit; its time bounds them.
+    /// The general strategy's rounds without a round or branch limit; its time bounds them.
     Escalated,
     NarrowPlanes,
     NarrowPlanesAndOrder,
@@ -116,10 +116,11 @@ fn check_with_strategy(
     let control = Rc::new(parent.within_work(work));
     let limits = Limits {
         work,
-        branches: if models {
-            Limits::corpus().branches
-        } else {
-            ABSTRACTION_BRANCHES
+        // Lassos whose integer searches need more than the abstraction's splits stop on them; the
+        // escalated strategy's caller bounds its searches by time instead.
+        branches: match strategy {
+            Strategy::Models | Strategy::Escalated => Limits::corpus().branches,
+            _ => ABSTRACTION_BRANCHES,
         },
         ..Limits::corpus()
     };
