@@ -652,7 +652,7 @@ Residual refutations exclude other original assertions; sampled candidates retai
     appending only each round's new nodes and roots without elimination. Source declarations, fresh symbols and
     canonical quantified claims give private-capture nodes stable identities across rounds. The first round that fails
     to extend the kept payload, and every later round, decides fresh. A kept round whose model adds no new instance
-    decides fresh once before the loop answers unknown. A kept refutation still needs the sealed ground decision's fresh
+    decides fresh once before the loop answers unknown; a nested loop's fresh retry searches uncertified. A kept refutation still needs the sealed ground decision's fresh
     checked receipt; that replay first decides only the facts an uncertified core search names, each root an
     assumption, and all facts when the stream refuses that smaller query. BV, UFBV and AUFBV rounds preserve scalar binder widths and frozen array roles. A sealed ground
     decision derives function and array identities, checks private lowering, and retains the matching BV or UF receipt.

@@ -686,7 +686,7 @@ fn ground_round<'s>(
 fn kept_rounds_extend_one_search_and_agree_with_fresh_decisions() {
     let control = CheckControl::new(&CheckLimits::default());
     let (_session, mut snapshot, mut lowering) = unit_offset();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     instantiate(&mut snapshot, &mut lowering, &[1]);
     let (_, first) = ground_round(&snapshot, &lowering);
     let lowered = lower(first.snapshot(), &control).unwrap();
@@ -732,7 +732,7 @@ fn a_round_that_does_not_extend_the_kept_search_decides_fresh() {
     instantiate(&mut snapshot, &mut lowering, &[2]);
     let (_, second) = ground_round(&snapshot, &lowering);
     let second_lowered = lower(second.snapshot(), &control).unwrap();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     assert!(matches!(
         rounds.decide(&second, &second_lowered, &control).unwrap(),
         BvOutcome::Satisfiable(_)
@@ -749,7 +749,7 @@ fn a_round_that_does_not_extend_the_kept_search_decides_fresh() {
 fn a_stalled_kept_round_decides_fresh_once_and_the_next_round_is_kept_again() {
     let control = CheckControl::new(&CheckLimits::default());
     let (_session, mut snapshot, mut lowering) = unit_offset();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     assert!(!rounds.retry_fresh());
     instantiate(&mut snapshot, &mut lowering, &[1]);
     let (_, first) = ground_round(&snapshot, &lowering);

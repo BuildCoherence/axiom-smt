@@ -112,10 +112,13 @@ struct GroundRounds<'a> {
     last_kept: bool,
     /// Whether the next round decides fresh while the kept search stays kept.
     fresh_next: bool,
+    /// Whether the rounds propose a counterexample to an enclosing atom. Their fresh decisions
+    /// then search uncertified, as the counterexample queries do.
+    nested: bool,
 }
 
 impl<'a> GroundRounds<'a> {
-    fn new(control: &'a CheckControl) -> Self {
+    fn new(nested: bool, control: &'a CheckControl) -> Self {
         let limits = ComposeLimits::for_budget(&AigBudget::CONTROLLED);
         Self {
             kept: StableBvIds::try_new()
@@ -123,6 +126,7 @@ impl<'a> GroundRounds<'a> {
                 .map(|ids| (ids, ExtendingBv::new(limits, control))),
             last_kept: false,
             fresh_next: false,
+            nested,
         }
     }
 
@@ -134,7 +138,8 @@ impl<'a> GroundRounds<'a> {
     }
 
     /// The round's decision over `lowered`'s nodes: from the kept search while each round extends
-    /// it, and fresh from the first round that does not or when [`Self::retry_fresh`] asks.
+    /// it, and fresh from the first round that does not or when [`Self::retry_fresh`] asks. A
+    /// nested retry needs only another model, which an uncertified fresh search finds sooner.
     fn decide(
         &mut self,
         ground: &GroundQuery,
@@ -153,6 +158,12 @@ impl<'a> GroundRounds<'a> {
                 Err(ComposeError::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
                 Err(_) => self.kept = None,
             }
+        }
+        if fresh && self.nested {
+            return Ok(match propose(lowered, control)? {
+                Some(candidate) => BvOutcome::Satisfiable(candidate),
+                None => BvOutcome::Unsatisfiable,
+            });
         }
         decide_lowered(lowered, control).map(BvOutcome::from)
     }
@@ -1360,7 +1371,7 @@ fn rounds(
         }
         Ok(())
     })();
-    let mut ground_rounds = GroundRounds::new(control);
+    let mut ground_rounds = GroundRounds::new(nesting.is_some(), control);
     let mut comparison_instances = comparison::Instances::default();
     let mut first_round = true;
     loop {
