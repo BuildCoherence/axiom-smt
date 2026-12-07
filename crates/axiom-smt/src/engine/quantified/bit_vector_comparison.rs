@@ -604,9 +604,10 @@ impl Instances {
                                 O::XorBits => {
                                     self.apply(O::XorBits, *sort, &[target, other], control)?
                                 }
-                                O::Urem if equality && position == 0 => {
-                                    Some(target.copy_with(control)?)
-                                }
+                                // Under a comparison the target is the other side, an extreme of the
+                                // order or a neighbour, and a preimage only proposes an instance; for
+                                // one, x << s reaches the largest signed value at x = max >> s.
+                                O::Urem if position == 0 => Some(target.copy_with(control)?),
                                 O::Multiply => {
                                     let value = closed_value(
                                         snapshot,
@@ -628,10 +629,10 @@ impl Instances {
                                         } else { None }
                                     } else { None }
                                 }
-                                O::Shl if equality && position == 0 => {
+                                O::Shl if position == 0 => {
                                     self.shift(snapshot, O::Lshr, *sort, target, other, control)?
                                 }
-                                O::Lshr | O::Ashr if equality && position == 0 => {
+                                O::Lshr | O::Ashr if position == 0 => {
                                     self.shift(snapshot, O::Shl, *sort, target, other, control)?
                                 }
                                 O::Udiv | O::Sdiv if equality && position == 0 => {

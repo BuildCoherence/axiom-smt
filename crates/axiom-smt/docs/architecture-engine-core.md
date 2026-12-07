@@ -625,7 +625,8 @@ Residual refutations exclude other original assertions; sampled candidates retai
     and independent checking, and never publishes SAT. After the first satisfiable ground round, BV closed terms seed at
     most 32 diagonal instances per uniform-sort binder block. New singleton word atoms receive bounded symbolic
     comparison-boundary instances after ground SAT, appending bounded genuine query-local negation when absent. Single-variable paths invert bitwise
-    operations, shifts, and positive power-of-two divisors. Bitwise lower and upper masks project candidates into
+    operations, shifts, and positive power-of-two divisors; under an order comparison, shifts and remainders also take
+    the preimage of the bound, the order's extremes and the bound's neighbours. Bitwise lower and upper masks project candidates into
     bounded regions. Odd constant multipliers use literal proposals computed from the current model. Each new atom
     receives at most 32 proposals under a per-check selection allowance. Oversized symbolic terms leave ordinary
     instance selection active; memory stops and exhausted lemma allowances retain their existing handling. Exact BV
