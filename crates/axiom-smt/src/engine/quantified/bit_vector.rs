@@ -683,36 +683,6 @@ fn push_arguments<'f>(
     }
 }
 
-/// Whether a quantifier that is universal where it occurs, in a root or nested in one, has a
-/// quantified subformula in its body, so that its counterexamples are themselves quantified.
-fn alternates(lowering: &Lowering) -> bool {
-    let mut stack: Vec<(&Formula, u8)> =
-        lowering.roots.iter().map(|root| (root, POSITIVE)).collect();
-    while let Some((formula, polarity)) = stack.pop() {
-        let body = match formula {
-            Formula::Forall { body, .. } => body.as_ref(),
-            Formula::Atom(atom) => match lowering.atoms.get(atom.0 as usize) {
-                Some(entry) => &entry.body,
-                None => continue,
-            },
-            Formula::Ground {
-                operator,
-                arguments,
-                ..
-            } => {
-                push_arguments(operator, arguments, polarity, &mut stack);
-                continue;
-            }
-            Formula::Bound { .. } | Formula::Witness { .. } => continue,
-        };
-        if polarity & POSITIVE != 0 && has_nested(body) {
-            return true;
-        }
-        stack.push((body, polarity));
-    }
-    false
-}
-
 /// Whether `formula` holds a quantified subformula.
 fn has_nested(formula: &Formula) -> bool {
     let mut stack = vec![formula];
@@ -1248,8 +1218,8 @@ enum Rounds {
 
 /// The round loop. With `nesting`, the loop only proposes a counterexample to an enclosing atom,
 /// and reports a refuted ground search without replaying it. With nested quantifiers, the loop
-/// instantiates only counterexamples and returns its first candidate under which every atom that
-/// must hold has none.
+/// instantiates only counterexamples, and at the top level the comparison preimages of atoms that
+/// must hold, and returns its first candidate under which every atom that must hold has none.
 fn rounds(
     snapshot: &QuerySnapshot,
     control: &CheckControl,
@@ -1291,10 +1261,10 @@ fn rounds(
             evaluator::sort(&snapshot, sort).map_err(|_| Incomplete::Originals)?;
         }
     }
-    // When a universal nests quantifiers, every round checks the atoms that must hold,
-    // recursively, so the instances are exactly the counterexamples: the heuristic ones only grow
-    // the ground search.
-    let pure = nesting.is_some() || alternates(&lowering);
+    // Under nested quantifiers every round checks the atoms that must hold, recursively, so the
+    // instances are the counterexamples and the comparison preimages of atoms that must hold: the
+    // other heuristic instances only grow the ground search.
+    let pure = nesting.is_some() || lowering.atoms.iter().any(|entry| has_nested(&entry.body));
     if symbolic {
         if let Ok(Some(evaluation)) =
             evaluator::validate_closed_points(&snapshot, control, EVALUATION_NODES)
@@ -1543,6 +1513,19 @@ fn rounds(
         let before = lowering.lemmas.len();
         batch = (|| {
             if pure {
+                if nesting.is_none() {
+                    match comparison_instances.extend_holding(
+                        &mut snapshot,
+                        &mut lowering,
+                        &holds,
+                        (&interpretation.constants, &witnesses),
+                        lemma_budget,
+                        control,
+                    ) {
+                        Ok(()) | Err(Incomplete::Depth) => {}
+                        Err(error) => return Err(error),
+                    }
+                }
                 lowering.skolemize_all(control)?;
                 for (atom, values) in proposed {
                     let binders = &lowering.atoms[atom.0 as usize].binders;
