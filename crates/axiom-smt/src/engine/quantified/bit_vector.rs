@@ -78,12 +78,27 @@ fn decide_lowered(
     Ok(answer)
 }
 
-fn decide(
-    snapshot: &QuerySnapshot,
+/// A candidate of a query whose answer only proposes instances, or `None` when the query is
+/// unsatisfiable: a fresh search decides it uncertified, and the certified decision only a query
+/// that search refuses.
+fn propose(
+    lowered: &LoweredQuery,
     control: &CheckControl,
-) -> Result<(CertifiedBvOutcome, LoweredQuery), Incomplete> {
-    let lowered = lower(snapshot, control)?;
-    Ok((decide_lowered(&lowered, control)?, lowered))
+) -> Result<Option<Candidate>, Incomplete> {
+    let mut search = ExtendingBv::new(ComposeLimits::for_budget(&AigBudget::CONTROLLED), control);
+    let appended = search.append(&lowered.problem, control).map(|_| ());
+    match appended.and_then(|()| search.search(control)) {
+        Ok(Searched::Satisfiable(candidate)) => return Ok(Some(candidate)),
+        Ok(Searched::Unsatisfiable) => return Ok(None),
+        Err(ComposeError::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
+        Err(_) => {}
+    }
+    drop(search);
+    match decide_lowered(lowered, control)? {
+        CertifiedBvOutcome::Satisfiable(candidate) => Ok(Some(candidate)),
+        CertifiedBvOutcome::Unsatisfiable(_) => Ok(None),
+        _ => Err(Incomplete::Originals),
+    }
 }
 
 /// The pure bit-vector ground decisions of one quantified check. A round's ground query holds
@@ -540,9 +555,9 @@ fn counterexample(
         .session
         .prepare_query(&[], CheckLimits::default())
         .map_err(|_| Incomplete::Originals)?;
-    let (answer, lowered) = decide(&capture, control)?;
-    match answer {
-        CertifiedBvOutcome::Satisfiable(candidate) => {
+    let lowered = lower(&capture, control)?;
+    match propose(&lowered, control)? {
+        Some(candidate) => {
             let mut values = decoded(&capture, &lowered, &candidate)?;
             declarations
                 .into_iter()
@@ -550,8 +565,7 @@ fn counterexample(
                 .collect::<Result<Vec<_>, _>>()
                 .map(Some)
         }
-        CertifiedBvOutcome::Unsatisfiable(_) => Ok(None),
-        _ => Err(Incomplete::Originals),
+        None => Ok(None),
     }
 }
 
