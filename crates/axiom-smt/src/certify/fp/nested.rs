@@ -344,11 +344,11 @@ impl Flattener<'_> {
                 inner.insert(symbol(&pair[0])?.to_owned(), local);
             }
             let body = self.term(&xs[2], &inner, depth + 1)?;
-            let bindings = list(&xs[1], bindings);
-            // A row's index may name this let's bindings, so it is read under them too.
+            // A row's index may name this let's bindings, so it is read under the ones it names.
             let outer = body
                 .outer
-                .map(|outer| list(expr, vec![head.clone(), bindings.clone(), outer]));
+                .map(|outer| Self::under(expr, head, &xs[1], &bindings, outer));
+            let bindings = list(&xs[1], bindings);
             return Ok(Local {
                 expr: list(expr, vec![head.clone(), bindings, body.expr]),
                 outer,
@@ -458,6 +458,58 @@ impl Flattener<'_> {
             key,
             outer,
         })
+    }
+
+    /// `outer` read under those of a let's `bindings` it names, outside that let. Each binding's
+    /// value reads the enclosing scope, so an `outer` that is a bound name is that binding's value.
+    /// Copying only these keeps a chain of lets around a row linear in size, where copying every
+    /// binding doubled it at each let.
+    fn under(
+        template: &SExpr,
+        head: &SExpr,
+        list_template: &SExpr,
+        bindings: &[SExpr],
+        outer: SExpr,
+    ) -> SExpr {
+        fn bound(binding: &SExpr) -> Option<(&str, &SExpr)> {
+            match &binding.kind {
+                SExprKind::List(pair) if pair.len() == 2 => {
+                    atom(&pair[0]).map(|name| (name, &pair[1]))
+                }
+                _ => None,
+            }
+        }
+        if let Some(name) = atom(&outer) {
+            if let Some((_, value)) = bindings
+                .iter()
+                .filter_map(bound)
+                .find(|(bound, _)| *bound == name)
+            {
+                return value.clone();
+            }
+        }
+        let mut names = HashSet::new();
+        let mut pending = vec![&outer];
+        while let Some(expr) = pending.pop() {
+            match &expr.kind {
+                SExprKind::Atom(_) => {
+                    names.extend(atom(expr));
+                }
+                SExprKind::List(children) => pending.extend(children),
+            }
+        }
+        let named: Vec<SExpr> = bindings
+            .iter()
+            .filter(|binding| bound(binding).is_none_or(|(name, _)| names.contains(name)))
+            .cloned()
+            .collect();
+        if named.is_empty() {
+            return outer;
+        }
+        list(
+            template,
+            vec![head.clone(), list(list_template, named), outer],
+        )
     }
 
     /// An application none of whose arguments is a nested array or a row.

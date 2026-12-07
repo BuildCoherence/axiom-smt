@@ -331,6 +331,34 @@ fn fp_nested_array_route_models_updated_rows_and_refuses_other_shapes() {
 }
 
 #[test]
+fn fp_nested_array_route_reads_rows_through_let_chains() {
+    // Each let binds the row the previous one returns. Reading a row's index under a copy of
+    // every binding doubled the flattened script at each let.
+    let mut row = "(select m a)".to_owned();
+    for k in 0..30 {
+        row = format!("(let ((r (store {row} #x1 #x{k:02x}))) r)");
+    }
+    let declarations = "(set-logic QF_ABVFP)(declare-fun m () (Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8))))(declare-fun a () (_ BitVec 4))(declare-fun x () Float32)";
+    for (assertions, answer) in [
+        (
+            format!("(assert (= (select {row} #x1) #x1d))"),
+            &b"sat\n"[..],
+        ),
+        (
+            format!("(assert (fp.isNaN x))(assert (= (select {row} #x1) #x00))"),
+            &b"unsat\n"[..],
+        ),
+    ] {
+        let out = run(
+            &format!("{declarations}{assertions}(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, answer);
+    }
+}
+
+#[test]
 fn fp_route_unary_modes_models_and_checked_unsat() {
     for (mode, sqrt, integral) in [
         ("RNE", "3fb504f3", "40000000"),

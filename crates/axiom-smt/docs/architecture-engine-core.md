@@ -455,7 +455,8 @@ builds require a current Full receipt supported by that occurrence. The floating
 live scoped commands through `fp::front::Input`, then lowers the typed graph into the owned BV Session pipeline. The
 front refuses nested array sorts; the route instead reads a flattened script over concatenated indices. Flattening
 preserves satisfiability both ways, so its checked refutations stand, while its models publish only after restatement
-over the nested sorts and judgment against the original commands. The
+over the nested sorts and judgment against the original commands. A let-bodied row's outer index is read under only
+the bindings it names, or as the binding's value when it is one, so let chains flatten in linear size. The
 ordinary FP/BV route retains the graph and private Session across checks. Assertion appends lower only new nodes; push
 and pop mirror private Session assertion scopes. Declaration, definition, alias, and global-command changes rebuild
 preparation. Popping such commands also rebuilds preparation. FP/Real binding and quantified preparation read each query
