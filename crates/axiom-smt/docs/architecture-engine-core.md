@@ -641,7 +641,12 @@ Residual refutations exclude other original assertions; sampled candidates retai
     operators. Guarded and remainder preimages retain checked instance admission.
     Typed extract, extension, and concat preimages append authenticated projection descriptors under the shared selection allowance. A later stage combines same-sort Skolem terms across word binders, setting direct shift-amount binders to
     zero. The stage closes other binders before reusing single-variable preimages. Each new eligible atom is visited
-    once. BV instance rounds poll the check control and retain the `LEMMAS` growth ceiling. Every pending batch reaches
+    once. When a quantifier that is universal where it occurs nests quantifiers in its body, BV rounds instead check only
+    the atoms that must hold: those occurring positively in a root or in a lemma that matters. An atom whose body nests quantifiers takes its counterexample from a
+    recursive round loop on the closed query `exists xs. not body` under the candidate; that loop reports an unchecked
+    refuted ground search as the atom holding, and its constants only name an instance. These rounds add no heuristic
+    instances, and return the first candidate under which no atom that must hold has a counterexample and every atom is
+    Skolemized, for the ordinary model certifier to judge. BV instance rounds poll the check control and retain the `LEMMAS` growth ceiling. Every pending batch reaches
     checked ground solving before a growth stop returns unknown. Pure BV rounds search one kept ground payload,
     appending only each round's new nodes and roots without elimination. Source declarations, fresh symbols and
     canonical quantified claims give private-capture nodes stable identities across rounds. The first round that fails
@@ -1466,6 +1471,15 @@ Guard: type:CertifiedFiniteCandidate. See: § 3 "Pipeline".
   the checker derives the digits from the recorded constant bits and rebuilds that recipe. Rejected: recoding every
   constant the digits shorten, which also re-shaped floating-point significand products by random-looking constants
   and slowed their files; replacing the negation recipe by signed digits.
+
+- **Alternating BV quantifiers refine by recursive counterexamples.** A candidate's atom that must hold and nests
+  quantifiers is checked by a round loop one level deeper, whose model names the instance, as in model-based
+  instantiation with a full sub-solver; the heuristic instances stay off, since they grow the ground search to hundreds
+  of lemmas per round. A universal whose body is quantifier-free keeps the heuristic rounds, whose symbolic instances
+  it needs. Rejected: keeping every heuristic, or the symbolic comparison, invertibility or seed proposals, under
+  alternation, each of which lost random alternating queries; a short heuristic pass before the recursive rounds,
+  which traded the few nested queries only heuristic terms decide for queries near the limit; Skolem-function
+  synthesis, which needs its own term enumeration and certification.
 
 - **The public UF-BV route seeds congruence eagerly only up to a thousand pairs.** Larger forecasts start lazy and
   install the pairs each candidate violates, since every eager lemma compares whole argument tuples. Rejected: the

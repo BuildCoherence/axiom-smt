@@ -130,6 +130,28 @@ fn pending_nested_witness_batches_are_solved_beyond_twelve_rounds() {
 }
 
 #[test]
+fn alternating_quantifiers_are_decided_by_recursive_counterexamples() {
+    // Each refutation instantiates the middle universal at values a nested counterexample query
+    // finds for the current outer witness; the model's middle witness is checked the same way.
+    for source in [
+        "(assert (exists ((x (_ BitVec 32))) (forall ((y (_ BitVec 32))) (exists ((z (_ BitVec 32)))
+            (and (= (bvmul z #x00000003) (bvadd y x)) (bvult z #x00000005))))))(check-sat)",
+        "(assert (exists ((x (_ BitVec 32))) (forall ((y (_ BitVec 32))) (exists ((z (_ BitVec 32)))
+            (and (bvsgt (bvadd (bvmul x #x0000000b) (bvmul y #xffffffe9)) (bvmul z #x00000005))
+                 (= (bvmul z #x00000002) (bvadd y #x00000007)))))))(check-sat)",
+    ] {
+        let (_, answers) = run(source);
+        assert_eq!(answers, [CheckStatus::Unsat], "{source}");
+    }
+    let (_, answers) = run(
+        "(assert (forall ((x (_ BitVec 32))) (exists ((y (_ BitVec 32))) (forall ((z (_ BitVec 32)))
+            (or (bvult (bvadd (bvmul x #x00000005) y) #x00000064)
+                (not (= (bvmul z #x00000002) (bvadd y #x00000001))))))))(check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
 fn the_lemma_ceiling_preserves_a_refuting_partial_batch() {
     let (mut session, _) = run("(assert (forall ((x (_ BitVec 1))) false))");
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();

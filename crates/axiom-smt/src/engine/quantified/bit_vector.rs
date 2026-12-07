@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{AtomId, Formula, Incomplete, Lowering, GROUND_QUERY_NODES, MAX_DEPTH};
+use super::{AtomEntry, AtomId, Formula, Incomplete, Lowering, GROUND_QUERY_NODES, MAX_DEPTH};
 use crate::certify::bv_eval::uf::{ArrayValue, UfInterpretation};
 use crate::certify::bv_eval::{Value, Word};
 use crate::certify::quantified::{
@@ -25,6 +25,8 @@ use rug::Integer;
 const LEMMAS: usize = 4096;
 const EVALUATION_NODES: usize = 1_000_000;
 const INITIAL_TERMS_PER_SORT: usize = 32;
+/// The deepest chain of round loops that propose counterexamples to an enclosing atom.
+const MAX_NESTING: usize = 8;
 
 #[path = "bit_vector_samples.rs"]
 mod samples;
@@ -41,6 +43,14 @@ pub(crate) enum Outcome {
 fn private_session() -> Session {
     Session::try_with_config(SessionConfig {
         logic: Logic::QfBv,
+        ..Default::default()
+    })
+    .expect("admitted bit-vector configuration")
+}
+
+fn quantified_session() -> Session {
+    Session::try_with_config(SessionConfig {
+        logic: Logic::Bv,
         ..Default::default()
     })
     .expect("admitted bit-vector configuration")
@@ -262,6 +272,11 @@ struct Counterexample<'a> {
     free_nested: bool,
     /// The free Booleans standing for nested quantified subformulas.
     free: usize,
+    /// The lowering's atoms, which nested quantified subformulas may name.
+    atoms: &'a [AtomEntry],
+    /// When nested quantified subformulas are kept as quantifiers: the private sorts of the
+    /// nested binders enclosing the current position, outermost first.
+    nested: Option<Vec<Sort>>,
 }
 
 impl Counterexample<'_> {
@@ -275,29 +290,50 @@ impl Counterexample<'_> {
             return Err(Incomplete::Depth);
         }
         match formula {
-            Formula::Bound { index, .. } => self
-                .bound
-                .len()
-                .checked_sub(*index as usize + 1)
-                .and_then(|index| self.bound.get(index))
-                .copied()
-                .ok_or(Incomplete::Originals),
-            Formula::Witness { symbol, .. } => value_term(
-                &mut self.session,
-                self.witnesses.get(symbol).ok_or(Incomplete::Originals)?,
-            ),
+            Formula::Bound { index, .. } => {
+                let mut index = *index as usize;
+                if let Some(nested) = &self.nested {
+                    if let Some(position) = nested.len().checked_sub(index + 1) {
+                        let sort = nested[position];
+                        return self
+                            .session
+                            .bound_variable(index as u32, sort)
+                            .map_err(|_| Incomplete::Originals);
+                    }
+                    index -= nested.len();
+                }
+                self.bound
+                    .len()
+                    .checked_sub(index + 1)
+                    .and_then(|index| self.bound.get(index))
+                    .copied()
+                    .ok_or(Incomplete::Originals)
+            }
+            Formula::Witness { symbol, sort } => match self.witnesses.get(symbol) {
+                Some(value) => value_term(&mut self.session, value),
+                // A witness that occurs only inside quantified atoms is free in the ground
+                // search, so any value extends its candidate.
+                None if self.nested.is_some() => {
+                    let sort = self.sort(*sort)?;
+                    self.zero(sort)
+                }
+                None => Err(Incomplete::Originals),
+            },
             Formula::Ground {
                 operator: Operator::Apply(declaration),
                 arguments,
-                ..
+                sort,
             } => {
                 if arguments.is_empty() {
-                    return value_term(
-                        &mut self.session,
-                        self.constants
-                            .get(declaration)
-                            .ok_or(Incomplete::Originals)?,
-                    );
+                    return match self.constants.get(declaration) {
+                        Some(value) => value_term(&mut self.session, value),
+                        // Likewise for a constant the ground search does not mention.
+                        None if self.nested.is_some() => {
+                            let sort = self.sort(*sort)?;
+                            self.zero(sort)
+                        }
+                        None => Err(Incomplete::Originals),
+                    };
                 }
                 let functions = self.functions;
                 let function = functions.get(declaration).ok_or(Incomplete::Originals)?;
@@ -367,8 +403,71 @@ impl Counterexample<'_> {
                     .apply(declaration, &[])
                     .map_err(|_| Incomplete::Originals)
             }
+            Formula::Forall { binders, body } if self.nested.is_some() => {
+                self.quantified(binders, body, depth)
+            }
+            Formula::Atom(atom) if self.nested.is_some() => {
+                let atoms = self.atoms;
+                let entry = atoms.get(atom.0 as usize).ok_or(Incomplete::Originals)?;
+                // An atom is closed: its body sees its own binders only.
+                let bound = std::mem::take(&mut self.bound);
+                let nested = self.nested.replace(Vec::new());
+                let term = self.quantified(&entry.binders, &entry.body, depth);
+                self.bound = bound;
+                self.nested = nested;
+                term
+            }
             Formula::Forall { .. } | Formula::Atom(_) => Err(Incomplete::Originals),
         }
+    }
+
+    fn zero(&mut self, sort: Sort) -> Result<Term, Incomplete> {
+        match self.session.bit_vector_width(sort) {
+            Ok(Some(width)) => self.session.bit_vector_literal("0", width),
+            _ => self.session.bool_const(false),
+        }
+        .map_err(|_| Incomplete::Originals)
+    }
+
+    fn sort(&mut self, sort: Sort) -> Result<Sort, Incomplete> {
+        if sort == self.snapshot.bool_sort() {
+            return Ok(self.session.bool_sort());
+        }
+        let width = self
+            .snapshot
+            .bit_vector_width(sort)
+            .ok_or(Incomplete::Originals)?;
+        self.session
+            .bit_vector_sort(width)
+            .map_err(|_| Incomplete::Originals)
+    }
+
+    /// `forall binders. body` as a private quantifier, with the binders innermost.
+    fn quantified(
+        &mut self,
+        binders: &[Sort],
+        body: &Formula,
+        depth: usize,
+    ) -> Result<Term, Incomplete> {
+        let sorts = binders
+            .iter()
+            .map(|&sort| self.sort(sort))
+            .collect::<Result<Vec<_>, _>>()?;
+        let nested = self.nested.as_mut().ok_or(Incomplete::Originals)?;
+        let outer = nested.len();
+        nested.extend_from_slice(&sorts);
+        let body = self.formula(body, depth + 1);
+        if let Some(nested) = self.nested.as_mut() {
+            nested.truncate(outer);
+        }
+        let mut body = body?;
+        for &sort in sorts.iter().rev() {
+            body = self
+                .session
+                .forall(sort, body)
+                .map_err(|_| Incomplete::Originals)?;
+        }
+        Ok(body)
     }
 }
 
@@ -395,6 +494,8 @@ fn counterexample(
         nodes: 0,
         free_nested,
         free: 0,
+        atoms: &lowering.atoms,
+        nested: None,
     };
     let mut declarations = Vec::new();
     for &sort in &entry.binders {
@@ -452,6 +553,217 @@ fn counterexample(
         CertifiedBvOutcome::Unsatisfiable(_) => Ok(None),
         _ => Err(Incomplete::Originals),
     }
+}
+
+/// Binder values at which `atom`'s body is false under the candidate, its nested quantified
+/// subformulas kept as quantifiers: a round loop one level deeper decides the closed query
+/// `exists xs. not body`, proposing its constants as the counterexample. `None` when that query has
+/// no candidate, that is when the atom holds under the candidate. Like every proposal, the values
+/// only name an instance, and every instance of the atom is sound.
+#[allow(clippy::too_many_arguments)]
+fn nested_counterexample(
+    snapshot: &QuerySnapshot,
+    lowering: &Lowering,
+    atom: AtomId,
+    constants: &HashMap<Declaration, Value>,
+    functions: &HashMap<Declaration, UfInterpretation>,
+    witnesses: &HashMap<u32, Value>,
+    nesting: usize,
+    control: &CheckControl,
+) -> Result<Option<Vec<Value>>, Incomplete> {
+    let entry = &lowering.atoms[atom.0 as usize];
+    let mut query = Counterexample {
+        session: quantified_session(),
+        snapshot,
+        constants,
+        functions,
+        witnesses,
+        bound: Vec::new(),
+        control,
+        nodes: 0,
+        free_nested: false,
+        free: 0,
+        atoms: &lowering.atoms,
+        nested: Some(Vec::new()),
+    };
+    let mut declarations = Vec::new();
+    for &sort in &entry.binders {
+        let mapped = query.sort(sort)?;
+        let declaration = query
+            .session
+            .declare(format!("v{}", declarations.len()), &[], mapped)
+            .map_err(|_| Incomplete::Originals)?;
+        query.bound.push(
+            query
+                .session
+                .apply(declaration, &[])
+                .map_err(|_| Incomplete::Originals)?,
+        );
+        declarations.push(declaration);
+    }
+    let body = query.formula(&entry.body, 0)?;
+    let negated = query
+        .session
+        .construct(Operator::Not, &[body])
+        .map_err(|_| Incomplete::Originals)?;
+    query
+        .session
+        .assert(negated, None)
+        .map_err(|_| Incomplete::Originals)?;
+    let capture = query
+        .session
+        .prepare_query(&[], CheckLimits::default())
+        .map_err(|_| Incomplete::Originals)?;
+    match rounds(
+        &capture,
+        control,
+        None,
+        LEMMAS,
+        false,
+        GROUND_QUERY_NODES,
+        Some(nesting + 1),
+    )? {
+        Rounds::Decided(Outcome::Candidate {
+            mut interpretation, ..
+        }) => declarations
+            .into_iter()
+            .map(|declaration| {
+                interpretation
+                    .constants
+                    .remove(&declaration)
+                    .ok_or(Incomplete::Originals)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some),
+        Rounds::Holds => Ok(None),
+        Rounds::Decided(_) => Err(Incomplete::Originals),
+    }
+}
+
+/// A formula occurs positively in a root.
+const POSITIVE: u8 = 1;
+/// A formula occurs negatively in a root.
+const NEGATIVE: u8 = 2;
+
+/// Pushes the arguments of a Boolean `operator` with their polarities under `polarity`; an
+/// argument of any other operator occurs both ways.
+fn push_arguments<'f>(
+    operator: &Operator,
+    arguments: &'f [Formula],
+    polarity: u8,
+    stack: &mut Vec<(&'f Formula, u8)>,
+) {
+    let flipped = ((polarity & POSITIVE) << 1) | ((polarity & NEGATIVE) >> 1);
+    match operator {
+        Operator::Not => stack.extend(arguments.iter().map(|child| (child, flipped))),
+        Operator::And | Operator::Or => {
+            stack.extend(arguments.iter().map(|child| (child, polarity)));
+        }
+        Operator::Implies => {
+            let last = arguments.len().saturating_sub(1);
+            stack.extend(arguments.iter().enumerate().map(|(position, child)| {
+                (child, if position == last { polarity } else { flipped })
+            }));
+        }
+        _ => stack.extend(arguments.iter().map(|child| (child, POSITIVE | NEGATIVE))),
+    }
+}
+
+/// Whether a quantifier that is universal where it occurs, in a root or nested in one, has a
+/// quantified subformula in its body, so that its counterexamples are themselves quantified.
+fn alternates(lowering: &Lowering) -> bool {
+    let mut stack: Vec<(&Formula, u8)> =
+        lowering.roots.iter().map(|root| (root, POSITIVE)).collect();
+    while let Some((formula, polarity)) = stack.pop() {
+        let body = match formula {
+            Formula::Forall { body, .. } => body.as_ref(),
+            Formula::Atom(atom) => match lowering.atoms.get(atom.0 as usize) {
+                Some(entry) => &entry.body,
+                None => continue,
+            },
+            Formula::Ground {
+                operator,
+                arguments,
+                ..
+            } => {
+                push_arguments(operator, arguments, polarity, &mut stack);
+                continue;
+            }
+            Formula::Bound { .. } | Formula::Witness { .. } => continue,
+        };
+        if polarity & POSITIVE != 0 && has_nested(body) {
+            return true;
+        }
+        stack.push((body, polarity));
+    }
+    false
+}
+
+/// Whether `formula` holds a quantified subformula.
+fn has_nested(formula: &Formula) -> bool {
+    let mut stack = vec![formula];
+    while let Some(formula) = stack.pop() {
+        match formula {
+            Formula::Forall { .. } | Formula::Atom(_) => return true,
+            Formula::Ground { arguments, .. } => stack.extend(arguments.iter()),
+            Formula::Bound { .. } | Formula::Witness { .. } => {}
+        }
+    }
+    false
+}
+
+/// The atoms that must hold for the ground search's candidate to be a model: those occurring
+/// positively in a root, or in a lemma that matters, an instance lemma of an atom that must hold
+/// or a Skolem lemma of an atom that may be false. The candidate is a model once none of these
+/// atoms has a counterexample and every atom is Skolemized: an atom occurring only negatively may
+/// be false, which its Skolem lemma justifies.
+fn must_hold(lowering: &Lowering) -> Vec<bool> {
+    fn walk(formula: &Formula, polarity: u8, head: Option<AtomId>, marks: &mut [u8]) {
+        let mut stack = vec![(formula, polarity)];
+        while let Some((formula, polarity)) = stack.pop() {
+            let Formula::Ground {
+                operator,
+                arguments,
+                ..
+            } = formula
+            else {
+                if let Formula::Atom(atom) = formula {
+                    if Some(*atom) != head {
+                        if let Some(mark) = marks.get_mut(atom.0 as usize) {
+                            *mark |= polarity;
+                        }
+                    }
+                }
+                continue;
+            };
+            push_arguments(operator, arguments, polarity, &mut stack);
+        }
+    }
+    let mut marks = vec![0u8; lowering.atoms.len()];
+    for root in &lowering.roots {
+        walk(root, POSITIVE, None, &mut marks);
+    }
+    let mut walked = vec![false; lowering.lemmas.len()];
+    loop {
+        let mut progress = false;
+        for (index, (lemma, source)) in lowering.lemmas.iter().zip(&lowering.sources).enumerate() {
+            let head = marks[source.atom.0 as usize];
+            let matters = if source.skolem {
+                head & NEGATIVE != 0
+            } else {
+                head & POSITIVE != 0
+            };
+            if matters && !walked[index] {
+                walked[index] = true;
+                progress = true;
+                walk(lemma, POSITIVE, Some(source.atom), &mut marks);
+            }
+        }
+        if !progress {
+            break;
+        }
+    }
+    marks.iter().map(|&mark| mark & POSITIVE != 0).collect()
 }
 
 fn seeds(snapshot: &QuerySnapshot, binders: &[Sort], ones: bool) -> Result<Vec<Value>, Incomplete> {
@@ -899,6 +1211,40 @@ fn solve_inner_with_ground_nodes(
     symbolic: bool,
     ground_nodes: u64,
 ) -> Result<Outcome, Incomplete> {
+    match rounds(
+        snapshot,
+        control,
+        alter,
+        lemma_budget,
+        symbolic,
+        ground_nodes,
+        None,
+    )? {
+        Rounds::Decided(outcome) => Ok(outcome),
+        Rounds::Holds => Ok(Outcome::Unknown),
+    }
+}
+
+/// How a round loop ends.
+enum Rounds {
+    Decided(Outcome),
+    /// A proposing loop's ground search is refuted, unchecked: the enclosing atom holds.
+    Holds,
+}
+
+/// The round loop. With `nesting`, the loop only proposes a counterexample to an enclosing atom,
+/// and reports a refuted ground search without replaying it. With nested quantifiers, the loop
+/// instantiates only counterexamples and returns its first candidate under which every atom that
+/// must hold has none.
+fn rounds(
+    snapshot: &QuerySnapshot,
+    control: &CheckControl,
+    alter: Option<AlterSteps>,
+    lemma_budget: usize,
+    symbolic: bool,
+    ground_nodes: u64,
+    nesting: Option<usize>,
+) -> Result<Rounds, Incomplete> {
     let mut snapshot = snapshot.clone();
     if symbolic
         && matches!(
@@ -912,16 +1258,16 @@ fn solve_inner_with_ground_nodes(
     {
         match evaluator::propose_universal(&snapshot, control, EVALUATION_NODES, lemma_budget) {
             Ok(Some(interpretation)) => {
-                return Ok(Outcome::Candidate {
+                return Ok(Rounds::Decided(Outcome::Candidate {
                     interpretation,
                     witnesses: Vec::new(),
-                })
+                }))
             }
             Err(evaluator::Failure::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
             _ => {}
         }
         if let Some(proof) = samples::refute(&snapshot, control, ground_nodes) {
-            return Ok(Outcome::Unsat(proof));
+            return Ok(Rounds::Decided(Outcome::Unsat(proof)));
         }
         control.poll().map_err(Incomplete::Stopped)?;
     }
@@ -931,15 +1277,19 @@ fn solve_inner_with_ground_nodes(
             evaluator::sort(&snapshot, sort).map_err(|_| Incomplete::Originals)?;
         }
     }
+    // When a universal nests quantifiers, every round checks the atoms that must hold,
+    // recursively, so the instances are exactly the counterexamples: the heuristic ones only grow
+    // the ground search.
+    let pure = nesting.is_some() || alternates(&lowering);
     if symbolic {
         if let Ok(Some(evaluation)) =
             evaluator::validate_closed_points(&snapshot, control, EVALUATION_NODES)
         {
             if !evaluation.roots.is_empty() && evaluation.roots.iter().all(|&value| value) {
-                return Ok(Outcome::Candidate {
+                return Ok(Rounds::Decided(Outcome::Candidate {
                     interpretation: evaluator::Interpretation::default(),
                     witnesses: Vec::new(),
-                });
+                }));
             }
         }
         control.poll().map_err(Incomplete::Stopped)?;
@@ -961,6 +1311,9 @@ fn solve_inner_with_ground_nodes(
     let terms =
         lowering.ground_term_prefixes_with(&initial_sorts, INITIAL_TERMS_PER_SORT, control)?;
     let mut batch = (|| {
+        if pure {
+            return Ok(());
+        }
         for index in 0..lowering.atoms.len() {
             if let &[sort] = lowering.atoms[index].binders.as_ref() {
                 for term in terms
@@ -1019,7 +1372,7 @@ fn solve_inner_with_ground_nodes(
             match crate::session::decide_quantified_bv_ground(ground.snapshot(), control) {
                 Some(QuantifiedBvGroundOutcome::Sat(interpretation)) => Some(interpretation),
                 Some(QuantifiedBvGroundOutcome::Unsat(_)) => None,
-                _ => return Ok(Outcome::Unknown),
+                _ => return Ok(Rounds::Decided(Outcome::Unknown)),
             }
         } else {
             let lowered = lower(ground.snapshot(), control)?;
@@ -1029,10 +1382,13 @@ fn solve_inner_with_ground_nodes(
                     ..Default::default()
                 }),
                 BvOutcome::Unsatisfiable => None,
-                _ => return Ok(Outcome::Unknown),
+                _ => return Ok(Rounds::Decided(Outcome::Unknown)),
             }
         };
         let Some(private) = private else {
+            if nesting.is_some() {
+                return Ok(Rounds::Holds);
+            }
             // The replay decides the round afresh; the kept search must not share its memory peak.
             drop(ground_rounds);
             checker
@@ -1040,7 +1396,7 @@ fn solve_inner_with_ground_nodes(
                 .map_err(|_| Incomplete::Originals)?;
             return checker
                 .finalize()
-                .map(Outcome::Unsat)
+                .map(|proof| Rounds::Decided(Outcome::Unsat(proof)))
                 .map_err(|_| Incomplete::Originals);
         };
         let interpretation = original_interpretation(&snapshot, &ground, &private)?;
@@ -1080,26 +1436,32 @@ fn solve_inner_with_ground_nodes(
             .as_ref()
             .is_ok_and(|evaluation| evaluation.roots.iter().all(|value| *value))
         {
-            return Ok(Outcome::Candidate {
+            return Ok(Rounds::Decided(Outcome::Candidate {
                 interpretation,
                 witnesses: tuples,
-            });
+            }));
         }
         if lowering.lemmas.len() >= lemma_budget {
-            return Ok(Outcome::Unknown);
+            return Ok(Rounds::Decided(Outcome::Unknown));
         }
         let mut proposed = Vec::new();
-        for index in 0..lowering.atoms.len() {
+        let holds = must_hold(&lowering);
+        // An atom the candidate makes false is justified only by its Skolem lemma.
+        let unjustified = lowering.atoms.iter().any(|entry| !entry.skolemized);
+        // Whether some atom that must hold has a counterexample, or may have one.
+        let mut refuted = false;
+        let mut undetermined = false;
+        for (index, &must) in holds.iter().enumerate() {
             let atom = AtomId(index as u32);
             let binders = &lowering.atoms[index].binders;
-            if first_round {
+            if first_round && !pure {
                 proposed.push((atom, seeds(&snapshot, binders, false)?));
                 proposed.push((atom, seeds(&snapshot, binders, true)?));
                 if uf_arrays {
                     proposed.push((atom, one_seeds(&snapshot, binders)?));
                 }
             }
-            if let Ok(Some(tuple)) = counterexample(
+            let found = match counterexample(
                 &snapshot,
                 &lowering,
                 atom,
@@ -1109,7 +1471,35 @@ fn solve_inner_with_ground_nodes(
                 false,
                 control,
             ) {
-                proposed.push((atom, tuple));
+                Err(Incomplete::Originals)
+                    if must
+                        && nesting.unwrap_or(0) < MAX_NESTING
+                        && has_nested(&lowering.atoms[index].body) =>
+                {
+                    nested_counterexample(
+                        &snapshot,
+                        &lowering,
+                        atom,
+                        &interpretation.constants,
+                        &interpretation.functions,
+                        &witnesses,
+                        nesting.unwrap_or(0),
+                        control,
+                    )
+                }
+                found => found,
+            };
+            match found {
+                Ok(Some(tuple)) => {
+                    refuted |= must;
+                    proposed.push((atom, tuple));
+                }
+                Ok(None) => {}
+                Err(Incomplete::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
+                Err(_) => undetermined |= must,
+            }
+            if pure {
+                continue;
             }
             proposed.extend(
                 inversions(
@@ -1123,10 +1513,34 @@ fn solve_inner_with_ground_nodes(
                 .map(|tuple| (atom, tuple)),
             );
         }
+        if pure && !refuted && !undetermined && !unjustified {
+            // Every atom that must hold does, and every other is Skolemized: the candidate is a
+            // model, which the caller certifies; a refutation cannot follow.
+            if nesting.is_none() && !symbolic {
+                return Ok(Rounds::Decided(Outcome::Unknown));
+            }
+            return Ok(Rounds::Decided(Outcome::Candidate {
+                interpretation,
+                witnesses: tuples,
+            }));
+        }
         drop(ground);
         drop(checker);
         let before = lowering.lemmas.len();
         batch = (|| {
+            if pure {
+                lowering.skolemize_all(control)?;
+                for (atom, values) in proposed {
+                    let binders = &lowering.atoms[atom.0 as usize].binders;
+                    let tuple = values
+                        .iter()
+                        .zip(binders.iter())
+                        .map(|(value, &sort)| literal(&mut snapshot, sort, value))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    lowering.instantiate_with(atom, &tuple, lemma_budget, control)?;
+                }
+                return Ok(());
+            }
             if first_round {
                 diagonal_instances(&mut lowering, lemma_budget, control)?;
             }
@@ -1184,10 +1598,10 @@ fn solve_inner_with_ground_nodes(
                 )
                 .is_ok_and(|evaluation| evaluation.roots.iter().all(|value| *value))
             {
-                return Ok(Outcome::Candidate {
+                return Ok(Rounds::Decided(Outcome::Candidate {
                     interpretation,
                     witnesses: tuples,
-                });
+                }));
             }
             if ground_rounds.retry_fresh() {
                 continue;
@@ -1220,7 +1634,7 @@ fn solve_inner_with_ground_nodes(
                 }
             }
             if lowering.lemmas.len() == before {
-                return Ok(Outcome::Unknown);
+                return Ok(Rounds::Decided(Outcome::Unknown));
             }
         }
         first_round = false;
