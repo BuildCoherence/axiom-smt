@@ -15,11 +15,13 @@ const ESCALATED_WORK: usize = WORK * 4096;
     clippy::disallowed_methods,
     reason = "L: fixed escalated-refinement ceiling, capped by the check control's own deadline"
 )]
-const ESCALATED_TIME: std::time::Duration = std::time::Duration::from_secs(2);
+const ESCALATED_TIME: std::time::Duration = std::time::Duration::from_secs(3);
 const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
     General,
+    /// The general strategy's rounds without a round limit; its time bounds them.
+    Escalated,
     NarrowPlanes,
     NarrowPlanesAndOrder,
     MagnitudePlanes,
@@ -74,11 +76,18 @@ pub(super) fn check(
             return next;
         }
     }
-    // Termination lassos often stop the general strategy's rounds on work alone. Given far more,
-    // many refute within a second or two.
+    // Termination lassos often stop the general strategy on its work or round limit. Given far
+    // more work and no round limit, many refute within a few seconds.
     if parent.poll().is_ok() {
         let control = Rc::new(parent.within(ESCALATED_TIME));
-        let escalated = check_with_limits(script, logic, control, ESCALATED_WORK, PAIRS);
+        let escalated = check_with_strategy(
+            script,
+            logic,
+            control,
+            ESCALATED_WORK,
+            PAIRS,
+            Strategy::Escalated,
+        );
         if !matches!(escalated.0, ScriptAnswer::Unknown(_)) {
             return escalated;
         }
@@ -192,7 +201,7 @@ fn check_with_strategy(
         );
     }
     let mut preparation = int_lowering::IncrementalPreparation::new();
-    let rounds = if models {
+    let rounds = if models || matches!(strategy, Strategy::Escalated) {
         usize::MAX
     } else {
         CHECKED_REFINEMENT_ROUNDS
