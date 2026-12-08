@@ -614,7 +614,7 @@ impl LraPlugin {
         for &(tag, index) in &used_cuts {
             let cut = &found[index];
             let mut combination: Vec<(u32, rug::Rational)> = Vec::new();
-            if let Some((inequality, multiplier)) = &cut.inequality {
+            for (inequality, multiplier) in &cut.inequalities {
                 combination.push((inequality_tags[*inequality], multiplier.clone()));
             }
             for (equality, multiplier) in &cut.equalities {

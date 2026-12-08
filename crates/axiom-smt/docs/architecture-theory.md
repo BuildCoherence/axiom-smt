@@ -215,8 +215,10 @@ certificate state. The selected attempt supplies the decision, model, and suppor
 
 Integer final checks that would branch first look for integer cuts at the first branch and at doubling branch counts.
 The plugin eliminates asserted equalities by unimodular steps and rewrites each asserted inequality over the remaining
-symbols. A rewritten inequality whose integer coefficients share a factor rounds its bound into a cut. A Farkas conflict
-over the asserted bounds and the cuts becomes a cut conflict; checked plugins record each cut's combination of bounds.
+symbols. A rewritten inequality whose integer coefficients share a factor rounds its bound into a cut. When none does,
+single-variable asserted bounds replace the variables whose coefficients its largest coefficients do not divide before
+rounding. A Farkas conflict over the asserted bounds and the cuts becomes a cut conflict; checked plugins record each
+cut's combination of bounds.
 Cut searches that refute nothing change no state. Graph searches and mixed numeric inputs skip the cut search.
 
 Controlled integer joins try bounded model patching after independent coordinate rounding fails, before the unit-cube
