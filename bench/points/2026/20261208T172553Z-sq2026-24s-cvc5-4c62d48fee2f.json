@@ -1,0 +1,62 @@
+{
+  "answer_reading": {
+    "rescored_malformed": 0,
+    "rule": "official first line (smtcomp/tool.py)"
+  },
+  "capture": {
+    "artifact_hashes_verified": 97184,
+    "jobs": 12148
+  },
+  "compared_with": [],
+  "ended": "2026-12-08T19:08:08Z",
+  "flags": [],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "383d941fec2f0d03ea3c07cb10b4b4027780bf77",
+    "runner_sha256": "a928cc5ea7a9c7647dfb1a12f3619b70073e1b47d2afce9792a85322c67c86b6"
+  },
+  "id": "20261208T172553Z-sq2026-24s-cvc5-4c62d48fee2f",
+  "kind": "reference",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": null,
+    "load_start": null,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "resumes": 0,
+  "role": "full-baseline",
+  "rows": {
+    "count": 12148,
+    "path": "20261208T172553Z-sq2026-24s-cvc5-4c62d48fee2f.rows.tsv",
+    "sha256": "7d3f0727577421401b213992d3e05852861dbf107f01f615ae684626fc423121"
+  },
+  "schema": "axiom-smt-point/1",
+  "solver": {
+    "archive_sha256": "ceb49bc7b2d6b0c221b7e1b1d201c9ae0c0ae10cf0cdd43f8700167c62b99ee1",
+    "arguments": [
+      "-L",
+      "smt2.6",
+      "--no-incremental",
+      "--no-type-checking",
+      "--no-interactive",
+      "--fp-exp",
+      "--use-portfolio",
+      "{input}"
+    ],
+    "binary_sha256": "4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8",
+    "cores_per_run": 1,
+    "entry": "cvc5",
+    "name": "cvc5",
+    "source": "SMT-COMP 2026 submission",
+    "version": "1.3.5.dev+smtcomp2026"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-12-08T17:25:53Z"
+}

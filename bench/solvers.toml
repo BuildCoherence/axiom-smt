@@ -8,3 +8,18 @@ version = "2.7.0"
 build_date = "2026-06-08"
 archive_sha256 = "0d9ee518d59613d28172a85a7f056e829255e1b1b1e15ee5d2e02f4f392e4777"
 binary_sha256 = "a643da127cec5e392a271a0cbad84d54e4158816da6be96761f9c8763d484811"
+
+[[solver]]
+entry = "z3-BooledASS-base"
+family = "Z3"
+source = "SMT-COMP 2026 submission (BooledASS v1.0.0 base binary)"
+version = "4.17.0"
+binary_sha256 = "4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb"
+
+[[solver]]
+entry = "cvc5"
+family = "cvc5"
+source = "SMT-COMP 2026 submission, Zenodo record 20571963"
+version = "1.3.5.dev+smtcomp2026"
+archive_sha256 = "ceb49bc7b2d6b0c221b7e1b1d201c9ae0c0ae10cf0cdd43f8700167c62b99ee1"
+binary_sha256 = "4c62d48fee2f3ad1addefcd59ced56d12ff118236bf0be77a916a3bea15c9bf8"

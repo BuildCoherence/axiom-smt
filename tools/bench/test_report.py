@@ -509,6 +509,33 @@ class RendererTest(unittest.TestCase):
         with self.assertRaisesRegex(report.RenderRefused, "Bitwuzla-MachBV has no measured rows"):
             self.readme()
 
+    def test_full_baseline_renders_same_machine_baselines_in_headline_table_and_chart(self):
+        self.with_winners()
+        ax_pt = json.loads((self.points / "pt.json").read_text())
+        ax_rows = metrics.read_rows(self.points / ax_pt["rows"]["path"])
+        ref_rows = [
+            {**r, "solver": "z3-BooledASS-base", "rep": 1}
+            for r in ax_rows if r["solver"] == "axiom-smt" and r["rep"] == 1
+        ]
+        for i, r in enumerate(ref_rows):
+            if r["division"] == "QF_Equality":
+                ref_rows[i] = {**r, "answer": "none", "end": "timeout", "verdict": "undecided"}
+                break
+        write_point(
+            self.points, "base-z3", "reference", ref_rows,
+            role="full-baseline",
+            solver={"entry": "z3-BooledASS-base", "name": "z3-BooledASS-base", "version": "4.17.0",
+                    "binary_sha256": "4" * 64, "cores_per_run": 1, "source": "SMT-COMP 2026 submission"},
+            compared_with=[], started="2026-12-08T15:54:05Z", ended="2026-12-08T17:25:43Z",
+        )
+        outputs = report.render(self.root)
+        text = outputs[self.root / "README.md"]
+        self.assertIn("Same-machine single-solver baselines:", self.region(text, "headline"))
+        self.assertIn("z3-BooledASS-base", self.region(text, "headline"))
+        self.assertIn("| Division | Files | axiom-smt | Z3 | 2026 Winner | % of Winner |", text)
+        share_svg = outputs[self.root / "bench" / "chart" / "share-light.svg"]
+        self.assertIn("Z3 (here)", share_svg)
+
     def test_no_data_point_renders_the_skeleton(self):
         for path in self.points.iterdir():
             path.unlink()

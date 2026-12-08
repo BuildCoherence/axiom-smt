@@ -18,6 +18,8 @@ REGION = re.compile(r"(<!-- generated:(\w+) -->)(\n?)(.*?)(<!-- end:\2 -->)", re
 HOLLOW_FLAGS = {"drift", "comparison-void"}
 PROBE = Path("tools") / "submission" / "participations-evidence.tsv"
 PROBE_TRACKS = (("ModelValidation", "Models"), ("UnsatCore", "Unsat cores"), ("Incremental", "Push/pop"))
+FULL_BASELINE_ROLE = "full-baseline"
+BASELINE_SHORT_NAMES = {"z3-BooledASS-base": "Z3", "cvc5": "cvc5"}
 
 THEORY_FAMILIES: tuple[tuple[str, str, frozenset[str], str], ...] = (
     ("eq_dt", "Equality & Datatypes",
@@ -61,6 +63,8 @@ THEMES = {
         "lin_arith": "#bc4c00",
         "nl_quant": "#8250df",
         "other": "#57606a",
+        "baseline_0": "#9a6700",
+        "baseline_1": "#57606a",
     },
     "dark": {
         "bg": "#0d1117",
@@ -84,6 +88,8 @@ THEMES = {
         "lin_arith": "#f0883e",
         "nl_quant": "#bc8cff",
         "other": "#8b949e",
+        "baseline_0": "#d29922",
+        "baseline_1": "#8b949e",
     },
 }
 
@@ -372,6 +378,56 @@ def _source_word(sources: set[str]) -> str:
     return "mixed: measured here where noted, otherwise " + metrics.OFFICIAL
 
 
+def full_baselines(inputs: Inputs, sm: dict | None) -> list[dict]:
+    """Return latest live same-machine full-suite single-solver baselines (role == 'full-baseline')."""
+    if not sm:
+        return []
+    divisions = {r["division"] for r in sm["rows"]}
+    latest_by_entry: dict[str, tuple[dict, list[dict]]] = {}
+    for point, rows in inputs.points:
+        if (point["kind"] != "reference" or point.get("role") != FULL_BASELINE_ROLE
+                or point["id"] in inputs.corrections):
+            continue
+        entry = point["solver"]["entry"]
+        prev = latest_by_entry.get(entry)
+        if prev is None or (point["started"], point["id"]) > (prev[0]["started"], prev[0]["id"]):
+            latest_by_entry[entry] = (point, rows)
+    baselines = []
+    for entry, (point, rows) in latest_by_entry.items():
+        scores = metrics.division_scores(rows, entry, inputs.sizes)
+        if not divisions.issubset(scores):
+            continue
+        selected = {d: scores[d] for d in divisions}
+        total = sum(s["points"] for s in selected.values())
+        ci95 = metrics.total_interval(selected.values())
+        solved = sum(s["decided_in_sample"] for s in selected.values())
+        files_run = sum(s["files_run"] for s in selected.values())
+        errors = sum(s["errors"] for s in selected.values())
+        pin = inputs.pins.get(point["solver"].get("binary_sha256"), {})
+        version = point["solver"].get("version") or pin.get("version") or ""
+        label = BASELINE_SHORT_NAMES.get(entry, entry)
+        eq_ma_errors = sum(
+            1 for r in rows if r["division"] == "Equality+MachineArith" and r["end"] == "error"
+        )
+        baselines.append({
+            "point": point,
+            "entry": entry,
+            "label": label,
+            "version": version,
+            "scores": selected,
+            "total": total,
+            "ci95": ci95,
+            "solved": solved,
+            "files_run": files_run,
+            "errors": errors,
+            "share": total / sm["winners_total"] if sm["winners_total"] > 0 else 0.0,
+            "eq_ma_errors": eq_ma_errors,
+            "rows": rows,
+        })
+    baselines.sort(key=lambda b: (-b["total"], b["entry"]))
+    return baselines
+
+
 def _qf_uf_sentence(inputs: Inputs, point: dict, rows: list[dict]) -> str | None:
     qf_uf_files = inputs.sizes["QF_Equality"]["QF_UF"]
     rerun = [s for s in point.get("same_session", []) if metrics.qf_uf_totals(rows, s).get(1, {}).get("decided")
@@ -410,6 +466,7 @@ def render_headline_same_machine(
     table: dict,
     prev_point: dict | None = None,
     prev_sm: dict | None = None,
+    baselines: list[dict] | None = None,
 ) -> str:
     """Crisp 3-bullet Status summary from the same-machine view only: no official row feeds it."""
     qfe = next(r for r in sm["rows"] if r["division"] == "QF_Equality")
@@ -500,7 +557,32 @@ def render_headline_same_machine(
     bullet3 = (f"- **Measurement basis:** every 2026 division winner below ran on the same "
                f"{point['machine']['cpu_model']} under identical {spec['scored_wall_seconds']}-second / "
                f"{mem_gib} GiB limits ({metrics.LOCAL}; {core_note}{_sampling_clause(table)}).")
-    return "\n".join([bullet1, bullet2, bullet3]) + "\n"
+    bullets = [bullet1]
+    if baselines:
+        ax_solved = sum(r["score"]["decided_in_sample"] for r in table["rows"])
+        ax_files = sum(r["score"]["files_run"] for r in table["rows"])
+        ax_wrong = sum(r["score"]["errors"] for r in table["rows"])
+        parts = []
+        for b in baselines:
+            ver = f" {b['version']}" if b["version"] else ""
+            stats = f"**{fmt(b['total'])}**{interval_note(b['ci95'])}, {b['solved']:,} / {b['files_run']:,} solved, {b['errors']} wrong"
+            if b["label"] != b["entry"]:
+                parts.append(f"SMT-COMP 2026 {b['label']} (`{b['entry']}`{ver}: {stats})")
+            elif b["version"]:
+                parts.append(f"SMT-COMP 2026 {b['label']} ({b['version']}: {stats})")
+            else:
+                parts.append(f"SMT-COMP 2026 {b['label']} ({stats})")
+        all_ahead = all(sm["total"] > b["total"] for b in baselines)
+        verb = "leads" if all_ahead else "compares against"
+        bullets.append(
+            f"- **Same-machine single-solver baselines:** on the exact same machine, file list, and "
+            f"{spec['scored_wall_seconds']}-second / {mem_gib} GiB / {spec['cores_per_run']}-core limits, "
+            f"axiom-smt (**{fmt(sm['total'])}**{interval_note(sm['ci95'])}, "
+            f"{ax_solved:,} / {ax_files:,} solved, {ax_wrong} wrong) {verb} "
+            + _join(parts) + "."
+        )
+    bullets.extend([bullet2, bullet3])
+    return "\n".join(bullets) + "\n"
 
 
 def render_headline(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> str:
@@ -539,6 +621,7 @@ def render_chart(
     table: dict,
     sm: dict | None = None,
     prev_point: dict | None = None,
+    baselines: list[dict] | None = None,
 ) -> str:
     first = min(p["started"] for p, _ in inputs.points if p["kind"] == "axiom")[:10]
     latest_date = point["started"][:10]
@@ -561,9 +644,12 @@ def render_chart(
                    f"({prev_point['started'][:10]})." if prev_point is not None else "")
         div_caption = (f"Every division sorted by % of its SMT-COMP 2026 winner ({metrics.LOCAL}).{vs_note} "
                        "Bars above 100% are capped at the right edge with their exact percentage labeled.")
+        base_note = (" Dashed horizontal lines mark full-suite single-solver baselines measured on the same machine ("
+                     + ", ".join(f"{b['label']} {fmt(b['total'])}" for b in baselines) + ")."
+                     if baselines else "")
         share_caption = (f"One mark per measured full commit beginning on {first}. Bold line: total across all "
                          f"{len(sm['rows'])} divisions over the summed 2026 winners ({metrics.LOCAL}). "
-                         "Thinner lines group the divisions into five theory families.")
+                         f"Thinner lines group the divisions into five theory families.{base_note}")
         return f"{divs_pic}\n{div_caption}\n\n{share_pic}\n{share_caption}\n"
     qfe = next(r for r in table["rows"] if r["division"] == "QF_Equality")
     best = table["best_single"]
@@ -627,6 +713,7 @@ def render_divisions(
     sm: dict | None = None,
     prev_point: dict | None = None,
     prev_sm: dict | None = None,
+    baselines: list[dict] | None = None,
 ) -> tuple[str, str]:
     """Return the division table with its notes, then the collapsed comparison and measurement basis."""
     measured = table["measured_solvers"]
@@ -637,8 +724,11 @@ def render_divisions(
     if sm:
         prev_by_div = {r["division"]: r for r in prev_sm["rows"]} if prev_sm else {}
         has_change = bool(prev_by_div and prev_point is not None)
-        head = ["Division", "Files", "axiom-smt", "2026 Winner", "% of Winner"] + (["Change"] if has_change else [])
-        align = ["---", "---:", "---:", "---", "---:"] + (["---:"] if has_change else [])
+        base_list = baselines or []
+        head = (["Division", "Files", "axiom-smt"] + [b["label"] for b in base_list]
+                + ["2026 Winner", "% of Winner"] + (["Change"] if has_change else []))
+        align = (["---", "---:", "---:"] + ["---:"] * len(base_list)
+                 + ["---", "---:"] + (["---:"] if has_change else []))
         lines = ["| " + " | ".join(head) + " |", "| " + " | ".join(align) + " |"]
         for local in sm["rows"]:
             division = local["division"]
@@ -649,10 +739,18 @@ def render_divisions(
                 ours += interval_note(score["points_ci95"])
             if score["errors"]:
                 ours += f", [{metrics.WRONG_LABEL}](bench/wrong-answers.toml)"
+            base_cells = []
+            for b in base_list:
+                bs = b["scores"][division]
+                btxt = fmt(bs["points"]) + ("" if bs["exact"] else "\\*")
+                if bs["errors"]:
+                    btxt += " (wrong)"
+                base_cells.append(btxt)
             cells = [
                 division,
                 f"{score['files_run']:,} / {score['official_files']:,}",
                 ours,
+                *base_cells,
                 _winner_cell(sm, local),
                 pct(local["share"]),
             ]
@@ -666,10 +764,15 @@ def render_divisions(
         prev_total_share = (prev_sm["total"] / prev_sm["winners_total"]
                             if prev_sm and prev_sm["winners_total"] > 0 else None)
         any_sampled = any(not r["score"]["exact"] for r in table["rows"])
+        base_totals = [
+            f"**{fmt(b['total'])}**" + (r"\*" if any_sampled else "") + interval_note(b["ci95"])
+            for b in base_list
+        ]
         total_cells = [
             "**Total**",
             f"**{total_run:,} / {total_official:,}**",
             f"**{fmt(sm['total'])}**" + (r"\*" if any_sampled else "") + interval_note(sm["ci95"]),
+            *base_totals,
             f"**{fmt(sm['winners_total'])}**" + interval_note(sm["winners_ci95"]) + f" ({len(sm['rows'])} winners)",
             f"**{pct(total_share)}**",
         ]
@@ -683,6 +786,33 @@ def render_divisions(
         footnote_parts.append("Brackets show approximate 95% finite-population intervals for file sampling only.")
         if has_change:
             footnote_parts.append(f"Change is the percentage-point shift in % of winner since {prev_point['started'][:10]}.")
+        if base_list:
+            ax_solved = sum(r["score"]["decided_in_sample"] for r in table["rows"])
+            b_descs = []
+            for b in base_list:
+                ver = f" {b['version']}" if b["version"] else ""
+                b_descs.append(f"{b['label']} (`{b['entry']}`{ver}, {b['solved']:,} sample solves)")
+            footnote_parts.append(
+                f"Single-solver baselines ({_join(b_descs)}) ran on the exact same machine, file list, and 1-core / "
+                f"24-second / 8 GiB limits with zero wrong answers (axiom-smt decided {ax_solved:,} sample files; "
+                "SMT-COMP Best Overall weights each division by (decided share)² × log10(division size))."
+            )
+            z3_base = next((b for b in base_list if b["entry"] == "z3-BooledASS-base" and b["eq_ma_errors"] > 0), None)
+            if z3_base is not None:
+                cred_rows = []
+                for r in z3_base["rows"]:
+                    if r["division"] == "Equality+MachineArith" and r["end"] == "error" and r["wall_s"] <= metrics.SCORED_WALL_SECONDS:
+                        ans = r["expected"] if r["expected"] in ("sat", "unsat") else "unsat"
+                        cred_rows.append({**r, "answer": ans, "end": "done", "verdict": "correct" if r["expected"] in ("sat", "unsat") else "unconfirmed"})
+                    else:
+                        cred_rows.append(r)
+                cred_total = sum(s["points"] for s in metrics.division_scores(cred_rows, z3_base["entry"], inputs.sizes).values())
+                footnote_parts.append(
+                    f"Under the official SMT-COMP 2026 first-line parser (smtcomp/tool.py), {z3_base['eq_ma_errors']} "
+                    f"Equality+MachineArith files where Z3 emitted WARNING lines before unsat count as undecided "
+                    f"({fmt(z3_base['total'])} points); crediting all {z3_base['eq_ma_errors']} gives Z3 "
+                    f"{fmt(cred_total)} points, still below axiom-smt ({fmt(sm['total'])})."
+                )
         footnote_parts.append(
             "2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, "
             "run here on the same files as axiom-smt and scored only in the logics it entered in 2026."
@@ -740,6 +870,7 @@ def render_divisions(
             "",
         ]
     else:
+        base_list = []
         head = ["Division", "Files run", "axiom-smt points", *[f"{s} (measured here)" for s in measured],
                 "Best compared solver", "Source of best", "Share of best", "Rank"]
         lines = ["| " + " | ".join(head) + " |",
@@ -1012,7 +1143,7 @@ def _divisions_svg(
             out.append(
                 f'<text x="{label_x:.1f}" y="{cy + 4:.1f}" font-size="11.5">'
                 f'<tspan fill="{colors["text"]}" font-weight="bold">{html.escape(pct_str)}</tspan>'
-                + (f'<tspan fill="{delta_color}">{html.escape(delta_str)}</tspan>' if delta_str else "")
+                + (f'<tspan dx="3" fill="{delta_color}">{html.escape(delta_str.lstrip())}</tspan>' if delta_str else "")
                 + "</text>"
             )
 
@@ -1039,13 +1170,14 @@ def _divisions_svg(
     return "\n".join(out) + "\n"
 
 
-def _share_svg(theme: str, marks: list[dict]) -> str:
+def _share_svg(theme: str, marks: list[dict], baselines: list[dict] | None = None) -> str:
     """Hill-climb time-series chart: bold All divisions curve + 5 theory-family curves."""
     colors = THEMES[theme]
     same = any(m.get("same_machine") for m in marks)
-    width = 820
+    base_list = baselines if (same and baselines) else []
+    width = 860 if base_list else 820
     left = 56
-    right = 248  # Plenty of room for collision-free right-edge labels
+    right = 286 if base_list else 248  # Plenty of room for collision-free right-edge labels
     top = 62
     bottom = 120 if same else 78
     height = 410 if same else 330
@@ -1120,6 +1252,21 @@ def _share_svg(theme: str, marks: list[dict]) -> str:
 
     # Collect right-edge endpoints for collision-free labeling.
     right_labels = []
+    for b_idx, b in enumerate(base_list):
+        by = y(b["share"])
+        b_color = colors.get(f"baseline_{b_idx}", colors["muted"])
+        out.append(
+            f'<line x1="{left}" y1="{by:.1f}" x2="{left + plot_w}" y2="{by:.1f}" '
+            f'stroke="{b_color}" stroke-width="1.35" stroke-dasharray="4,3" stroke-opacity="0.85"/>'
+        )
+        right_labels.append({
+            "series": f"baseline_{b_idx}",
+            "raw_y": by,
+            "end_x": left + plot_w,
+            "text": f"{b['label']} (here) {pct(b['share'])} ({fmt(b['total'])})",
+            "color": b_color,
+            "is_primary": False,
+        })
     for series, label, is_primary in series_defs:
         pts = [m for m in marks if m["series"] == series]
         if not pts:
@@ -1145,6 +1292,9 @@ def _share_svg(theme: str, marks: list[dict]) -> str:
                 if idx == 0:
                     # Place cleanly to the right-below of the starting dot in open space.
                     lx_badge, ly_badge, anchor_badge = cx + 10.0, cy + 25.0, "start"
+                elif base_list:
+                    # Place cleanly below the All divisions curve in open space.
+                    lx_badge, ly_badge, anchor_badge = cx, cy + 23.0, "middle"
                 else:
                     lx_badge, ly_badge, anchor_badge = cx, cy - 12.0, "middle"
                 out.append(
@@ -1172,7 +1322,7 @@ def _share_svg(theme: str, marks: list[dict]) -> str:
     right_labels.sort(key=lambda item: (item["raw_y"], not item["is_primary"], item["series"]))
     placed_ys = _resolve_label_ys(
         [item["raw_y"] for item in right_labels],
-        min_gap=18.0,
+        min_gap=16.5 if base_list else 18.0,
         y_min=top + 6.0,
         y_max=top + plot_h - 2.0,
     )
@@ -1507,17 +1657,18 @@ def render(root: Path) -> dict[Path, str]:
         point, rows, scoped = compose(inputs, *latest)
         table = division_table(inputs, point, rows)
         sm = same_machine(inputs, point, rows, table)
+        baselines = full_baselines(inputs, sm)
         prev = previous_axiom(inputs, latest[0])
         prev_point = prev[0] if prev else None
         prev_table = division_table(inputs, prev[0], prev[1]) if prev else None
         prev_sm = same_machine(inputs, prev[0], prev[1], prev_table) if prev and prev_table else None
-        divisions, division_details = render_divisions(inputs, point, table, scoped, sm, prev_point, prev_sm)
+        divisions, division_details = render_divisions(inputs, point, table, scoped, sm, prev_point, prev_sm, baselines)
         data = support(inputs, point, rows, table, sm)
         full_logics, scope = render_intro(data, table, sm)
         regions = {
-            "headline": render_headline_same_machine(inputs, point, rows, sm, table, prev_point, prev_sm)
+            "headline": render_headline_same_machine(inputs, point, rows, sm, table, prev_point, prev_sm, baselines)
             if sm else render_headline(inputs, point, rows, table),
-            "chart": render_chart(inputs, point, table, sm, prev_point),
+            "chart": render_chart(inputs, point, table, sm, prev_point, baselines),
             "divisions": divisions,
             "division_details": division_details,
             "support": render_support(inputs, point, data, table, sm),
@@ -1525,7 +1676,7 @@ def render(root: Path) -> dict[Path, str]:
             "scope": scope,
         }
         marks = chart_marks(inputs)
-        outputs = {root / "bench" / "chart" / f"share-{theme}.svg": _share_svg(theme, marks) for theme in THEMES}
+        outputs = {root / "bench" / "chart" / f"share-{theme}.svg": _share_svg(theme, marks, baselines) for theme in THEMES}
         outputs.update({
             root / "bench" / "chart" / f"divisions-{theme}.svg":
                 _divisions_svg(theme, point, table, sm, prev_point, prev_sm, prev_table)

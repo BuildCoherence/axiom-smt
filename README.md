@@ -4,13 +4,14 @@ axiom-smt is an SMT solver written in Rust, with its own CDCL SAT solver. It rea
 input and answers `sat`, `unsat`, or `unknown`. It is not finished: we are hill climbing on the numbers below in the open,
 and each mark on the chart is a measured commit. In the latest run, on the SMT-COMP 2026 Single Query benchmarks (every
 QF_Equality and QF_Datatypes file, a fixed sample elsewhere) with a 24-second limit,
-<!-- generated:full_logics -->it decides every QF_AX and QF_UF file; <!-- end:full_logics --><!-- generated:scope -->against the best SMT-COMP 2026 entrant measured here (each division's winner, plus QiuQi) it is on par in 13 more logics and partial in 55 logics, and it decides no file yet in 18 logics<!-- end:scope -->.
+<!-- generated:full_logics -->it decides every QF_AX and QF_UF file; <!-- end:full_logics --><!-- generated:scope -->against the best SMT-COMP 2026 entrant measured here (each division's winner, plus QiuQi) it is on par in 18 more logics and partial in 53 logics, and it decides no file yet in 11 logics; it refuses 4 logics<!-- end:scope -->.
 
 ## Status
 
 <!-- generated:headline -->
-- **Overall score:** 28.27 / 40.76 points (axiom-smt 95% CI [27.90, 28.65]) (**69%** of the 19 division winners summed) under the SMT-COMP 2026 Best Overall (Single Query, 24-second view) formula, up from 26.16 (**64%**) on 2026-12-01; axiom-smt did not enter SMT-COMP 2026.
-- **Division highlights:** beats the 2026 winner in QF_Datatypes (1.86 vs. 0.92, Z3-Z3++), has a higher sampled estimate in FPArith (2.62 vs. 2.58, Bitwuzla; corroborated advantage not established), ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time), and sits at 99% of Z3-Noodler in QF_Strings (3.43 vs. 3.48); trails in the other 15 divisions.
+- **Overall score:** 31.40 / 40.76 points (axiom-smt 95% CI [31.00, 31.80]) (**77%** of the 19 division winners summed) under the SMT-COMP 2026 Best Overall (Single Query, 24-second view) formula, up from 28.27 (**69%**) on 2026-12-03; axiom-smt did not enter SMT-COMP 2026.
+- **Same-machine single-solver baselines:** on the exact same machine, file list, and 24-second / 8 GiB / 1-core limits, axiom-smt (**31.40** [31.00, 31.80], 8,381 / 12,148 solved, 0 wrong) leads SMT-COMP 2026 Z3 (`z3-BooledASS-base` 4.17.0: **30.88** [30.41, 31.36], 8,500 / 12,148 solved, 0 wrong) and SMT-COMP 2026 cvc5 (1.3.5.dev+smtcomp2026: **29.52** [29.07, 29.97], 8,307 / 12,148 solved, 0 wrong).
+- **Division highlights:** beats the 2026 winner in QF_Datatypes (2.09 vs. 0.92, Z3-Z3++), has a higher sampled estimate in FPArith (2.61 vs. 2.58, Bitwuzla; corroborated advantage not established), ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time), sits at 99% of Z3-Noodler in QF_Strings (3.43 vs. 3.48), and sits at 96% of Bitwuzla in Bitvec (2.15 vs. 2.24); trails in the other 14 divisions.
 - **Measurement basis:** every 2026 division winner below ran on the same AMD Ryzen Threadripper 9970X 32-Cores under identical 24-second / 8 GiB limits (measured here; SMTInterpol and Z3-GEX ran with 4 cores per run; every other solver, including axiom-smt, ran on 1 core; QF_Equality and QF_Datatypes are full divisions; the other 17 divisions use fixed 600-file samples).
 <!-- end:headline -->
 
@@ -23,52 +24,52 @@ QF_Equality is QF_UF plus QF_AX.
   <img alt="axiom-smt score per division as percentage of SMT-COMP 2026 winner" src="bench/chart/divisions-light.svg">
 </picture>
 
-Every division sorted by % of its SMT-COMP 2026 winner (measured here). Solid bars show 2026-12-03; hollow markers show the previous full run (2026-12-01). Bars above 100% are capped at the right edge with their exact percentage labeled.
+Every division sorted by % of its SMT-COMP 2026 winner (measured here). Solid bars show 2026-12-08; hollow markers show the previous full run (2026-12-03). Bars above 100% are capped at the right edge with their exact percentage labeled.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/chart/share-dark.svg">
   <img alt="Progress over measured commits by theory family and overall" src="bench/chart/share-light.svg">
 </picture>
 
-One mark per measured full commit beginning on 2026-11-28. Bold line: total across all 19 divisions over the summed 2026 winners (measured here). Thinner lines group the divisions into five theory families.
+One mark per measured full commit beginning on 2026-11-28. Bold line: total across all 19 divisions over the summed 2026 winners (measured here). Thinner lines group the divisions into five theory families. Dashed horizontal lines mark full-suite single-solver baselines measured on the same machine (Z3 30.88, cvc5 29.52).
 <!-- end:chart -->
 
 <!-- generated:divisions -->
-| Division | Files | axiom-smt | 2026 Winner | % of Winner | Change |
-| --- | ---: | ---: | --- | ---: | ---: |
-| QF_Datatypes | 544 / 544 | 1.86 | Z3-Z3++ (0.92 [0.92, 0.92]) | 202% | 0 pp |
-| FPArith | 600 / 1,178 | 2.62\* [2.53, 2.70] | Bitwuzla (2.58 [2.49, 2.67]) | 102% | +33 pp |
-| QF_Equality | 1,404 / 1,404 | 3.15 | Yices2 (3.15) | 100% | 0 pp |
-| QF_Strings | 600 / 7,633 | 3.43\* [3.30, 3.56] | Z3-Noodler (3.48 [3.36, 3.60]) | 99% | 0 pp |
-| QF_Bitvec | 600 / 2,540 | 2.83\* [2.71, 2.95] | Bitwuzla-MachBV (3.20 [3.13, 3.28]) | 88% | +1 pp |
-| QF_FPArith | 600 / 1,476 | 2.23\* [2.12, 2.33] | Bitwuzla (2.72 [2.64, 2.80]) | 82% | +17 pp |
-| QF_Equality+LinearArith | 600 / 1,874 | 1.98\* [1.87, 2.09] | SMTInterpol (2.69 [2.60, 2.79], 4 cores) | 74% | +1 pp |
-| QF_Equality+Bitvec | 600 / 2,617 | 1.91\* [1.80, 2.01] | Bitwuzla (2.76 [2.66, 2.86]) | 69% | 0 pp |
-| Bitvec | 600 / 608 | 1.45\* [1.43, 1.47] | Bitwuzla (2.24 [2.22, 2.25]) | 65% | 0 pp |
-| QF_NonLinearRealArith | 600 / 1,020 | 1.43\* [1.33, 1.53] | Z3-GEX (2.41 [2.33, 2.50], 4 cores) | 59% | +16 pp |
-| QF_LinearRealArith | 600 / 766 | 1.16\* [1.10, 1.23] | Yices2 (2.01 [1.94, 2.08]) | 58% | −1 pp |
-| QF_LinearIntArith | 600 / 1,965 | 1.21\* [1.09, 1.34] | Yices2 (2.26 [2.13, 2.40]) | 53% | 0 pp |
-| Equality | 600 / 1,684 | 0.07\* [0.05, 0.09] | cvc5-cvc5-xyz (0.15 [0.12, 0.19]) | 47% | 0 pp |
-| Arith | 600 / 1,255 | 0.81\* [0.72, 0.90] | Z3-GEX (2.31 [2.21, 2.42], 4 cores) | 35% | +6 pp |
-| QF_Equality+NonLinearArith | 600 / 631 | 0.46\* [0.44, 0.48] | Z3-alpha2 (1.34 [1.31, 1.37]) | 34% | +2 pp |
-| QF_NonLinearIntArith | 600 / 2,857 | 0.70\* [0.59, 0.81] | Z3-GEX (2.18 [2.02, 2.34], 4 cores) | 32% | +8 pp |
-| Equality+LinearArith | 600 / 6,438 | 0.60\* [0.50, 0.71] | cvc5 (2.04 [1.88, 2.21]) | 29% | +1 pp |
-| Equality+NonLinearArith | 600 / 4,152 | 0.31\* [0.25, 0.38] | cvc5 (1.35 [1.21, 1.50]) | 23% | +1 pp |
-| Equality+MachineArith | 600 / 5,179 | 0.08\* [0.06, 0.11] | cvc5 (0.96 [0.85, 1.09]) | 9% | +1 pp |
-| **Total** | **12,148 / 45,821** | **28.27**\* [27.90, 28.65] | **40.76** [40.33, 41.19] (19 winners) | **69%** | **+5 pp** |
+| Division | Files | axiom-smt | Z3 | cvc5 | 2026 Winner | % of Winner | Change |
+| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: |
+| QF_Datatypes | 544 / 544 | 2.09 | 0.13 | 0.12 | Z3-Z3++ (0.92 [0.92, 0.92]) | 227% | +25 pp |
+| FPArith | 600 / 1,178 | 2.61\* [2.52, 2.70] | 1.64\* | 2.40\* | Bitwuzla (2.58 [2.49, 2.67]) | 101% | 0 pp |
+| QF_Equality | 1,404 / 1,404 | 3.15 | 3.14 | 3.13 | Yices2 (3.15) | 100% | 0 pp |
+| QF_Strings | 600 / 7,633 | 3.43\* [3.30, 3.56] | 1.43\* | 1.44\* | Z3-Noodler (3.48 [3.36, 3.60]) | 99% | 0 pp |
+| Bitvec | 600 / 608 | 2.15\* [2.13, 2.16] | 1.34\* | 1.33\* | Bitwuzla (2.24 [2.22, 2.25]) | 96% | +31 pp |
+| Equality | 600 / 1,684 | 0.14\* [0.11, 0.18] | 0.07\* | 0.15\* | cvc5-cvc5-xyz (0.15 [0.12, 0.19]) | 94% | +47 pp |
+| QF_Bitvec | 600 / 2,540 | 2.89\* [2.78, 3.01] | 1.68\* | 2.29\* | Bitwuzla-MachBV (3.20 [3.13, 3.28]) | 90% | +2 pp |
+| QF_FPArith | 600 / 1,476 | 2.37\* [2.27, 2.47] | 1.46\* | 2.11\* | Bitwuzla (2.72 [2.64, 2.80]) | 87% | +5 pp |
+| QF_Equality+LinearArith | 600 / 1,874 | 2.01\* [1.90, 2.12] | 2.82\* | 2.47\* | SMTInterpol (2.69 [2.60, 2.79], 4 cores) | 75% | +1 pp |
+| QF_Equality+Bitvec | 600 / 2,617 | 2.05\* [1.94, 2.16] | 2.30\* | 1.74\* | Bitwuzla (2.76 [2.66, 2.86]) | 74% | +5 pp |
+| QF_NonLinearIntArith | 600 / 2,857 | 1.61\* [1.46, 1.77] | 1.91\* | 0.59\* | Z3-GEX (2.18 [2.02, 2.34], 4 cores) | 74% | +42 pp |
+| QF_LinearIntArith | 600 / 1,965 | 1.57\* [1.43, 1.72] | 1.87\* | 1.48\* | Yices2 (2.26 [2.13, 2.40]) | 70% | +16 pp |
+| QF_NonLinearRealArith | 600 / 1,020 | 1.59\* [1.49, 1.69] | 1.76\* | 2.00\* | Z3-GEX (2.41 [2.33, 2.50], 4 cores) | 66% | +7 pp |
+| QF_LinearRealArith | 600 / 766 | 1.28\* [1.21, 1.35] | 1.46\* | 1.49\* | Yices2 (2.01 [1.94, 2.08]) | 64% | +6 pp |
+| Arith | 600 / 1,255 | 0.86\* [0.77, 0.95] | 2.22\* | 1.54\* | Z3-GEX (2.31 [2.21, 2.42], 4 cores) | 37% | +2 pp |
+| QF_Equality+NonLinearArith | 600 / 631 | 0.48\* [0.46, 0.50] | 1.23\* | 0.88\* | Z3-alpha2 (1.34 [1.31, 1.37]) | 36% | +2 pp |
+| Equality+LinearArith | 600 / 6,438 | 0.65\* [0.55, 0.76] | 2.09\* | 2.04\* | cvc5 (2.04 [1.88, 2.21]) | 32% | +3 pp |
+| Equality+NonLinearArith | 600 / 4,152 | 0.32\* [0.26, 0.39] | 1.40\* | 1.35\* | cvc5 (1.35 [1.21, 1.50]) | 24% | +1 pp |
+| Equality+MachineArith | 600 / 5,179 | 0.15\* [0.11, 0.19] | 0.93\* | 0.97\* | cvc5 (0.96 [0.85, 1.09]) | 16% | +7 pp |
+| **Total** | **12,148 / 45,821** | **31.40**\* [31.00, 31.80] | **30.88**\* [30.41, 31.36] | **29.52**\* [29.07, 29.97] | **40.76** [40.33, 41.19] (19 winners) | **77%** | **+8 pp** |
 
-\*Estimated from the fixed sample; unmarked rows are exact full-division scores. Brackets show approximate 95% finite-population intervals for file sampling only. Change is the percentage-point shift in % of winner since 2026-12-01. 2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026.
+\*Estimated from the fixed sample; unmarked rows are exact full-division scores. Brackets show approximate 95% finite-population intervals for file sampling only. Change is the percentage-point shift in % of winner since 2026-12-03. Single-solver baselines (Z3 (`z3-BooledASS-base` 4.17.0, 8,500 sample solves) and cvc5 (`cvc5` 1.3.5.dev+smtcomp2026, 8,307 sample solves)) ran on the exact same machine, file list, and 1-core / 24-second / 8 GiB limits with zero wrong answers (axiom-smt decided 8,381 sample files; SMT-COMP Best Overall weights each division by (decided share)² × log10(division size)). Under the official SMT-COMP 2026 first-line parser (smtcomp/tool.py), 18 Equality+MachineArith files where Z3 emitted WARNING lines before unsat count as undecided (30.88 points); crediting all 18 gives Z3 31.02 points, still below axiom-smt (31.40). 2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026.
 
-QF_Equality: tied on points with Yices2 (measured here, same session); Yices2 ranks ahead on wall time: Yices2 21.0 s wall and 19.4 s CPU, axiom-smt 31.4 s wall and 29.6 s CPU, over the files decided within 24 seconds.
+QF_Equality: tied on points with Yices2 (measured here, same session); Yices2 ranks ahead on wall time: Yices2 44.5 s wall and 41.0 s CPU, axiom-smt 57.0 s wall and 52.9 s CPU, over the files decided within 24 seconds.
 <!-- end:divisions -->
 
-FPArith, full division (1,178/1,178 files, separate from the 600-file sample above): a same-session direct comparison
+FPArith, full division (1,178/1,178 files on the 2026-12-03 commit, separate from the 600-file sample above): a same-session direct comparison
 with pinned Bitwuzla 0.9.1-dev gives an exact corroborated tie, 1,087 solves and 2.614983 points each. Pure FP leads
 611 vs. 582 (+29), while BVFP trails 190 vs. 203, BVFPLRA 253 vs. 266, and FPLRA 33 vs. 36. Including nine
 uncorroborated unknown-status answers gives 1,096 vs. 1,087 solves (2.658 vs. 2.615 points), with zero wrong or
 disputed answers.
 
-QF_Datatypes (544/544 files): axiom-smt trails Z3-Z3++ on QF_DT alone, 249 vs. 315 solves, and wins the division
+QF_Datatypes (544/544 files): axiom-smt trails Z3-Z3++ on QF_DT alone, 276 vs. 315 solves, and wins the division
 through 199/200 QF_UFDT solves, a logic Z3-Z3++ did not enter.
 
 <!-- generated:division_details -->
@@ -77,25 +78,25 @@ through 199/200 QF_UFDT solves, a logic Z3-Z3++ did not enter.
 
 | Division | axiom-smt | Yices2 (measured here) | Best compared solver (first score) | Source of best | Share of best | Rank |
 | --- | ---: | ---: | --- | --- | ---: | --- |
-| QF_Datatypes | 1.86 | not in its 2026 entry | Z3-Z3++ 0.87 | official result, other hardware, indicative | 214% | first of 6 |
-| FPArith | 2.62 (estimate) | not in its 2026 entry | Bitwuzla 2.52 | official result, other hardware, indicative | 104% | first of 7 |
+| QF_Datatypes | 2.09 | not in its 2026 entry | Z3-Z3++ 0.87 | official result, other hardware, indicative | 241% | first of 6 |
+| FPArith | 2.61 (estimate) | not in its 2026 entry | Bitwuzla 2.52 | official result, other hardware, indicative | 104% | first of 7 |
 | QF_Equality | 3.15 | 3.15 | Yices2 3.15 | measured here | 100% | second of 7 |
 | QF_Strings | 3.43 (estimate) | not in its 2026 entry | Z3-Noodler 3.46 | official result, other hardware, indicative | 99% | second of 6 |
-| QF_Bitvec | 2.83 (estimate) | −6.81, [wrong answer (official rules applied)](bench/points/2026/20261128T023756Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | Bitwuzla 3.00 | official result, other hardware, indicative | 94% | fourth of 13 |
-| QF_FPArith | 2.23 (estimate) | not in its 2026 entry | bitwuzla-dandelion-base 2.66 | official result, other hardware, indicative | 84% | third of 7 |
-| QF_Equality+LinearArith | 1.98 (estimate) | 2.56 | z3-BooledASS-base 2.67 | official result, other hardware, indicative | 74% | sixth of 6 |
-| QF_Equality+Bitvec | 1.91 (estimate) | 2.56 | bitwuzla-dandelion-base 2.64 | official result, other hardware, indicative | 72% | fifth of 8 |
-| Bitvec | 1.45 (estimate) | not in its 2026 entry | Bitwuzla 2.20 | official result, other hardware, indicative | 66% | fourth of 8 |
-| QF_NonLinearRealArith | 1.43 (estimate) | 2.15 | Z3-GEX 2.31 | official result, other hardware, indicative | 62% | eighth of 10 |
-| QF_LinearRealArith | 1.16 (estimate) | 2.01 | Yices2 2.01 | measured here | 58% | sixth of 8 |
-| QF_LinearIntArith | 1.21 (estimate) | 2.26 | Yices2 2.26 | measured here | 53% | eighth of 10 |
-| Equality | 0.07 (estimate) | 0.01 | cvc5 0.16 | official result, other hardware, indicative | 44% | second of 6 |
-| Arith | 0.81 (estimate) | not in its 2026 entry | Z3-GEX 2.08 | official result, other hardware, indicative | 39% | seventh of 10 |
-| QF_Equality+NonLinearArith | 0.46 (estimate) | 1.20 | Z3-alpha2 1.24 | official result, other hardware, indicative | 37% | fifth of 7 |
-| QF_NonLinearIntArith | 0.70 (estimate) | 1.85 | Z3-GEX 1.94 | official result, other hardware, indicative | 36% | seventh of 10 |
-| Equality+LinearArith | 0.60 (estimate) | not in its 2026 entry | z3-BooledASS-base 2.08 | official result, other hardware, indicative | 29% | fourth of 5 |
-| Equality+NonLinearArith | 0.31 (estimate) | not in its 2026 entry | z3-BooledASS-base 1.46 | official result, other hardware, indicative | 21% | fourth of 5 |
-| Equality+MachineArith | 0.08 (estimate) | not in its 2026 entry | z3-BooledASS-base 0.95 | official result, other hardware, indicative | 9% | fifth of 7 |
+| Bitvec | 2.15 (estimate) | not in its 2026 entry | Bitwuzla 2.20 | official result, other hardware, indicative | 98% | second of 8 |
+| Equality | 0.14 (estimate) | 0.01 | cvc5 0.16 | official result, other hardware, indicative | 88% | second of 6 |
+| QF_Bitvec | 2.89 (estimate) | −6.81, [wrong answer (official rules applied)](bench/points/2026/20261128T023756Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | Bitwuzla 3.00 | official result, other hardware, indicative | 96% | fourth of 13 |
+| QF_FPArith | 2.37 (estimate) | not in its 2026 entry | bitwuzla-dandelion-base 2.66 | official result, other hardware, indicative | 89% | third of 7 |
+| QF_Equality+LinearArith | 2.01 (estimate) | 2.56 | z3-BooledASS-base 2.67 | official result, other hardware, indicative | 75% | sixth of 6 |
+| QF_Equality+Bitvec | 2.05 (estimate) | 2.56 | bitwuzla-dandelion-base 2.64 | official result, other hardware, indicative | 78% | fifth of 8 |
+| QF_NonLinearIntArith | 1.61 (estimate) | 1.85 | Z3-GEX 1.94 | official result, other hardware, indicative | 83% | sixth of 10 |
+| QF_LinearIntArith | 1.57 (estimate) | 2.26 | Yices2 2.26 | measured here | 70% | sixth of 10 |
+| QF_NonLinearRealArith | 1.59 (estimate) | 2.15 | Z3-GEX 2.31 | official result, other hardware, indicative | 69% | eighth of 10 |
+| QF_LinearRealArith | 1.28 (estimate) | 2.01 | Yices2 2.01 | measured here | 64% | fifth of 8 |
+| Arith | 0.86 (estimate) | not in its 2026 entry | Z3-GEX 2.08 | official result, other hardware, indicative | 41% | seventh of 10 |
+| QF_Equality+NonLinearArith | 0.48 (estimate) | 1.20 | Z3-alpha2 1.24 | official result, other hardware, indicative | 39% | fifth of 7 |
+| Equality+LinearArith | 0.65 (estimate) | not in its 2026 entry | z3-BooledASS-base 2.08 | official result, other hardware, indicative | 32% | fourth of 5 |
+| Equality+NonLinearArith | 0.32 (estimate) | not in its 2026 entry | z3-BooledASS-base 1.46 | official result, other hardware, indicative | 22% | third of 5 |
+| Equality+MachineArith | 0.15 (estimate) | not in its 2026 entry | z3-BooledASS-base 0.95 | official result, other hardware, indicative | 16% | fifth of 7 |
 
 Ranks place axiom-smt (measured here) among one entry per compared solver family; except Yices2, those entries are placed by official result, other hardware, indicative. An entry named `-base` is the base solver that SMT-COMP 2026 ran beside a derived entry, outside its competitive ranking. "Not in its 2026 entry" means Yices2 did not enter that division in SMT-COMP 2026.
 
@@ -103,7 +104,7 @@ Ranks place axiom-smt (measured here) among one entry per compared solver family
 
 </details>
 
-**Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `sq2026-24s`, 12,148 files; 24 s scored (killed at 25 s), 8 GiB, 1 core per run; AMD Ryzen Threadripper 9970X 32-Cores, a shared machine running 18 runs at once. axiom-smt commit `b2436a8c97b0`, `certify` build, run as `axiom-smt --competition=single-query FILE`. Compared: Yices2 2.7.0 (build of 2026-06-08), the SMT-COMP 2026 submission, measured here on 2026-11-28 and 2026-12-03 with QF_Equality rerun in the same session; the division winners Bitwuzla, Bitwuzla-MachBV, cvc5, cvc5-cvc5-xyz, SMTInterpol, Z3-alpha2, Z3-GEX, Z3-Noodler, and Z3-Z3++, plus QiuQi, each the SMT-COMP 2026 submission, measured here on 2026-11-29 in a separate session, 18 runs at once, with the same files, wall-time, and memory limits; in the collapsed indicative-rank table, every other solver from the official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times are not comparable with ours). `sat` models were not checked by Dolmen in this run. Data point of 2026-12-03. QF_Equality comes from the later data point of 2026-12-03: commit `b2436a8c97b0`, `certify` build, run as `axiom-smt --competition=single-query FILE`, with Yices2 in the same session, 4 runs at once, each solver binary started by BenchExec with no wrapper inside the measured time.
+**Measured on:** SMT-COMP 2026 Single Query selection (SMT-LIB 2025), spec `sq2026-24s`, 12,148 files; 24 s scored (killed at 25 s), 8 GiB, 1 core per run; AMD Ryzen Threadripper 9970X 32-Cores, a shared machine running 18 runs at once. axiom-smt commit `383d941fec2f`, `certify` build, run as `axiom-smt --competition=single-query FILE`. Compared: Yices2 2.7.0 (build of 2026-06-08), the SMT-COMP 2026 submission, measured here on 2026-11-28 and 2026-12-08 with QF_Equality rerun in the same session; the division winners Bitwuzla, Bitwuzla-MachBV, cvc5, cvc5-cvc5-xyz, SMTInterpol, Z3-alpha2, Z3-GEX, Z3-Noodler, and Z3-Z3++, plus QiuQi, each the SMT-COMP 2026 submission, measured here on 2026-11-29 in a separate session, 18 runs at once, with the same files, wall-time, and memory limits; in the collapsed indicative-rank table, every other solver from the official SMT-COMP 2026 results on the competition's hardware and limits (indicative: their times are not comparable with ours). `sat` models were not checked by Dolmen in this run. Data point of 2026-12-08.
 <!-- end:division_details -->
 
 ## How answers are checked
@@ -166,7 +167,7 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_DT | 344 | 55 / 194 | 315 (Z3-Z3++, measured here) | 95 | yes | yes | - | partial |
+| QF_DT | 344 | 55 / 221 | 315 (Z3-Z3++, measured here) | 68 | yes | yes | - | partial |
 | QF_UFDT | 200 | 99 / 100 | 29 (cvc5-cvc5-xyz, measured here) | 1 | yes | yes | - | on par |
 
 </details>
@@ -176,7 +177,7 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
 | BVFP | 109 | 100 / 1 | 106 (Bitwuzla, measured here) | 8 | - | untested | yes | on par |
-| BVFPLRA | 136 | 112 / 17 | 136 (Bitwuzla, measured here) | 7 | - | untested | yes | partial |
+| BVFPLRA | 136 | 111 / 17 | 136 (Bitwuzla, measured here) | 8 | - | untested | yes | partial |
 | FP | 326 | 27 / 271 | 283 (Bitwuzla, measured here) | 28 | - | untested | - | on par |
 | FPLRA | 29 | 22 / 4 | 25 (Bitwuzla, measured here) | 3 | - | untested | - | on par |
 
@@ -201,11 +202,28 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 </details>
 <details>
+<summary><b>Bitvec</b> (1 logic): on par</summary>
+
+| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
+| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
+| BV | 600 | 131 / 396 | 538 (Bitwuzla, measured here) | 73 | - | yes | yes | on par |
+
+</details>
+<details>
+<summary><b>Equality</b> (2 logics): partial</summary>
+
+| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
+| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
+| UF | 344 | 34 / 54 | 75 (cvc5-cvc5-xyz, measured here) | 256 | - | yes | yes | on par |
+| UFDT | 256 | 0 / 38 | 55 (cvc5-cvc5-xyz, measured here) | 218 | - | yes | - | partial |
+
+</details>
+<details>
 <summary><b>QF_Bitvec</b> (1 logic): partial</summary>
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_BV | 600 | 265 / 282 | 582 (Bitwuzla-MachBV, measured here) | 53 | yes | untested | yes | partial |
+| QF_BV | 600 | 266 / 287 | 582 (Bitwuzla-MachBV, measured here) | 47 | yes | untested | yes | on par |
 
 </details>
 <details>
@@ -213,12 +231,12 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_ABVFP | 198 | 43 / 138 | 198 (Bitwuzla, measured here) | 17 | yes | untested | yes | partial |
-| QF_ABVFPLRA | 19 | 8 / 0 | 19 (Bitwuzla, measured here) | 11 | untested | untested | yes | partial |
+| QF_ABVFP | 198 | 43 / 145 | 198 (Bitwuzla, measured here) | 10 | yes | untested | yes | partial |
+| QF_ABVFPLRA | 19 | 15 / 3 | 19 (Bitwuzla, measured here) | 1 | untested | untested | yes | partial |
 | QF_AUFBVFP | 1 | 0 / 0 | 1 (Bitwuzla, measured here) | 1 | untested | untested | - | none yet |
-| QF_BVFP | 191 | 91 / 93 | 189 (Bitwuzla, measured here) | 7 | yes | untested | yes | on par |
+| QF_BVFP | 191 | 91 / 95 | 189 (Bitwuzla, measured here) | 5 | yes | untested | yes | on par |
 | QF_BVFPLRA | 37 | 20 / 8 | 35 (Bitwuzla, measured here) | 9 | yes | untested | yes | partial |
-| QF_FP | 109 | 40 / 17 | 78 (Bitwuzla, measured here) | 52 | yes | untested | yes | partial |
+| QF_FP | 109 | 42 / 16 | 78 (Bitwuzla, measured here) | 51 | yes | untested | yes | partial |
 | QF_FPLRA | 30 | 26 / 0 | 27 (Bitwuzla, measured here) | 4 | yes | untested | - | on par |
 | QF_UFFPDTNIRA | 15 | 0 / 12 | none entered | 3 | untested | untested | - | on par |
 
@@ -228,12 +246,12 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_ALIA | 60 | 4 / 27 | 59 (SMTInterpol, measured here) | 29 | yes | untested | yes | partial |
-| QF_AUFLIA | 154 | 73 / 67 | 154 (Yices2, measured here) | 14 | yes | untested | yes | partial |
+| QF_ALIA | 60 | 5 / 27 | 59 (SMTInterpol, measured here) | 28 | yes | untested | yes | partial |
+| QF_AUFLIA | 154 | 74 / 67 | 154 (Yices2, measured here) | 13 | yes | untested | yes | partial |
 | QF_UFDTLIA | 32 | 1 / 0 | 13 (SMTInterpol, measured here) | 31 | yes | untested | - | partial |
 | QF_UFDTLIRA | 9 | 4 / 3 | 9 (SMTInterpol, measured here) | 2 | yes | yes | - | partial |
-| QF_UFIDL | 95 | 34 / 8 | 64 (SMTInterpol, measured here) | 53 | yes | untested | - | partial |
-| QF_UFLIA | 95 | 69 / 16 | 90 (Yices2, measured here) | 10 | yes | untested | yes | partial |
+| QF_UFIDL | 95 | 34 / 10 | 64 (SMTInterpol, measured here) | 51 | yes | untested | - | partial |
+| QF_UFLIA | 95 | 69 / 15 | 90 (Yices2, measured here) | 11 | yes | untested | yes | partial |
 | QF_UFLRA | 155 | 86 / 66 | 155 (Yices2, measured here) | 3 | yes | yes | yes | on par |
 
 </details>
@@ -242,35 +260,19 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_ABV | 420 | 269 / 124 | 417 (Bitwuzla, measured here) | 27 | yes | yes | yes | partial |
+| QF_ABV | 420 | 275 / 123 | 417 (Bitwuzla, measured here) | 22 | yes | yes | yes | on par |
 | QF_AUFBV | 26 | 7 / 8 | 17 (Yices2, measured here) | 11 | yes | yes | yes | partial |
-| QF_UFBV | 128 | 10 / 18 | 94 (Bitwuzla, measured here) | 100 | yes | yes | yes | partial |
+| QF_UFBV | 128 | 17 / 22 | 94 (Bitwuzla, measured here) | 89 | yes | yes | yes | partial |
 | QF_UFBVDT | 26 | 0 / 0 | none entered | 26 | yes | untested | - | none yet |
 
 </details>
 <details>
-<summary><b>Bitvec</b> (1 logic): partial</summary>
+<summary><b>QF_NonLinearIntArith</b> (2 logics): partial</summary>
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| BV | 600 | 102 / 331 | 538 (Bitwuzla, measured here) | 167 | - | yes | yes | partial |
-
-</details>
-<details>
-<summary><b>QF_NonLinearRealArith</b> (1 logic): partial</summary>
-
-| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
-| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_NRA | 600 | 210 / 203 | 537 (Z3-GEX, measured here) | 187 | yes | untested | - | partial |
-
-</details>
-<details>
-<summary><b>QF_LinearRealArith</b> (2 logics): partial</summary>
-
-| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
-| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_LRA | 403 | 134 / 111 | 337 (Yices2, measured here) | 158 | yes | yes | yes | partial |
-| QF_RDL | 197 | 56 / 80 | 164 (Yices2, measured here) | 61 | yes | untested | - | partial |
+| QF_NIA | 598 | 301 / 108 | 475 (Z3-GEX, measured here) | 189 | yes | untested | yes | partial |
+| QF_NIRA | 2 | 0 / 0 | 1 (Z3-GEX, measured here) | 2 | untested | untested | - | none yet |
 
 </details>
 <details>
@@ -278,18 +280,26 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_IDL | 198 | 39 / 53 | 151 (Yices2, measured here) | 106 | yes | untested | - | partial |
-| QF_LIA | 395 | 198 / 69 | 340 (Yices2, measured here) | 128 | yes | yes | yes | partial |
+| QF_IDL | 198 | 73 / 55 | 151 (Yices2, measured here) | 70 | yes | untested | - | partial |
+| QF_LIA | 395 | 201 / 81 | 340 (Yices2, measured here) | 113 | yes | yes | yes | partial |
 | QF_LIRA | 7 | 0 / 3 | 6 (Yices2, measured here) | 4 | untested | yes | - | partial |
 
 </details>
 <details>
-<summary><b>Equality</b> (2 logics): partial</summary>
+<summary><b>QF_NonLinearRealArith</b> (1 logic): partial</summary>
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| UF | 344 | 35 / 35 | 75 (cvc5-cvc5-xyz, measured here) | 274 | - | yes | yes | partial |
-| UFDT | 256 | 0 / 19 | 55 (cvc5-cvc5-xyz, measured here) | 237 | - | yes | - | partial |
+| QF_NRA | 600 | 231 / 205 | 537 (Z3-GEX, measured here) | 164 | yes | untested | - | partial |
+
+</details>
+<details>
+<summary><b>QF_LinearRealArith</b> (2 logics): partial</summary>
+
+| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
+| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
+| QF_LRA | 403 | 140 / 115 | 337 (Yices2, measured here) | 148 | yes | yes | yes | partial |
+| QF_RDL | 197 | 66 / 79 | 164 (Yices2, measured here) | 52 | yes | untested | - | partial |
 
 </details>
 <details>
@@ -297,9 +307,9 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| LIA | 144 | 43 / 35 | 108 (Z3-alpha2, measured here) | 66 | - | yes | yes | partial |
+| LIA | 144 | 40 / 35 | 108 (Z3-alpha2, measured here) | 69 | - | yes | yes | partial |
 | LRA | 279 | 60 / 108 | 249 (Z3-GEX, measured here) | 111 | - | untested | yes | partial |
-| NIA | 123 | 20 / 31 | 114 (Z3-alpha2, measured here) | 72 | - | untested | - | partial |
+| NIA | 123 | 21 / 42 | 114 (Z3-alpha2, measured here) | 60 | - | untested | - | partial |
 | NRA | 54 | 0 / 6 | 53 (Z3-GEX, measured here) | 48 | - | untested | - | partial |
 
 </details>
@@ -308,20 +318,11 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_ANIA | 149 | 71 / 6 | 100 (Yices2, measured here) | 72 | yes | untested | yes | partial |
-| QF_AUFNIA | 9 | 1 / 0 | 9 (Yices2, measured here) | 8 | untested | untested | - | partial |
+| QF_ANIA | 149 | 77 / 6 | 100 (Yices2, measured here) | 66 | yes | untested | yes | partial |
+| QF_AUFNIA | 9 | 0 / 0 | 9 (Yices2, measured here) | 9 | untested | untested | - | none yet |
 | QF_UFDTNIA | 80 | 0 / 0 | 52 (Z3-alpha2, measured here) | 80 | yes | untested | - | none yet |
 | QF_UFNIA | 314 | 133 / 7 | 237 (Yices2, measured here) | 174 | yes | untested | yes | partial |
-| QF_UFNRA | 48 | 23 / 0 | 45 (Yices2, measured here) | 25 | yes | untested | yes | partial |
-
-</details>
-<details>
-<summary><b>QF_NonLinearIntArith</b> (2 logics): partial</summary>
-
-| Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
-| --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| QF_NIA | 598 | 235 / 34 | 475 (Z3-GEX, measured here) | 329 | yes | untested | yes | partial |
-| QF_NIRA | 2 | 0 / 0 | 1 (Z3-GEX, measured here) | 2 | untested | untested | - | none yet |
+| QF_UFNRA | 48 | 24 / 0 | 45 (Yices2, measured here) | 24 | yes | untested | yes | partial |
 
 </details>
 <details>
@@ -331,13 +332,13 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
 | ALIA | 65 | 7 / 0 | 12 (cvc5, measured here) | 58 | - | untested | yes | partial |
 | AUFDTLIA | 33 | 0 / 1 | 23 (cvc5, measured here) | 32 | - | untested | - | partial |
-| AUFDTLIRA | 115 | 0 / 67 | 103 (cvc5, measured here) | 48 | - | yes | - | partial |
-| AUFLIA | 67 | 1 / 33 | 52 (cvc5, measured here) | 33 | - | yes | - | partial |
+| AUFDTLIRA | 115 | 0 / 70 | 103 (cvc5, measured here) | 45 | - | yes | - | partial |
+| AUFLIA | 67 | 1 / 37 | 52 (cvc5, measured here) | 29 | - | yes | - | partial |
 | AUFLIRA | 68 | 0 / 44 | 60 (cvc5, measured here) | 24 | - | yes | - | partial |
-| UFDTLIA | 53 | 0 / 13 | 39 (cvc5, measured here) | 40 | - | untested | - | partial |
+| UFDTLIA | 53 | 0 / 14 | 39 (cvc5, measured here) | 39 | - | untested | - | partial |
 | UFDTLIRA | 94 | 0 / 56 | 83 (cvc5, measured here) | 38 | - | yes | - | partial |
 | UFIDL | 12 | 0 / 6 | 6 (cvc5, measured here) | 6 | - | yes | - | on par |
-| UFLIA | 86 | 0 / 5 | 52 (cvc5, measured here) | 81 | - | yes | - | partial |
+| UFLIA | 86 | 0 / 7 | 52 (cvc5, measured here) | 79 | - | yes | - | partial |
 | UFLRA | 7 | 0 / 2 | 2 (cvc5, measured here) | 5 | - | yes | untested | on par |
 
 </details>
@@ -350,9 +351,9 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 | AUFDTNIRA | 79 | 0 / 41 | 59 (cvc5, measured here) | 38 | - | yes | - | partial |
 | AUFNIA | 3 | 0 / 0 | 0 (cvc5, measured here) | 3 | - | untested | - | none yet |
 | AUFNIRA | 48 | 0 / 4 | 10 (cvc5, measured here) | 44 | - | yes | untested | partial |
-| UFDTNIA | 74 | 0 / 6 | 56 (cvc5, measured here) | 68 | - | untested | untested | partial |
-| UFDTNIRA | 112 | 0 / 72 | 103 (cvc5, measured here) | 40 | - | untested | - | partial |
-| UFNIA | 221 | 19 / 24 | 108 (cvc5, measured here) | 178 | - | untested | yes | partial |
+| UFDTNIA | 74 | 0 / 7 | 56 (cvc5, measured here) | 67 | - | untested | untested | partial |
+| UFDTNIRA | 112 | 0 / 71 | 103 (cvc5, measured here) | 41 | - | untested | - | partial |
+| UFNIA | 221 | 19 / 27 | 108 (cvc5, measured here) | 175 | - | untested | yes | partial |
 | UFNIRA | 43 | 0 / 3 | 20 (cvc5, measured here) | 40 | - | yes | - | partial |
 
 </details>
@@ -361,25 +362,25 @@ Columns: files run; answers decided by axiom-smt (sat / unsat) and by the best c
 
 | Logic | Files run | axiom-smt sat / unsat | Best compared | Not decided | Models | Unsat cores | Push/pop | Status |
 | --- | ---: | ---: | --- | ---: | --- | --- | --- | --- |
-| ABV | 84 | 1 / 1 | 25 (cvc5-cvc5-xyz, measured here) | 82 | - | untested | - | partial |
-| ABVFP | 15 | 0 / 0 | 10 (cvc5, measured here) | 15 | - | no | - | none yet |
-| ABVFPLRA | 16 | 0 / 0 | 8 (cvc5, measured here) | 16 | - | no | no | none yet |
+| ABV | 84 | 8 / 1 | 25 (cvc5-cvc5-xyz, measured here) | 75 | - | untested | - | partial |
+| ABVFP | 15 | 0 / 0 | 10 (cvc5, measured here) | 15 | - | no | - | refused |
+| ABVFPLRA | 16 | 0 / 0 | 8 (cvc5, measured here) | 16 | - | no | no | refused |
 | AUFBV | 55 | 0 / 0 | 9 (cvc5, measured here) | 55 | - | untested | - | none yet |
-| AUFBVDTLIA | 56 | 0 / 1 | 14 (cvc5-cvc5-xyz, measured here) | 55 | - | untested | - | partial |
+| AUFBVDTLIA | 56 | 1 / 1 | 14 (cvc5-cvc5-xyz, measured here) | 54 | - | untested | - | partial |
 | AUFBVDTNIA | 35 | 0 / 21 | 32 (cvc5, measured here) | 14 | - | untested | - | partial |
 | AUFBVDTNIRA | 85 | 0 / 29 | 51 (cvc5, measured here) | 56 | - | untested | - | partial |
-| AUFBVFP | 15 | 0 / 0 | 6 (cvc5, measured here) | 15 | - | no | - | none yet |
-| AUFBVFPDTNIRA | 20 | 0 / 0 | 11 (cvc5, measured here) | 20 | - | no | - | none yet |
-| AUFFPDTNIRA | 23 | 0 / 0 | 20 (cvc5, measured here) | 23 | - | no | - | none yet |
-| UFBV | 22 | 0 / 5 | 8 (cvc5, measured here) | 17 | - | untested | - | partial |
+| AUFBVFP | 15 | 0 / 0 | 6 (cvc5, measured here) | 15 | - | no | - | refused |
+| AUFBVFPDTNIRA | 20 | 0 / 2 | 11 (cvc5, measured here) | 18 | - | no | - | partial |
+| AUFFPDTNIRA | 23 | 0 / 15 | 20 (cvc5, measured here) | 8 | - | no | - | partial |
+| UFBV | 22 | 6 / 5 | 8 (cvc5, measured here) | 11 | - | untested | - | on par |
 | UFBVDT | 1 | 0 / 0 | 0 (cvc5, measured here) | 1 | - | untested | - | none yet |
 | UFBVDTLIA | 12 | 0 / 0 | 12 (cvc5, measured here) | 12 | - | untested | - | none yet |
 | UFBVDTNIA | 23 | 0 / 0 | 23 (cvc5, measured here) | 23 | - | untested | - | none yet |
 | UFBVDTNIRA | 53 | 0 / 22 | 42 (cvc5, measured here) | 31 | - | untested | - | partial |
-| UFBVFP | 2 | 0 / 0 | 1 (cvc5, measured here) | 2 | - | no | - | none yet |
-| UFBVFPDTNIRA | 17 | 0 / 0 | 11 (cvc5, measured here) | 17 | - | no | - | none yet |
+| UFBVFP | 2 | 0 / 0 | 1 (cvc5, measured here) | 2 | - | no | - | refused |
+| UFBVFPDTNIRA | 17 | 0 / 1 | 11 (cvc5, measured here) | 16 | - | no | - | partial |
 | UFBVLIA | 27 | 0 / 0 | 0 (cvc5, measured here) | 27 | - | untested | - | none yet |
-| UFFPDTNIRA | 39 | 0 / 0 | 37 (cvc5, measured here) | 39 | - | no | - | none yet |
+| UFFPDTNIRA | 39 | 0 / 3 | 37 (cvc5, measured here) | 36 | - | no | - | partial |
 
 </details>
 <!-- end:support -->

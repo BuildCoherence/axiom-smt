@@ -1,0 +1,55 @@
+{
+  "answer_reading": {
+    "rescored_malformed": 0,
+    "rule": "official first line (smtcomp/tool.py)"
+  },
+  "capture": {
+    "artifact_hashes_verified": 97184,
+    "jobs": 12148
+  },
+  "compared_with": [],
+  "ended": "2026-12-08T17:25:43Z",
+  "flags": [],
+  "harness": {
+    "benchexec": "3.27",
+    "commit": "383d941fec2f0d03ea3c07cb10b4b4027780bf77",
+    "runner_sha256": "a928cc5ea7a9c7647dfb1a12f3619b70073e1b47d2afce9792a85322c67c86b6"
+  },
+  "id": "20261208T155405Z-sq2026-24s-z3-booledass-base-4f7324cf63c3",
+  "kind": "reference",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.115",
+    "load_end": null,
+    "load_start": null,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 18
+  },
+  "resumes": 0,
+  "role": "full-baseline",
+  "rows": {
+    "count": 12148,
+    "path": "20261208T155405Z-sq2026-24s-z3-booledass-base-4f7324cf63c3.rows.tsv",
+    "sha256": "5cb975e9b6883cf376db8f3284982cf10dd386f801f5cde9ca1cc429e2f37406"
+  },
+  "schema": "axiom-smt-point/1",
+  "solver": {
+    "arguments": [
+      "-smt2",
+      "{input}"
+    ],
+    "binary_sha256": "4f7324cf63c31d6b2915b61e977c719b982b0ab8294876b9225f471cdf571bfb",
+    "cores_per_run": 1,
+    "entry": "z3-BooledASS-base",
+    "name": "z3-BooledASS-base",
+    "source": "SMT-COMP 2026 submission",
+    "version": "4.17.0"
+  },
+  "spec": {
+    "id": "sq2026-24s",
+    "list_sha256": "9bc202172f3983f073e017a8e60c68bcc47d66e0e50f557faa958c9462998adf",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-12-08T15:54:05Z"
+}
