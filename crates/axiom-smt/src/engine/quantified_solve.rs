@@ -8,11 +8,11 @@
 //! so no internal symbol reaches its symbol table, a model or a value.
 //!
 //! Round zero searches the lowered assertions alone. Later rounds prefer hinted
-//! constructor triggers, then conflicting or unit-propagating saved-model instances,
-//! then falls back to trigger matching and enumeration, and searches again. A
-//! satisfiable ground problem decides nothing: the solve goes on while its
-//! round and lemma budgets last, and otherwise answers unknown with the
-//! budget it spent. A refuted ground problem is checked by the independent
+//! constructor triggers, then conflicting saved-model instances, then unit-propagating
+//! and E-matched ones together, then fall back to trigger matching and enumeration,
+//! and search again. A satisfiable ground problem decides nothing: the solve
+//! goes on while its round and lemma budgets last, and otherwise answers unknown
+//! with the budget it spent. A refuted ground problem is checked by the independent
 //! quantified checker before it is an UNSAT: the lowering's lemmas are the
 //! checker's steps, and the ground query of every accepted fact must be
 //! certified UNSAT at the Full evidence level. A refused or unfinished check is
@@ -20,6 +20,7 @@
 
 use std::collections::HashMap;
 
+use super::conflict::Guidance;
 use super::{Formula, Incomplete, Lowering, GROUND_QUERY_NODES, MAX_DEPTH};
 use crate::certify::quantified::{
     InstanceBudget, QuantifiedChecker, QuantifiedRefutation, QuantifiedStep, StreamOutcome, Verdict,
@@ -238,15 +239,36 @@ impl<'s> QuantifiedSolve<'s> {
             }
         }
         if let Some(model) = &self.view.model {
-            if self.conflict_passes < PASSES_PER_ROUND - 1
-                && self.lowering.conflict_instances(
+            if self.conflict_passes < PASSES_PER_ROUND - 1 {
+                // A false instance refutes the model outright; otherwise unit-propagating and
+                // E-matched instances, each up to the pass allowance, join one search, so neither
+                // kind starves the other.
+                if self.lowering.guided_instances(
                     model,
+                    Guidance::Falsifying,
                     self.budget.lemmas,
                     instances,
                     control,
                 )? > 0
-            {
-                return Ok(true);
+                {
+                    return Ok(true);
+                }
+                let propagated = self.lowering.guided_instances(
+                    model,
+                    Guidance::Propagating,
+                    self.budget.lemmas,
+                    instances,
+                    control,
+                )?;
+                let matched = self.lowering.ematch_instances(
+                    model,
+                    self.budget.lemmas,
+                    instances,
+                    control,
+                )?;
+                if propagated + matched > 0 {
+                    return Ok(true);
+                }
             }
         }
         while instances <= self.lowering.instances && self.round <= self.budget.rounds {

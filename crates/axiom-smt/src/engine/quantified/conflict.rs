@@ -1,4 +1,4 @@
-//! Bounded conflict and unit-propagation proposals from the saved ground model.
+//! Bounded conflict, unit-propagation and E-matching proposals from the saved ground model.
 //!
 //! Equal classes and explicit disequalities guide tuple selection; unmerged
 //! classes alone establish no disequality. Proposals use ordinary instance
@@ -23,6 +23,7 @@ fn first_unbound(state: &State, control: &CheckControl) -> Result<Option<usize>,
     }
     Ok(None)
 }
+mod ematch;
 mod model;
 mod search;
 pub(crate) use model::{Interpretation, Model};
@@ -107,12 +108,88 @@ fn representatives<'a>(
     Ok(representatives)
 }
 
+/// The instances a model-guided sweep may select.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Guidance {
+    /// False instances, then, when there is none, clauses with one unknown literal.
+    Conflicts,
+    /// False instances only.
+    Falsifying,
+    /// Clauses with one unknown literal only.
+    Propagating,
+}
+
+/// The classes of `representatives` by sort, Boolean values first, then classes in order.
+fn class_domains(
+    representatives: &HashMap<(Sort, Value), &Formula>,
+    control: &CheckControl,
+) -> Result<HashMap<Sort, Vec<Value>>, Incomplete> {
+    let mut domains: HashMap<Sort, Vec<Value>> = HashMap::new();
+    for &(sort, v) in representatives.keys() {
+        control.poll().map_err(Incomplete::Stopped)?;
+        domains.try_reserve(1).map_err(|_| memory_stop(control))?;
+        push(domains.entry(sort).or_default(), v, control)?;
+    }
+    for values in domains.values_mut() {
+        control.poll().map_err(Incomplete::Stopped)?;
+        values.sort_unstable_by_key(|v| match v {
+            Value::Bool(b) => (0, u32::from(*b)),
+            Value::Class(c) => (1, *c),
+        });
+    }
+    Ok(domains)
+}
+
+/// The value of every variable of `state`, or `None` while one is unbound.
+fn complete_binding(
+    state: &State,
+    control: &CheckControl,
+) -> Result<Option<Vec<Value>>, Incomplete> {
+    let mut binding = Vec::new();
+    reserve(&mut binding, state.len(), control)?;
+    for v in state {
+        control.poll().map_err(Incomplete::Stopped)?;
+        let Some(v) = v else {
+            return Ok(None);
+        };
+        binding.push(*v);
+    }
+    Ok(Some(binding))
+}
+
+/// The instance tuple of a complete `state`, outermost binder first, each value written as the
+/// representative of its class; `None` when a class has no closed representative of its sort.
+fn represented(
+    binders: &[Sort],
+    state: &State,
+    representatives: &HashMap<(Sort, Value), &Formula>,
+    control: &CheckControl,
+) -> Result<Option<Vec<Formula>>, Incomplete> {
+    let mut tuple = Vec::new();
+    reserve(&mut tuple, binders.len(), control)?;
+    for (sort, b) in binders.iter().zip(state.iter().rev()) {
+        control.poll().map_err(Incomplete::Stopped)?;
+        let Some(f) = b.and_then(|b| representatives.get(&(*sort, b))) else {
+            return Ok(None);
+        };
+        let actual = match f {
+            Formula::Ground { sort, .. } | Formula::Witness { sort, .. } => Some(*sort),
+            _ => None,
+        };
+        if actual != Some(*sort) || !closed_with(f, control)? {
+            return Ok(None);
+        }
+        tuple.push(f.copy_with(control)?);
+    }
+    Ok(Some(tuple))
+}
+
 impl Lowering {
     /// Search each active atom first for false instances, then for clauses with
     /// one unknown literal. Each atom/pass gets `effort` join steps; the selected
     /// batch has the same bound. The caller shares its cumulative lemma ceiling
     /// and stop control with ordinary matching and enumeration.
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(test)]
     pub(crate) fn conflict_instances(
         &mut self,
         model: &Model,
@@ -120,8 +197,44 @@ impl Lowering {
         effort: usize,
         control: &CheckControl,
     ) -> Result<usize, Incomplete> {
+        self.guided_instances(model, Guidance::Conflicts, budget, effort, control)
+    }
+
+    /// The instances of one model-guided sweep that `guidance` admits, as
+    /// [`Self::conflict_instances`] selects them.
+    #[cfg(any(test, feature = "certify"))]
+    pub(crate) fn guided_instances(
+        &mut self,
+        model: &Model,
+        guidance: Guidance,
+        budget: usize,
+        effort: usize,
+        control: &CheckControl,
+    ) -> Result<usize, Incomplete> {
         self.skolemize_all(control)?;
-        self.select_conflict_instances(model, &[], budget, effort, control)
+        self.select_guided_instances(model, &[], guidance, budget, effort, control)
+    }
+
+    /// The Boolean constants and the witnesses: the leaves whose classes the saved model names
+    /// besides those of the roots and lemmas.
+    fn model_leaves(&self, control: &CheckControl) -> Result<Vec<Formula>, Incomplete> {
+        let mut leaves = Vec::new();
+        reserve(&mut leaves, self.witnesses.len() + 2, control)?;
+        for value in [false, true] {
+            leaves.push(Formula::Ground {
+                operator: Operator::BoolConst(value),
+                sort: self.bool_sort,
+                arguments: Box::new([]),
+            });
+        }
+        for (i, &sort) in self.witnesses.iter().enumerate() {
+            control.poll().map_err(Incomplete::Stopped)?;
+            leaves.push(Formula::Witness {
+                symbol: described(i),
+                sort,
+            });
+        }
+        Ok(leaves)
     }
 
     pub(crate) fn activate_false_atoms(
@@ -147,56 +260,40 @@ impl Lowering {
         effort: usize,
         control: &CheckControl,
     ) -> Result<usize, Incomplete> {
-        let bools = [
-            Formula::Ground {
-                operator: Operator::BoolConst(false),
-                sort: self.bool_sort,
-                arguments: Box::new([]),
-            },
-            Formula::Ground {
-                operator: Operator::BoolConst(true),
-                sort: self.bool_sort,
-                arguments: Box::new([]),
-            },
-        ];
-        let mut witnesses = Vec::new();
-        reserve(&mut witnesses, self.witnesses.len(), control)?;
-        for (i, &sort) in self.witnesses.iter().enumerate() {
-            control.poll().map_err(Incomplete::Stopped)?;
-            witnesses.push(Formula::Witness {
-                symbol: described(i),
-                sort,
-            });
-        }
+        self.select_guided_instances(model, probes, Guidance::Conflicts, budget, effort, control)
+    }
+
+    fn select_guided_instances(
+        &mut self,
+        model: &Model,
+        probes: &[Formula],
+        guidance: Guidance,
+        budget: usize,
+        effort: usize,
+        control: &CheckControl,
+    ) -> Result<usize, Incomplete> {
+        let leaves = self.model_leaves(control)?;
         let representatives = representatives(
-            bools
+            leaves
                 .iter()
-                .chain(&witnesses)
                 .chain(&self.roots)
                 .chain(&self.lemmas)
                 .chain(probes),
             model,
             control,
         )?;
-        let mut domains: HashMap<Sort, Vec<Value>> = HashMap::new();
-        for &(sort, v) in representatives.keys() {
-            control.poll().map_err(Incomplete::Stopped)?;
-            domains.try_reserve(1).map_err(|_| memory_stop(control))?;
-            push(domains.entry(sort).or_default(), v, control)?;
-        }
-        for values in domains.values_mut() {
-            control.poll().map_err(Incomplete::Stopped)?;
-            values.sort_unstable_by_key(|v| match v {
-                Value::Bool(b) => (0, u32::from(*b)),
-                Value::Class(c) => (1, *c),
-            });
-        }
+        let domains = class_domains(&representatives, control)?;
         let mut selected = Vec::new();
         let mut selected_bindings = HashSet::new();
         for (propagation, fresh) in [(false, false), (true, false), (true, true)] {
             control.poll().map_err(Incomplete::Stopped)?;
             if fresh && (model.has_interpretation() || self.observed_candidates) {
                 break;
+            }
+            if propagation && guidance == Guidance::Falsifying
+                || !propagation && guidance == Guidance::Propagating
+            {
+                continue;
             }
             'atoms: for (i, entry) in self.atoms.iter().enumerate() {
                 control.poll().map_err(Incomplete::Stopped)?;
@@ -236,7 +333,7 @@ impl Lowering {
                     };
                 for (state, fresh) in completed {
                     control.poll().map_err(Incomplete::Stopped)?;
-                    let mut valid = first_unbound(&state, control)?.is_none();
+                    let valid = first_unbound(&state, control)?.is_none();
                     let useful = if let Some(literals) = &literals {
                         search::clause_unknowns(model, literals, &state, control)?
                             .is_some_and(|unknown| unknown <= 1)
@@ -253,37 +350,19 @@ impl Lowering {
                     if !valid || !useful {
                         continue;
                     }
-                    let mut binding = Vec::new();
-                    reserve(&mut binding, state.len(), control)?;
-                    for v in &state {
-                        control.poll().map_err(Incomplete::Stopped)?;
-                        binding.push(v.unwrap());
-                    }
+                    let Some(binding) = complete_binding(&state, control)? else {
+                        continue;
+                    };
                     let key = (i, binding);
                     if selected_bindings.contains(&key) {
                         continue;
                     }
-                    let mut tuple = Vec::new();
-                    reserve(&mut tuple, entry.binders.len(), control)?;
-                    for (sort, b) in entry.binders.iter().zip(state.iter().rev()) {
-                        control.poll().map_err(Incomplete::Stopped)?;
-                        let Some(f) = representatives.get(&(*sort, b.unwrap())) else {
-                            valid = false;
-                            break;
-                        };
-                        let actual = match f {
-                            Formula::Ground { sort, .. } | Formula::Witness { sort, .. } => {
-                                Some(*sort)
-                            }
-                            _ => None,
-                        };
-                        if actual != Some(*sort) || !closed_with(f, control)? {
-                            valid = false;
-                            break;
-                        }
-                        tuple.push(f.copy_with(control)?);
-                    }
-                    if valid && !entry.instances.contains(tuple.as_slice()) {
+                    let Some(tuple) =
+                        represented(&entry.binders, &state, &representatives, control)?
+                    else {
+                        continue;
+                    };
+                    if !entry.instances.contains(tuple.as_slice()) {
                         selected_bindings
                             .try_reserve(1)
                             .map_err(|_| memory_stop(control))?;

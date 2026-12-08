@@ -602,12 +602,16 @@ Residual refutations exclude other original assertions; sampled candidates retai
     vectors used only as evidence do not. Owned storage uses fallible exact reservations under the check control.
     Single-claim expansion, lowering and checker budgets remain independent. Consumer allowance exhaustion refuses the
     originals without latching memory pressure. A stopped assembly drops partial steps. A private probe may use
-    source-ordered observed operands and quantifier-free unit clauses. This policy proposes no fresh operands or
-    nested-unit instances. Full solves retain selective joins and both proposal classes. UFDT rounds with constructor
+    source-ordered observed operands and quantifier-free unit clauses. This policy proposes no fresh operands,
+    nested-unit instances, or E-matched instances. Full solves retain selective joins and both proposal classes. UFDT rounds with constructor
     hints prioritize inferred trigger groups containing those applications. Constructor batches precede model guidance
-    and share its instance allowance and guided-pass ceiling. Other native UF rounds first propose false or
-    unit-propagating instances from the saved ground model. Only explicit saved disequalities establish unequal classes;
-    missing values remain unavailable. Representatives come from current closed roots, lemmas, and witnesses, indexed by
+    and share its instance allowance and guided-pass ceiling. Other native UF rounds first propose false instances
+    from the saved ground model. When none is false, one guided pass proposes unit-propagating instances and
+    E-matched instances, each up to the pass allowance. E-matching matches the inferred trigger groups of each atom
+    true in the model against the model's application rows modulo its classes; a variable binds the class it meets
+    and takes its representative. Atoms take turns within the allowance, and an instance whose body the model
+    already satisfies is skipped. Only explicit saved disequalities establish unequal classes; missing values remain
+    unavailable. Representatives come from current closed roots, lemmas, and witnesses, indexed by
     source sort. Each atom and pass shares the fallback instance allowance for joins and selected batches. Conjunctive
     conflict goals first join selective observed application tables, using known arguments to estimate candidate counts.
     Only applications with an unobserved argument affect table estimates; interpreted goals retain their later position.
