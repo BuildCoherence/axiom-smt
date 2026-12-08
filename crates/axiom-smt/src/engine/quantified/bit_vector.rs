@@ -1314,25 +1314,39 @@ fn rounds(
             snapshot.config().logic,
             Logic::Bv | Logic::QfBv | Logic::UfBv | Logic::QfUfBv
         )
-        && {
-            let preflight = super::preflight_query(&snapshot, control)?;
-            preflight.may_help() || matches!(snapshot.config().logic, Logic::UfBv | Logic::QfUfBv)
-        }
     {
-        match evaluator::propose_universal(&snapshot, control, EVALUATION_NODES, lemma_budget) {
-            Ok(Some(interpretation)) => {
-                return Ok(Rounds::Decided(Outcome::Candidate {
-                    interpretation,
-                    witnesses: Vec::new(),
-                }))
+        let preflight = super::preflight_query(&snapshot, control)?;
+        let uf_constant_probe = !preflight.may_help()
+            && matches!(snapshot.config().logic, Logic::UfBv | Logic::QfUfBv)
+            && snapshot
+                .live_declarations()
+                .any(|(_, signature)| !signature.arguments.is_empty());
+        if preflight.may_help() || uf_constant_probe {
+            let propose_rounds = if preflight.may_help() {
+                lemma_budget
+            } else {
+                lemma_budget.min(32)
+            };
+            match evaluator::propose_universal(&snapshot, control, EVALUATION_NODES, propose_rounds)
+            {
+                Ok(Some(interpretation)) => {
+                    return Ok(Rounds::Decided(Outcome::Candidate {
+                        interpretation,
+                        witnesses: Vec::new(),
+                    }))
+                }
+                Err(evaluator::Failure::Stopped(reason)) => {
+                    return Err(Incomplete::Stopped(reason))
+                }
+                _ => {}
             }
-            Err(evaluator::Failure::Stopped(reason)) => return Err(Incomplete::Stopped(reason)),
-            _ => {}
+            if preflight.may_help() {
+                if let Some(proof) = samples::refute(&snapshot, control, ground_nodes) {
+                    return Ok(Rounds::Decided(Outcome::Unsat(proof)));
+                }
+            }
+            control.poll().map_err(Incomplete::Stopped)?;
         }
-        if let Some(proof) = samples::refute(&snapshot, control, ground_nodes) {
-            return Ok(Rounds::Decided(Outcome::Unsat(proof)));
-        }
-        control.poll().map_err(Incomplete::Stopped)?;
     }
     let mut lowering = Lowering::of_query_controlled(&snapshot, control)?;
     for atom in &lowering.atoms {

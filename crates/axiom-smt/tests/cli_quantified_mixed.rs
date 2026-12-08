@@ -130,7 +130,10 @@ fn mixed_quantified_unknown_has_no_model() {
         let output = transcript(
             &format!(
                 "(set-option :produce-models true)(set-logic {logic})
-                (assert (forall ((p (_ BitVec 32))) (= p p)))(check-sat)(get-model)"
+                (declare-sort U 0)
+                (declare-fun f (U) U)
+                (assert (forall ((x U)) (distinct (f x) x)))
+                (check-sat)(get-model)"
             ),
             &["--competition"],
         );

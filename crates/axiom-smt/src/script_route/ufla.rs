@@ -125,6 +125,22 @@ fn head_control(control: &CheckControl, work: usize) -> CheckControl {
 }
 
 #[cfg(feature = "certify")]
+fn is_abv_sort(sort: &term::Sort) -> bool {
+    match sort {
+        term::Sort::Bool | term::Sort::BitVec(_) => true,
+        term::Sort::Array(index, element) => is_abv_sort(index) && is_abv_sort(element),
+        term::Sort::Int | term::Sort::Real => false,
+    }
+}
+
+#[cfg(feature = "certify")]
+fn is_abv_script(script: &term::Script) -> bool {
+    script.functions.is_empty()
+        && script.constants.iter().all(|(_, sort)| is_abv_sort(sort))
+        && (0..script.arena.len()).all(|id| is_abv_sort(script.arena.sort(id as term::Id)))
+}
+
+#[cfg(feature = "certify")]
 pub(super) fn mixed_ground_model(
     levels: &[Vec<SExpr>],
     control: &Rc<CheckControl>,
@@ -136,6 +152,9 @@ pub(super) fn mixed_ground_model(
         return prefix_ground_model(levels, control);
     };
     let script = term::ReadCache::mixed(false).read(levels)?;
+    if !is_abv_script(&script) {
+        return Ok(None);
+    }
     let model = match mixed::solve(&script, levels, false, control)? {
         Ok(model) => model,
         Err(_) => return Ok(None),
@@ -161,6 +180,9 @@ fn prefix_ground_model(
         return Ok(None);
     }
     let script = term::ReadCache::mixed(false).read(&expanded)?;
+    if !is_abv_script(&script) {
+        return Ok(None);
+    }
     let model = match mixed::solve(&script, &expanded, false, control) {
         Ok(Ok(model)) => model,
         Ok(Err(_)) | Err(_) => {
