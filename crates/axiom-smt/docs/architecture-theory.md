@@ -217,8 +217,11 @@ Integer final checks that would branch first look for integer cuts at the first 
 The plugin eliminates asserted equalities by unimodular steps and rewrites each asserted inequality over the remaining
 symbols. A rewritten inequality whose integer coefficients share a factor rounds its bound into a cut. When none does,
 single-variable asserted bounds replace the variables whose coefficients its largest coefficients do not divide before
-rounding. A Farkas conflict over the asserted bounds and the cuts becomes a cut conflict; checked plugins record each
-cut's combination of bounds.
+rounding. When the search finds no cut once branching has begun, Gomory cuts are read off the rows of fractional
+basic variables. Cuts that refute nothing are followed by rounds of Gomory cuts, each read off the tableau the previous
+round's cuts leave. A Farkas conflict over the asserted bounds and the cuts
+becomes a cut conflict; checked plugins record each cut's combination of bounds and earlier cuts, in the order the cuts
+were made.
 Cut searches that refute nothing change no state. Graph searches and mixed numeric inputs skip the cut search.
 
 Controlled integer joins try bounded model patching after independent coordinate rounding fails, before the unit-cube

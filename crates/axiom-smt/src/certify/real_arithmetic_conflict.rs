@@ -158,17 +158,23 @@ impl RealArithmeticContext {
         }
         let mut expected = BTreeSet::new();
         let mut cut_tags = BTreeSet::new();
+        // The cuts accepted so far, which later cuts may combine; their own premises are expected already.
+        let mut accepted = BTreeMap::new();
         for cut in cuts {
             if bound_index.contains_key(&cut.tag) || !cut_tags.insert(cut.tag) {
                 return Err(RealArithmeticRefusal::CutMismatch);
             }
             for premise in cut.combination.iter() {
+                if accepted.contains_key(&premise.tag) {
+                    continue;
+                }
                 let bound = bound_index
                     .get(&premise.tag)
                     .ok_or(RealArithmeticRefusal::UnknownCheckedBound(premise.tag))?;
                 expected.insert((bound.literal.variable, !bound.literal.positive));
             }
-            self.check_cut(cut, &bound_index)?;
+            self.check_cut(cut, &bound_index, &accepted)?;
+            accepted.insert(cut.tag, cut);
         }
         for premise in premises {
             self.control
@@ -295,12 +301,13 @@ impl RealArithmeticContext {
     }
 
     /// Accepts `cut` when it states, up to a positive factor, the integer rounding of its combination of
-    /// checked non-strict bounds: the combination's coefficients are integers over integer variables, and
-    /// dividing `c.x <= d` by the gcd `g` of `c` gives `(c/g).x <= floor(d/g)`.
+    /// checked non-strict bounds and cuts accepted before it: the combination's coefficients are integers
+    /// over integer variables, and dividing `c.x <= d` by the gcd `g` of `c` gives `(c/g).x <= floor(d/g)`.
     fn check_cut(
         &self,
         cut: &RealCut,
         bound_index: &BTreeMap<u32, &RealBound>,
+        accepted: &BTreeMap<u32, &RealCut>,
     ) -> Result<(), RealArithmeticRefusal> {
         if cut.combination.is_empty() {
             return Err(RealArithmeticRefusal::CutMismatch);
@@ -311,21 +318,26 @@ impl RealArithmeticContext {
             self.control
                 .poll()
                 .map_err(RealArithmeticRefusal::Stopped)?;
-            let bound = bound_index
-                .get(&premise.tag)
-                .ok_or(RealArithmeticRefusal::UnknownCheckedBound(premise.tag))?;
+            let (terms, side, value, strict) = if let Some(earlier) = accepted.get(&premise.tag) {
+                (&earlier.terms, earlier.side, &earlier.value, false)
+            } else {
+                let bound = bound_index
+                    .get(&premise.tag)
+                    .ok_or(RealArithmeticRefusal::UnknownCheckedBound(premise.tag))?;
+                (&bound.terms, bound.side, &bound.value, bound.strict)
+            };
             let multiplier = premise.multiplier.to_rug();
-            if bound.strict || multiplier <= 0 {
+            if strict || multiplier <= 0 {
                 return Err(RealArithmeticRefusal::CutMismatch);
             }
-            let signed = match bound.side {
+            let signed = match side {
                 LraSide::Upper => multiplier,
                 LraSide::Lower => -multiplier,
             };
-            for (variable, coefficient) in bound.terms.iter() {
+            for (variable, coefficient) in terms.iter() {
                 *coefficients.entry(*variable).or_default() += coefficient.to_rug() * &signed;
             }
-            constant += bound.value.to_rug() * &signed;
+            constant += value.to_rug() * &signed;
         }
         coefficients.retain(|_, coefficient| *coefficient != 0);
         let mut divisor = rug::Integer::new();

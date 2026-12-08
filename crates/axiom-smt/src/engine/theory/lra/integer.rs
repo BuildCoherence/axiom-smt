@@ -495,7 +495,8 @@ impl LraPlugin {
     /// plus the cuts is infeasible, emits that conflict and returns true. Proposals that find no conflict
     /// change nothing.
     fn cut_conflict(&mut self, cx: &mut PluginCtx<'_, '_>) -> Result<bool, StopReason> {
-        use super::super::lia::cuts::{cuts, Constraint};
+        use super::super::lia::cuts::cuts;
+        use super::super::lia::gomory;
         use crate::engine::lra::atoms::solver::Check;
         use crate::engine::lra::atoms::{Expression, Relation};
         use crate::engine::lra::tableau::Side;
@@ -505,21 +506,7 @@ impl LraPlugin {
         let control = cx.check_control();
         let mut work = super::super::lia::WorkPoll::new(control)?;
         let table = self.solver.table();
-        let constraint = |tag: u32| {
-            let bound = table.bound(tag).expect("an asserted bound");
-            let sign = match bound.side {
-                Side::Upper => rug::Rational::from(1),
-                Side::Lower => rug::Rational::from(-1),
-            };
-            Constraint {
-                terms: bound
-                    .terms
-                    .iter()
-                    .map(|(variable, coefficient)| (*variable, coefficient.to_rug() * &sign))
-                    .collect(),
-                value: bound.value.to_rug() * sign,
-            }
-        };
+        let constraint = |tag: u32| bound_constraint(table.bound(tag).expect("an asserted bound"));
         let mut inequalities = Vec::new();
         let mut inequality_tags = Vec::new();
         let mut equalities = Vec::new();
@@ -552,55 +539,109 @@ impl LraPlugin {
                 inequality_tags.push(tag);
             }
         }
-        let found = cuts(&inequalities, &equalities, &mut work)?;
+        let mut found = cuts(&inequalities, &equalities, &mut work)?;
+        // Tableau cuts open the rounds only after the first branch: a point one split refutes needs none.
+        if found.is_empty() && self.cost.branches > 0 {
+            found = gomory::tableau_cuts(
+                table,
+                &inequalities,
+                &inequality_tags,
+                &equalities,
+                &equality_tags,
+                &mut work,
+            )?;
+        }
         if found.is_empty() {
             return Ok(false);
         }
         let mut lp = self.solver.clone();
         lp.unseal_rows();
         let mut cut_literals = BTreeMap::new();
-        for (index, cut) in found.iter().enumerate() {
-            work.tick()?;
-            let left = Expression {
-                terms: cut
-                    .terms
-                    .iter()
-                    .map(|(variable, coefficient)| {
-                        (
-                            *variable,
-                            ExactRational::from_rug(rug::Rational::from(coefficient)),
-                        )
-                    })
-                    .collect(),
-                constant: ExactRational::from_integer(ExactInteger::from(0)),
-            };
-            let right = Expression {
-                terms: Vec::new(),
-                constant: ExactRational::from_rug(rug::Rational::from(&cut.bound)),
-            };
-            let Ok(literal) = lp.intern(&left, Relation::LessEqual, &right) else {
-                continue;
-            };
-            if self.solver.asserted().contains(&literal) || cut_literals.contains_key(&literal) {
-                continue;
+        // The asserted cuts restated as inequalities, listed after the asserted inequalities, for later rounds.
+        let asserted_inequalities = inequalities.len();
+        let mut inequality_cuts: Vec<usize> = Vec::new();
+        let mut asserted_cuts = 0;
+        let mut round = 0;
+        let start_pivots = lp.table().tableau().pivots();
+        let mut scanned = 0usize;
+        let explanation = loop {
+            for (index, cut) in found.iter().enumerate().skip(asserted_cuts) {
+                work.tick()?;
+                let left = Expression {
+                    terms: cut
+                        .terms
+                        .iter()
+                        .map(|(variable, coefficient)| {
+                            (
+                                *variable,
+                                ExactRational::from_rug(rug::Rational::from(coefficient)),
+                            )
+                        })
+                        .collect(),
+                    constant: ExactRational::from_integer(ExactInteger::from(0)),
+                };
+                let right = Expression {
+                    terms: Vec::new(),
+                    constant: ExactRational::from_rug(rug::Rational::from(&cut.bound)),
+                };
+                let Ok(literal) = lp.intern(&left, Relation::LessEqual, &right) else {
+                    continue;
+                };
+                if self.solver.asserted().contains(&literal) || cut_literals.contains_key(&literal)
+                {
+                    continue;
+                }
+                if lp.assert(literal).is_err() {
+                    return Ok(false);
+                }
+                cut_literals.insert(literal, index);
+                if let Some(&[tag]) = lp.table().literal_bounds(literal) {
+                    let bound = lp.table().bound(tag).expect("an asserted cut bound");
+                    if !bound.strict {
+                        inequalities.push(bound_constraint(bound));
+                        inequality_tags.push(tag);
+                        inequality_cuts.push(index);
+                    }
+                }
             }
-            if lp.assert(literal).is_err() {
+            asserted_cuts = found.len();
+            match lp.check(control, self.pivot_budget) {
+                Ok(Check::Conflict { explanation, .. }) => break explanation,
+                Ok(Check::Stopped(reason)) => return Err(reason),
+                Ok(Check::Feasible) => {}
+                _ => return Ok(false),
+            }
+            // Later rounds read cuts off the tableau the earlier ones leave, while the rounds' pivots and the
+            // variables their tableau scans read stay small.
+            round += 1;
+            let pivots = lp.table().tableau().pivots() - start_pivots;
+            scanned = scanned.saturating_add(lp.table().tableau().variable_count());
+            if round >= gomory::ROUNDS
+                || pivots > gomory::ROUND_PIVOTS
+                || scanned > gomory::ROUND_VARIABLES
+            {
                 return Ok(false);
             }
-            cut_literals.insert(literal, index);
-        }
-        let explanation = match lp.check(control, self.pivot_budget) {
-            Ok(Check::Conflict { explanation, .. }) => explanation,
-            Ok(Check::Stopped(reason)) => return Err(reason),
-            _ => return Ok(false),
+            let more = gomory::tableau_cuts(
+                lp.table(),
+                &inequalities,
+                &inequality_tags,
+                &equalities,
+                &equality_tags,
+                &mut work,
+            )?;
+            if more.is_empty() {
+                return Ok(false);
+            }
+            found.extend(more);
         };
         let premises = explanation.conflict.premises;
         let mut originals = BTreeSet::new();
-        let mut used_cuts = Vec::new();
+        let mut used_cuts = BTreeMap::new();
         for (tag, _) in &premises {
             let literal = lp.table().bound(*tag).expect("a premise bound").literal;
             if let Some(&index) = cut_literals.get(&literal) {
-                used_cuts.push((*tag, index));
+                used_cuts.insert(index, *tag);
             } else {
                 assert!(self.solver.asserted().contains(&literal));
                 originals.insert(literal);
@@ -609,9 +650,26 @@ impl LraPlugin {
         if used_cuts.is_empty() {
             return Ok(false);
         }
-        // Each cut's combination of asserted bounds, by tag: equalities take their upper or lower bound by sign.
+        // The earlier cuts that used cuts combine, with their tags.
+        let mut pending: Vec<usize> = used_cuts.keys().copied().collect();
+        while let Some(index) = pending.pop() {
+            for (inequality, _) in &found[index].inequalities {
+                let Some(position) = inequality.checked_sub(asserted_inequalities) else {
+                    continue;
+                };
+                let earlier = inequality_cuts[position];
+                if let std::collections::btree_map::Entry::Vacant(entry) = used_cuts.entry(earlier)
+                {
+                    entry.insert(inequality_tags[*inequality]);
+                    pending.push(earlier);
+                }
+            }
+        }
+        let cut_tags: BTreeSet<u32> = used_cuts.values().copied().collect();
+        // Each cut's combination of asserted bounds and earlier cuts, by tag, in the order the cuts were made:
+        // equalities take their upper or lower bound by sign.
         let mut combinations = Vec::with_capacity(used_cuts.len());
-        for &(tag, index) in &used_cuts {
+        for (&index, &tag) in &used_cuts {
             let cut = &found[index];
             let mut combination: Vec<(u32, rug::Rational)> = Vec::new();
             for (inequality, multiplier) in &cut.inequalities {
@@ -626,7 +684,9 @@ impl LraPlugin {
                 }
             }
             for (bound, _) in &combination {
-                originals.insert(self.solver.table().bound(*bound).unwrap().literal);
+                if !cut_tags.contains(bound) {
+                    originals.insert(self.solver.table().bound(*bound).unwrap().literal);
+                }
             }
             combinations.push((
                 tag,
@@ -772,3 +832,21 @@ mod tests {
 #[cfg(test)]
 #[path = "integer_cut_tests.rs"]
 mod cut_tests;
+
+/// A bound as `terms . x <= value` over the problem variables: a lower bound negated.
+fn bound_constraint(
+    bound: &crate::engine::lra::atoms::table::Bound,
+) -> super::super::lia::cuts::Constraint {
+    let sign = match bound.side {
+        crate::engine::lra::tableau::Side::Upper => rug::Rational::from(1),
+        crate::engine::lra::tableau::Side::Lower => rug::Rational::from(-1),
+    };
+    super::super::lia::cuts::Constraint {
+        terms: bound
+            .terms
+            .iter()
+            .map(|(variable, coefficient)| (*variable, coefficient.to_rug() * &sign))
+            .collect(),
+        value: bound.value.to_rug() * sign,
+    }
+}

@@ -113,9 +113,10 @@ pub(crate) struct RealPremise {
     pub(crate) multiplier: ExactRational,
 }
 
-/// An integer cut: the rounding of a nonnegative combination of checked non-strict bounds whose
-/// coefficients are integers over integer variables. Dividing the combination `c.x <= d` by the gcd `g` of
-/// its coefficients gives `(c/g).x <= floor(d/g)`; the cut states that bound, scaled by a positive factor.
+/// An integer cut: the rounding of a nonnegative combination of checked non-strict bounds, and of cuts listed
+/// before it in the same evidence, whose coefficients are integers over integer variables. Dividing the
+/// combination `c.x <= d` by the gcd `g` of its coefficients gives `(c/g).x <= floor(d/g)`; the cut states that
+/// bound, scaled by a positive factor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct RealCut {
     /// The cut's tag in the final combination; no checked bound of the evidence carries it.

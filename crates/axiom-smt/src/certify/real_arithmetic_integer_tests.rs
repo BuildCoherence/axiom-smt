@@ -919,3 +919,66 @@ fn integer_cut_conflict_refuses_cut_tags_of_checked_bounds() {
         Err(RealArithmeticRefusal::CutMismatch)
     );
 }
+
+/// The fixture refuted by `x0 <= 0`, then `x1 <= 0` from that cut and `x0 - x1 >= 0`, against `x0 + x1 >= 1`.
+fn chained_cut_fixture() -> (RealArithmeticContext, RealArithmeticEvidence, Clause) {
+    let (context, mut evidence, clause) = cut_fixture();
+    let RealArithmeticEvidence::CutConflict { cuts, premises, .. } = &mut evidence else {
+        unreachable!()
+    };
+    let first = cuts[0].clone();
+    let chained = RealCut {
+        tag: 12,
+        terms: Box::new([(1, q("1"))]),
+        side: LraSide::Upper,
+        value: q("0"),
+        combination: Box::new([
+            RealPremise {
+                tag: 10,
+                multiplier: q("1"),
+            },
+            RealPremise {
+                tag: 0,
+                multiplier: q("1"),
+            },
+        ]),
+    };
+    *cuts = Box::new([first, chained]);
+    *premises = Box::new([
+        RealPremise {
+            tag: 10,
+            multiplier: q("1"),
+        },
+        RealPremise {
+            tag: 12,
+            multiplier: q("1"),
+        },
+        RealPremise {
+            tag: 3,
+            multiplier: q("1"),
+        },
+    ]);
+    (context, evidence, clause)
+}
+
+#[test]
+fn integer_cut_conflict_cuts_may_combine_earlier_cuts() {
+    let (context, evidence, clause) = chained_cut_fixture();
+    assert_eq!(context.check(&evidence, &clause), Ok(()));
+}
+
+#[test]
+fn integer_cut_conflict_cuts_combine_only_cuts_listed_before_them() {
+    let (context, mut evidence, clause) = chained_cut_fixture();
+    cut_conflict_cuts(&mut evidence).reverse();
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::UnknownCheckedBound(10))
+    );
+    let (context, mut evidence, clause) = chained_cut_fixture();
+    cut_conflict_cuts(&mut evidence)[1].combination[0].tag = 12;
+    assert_eq!(
+        context.check(&evidence, &clause),
+        Err(RealArithmeticRefusal::UnknownCheckedBound(12))
+    );
+}

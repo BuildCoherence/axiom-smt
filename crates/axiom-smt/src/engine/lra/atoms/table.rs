@@ -448,6 +448,11 @@ impl AtomTable {
         self.bounds.get(index(tag))
     }
 
+    /// The simplex tableau over the table's rows, for reading cuts off it.
+    pub(crate) fn tableau(&self) -> &Simplex {
+        &self.kernel
+    }
+
     pub(super) fn split(&mut self, normalized: &Normalized) -> Result<Vec<Literal>, TableError> {
         let mut strict = normalized.clone();
         strict.relation = Relation::Less;

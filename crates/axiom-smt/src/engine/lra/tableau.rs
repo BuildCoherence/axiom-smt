@@ -1182,6 +1182,61 @@ impl Simplex {
         self.pivots
     }
 
+    /// The number of variables, problem variables and slacks.
+    pub(crate) fn variable_count(&self) -> usize {
+        self.variables.len()
+    }
+
+    /// The basic variables whose values have no infinitesimal part, each with that value.
+    pub(crate) fn real_basic_values(&self) -> impl Iterator<Item = (u32, &ExactRational)> + '_ {
+        self.rows
+            .iter()
+            .zip(&self.variables)
+            .enumerate()
+            .filter_map(|(position, (row, entry))| {
+                row.as_ref()?;
+                entry.value.infinitesimal.is_zero().then(|| {
+                    let variable = u32::try_from(position).expect("kernel variable fits u32");
+                    (variable, &entry.value.real)
+                })
+            })
+    }
+
+    /// A basic variable's row: each non-basic variable with its coefficient.
+    pub(crate) fn row_entries(
+        &self,
+        basic: u32,
+    ) -> Option<impl Iterator<Item = (u32, &ExactRational)> + '_> {
+        let row = self.rows.get(index(basic))?.as_ref()?;
+        Some(
+            row.iter()
+                .map(|(&variable, coefficient)| (variable, coefficient)),
+        )
+    }
+
+    /// The side and tag of a non-strict bound whose value a variable takes, the lower one first.
+    pub(crate) fn tight_bound(&self, variable: u32) -> Option<(Side, u32)> {
+        let entry = self.variables.get(index(variable))?;
+        [Side::Lower, Side::Upper].into_iter().find_map(|side| {
+            let bound = entry.bounds.get(side)?;
+            (bound.value == entry.value && bound.value.infinitesimal.is_zero())
+                .then_some((side, bound.tag))
+        })
+    }
+
+    /// A slack's definition over the problem variables; `None` for a problem variable.
+    pub(crate) fn definition(
+        &self,
+        variable: u32,
+    ) -> Option<impl Iterator<Item = (u32, &ExactRational)> + '_> {
+        let definition = self.variables.get(index(variable))?.definition.as_ref()?;
+        Some(
+            definition
+                .iter()
+                .map(|(&term, coefficient)| (term, coefficient)),
+        )
+    }
+
     /// The selection a check made before the crossed set: the first variable whose bounds cross.
     #[cfg(test)]
     fn crossed_by_scan(&self) -> Option<u32> {

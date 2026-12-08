@@ -512,7 +512,8 @@ impl Certificates {
             .chain(
                 combinations
                     .iter()
-                    .flat_map(|(_, combination)| combination.iter().map(|(tag, _)| *tag)),
+                    .flat_map(|(_, combination)| combination.iter().map(|(tag, _)| *tag))
+                    .filter(|tag| !cut_tags.contains(tag)),
             );
         for tag in original_tags {
             if !tags.insert(tag) {

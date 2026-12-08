@@ -30,6 +30,7 @@ pub(super) use bounds::DirectBounds;
 mod difference_repair;
 
 pub(super) mod cuts;
+pub(super) mod gomory;
 mod work_poll;
 pub(super) use work_poll::WorkPoll;
 
