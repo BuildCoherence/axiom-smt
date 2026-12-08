@@ -90,9 +90,20 @@ fn patched_points_preserve_equalities_and_recheck_every_literal() {
     assert_eq!(point[0].mul(&q("2")).sub(&point[1]), q("1"));
     let checking = control();
     let mut work = super::WorkPoll::new(&checking).unwrap();
+    let mut violated = None;
     assert_eq!(
-        super::checked_point(values(&["1", "0"]), &solver, &mut work),
+        super::checked_point(values(&["1", "0"]), &solver, &mut work, &mut violated),
         Ok(None)
+    );
+    // The broken literal is recorded and checked first next time; a point that satisfies every literal still passes.
+    assert!(violated.is_some());
+    assert_eq!(
+        super::checked_point(values(&["1", "0"]), &solver, &mut work, &mut violated),
+        Ok(None)
+    );
+    assert_eq!(
+        super::checked_point(point.clone(), &solver, &mut work, &mut violated),
+        Ok(Some(point))
     );
 }
 

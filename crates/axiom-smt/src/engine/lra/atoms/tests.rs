@@ -829,6 +829,41 @@ mod disequality {
     }
 
     #[test]
+    fn lazy_disequalities_split_only_where_the_model_takes_the_excluded_value() {
+        let mut table = AtomTable::new(1).unwrap();
+        let equal = intern(&mut table, &[(0, "1")], Relation::Equal, "0");
+        let lower = intern(&mut table, &[(0, "1")], Relation::GreaterEqual, "0");
+        let upper = intern(&mut table, &[(0, "1")], Relation::LessEqual, "0");
+        let away = intern(&mut table, &[(0, "1")], Relation::GreaterEqual, "1");
+        for lazy in [false, true] {
+            let mut solver = AtomSolver::new(table.clone());
+            if lazy {
+                solver.split_disequalities_lazily();
+            }
+            solver.assert(away).unwrap();
+            solver.assert(equal.complement()).unwrap();
+            assert_eq!(
+                matches!(split_only(&mut solver), Check::SplitNeeded { .. }),
+                !lazy
+            );
+            if lazy {
+                assert_eq!(solver.check(&control(), 100).unwrap(), Check::Feasible);
+                assert_ne!(solver.model().unwrap().values[0], q("0"));
+            }
+        }
+        let mut solver = AtomSolver::new(table);
+        solver.split_disequalities_lazily();
+        solver.assert(equal.complement()).unwrap();
+        solver.assert(lower).unwrap();
+        solver.assert(upper).unwrap();
+        assert_eq!(split_only(&mut solver), Check::Feasible);
+        let Check::SplitNeeded { clause } = solver.check(&control(), 100).unwrap() else {
+            panic!("the model takes the excluded value");
+        };
+        assert!(clause.contains(&equal));
+    }
+
+    #[test]
     fn a_retracted_disequality_is_not_split_below_final_effort() {
         let mut table = AtomTable::new(1).unwrap();
         let equal = intern(&mut table, &[(0, "1")], Relation::Equal, "0");

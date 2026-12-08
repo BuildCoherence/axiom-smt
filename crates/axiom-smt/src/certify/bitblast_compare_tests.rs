@@ -92,6 +92,125 @@ fn minus_one_product_still_accepts_the_generic_multiplication_recipe() {
     }
 }
 
+/// A product by -2: its negation, 2, is the sparser factor.
+fn dense_constant_product(width: usize, constant_first: bool) -> (Gates, Record) {
+    let mut gates = Gates::default();
+    let input: Vec<_> = (0..width).map(|_| gates.input()).collect();
+    let factor: Vec<_> = (0..width).map(|bit| bit == 1).collect();
+    let reference = Reference::negated_constant_product(
+        &factor,
+        constant_first,
+        &mut crate::certify::bitblast_work::Work::new(
+            &crate::check_control::CheckControl::new(&crate::query::CheckLimits::default()),
+            16_000_000,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let results = gates.lower(&reference, std::slice::from_ref(&input));
+    let constant: Vec<_> = (0..width)
+        .map(|bit| {
+            if bit == 0 {
+                BitRoot::False
+            } else {
+                BitRoot::True
+            }
+        })
+        .collect();
+    let operands = if constant_first {
+        vec![constant, input]
+    } else {
+        vec![input, constant]
+    };
+    (
+        gates,
+        record(BvOpKind::Bv(BvOp::Mul), width, operands, results),
+    )
+}
+
+#[test]
+fn dense_constant_product_accepts_the_negated_sparser_product_and_rejects_faults() {
+    for width in [4, 5, 8, 33, 65] {
+        for constant_first in [false, true] {
+            let (gates, record) = dense_constant_product(width, constant_first);
+            let payload = gates.accepted();
+            let accepted = check_bv_op_circuit(&payload, &record).unwrap();
+            assert!(accepted.matches(&payload, &record));
+            let mut faulty = record.clone();
+            let BvResult::Word(bits) = &mut faulty.result else {
+                unreachable!();
+            };
+            bits[width / 2] = invert(bits[width / 2]);
+            wrong(&gates, &faulty);
+            let mut faulty = record.clone();
+            let constant = usize::from(!constant_first);
+            faulty.operands[constant][width - 1] = BitRoot::False;
+            wrong(&gates, &faulty);
+        }
+    }
+}
+
+/// A product by 65599 = 2^16 + 2^6 - 1, the sdbm hash multiplier: seven set bits, three signed
+/// digits.
+fn signed_digit_product(width: usize, constant_first: bool) -> (Gates, Record) {
+    let mut gates = Gates::default();
+    let input: Vec<_> = (0..width).map(|_| gates.input()).collect();
+    let reference = Reference::signed_digit_product(
+        width,
+        &[(true, 0), (false, 6), (false, 16)],
+        &mut crate::certify::bitblast_work::Work::new(
+            &crate::check_control::CheckControl::new(&crate::query::CheckLimits::default()),
+            16_000_000,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let results = gates.lower(&reference, std::slice::from_ref(&input));
+    let constant: Vec<_> = (0..width)
+        .map(|bit| {
+            if bit < 64 && (65599u64 >> bit) & 1 == 1 {
+                BitRoot::True
+            } else {
+                BitRoot::False
+            }
+        })
+        .collect();
+    let operands = if constant_first {
+        vec![constant, input]
+    } else {
+        vec![input, constant]
+    };
+    (
+        gates,
+        record(BvOpKind::Bv(BvOp::Mul), width, operands, results),
+    )
+}
+
+#[test]
+fn signed_digit_product_accepts_the_shifted_copies_and_rejects_faults() {
+    for width in [17, 32, 65] {
+        for constant_first in [false, true] {
+            let (gates, record) = signed_digit_product(width, constant_first);
+            let payload = gates.accepted();
+            let accepted = check_bv_op_circuit(&payload, &record).unwrap();
+            assert!(accepted.matches(&payload, &record));
+            let mut faulty = record.clone();
+            let BvResult::Word(bits) = &mut faulty.result else {
+                unreachable!();
+            };
+            bits[width / 2] = invert(bits[width / 2]);
+            wrong(&gates, &faulty);
+            // Each set bit of the constant, cleared: 65598, 65591 and 63.
+            let constant = usize::from(!constant_first);
+            for bit in [0, 3, 16] {
+                let mut faulty = record.clone();
+                faulty.operands[constant][bit] = BitRoot::False;
+                wrong(&gates, &faulty);
+            }
+        }
+    }
+}
+
 #[test]
 fn less_equal_circuits_bind_signedness_operand_order_and_complement() {
     for width in [1, 4, 32, 65] {

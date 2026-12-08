@@ -30,12 +30,12 @@ fn operation_batches_reuse_the_payload_index_without_skipping_records() {
     let accepted = check_bit_blast(&compiled.payload).unwrap();
     let mut largest = (0, 0);
     for (index, operation) in compiled.operations.iter().enumerate() {
-        let record = bv_record(operation).unwrap();
+        let record = bv_record(operation, &control).unwrap();
         let (_, steps) = measured_compare(&accepted, &record, 100_000, &control).unwrap();
         largest = largest.max((steps, index));
     }
     compiled.limits.compare_work = largest.0 - 1;
-    let record = bv_record(&compiled.operations[largest.1]).unwrap();
+    let record = bv_record(&compiled.operations[largest.1], &control).unwrap();
     assert!(matches!(
         check_bv_op_circuit_controlled(&accepted, &record, compiled.limits.compare_work, &control),
         Err(CompareError::Work(_))

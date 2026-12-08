@@ -5,7 +5,9 @@
 
 use crate::engine::aig::{Aig, AigLit};
 
-use super::{add, check_widths, ite, negate, or, sign, sub_borrow, xor, Word, WordError};
+use super::{
+    add, check_widths, ite, negate, or, reserve_word_edges, sign, sub_borrow, xor, Word, WordError,
+};
 
 /// The restoring divider: the quotient and remainder of the unsigned division
 /// of a by b, built over the graph. The running remainder r is below b (or b is
@@ -15,17 +17,19 @@ use super::{add, check_widths, ite, negate, or, sign, sub_borrow, xor, Word, Wor
 /// dividend, the standard's zero-divisor rule.
 fn core(aig: &mut Aig, a: &Word, b: &Word) -> Result<(Word, Word), WordError> {
     let w = a.width() as usize;
-    let mut q = vec![AigLit::FALSE; w];
-    let mut r = vec![AigLit::FALSE; w];
+    let mut q = reserve_word_edges(w)?;
+    q.extend(std::iter::repeat_n(AigLit::FALSE, w));
+    let mut r = reserve_word_edges(w)?;
+    r.extend(std::iter::repeat_n(AigLit::FALSE, w));
     for i in (0..w).rev() {
         let top = r[w - 1];
-        let mut s = Vec::with_capacity(w);
+        let mut s = reserve_word_edges(w)?;
         s.push(a.bit(i));
         for j in 1..w {
             s.push(r[j - 1]);
         }
         let s_word = Word::of(s);
-        let (d, borrow) = sub_borrow(aig, &s_word, b, AigLit::FALSE);
+        let (d, borrow) = sub_borrow(aig, &s_word, b, AigLit::FALSE)?;
         let q_i = or(aig, top, borrow.negate());
         q[i] = q_i;
         for j in 0..w {
@@ -37,13 +41,13 @@ fn core(aig: &mut Aig, a: &Word, b: &Word) -> Result<(Word, Word), WordError> {
 
 /// The word's absolute value, selecting the two's-complement negation when its
 /// sign bit is set.
-fn absolute(aig: &mut Aig, sign_bit: AigLit, word: &Word) -> Word {
-    let negated = negate(aig, word);
-    Word::of(
-        (0..word.width() as usize)
-            .map(|j| ite(aig, sign_bit, negated.bit(j), word.bit(j)))
-            .collect(),
-    )
+fn absolute(aig: &mut Aig, sign_bit: AigLit, word: &Word) -> Result<Word, WordError> {
+    let negated = negate(aig, word)?;
+    let mut bits = reserve_word_edges(word.width() as usize)?;
+    for j in 0..word.width() as usize {
+        bits.push(ite(aig, sign_bit, negated.bit(j), word.bit(j)));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The unsigned quotient of a divided by b.
@@ -64,16 +68,16 @@ pub(crate) fn bvsdiv(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordErro
     check_widths(a, b)?;
     let sa = sign(a);
     let sb = sign(b);
-    let abs_a = absolute(aig, sa, a);
-    let abs_b = absolute(aig, sb, b);
+    let abs_a = absolute(aig, sa, a)?;
+    let abs_b = absolute(aig, sb, b)?;
     let (q, _) = core(aig, &abs_a, &abs_b)?;
-    let negated = negate(aig, &q);
+    let negated = negate(aig, &q)?;
     let diff = xor(aig, sa, sb);
-    Ok(Word::of(
-        (0..q.width() as usize)
-            .map(|j| ite(aig, diff, negated.bit(j), q.bit(j)))
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(q.width() as usize)?;
+    for j in 0..q.width() as usize {
+        bits.push(ite(aig, diff, negated.bit(j), q.bit(j)));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The signed remainder: the remainder of the magnitudes, signed by the
@@ -82,15 +86,15 @@ pub(crate) fn bvsrem(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordErro
     check_widths(a, b)?;
     let sa = sign(a);
     let sb = sign(b);
-    let abs_a = absolute(aig, sa, a);
-    let abs_b = absolute(aig, sb, b);
+    let abs_a = absolute(aig, sa, a)?;
+    let abs_b = absolute(aig, sb, b)?;
     let (_, r) = core(aig, &abs_a, &abs_b)?;
-    let negated = negate(aig, &r);
-    Ok(Word::of(
-        (0..r.width() as usize)
-            .map(|j| ite(aig, sa, negated.bit(j), r.bit(j)))
-            .collect(),
-    ))
+    let negated = negate(aig, &r)?;
+    let mut bits = reserve_word_edges(r.width() as usize)?;
+    for j in 0..r.width() as usize {
+        bits.push(ite(aig, sa, negated.bit(j), r.bit(j)));
+    }
+    Ok(Word::of(bits))
 }
 
 /// The signed modulus: the bvsrem result, which stays zero, otherwise carries
@@ -100,24 +104,24 @@ pub(crate) fn bvsmod(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordErro
     check_widths(a, b)?;
     let sa = sign(a);
     let sb = sign(b);
-    let abs_a = absolute(aig, sa, a);
-    let abs_b = absolute(aig, sb, b);
+    let abs_a = absolute(aig, sa, a)?;
+    let abs_b = absolute(aig, sb, b)?;
     let (_, r) = core(aig, &abs_a, &abs_b)?;
-    let negated = negate(aig, &r);
-    let base = Word::of(
-        (0..r.width() as usize)
-            .map(|j| ite(aig, sa, negated.bit(j), r.bit(j)))
-            .collect(),
-    );
+    let negated = negate(aig, &r)?;
+    let mut base_bits = reserve_word_edges(r.width() as usize)?;
+    for j in 0..r.width() as usize {
+        base_bits.push(ite(aig, sa, negated.bit(j), r.bit(j)));
+    }
+    let base = Word::of(base_bits);
     let nz = (0..r.width() as usize).fold(AigLit::FALSE, |acc, j| or(aig, acc, r.bit(j)));
     let diff = xor(aig, sa, sb);
     let adj = aig.and(diff, nz);
     let sum = add(aig, &base, b)?;
-    Ok(Word::of(
-        (0..base.width() as usize)
-            .map(|j| ite(aig, adj, sum.bit(j), base.bit(j)))
-            .collect(),
-    ))
+    let mut bits = reserve_word_edges(base.width() as usize)?;
+    for j in 0..base.width() as usize {
+        bits.push(ite(aig, adj, sum.bit(j), base.bit(j)));
+    }
+    Ok(Word::of(bits))
 }
 
 #[cfg(test)]

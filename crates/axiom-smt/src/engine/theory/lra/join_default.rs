@@ -48,7 +48,12 @@ pub(crate) fn check_lowered_default_model(
 ) -> Result<(Decision, Option<RealModel>), JoinRefusal> {
     let mut model = None;
     let decision = match build(boolean, arena, roots, declared, frozen, &control)? {
-        Ok(built) => {
+        Ok(mut built) => {
+            if policy.lazy_disequalities {
+                Rc::get_mut(&mut built.input)
+                    .expect("fresh arithmetic input is unshared")
+                    .lazy_disequalities = true;
+            }
             let attempt_pivots = super::first_attempt_pivots(
                 built.input.forms.values(),
                 policy.first_attempt_allowance,
@@ -214,7 +219,9 @@ fn run(
         stopped = control.poll().err();
     }
     let limit = match search {
-        runtime::Search::LeastFill(limit) | runtime::Search::ModelPhases(limit) => limit,
+        runtime::Search::LeastFill(limit)
+        | runtime::Search::ModelPhases(limit)
+        | runtime::Search::DifferenceModelPhases(limit) => limit,
         runtime::Search::FirstEligible | runtime::Search::SavedPhases => None,
     };
     *attempt_exhausted = runtime::exhausted_attempt(

@@ -392,25 +392,37 @@ fn cell_poll(control: Option<&CheckControl>) -> Option<()> {
     Some(())
 }
 
-/// The remainder of `dividend` by a nonzero `divisor`.
-fn remainder(
+/// The pseudo-remainder of the integer polynomial `dividend` by the nonzero integer polynomial
+/// `divisor`: lead(divisor)^k times their remainder, with whether that multiplier is negative.
+fn pseudo_remainder(
     dividend: &[Rational],
     divisor: &[Rational],
     control: Option<&CheckControl>,
-) -> Option<Vec<Rational>> {
-    let mut rest = trimmed(dividend.to_vec());
-    let lead = divisor.last().expect("nonzero divisor");
+) -> Option<(Vec<Rational>, bool)> {
+    let mut rest: Vec<rug::Integer> = trimmed(dividend.to_vec())
+        .iter()
+        .map(|c| c.numer().clone())
+        .collect();
+    let divisor: Vec<&rug::Integer> = divisor.iter().map(Rational::numer).collect();
+    let lead = *divisor.last().expect("nonzero divisor");
+    let mut negative = false;
     while rest.len() >= divisor.len() && !rest.is_empty() {
         cell_poll(control)?;
-        let factor = Rational::from(rest.last().expect("nonempty") / lead);
+        let factor = rest.last().expect("nonempty").clone();
         let shift = rest.len() - divisor.len();
+        for coefficient in &mut rest {
+            *coefficient *= lead;
+        }
         for (degree, coefficient) in divisor.iter().enumerate() {
             cell_poll(control)?;
-            rest[shift + degree] -= Rational::from(coefficient * &factor);
+            rest[shift + degree] -= rug::Integer::from(*coefficient * &factor);
         }
-        rest = trimmed(rest);
+        negative ^= *lead < 0;
+        while rest.last().is_some_and(|c| *c == 0) {
+            rest.pop();
+        }
     }
-    Some(rest)
+    Some((rest.into_iter().map(Rational::from).collect(), negative))
 }
 
 fn quotient(
@@ -440,17 +452,65 @@ fn gcd(
     right: &[Rational],
     control: Option<&CheckControl>,
 ) -> Option<Vec<Rational>> {
-    let (mut a, mut b) = (trimmed(left.to_vec()), trimmed(right.to_vec()));
+    // A greatest common divisor up to a constant factor, through primitive pseudo-remainders.
+    let (mut a, mut b) = (
+        primitive(trimmed(left.to_vec())),
+        primitive(trimmed(right.to_vec())),
+    );
     while !b.is_empty() {
         cell_poll(control)?;
-        let r = remainder(&a, &b, control)?;
+        let (r, _) = pseudo_remainder(&a, &b, control)?;
         a = b;
-        b = r;
+        b = primitive(r);
     }
     Some(a)
 }
 
-/// The sign changes of the Sturm sequence at `point`.
+/// `coefficients` times the positive rational that makes them coprime integers.
+fn primitive(coefficients: Vec<Rational>) -> Vec<Rational> {
+    let mut denominators = rug::Integer::from(1);
+    for coefficient in &coefficients {
+        denominators.lcm_mut(coefficient.denom());
+    }
+    let integers: Vec<rug::Integer> = coefficients
+        .iter()
+        .map(|coefficient| {
+            rug::Integer::from(coefficient.numer() * &denominators) / coefficient.denom()
+        })
+        .collect();
+    let mut divisor = rug::Integer::new();
+    for integer in &integers {
+        divisor.gcd_mut(integer);
+    }
+    if divisor == 0 {
+        return coefficients;
+    }
+    integers
+        .into_iter()
+        .map(|integer| Rational::from(integer / &divisor))
+        .collect()
+}
+
+/// The sign of the integer polynomial `coefficients` at `point`: with `point` = n/d and degree k,
+/// the sign of d^k p(n/d) = Σ cᵢ nⁱ d^(k-i), which integer arithmetic evaluates without the
+/// reductions of rational sums.
+fn sign_at(coefficients: &[Rational], point: &Rational) -> std::cmp::Ordering {
+    debug_assert!(coefficients.iter().all(|c| *c.denom() == 1));
+    let Some((lead, rest)) = coefficients.split_last() else {
+        return std::cmp::Ordering::Equal;
+    };
+    let (numerator, denominator) = (point.numer(), point.denom());
+    let mut value = lead.numer().clone();
+    let mut power = rug::Integer::from(1);
+    for coefficient in rest.iter().rev() {
+        power *= denominator;
+        value *= numerator;
+        value += rug::Integer::from(coefficient.numer() * &power);
+    }
+    value.cmp0()
+}
+
+/// The sign changes of the Sturm sequence, of integer polynomials, at `point`.
 fn changes(
     sequence: &[Vec<Rational>],
     point: &Rational,
@@ -459,7 +519,7 @@ fn changes(
     let mut signs = Vec::new();
     for p in sequence {
         cell_poll(control)?;
-        let sign = match evaluate(p, point).cmp0() {
+        let sign = match sign_at(p, point) {
             std::cmp::Ordering::Less => -1,
             std::cmp::Ordering::Equal => 0,
             std::cmp::Ordering::Greater => 1,
@@ -513,14 +573,19 @@ fn cell_samples_inner(
             Rational::from(&root + 1u32),
         ]);
     }
-    let p = quotient(&p, &gcd(&p, &derivative(&p), control)?, control)?;
-    let mut sequence = vec![p.clone(), derivative(&p)];
+    // Positive multiples keep every sign of a Sturm sequence, so its members are kept primitive
+    // integer polynomials: their coefficients stay small and evaluate without rational sums.
+    let p = primitive(quotient(&p, &gcd(&p, &derivative(&p), control)?, control)?);
+    let mut sequence = vec![p.clone(), primitive(derivative(&p))];
     while let Some(last) = sequence.last().filter(|last| !last.is_empty()) {
         cell_poll(control)?;
-        let next: Vec<Rational> = remainder(&sequence[sequence.len() - 2], last, control)?
-            .into_iter()
-            .map(|c| -c)
-            .collect();
+        // The negated remainder, scaled by the positive |lead(last)|^k.
+        let (rest, negative) = pseudo_remainder(&sequence[sequence.len() - 2], last, control)?;
+        let next: Vec<Rational> = primitive(
+            rest.into_iter()
+                .map(|c| if negative { c } else { -c })
+                .collect(),
+        );
         if next.is_empty() {
             break;
         }

@@ -36,6 +36,8 @@ pub(super) struct Input {
     pub(super) integer_vars: BTreeSet<u32>,
     pub(super) branch_budget: usize,
     pub(super) integer_branching: integer_join::Branching,
+    /// Disequalities split only once the model takes their excluded value: a search for models.
+    pub(super) lazy_disequalities: bool,
 }
 
 fn affine_form(input: &Input, node: IrId) -> Result<Form, HubError> {
@@ -339,6 +341,12 @@ pub(super) struct LraPlugin {
     /// literal, or the solver's own integral model; published instead of rebuilding the solver's
     /// model while the check it was found in stays confirmed.
     integer_point: Option<Model>,
+    /// The asserted literal the last rounded relaxation point broke; the next rounding checks it first.
+    rounding_violation: Option<crate::engine::lra::atoms::Literal>,
+    /// The draws that choose a split when no fractional integer variable has both bounds.
+    split_draws: super::lia::SplitDraws,
+    /// The clauses of integer cut conflicts, by explanation key below `CUT_REASON_BIT`.
+    cut_reasons: Vec<Vec<crate::engine::lra::atoms::Literal>>,
     bound_pairs: BTreeSet<(u32, u32)>,
     split_admissions: Vec<(u32, u32, u8)>,
     fresh_forms: FreshForms,
@@ -727,6 +735,10 @@ impl TheoryPlugin for LraPlugin {
         }
         #[cfg(not(feature = "certify"))]
         if self.explain_difference(reason, out) {
+            return;
+        }
+        if let Some(clause) = self.cut_reason(reason) {
+            out.extend(clause.iter().map(|literal| self.physical(*literal)));
             return;
         }
         let explanation = self.solver.explain(reason.0).unwrap();

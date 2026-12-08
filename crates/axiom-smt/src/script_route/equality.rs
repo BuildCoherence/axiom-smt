@@ -106,6 +106,10 @@ impl Driver {
                 | "AUFBVDTLIA"
                 | "AUFBVDTNIA"
                 | "AUFBVDTNIRA"
+                | "UFFPDTNIRA"
+                | "AUFFPDTNIRA"
+                | "UFBVFPDTNIRA"
+                | "AUFBVFPDTNIRA"
         ) {
             return None;
         }
@@ -262,6 +266,45 @@ impl ScriptDriver for Driver {
         match self.prepare(&control) {
             Ok(prepared) => {
                 #[cfg(feature = "certify")]
+                if self.ground_checks {
+                    let word_sort = |sort: &source::Sort| {
+                        matches!(sort, source::Sort::Bool | source::Sort::BitVec(_))
+                    };
+                    let mut compatible = true;
+                    let mut has_word = false;
+                    for signature in &prepared.source.declarations {
+                        poll(&control)?;
+                        if !signature.arguments.is_empty() || !word_sort(&signature.result) {
+                            compatible = false;
+                            break;
+                        }
+                    }
+                    if compatible {
+                        for term in &prepared.source.terms {
+                            poll(&control)?;
+                            has_word |= matches!(term.sort, source::Sort::BitVec(_));
+                            if !word_sort(&term.sort)
+                                || matches!(&term.operator, source::Operator::Quantifier(_, binders)
+                                    if binders.iter().any(|(_, sort)| !word_sort(sort)))
+                            {
+                                compatible = false;
+                                break;
+                            }
+                        }
+                    }
+                    if compatible && has_word {
+                        let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+                        if let Ok(Decision::Sat) =
+                            super::ufla::native_ground(&commands, crate::query::Logic::Bv, &control)
+                        {
+                            self.prepared = Some(prepared);
+                            self.reason = None;
+                            return Ok(Decision::Sat);
+                        }
+                        poll(&control)?;
+                    }
+                }
+                #[cfg(feature = "certify")]
                 let native_probe =
                     native::probe(prepared.binding.clone(), &control, self.collect_support)
                         .ok()
@@ -322,6 +365,11 @@ impl ScriptDriver for Driver {
             {
                 self.reason = None;
                 return Ok(decision);
+            }
+            if let Ok(Some(Decision::Sat)) = super::ufla::mixed_ground_model(&self.levels, &control)
+            {
+                self.reason = None;
+                return Ok(Decision::Sat);
             }
         }
         Ok(Decision::Unknown)

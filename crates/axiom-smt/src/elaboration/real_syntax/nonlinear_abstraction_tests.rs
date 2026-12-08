@@ -1296,6 +1296,7 @@ fn a_searched_assignment_publishes_only_after_exact_evaluation() {
         assumptions: Box::new([]),
     };
     let last = model_of(&originals, vec![zero]);
+    // With the factor cover already spent, the search alone answers.
     let (answer, model, _) = exhausted(
         &originals,
         &roots,
@@ -1303,6 +1304,7 @@ fn a_searched_assignment_publishes_only_after_exact_evaluation() {
         &Limits::corpus(),
         &control,
         false,
+        &mut false,
         "spent".into(),
     );
     assert_eq!(answer, ScriptAnswer::Sat);

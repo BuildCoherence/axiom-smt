@@ -57,28 +57,31 @@ fn shift(
     let width = a.width();
     let stages = stage_count(width);
     let w = width as usize;
-    let mut current = a.clone();
+    let mut current = Word::of({
+        let mut bits = crate::engine::bitblast::reserve_word_edges(w)?;
+        bits.extend_from_slice(&a.bits);
+        bits
+    });
     for k in 0..stages {
         let offset = 1usize << k;
-        let next = (0..w)
-            .map(|i| {
-                let moved = match direction {
-                    Direction::Left if i >= offset => current.bit(i - offset),
-                    Direction::Left => fill,
-                    Direction::Right if i + offset < w => current.bit(i + offset),
-                    Direction::Right => fill,
-                };
-                ite(aig, b.bit(k), moved, current.bit(i))
-            })
-            .collect();
+        let mut next = crate::engine::bitblast::reserve_word_edges(w)?;
+        for i in 0..w {
+            let moved = match direction {
+                Direction::Left if i >= offset => current.bit(i - offset),
+                Direction::Left => fill,
+                Direction::Right if i + offset < w => current.bit(i + offset),
+                Direction::Right => fill,
+            };
+            next.push(ite(aig, b.bit(k), moved, current.bit(i)));
+        }
         current = Word::of(next);
     }
     let big = big_amount(aig, b, stages, w);
-    Ok(Word::of(
-        (0..w)
-            .map(|i| ite(aig, big, fill, current.bit(i)))
-            .collect(),
-    ))
+    let mut result = crate::engine::bitblast::reserve_word_edges(w)?;
+    for i in 0..w {
+        result.push(ite(aig, big, fill, current.bit(i)));
+    }
+    Ok(Word::of(result))
 }
 
 /// The word's logical left shift by the amount.

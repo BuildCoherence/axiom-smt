@@ -7,7 +7,7 @@ use crate::certify::fp::{self, Environment, Value};
 use crate::check_control::CheckControl;
 use crate::engine::fp::{blast::Blast, front::Input};
 use crate::query::CheckLimits;
-use crate::reader::{Node, SExpr, SExprKind, Syntax, TokenKind};
+use crate::reader::{Node, NodeKind, SExpr, SExprKind, Syntax, TokenKind};
 use crate::session::CheckStatus;
 
 mod existential;
@@ -18,6 +18,27 @@ mod entry_tests;
 
 #[cfg(test)]
 mod retained_tests;
+
+/// Whether a command mentions an array sort whose element sort is an array sort.
+pub(super) fn mentions_nested_form(form: Node<'_>) -> bool {
+    let is_array =
+        |node: Node<'_>| matches!(node.kind(), NodeKind::Atom(token) if token.text() == "Array");
+    let mut pending = vec![form];
+    while let Some(node) = pending.pop() {
+        if let NodeKind::List(items) = node.kind() {
+            let children = items.iter().collect::<Vec<_>>();
+            if let [head, _, element] = children.as_slice() {
+                if is_array(*head)
+                    && matches!(element.kind(), NodeKind::List(inner) if inner.iter().next().is_some_and(is_array))
+                {
+                    return true;
+                }
+            }
+            pending.extend(children);
+        }
+    }
+    false
+}
 
 #[cfg(test)]
 thread_local! {
@@ -65,6 +86,32 @@ impl Driver {
         let _ = control;
         self.model = Some((text, env));
         Decision::Sat
+    }
+
+    /// A model the search found, restated over the nested sorts and judged against the original
+    /// commands when the search ran on the flattened script.
+    fn accept_search_model(
+        &mut self,
+        text: String,
+        env: Environment,
+        flattened: Option<&fp::nested::Flattened>,
+        control: &CheckControl,
+    ) -> Decision {
+        let Some(flattened) = flattened else {
+            return self.accept_model(text, env, control);
+        };
+        let restored = fp::unflatten_model(&text, &flattened.nested, control).and_then(|text| {
+            let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            let env = fp::judge(&commands, &text, control)?;
+            Ok((text, env))
+        });
+        match restored {
+            Ok((text, env)) => self.accept_model(text, env, control),
+            Err(reason) => {
+                self.reason = Some(reason);
+                Decision::Unknown
+            }
+        }
     }
 
     fn projected_witnesses(
@@ -156,9 +203,16 @@ impl Driver {
             && support.as_deref() == Some(&[0]))
     }
 
-    fn decide(&mut self, control: &CheckControl) -> Result<(String, Environment), String> {
+    fn decide(
+        &mut self,
+        flattened: Option<&fp::nested::Flattened>,
+        control: &CheckControl,
+    ) -> Result<(String, Environment), String> {
         let retained = self.retained.take();
-        let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+        let commands = match flattened {
+            Some(flattened) => flattened.commands.iter().collect::<Vec<_>>(),
+            None => self.levels.iter().flatten().collect::<Vec<_>>(),
+        };
         let prepared = if self.quantified {
             existential::prepare(&commands, control)?
         } else {
@@ -168,7 +222,7 @@ impl Driver {
             .as_ref()
             .map(|p| p.commands.iter().collect::<Vec<_>>());
         let search_commands = lowered.as_deref().unwrap_or(&commands);
-        let retain = !self.reals && !self.quantified;
+        let retain = !self.reals && !self.quantified && flattened.is_none();
         let mut state = if retain {
             if let Some(mut state) = retained {
                 state.append(&self.levels, control)?;
@@ -345,8 +399,23 @@ impl ScriptDriver for Driver {
             }
         }
         let mut exact_first = false;
-        if !self.quantified {
+        let flattened = if self.quantified {
+            None
+        } else {
             let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            match fp::nested::flatten(&commands, &control) {
+                Ok(flattened) => flattened,
+                Err(reason) => {
+                    self.reason = Some(reason);
+                    return Ok(Decision::Unknown);
+                }
+            }
+        };
+        if !self.quantified {
+            let commands = match &flattened {
+                Some(flattened) => flattened.commands.iter().collect::<Vec<_>>(),
+                None => self.levels.iter().flatten().collect::<Vec<_>>(),
+            };
             let finite_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
                 None => control.within_work(1_048_576),
@@ -354,7 +423,7 @@ impl ScriptDriver for Driver {
             match fp::finite::check(&commands, &finite_control) {
                 Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
                 Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
-                    return Ok(self.accept_model(text, *env, &control));
+                    return Ok(self.accept_search_model(text, *env, flattened.as_ref(), &control));
                 }
                 _ => {}
             }
@@ -369,7 +438,7 @@ impl ScriptDriver for Driver {
             match fp::finite::abstraction::check(&commands, &abstraction_control) {
                 Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
                 Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
-                    return Ok(self.accept_model(text, *env, &control))
+                    return Ok(self.accept_search_model(text, *env, flattened.as_ref(), &control))
                 }
                 _ => {}
             }
@@ -387,7 +456,12 @@ impl ScriptDriver for Driver {
                 match fp::finite::abstraction::check_exact(&commands, &exact_control) {
                     Ok(Some(fp::finite::Outcome::Unsat)) => return Ok(Decision::Unsat),
                     Ok(Some(fp::finite::Outcome::Sat(text, env))) => {
-                        return Ok(self.accept_model(text, *env, &control));
+                        return Ok(self.accept_search_model(
+                            text,
+                            *env,
+                            flattened.as_ref(),
+                            &control,
+                        ));
                     }
                     _ => {}
                 }
@@ -433,7 +507,10 @@ impl ScriptDriver for Driver {
                 return Ok(self.accept_model(text, env, &control));
             }
         }
-        match self.decide(&control) {
+        match self.decide(flattened.as_ref(), &control) {
+            Ok((text, env)) if flattened.is_some() => {
+                Ok(self.accept_search_model(text, env, flattened.as_ref(), &control))
+            }
             Ok(model) => {
                 self.model = Some(model);
                 Ok(Decision::Sat)
@@ -458,7 +535,10 @@ impl ScriptDriver for Driver {
                         return Ok(Decision::Unsat);
                     }
                 } else if !exact_first {
-                    let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+                    let commands = match &flattened {
+                        Some(flattened) => flattened.commands.iter().collect::<Vec<_>>(),
+                        None => self.levels.iter().flatten().collect::<Vec<_>>(),
+                    };
                     #[allow(
                         clippy::disallowed_methods,
                         reason = "L: bounded untimed exact FP fallback; explicit caller deadlines use remaining time"

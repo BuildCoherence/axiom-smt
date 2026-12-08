@@ -140,11 +140,14 @@ fn integer_nonintegral_equal_source_has_checked_constant_conflict() {
 
 #[test]
 fn integer_branch_refutation_checks_both_synthetic_bound_farkas_leaves() {
+    // Inequality pairs, not equalities: equality elimination would refute the point without a branch.
     let source = problem(
         2,
         vec![
-            atom(&[(0, "2"), (1, "-1")], Relation::Equal, "0"),
-            atom(&[(1, "1")], Relation::Equal, "1"),
+            atom(&[(0, "2"), (1, "-1")], Relation::LessEqual, "0"),
+            atom(&[(0, "2"), (1, "-1")], Relation::GreaterEqual, "0"),
+            atom(&[(1, "1")], Relation::LessEqual, "1"),
+            atom(&[(1, "1")], Relation::GreaterEqual, "1"),
         ],
         None,
     );

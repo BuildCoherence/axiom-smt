@@ -2,7 +2,6 @@ use std::rc::Rc;
 
 use crate::certify::real_arithmetic::RealArithmeticEvidence;
 use crate::engine::datatype::check::Witness;
-use crate::engine::hash::FxHashMap;
 use crate::engine::lit::Lit;
 
 use super::causal::Binding;
@@ -91,7 +90,8 @@ impl TheoryWitnessRecord {
         }
         match &self.evidence {
             TheoryWitnessEvidence::Arithmetic(evidence) => match evidence.as_ref() {
-                RealArithmeticEvidence::Conflict { .. } => self.explanation.is_some(),
+                RealArithmeticEvidence::Conflict { .. }
+                | RealArithmeticEvidence::CutConflict { .. } => self.explanation.is_some(),
                 RealArithmeticEvidence::Split { .. } => {
                     self.explanation.is_none()
                         && self
@@ -139,9 +139,12 @@ impl TheoryWitnessRecord {
             | TheoryWitnessEvidence::ArithmeticPropagation { evidence, .. } => evidence,
             TheoryWitnessEvidence::Datatype { .. } => return None,
         };
-        let RealArithmeticEvidence::Conflict {
+        let (RealArithmeticEvidence::Conflict {
             clause: carried, ..
-        } = evidence.as_mut()
+        }
+        | RealArithmeticEvidence::CutConflict {
+            clause: carried, ..
+        }) = evidence.as_mut()
         else {
             return None;
         };
@@ -161,20 +164,20 @@ fn consumption_permutation(emitted: &[Lit], clause: &[Lit]) -> Option<Vec<usize>
     if clause.len() != emitted.len() {
         return None;
     }
-    // Index the emitted clause by literal: each consumed literal is
-    // looked up directly instead of scanning the whole emitted clause,
-    // and repeated literals take their occurrences in order.
-    let mut positions: FxHashMap<Lit, Vec<usize>> =
-        FxHashMap::with_capacity_and_hasher(emitted.len(), Default::default());
-    for (index, &original) in emitted.iter().enumerate() {
-        positions.entry(original).or_default().push(index);
-    }
-    let mut permutation = Vec::with_capacity(clause.len());
-    for &actual in clause {
-        let held = positions.get_mut(&actual)?;
-        let &source = held.first()?;
-        held.remove(0);
-        permutation.push(source);
+    // The k-th occurrence of a literal in the consumed clause takes its k-th
+    // occurrence in the emitted clause: both sides sorted by literal and then
+    // position, walked together; the clauses differ as multisets exactly when
+    // the walk meets two different literals.
+    let mut sources: Vec<(Lit, usize)> = emitted.iter().copied().zip(0..).collect();
+    let mut targets: Vec<(Lit, usize)> = clause.iter().copied().zip(0..).collect();
+    sources.sort_unstable();
+    targets.sort_unstable();
+    let mut permutation = vec![0; clause.len()];
+    for (&(source, from), &(target, to)) in sources.iter().zip(&targets) {
+        if source != target {
+            return None;
+        }
+        permutation[to] = from;
     }
     Some(permutation)
 }
@@ -318,5 +321,52 @@ mod tests {
             .unwrap();
         assert_eq!(consumed.permutation, [0, 1]);
         assert!(consumed.is_bound_to(original.owner, &consumed.clause));
+    }
+
+    /// The previous per-literal queue matching, kept as the oracle.
+    fn queued_permutation(emitted: &[Lit], clause: &[Lit]) -> Option<Vec<usize>> {
+        if clause.len() != emitted.len() {
+            return None;
+        }
+        let mut positions: std::collections::HashMap<Lit, std::collections::VecDeque<usize>> =
+            std::collections::HashMap::new();
+        for (index, &original) in emitted.iter().enumerate() {
+            positions.entry(original).or_default().push_back(index);
+        }
+        clause
+            .iter()
+            .map(|actual| positions.get_mut(actual)?.pop_front())
+            .collect()
+    }
+
+    #[test]
+    fn consumption_permutations_pair_repeated_literals_in_order() {
+        let mut seed = 0x9e37_79b9_u64;
+        let mut next = |bound: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % bound
+        };
+        for _ in 0..2000 {
+            let length = next(9) as usize;
+            let emitted: Vec<Lit> = (0..length).map(|_| Lit(next(5) as u32)).collect();
+            let mut clause = emitted.clone();
+            for index in (1..clause.len()).rev() {
+                clause.swap(index, next(index as u64 + 1) as usize);
+            }
+            if next(3) == 0 && !clause.is_empty() {
+                let position = next(clause.len() as u64) as usize;
+                clause[position] = Lit(next(6) as u32);
+            }
+            if next(7) == 0 {
+                clause.push(Lit(0));
+            }
+            assert_eq!(
+                consumption_permutation(&emitted, &clause),
+                queued_permutation(&emitted, &clause),
+                "{emitted:?} {clause:?}"
+            );
+        }
     }
 }

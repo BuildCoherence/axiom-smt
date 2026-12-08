@@ -4,8 +4,12 @@ use crate::reader::{ReadOutcome, SExprReader};
 use crate::session::CheckStatus;
 
 pub(super) fn run(source: &str) -> (Session, Vec<CheckStatus>) {
+    run_in_logic(source, Logic::Bv)
+}
+
+fn run_in_logic(source: &str, logic: Logic) -> (Session, Vec<CheckStatus>) {
     let mut session = private_session();
-    session.set_logic(Logic::Bv).unwrap();
+    session.set_logic(logic).unwrap();
     let mut reader = SExprReader::new("quantified-bit-vector");
     reader.feed(source.as_bytes()).unwrap();
     reader.finish();
@@ -123,6 +127,56 @@ fn pending_nested_witness_batches_are_solved_beyond_twelve_rounds() {
         let (_, answers) = run(&source);
         assert_eq!(answers, [CheckStatus::Unsat], "depth {depth}");
     }
+}
+
+#[test]
+fn alternating_quantifiers_are_decided_by_recursive_counterexamples() {
+    // Each refutation instantiates the middle universal at values a nested counterexample query
+    // finds for the current outer witness; the model's middle witness is checked the same way.
+    for source in [
+        "(assert (exists ((x (_ BitVec 32))) (forall ((y (_ BitVec 32))) (exists ((z (_ BitVec 32)))
+            (and (= (bvmul z #x00000003) (bvadd y x)) (bvult z #x00000005))))))(check-sat)",
+        "(assert (exists ((x (_ BitVec 32))) (forall ((y (_ BitVec 32))) (exists ((z (_ BitVec 32)))
+            (and (bvsgt (bvadd (bvmul x #x0000000b) (bvmul y #xffffffe9)) (bvmul z #x00000005))
+                 (= (bvmul z #x00000002) (bvadd y #x00000007)))))))(check-sat)",
+    ] {
+        let (_, answers) = run(source);
+        assert_eq!(answers, [CheckStatus::Unsat], "{source}");
+    }
+    let (_, answers) = run(
+        "(assert (forall ((x (_ BitVec 32))) (exists ((y (_ BitVec 32))) (forall ((z (_ BitVec 32)))
+            (or (bvult (bvadd (bvmul x #x00000005) y) #x00000064)
+                (not (= (bvmul z #x00000002) (bvadd y #x00000001))))))))(check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
+fn an_atom_the_candidate_makes_false_need_not_hold() {
+    // The trivial existentials are atoms whose value no root depends on in the direction the
+    // candidate gives them. Requiring them to hold anyway proposed only instances already made,
+    // and the refinement never reached the middle universal's refutation.
+    let (_, answers) = run("(declare-const c (_ BitVec 32))
+        (assert (forall ((x (_ BitVec 32))) (and
+            (exists ((y (_ BitVec 32))) (forall ((z (_ BitVec 32)))
+                (bvsgt #x00000061 (bvadd (bvmul x #x0000003d) (bvmul z #xffffffa4)
+                    (bvmul #x00000005 y) (bvmul #xffffffba c)))))
+            (exists ((y (_ BitVec 32))) true)
+            (exists ((y (_ BitVec 32)) (w (_ BitVec 32))) true))))(check-sat)");
+    assert_eq!(answers, [CheckStatus::Unsat]);
+}
+
+#[test]
+fn a_binder_the_counterexample_query_drops_takes_zero() {
+    // The body never mentions `y`, so the counterexample query's model has no value for it.
+    let (_, answers) = run(
+        "(declare-const c (_ BitVec 32))
+        (assert (exists ((x (_ BitVec 32))) (or
+            (exists ((y (_ BitVec 32)) (z (_ BitVec 32)))
+                (= #x0000000c (bvadd (bvmul #x0000003f x) (bvmul #x00000022 z) (bvmul #xffffffe9 c))))
+            (= c #x00000001))))(check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Sat]);
 }
 
 #[test]
@@ -660,7 +714,7 @@ fn ground_round<'s>(
 fn kept_rounds_extend_one_search_and_agree_with_fresh_decisions() {
     let control = CheckControl::new(&CheckLimits::default());
     let (_session, mut snapshot, mut lowering) = unit_offset();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     instantiate(&mut snapshot, &mut lowering, &[1]);
     let (_, first) = ground_round(&snapshot, &lowering);
     let lowered = lower(first.snapshot(), &control).unwrap();
@@ -706,7 +760,7 @@ fn a_round_that_does_not_extend_the_kept_search_decides_fresh() {
     instantiate(&mut snapshot, &mut lowering, &[2]);
     let (_, second) = ground_round(&snapshot, &lowering);
     let second_lowered = lower(second.snapshot(), &control).unwrap();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     assert!(matches!(
         rounds.decide(&second, &second_lowered, &control).unwrap(),
         BvOutcome::Satisfiable(_)
@@ -723,7 +777,7 @@ fn a_round_that_does_not_extend_the_kept_search_decides_fresh() {
 fn a_stalled_kept_round_decides_fresh_once_and_the_next_round_is_kept_again() {
     let control = CheckControl::new(&CheckLimits::default());
     let (_session, mut snapshot, mut lowering) = unit_offset();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     assert!(!rounds.retry_fresh());
     instantiate(&mut snapshot, &mut lowering, &[1]);
     let (_, first) = ground_round(&snapshot, &lowering);
@@ -766,4 +820,265 @@ fn a_kept_round_without_new_instances_is_decided_fresh_before_unknown() {
         (_ bv4820 32))))))))(check-sat)",
     );
     assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
+fn native_solve_closed_generic_exists_forall_sat_and_native_false_not_sat() {
+    let source_sat = "(assert (exists ((x (_ BitVec 32)))
+        (forall ((y (_ BitVec 16))) (and (= x (_ bv1 32)) (= y y)))))";
+    let (_, answers) = run(&format!("{source_sat}(check-sat)"));
+    assert_eq!(answers, [CheckStatus::Sat], "{source_sat}");
+
+    let source_false = "(assert (exists ((x (_ BitVec 1)))
+        (forall ((y (_ BitVec 1))) (= x y))))";
+    let (_, answers) = run(&format!("{source_false}(check-sat)"));
+    assert_ne!(answers[0], CheckStatus::Sat, "{source_false}");
+}
+
+fn dag_asserts(roots: &[(&str, &str)], final_body: &str) -> String {
+    let mut body = final_body.to_string();
+    for i in (1..=24usize).rev() {
+        let prev = i - 1;
+        body = format!("(let ((s{i} (bvadd s{prev} s{prev}))) {body})");
+    }
+    let mut out = String::new();
+    for &(a, b) in roots {
+        out.push_str(&format!(
+            "(assert (forall (({a} (_ BitVec 65)) ({b} (_ BitVec 65)))\n  (let ((s0 (bvxor {a} {b}))) {body})))\n"
+        ));
+    }
+    out
+}
+
+fn dag_source(prelude: &str, roots: &[(&str, &str)], final_body: &str, tail: &str) -> String {
+    let mut source = String::from("(declare-const c (_ BitVec 65))\n");
+    source.push_str(prelude);
+    source.push_str(&dag_asserts(roots, final_body));
+    source.push_str(tail);
+    source
+}
+
+const MAIN_BODY: &str = "(= (bvand s24 c) s24)";
+const FALSE_BODY: &str = "(= (bvand s24 c) (_ bv1 65))";
+
+#[test]
+fn universal_shared_dag_checks_sat_publicly() {
+    let (_, answers) = run(&dag_source("", &[("x", "y")], MAIN_BODY, "(check-sat)"));
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
+fn false_assertion_stays_not_sat() {
+    let (_, answers) = run(&dag_source("", &[("x", "y")], FALSE_BODY, "(check-sat)"));
+    assert_ne!(
+        answers[0],
+        CheckStatus::Sat,
+        "false assertion must remain NOTSAT"
+    );
+}
+
+#[test]
+fn false_bool_temporary_assumption_stays_not_sat() {
+    let source = dag_source(
+        "(declare-const tempBool Bool)\n(assert (not tempBool))\n",
+        &[("x", "y")],
+        MAIN_BODY,
+        "(check-sat-assuming (tempBool))",
+    );
+    let (_, answers) = run(&source);
+    assert_ne!(
+        answers[0],
+        CheckStatus::Sat,
+        "false Bool temporary assumption must remain NOTSAT"
+    );
+}
+
+#[test]
+fn multiple_independent_universal_roots_check_sat_publicly() {
+    let (_, answers) = run(&dag_source(
+        "",
+        &[("x", "y"), ("u", "v")],
+        MAIN_BODY,
+        "(check-sat)",
+    ));
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
+fn high_bit_fixed_global_stays_not_sat() {
+    let (_, answers) = run(&dag_source(
+        "(assert (= c (_ bv18446744073709551616 65)))\n",
+        &[("x", "y")],
+        MAIN_BODY,
+        "(check-sat)",
+    ));
+    assert_ne!(
+        answers[0],
+        CheckStatus::Sat,
+        "65-bit high-bit-fixed global must remain NOTSAT"
+    );
+}
+
+const BINARY_WORD_FUNCTION: &str = "(declare-fun f ((_ BitVec 65) (_ BitVec 65)) (_ BitVec 65))\n";
+
+#[test]
+fn shared_universal_binary_function_model_is_sat() {
+    let source = dag_source(
+        BINARY_WORD_FUNCTION,
+        &[("x", "y")],
+        "(= (f s24 s24) c)",
+        "(check-sat)",
+    );
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn shared_universal_function_contradiction_stays_not_sat() {
+    let prelude = format!("{BINARY_WORD_FUNCTION}(assert (= c (_ bv18446744073709551616 65)))\n");
+    let source = dag_source(
+        &prelude,
+        &[("x", "y")],
+        "(= (bvand (f s24 s24) c) (_ bv1 65))",
+        "(check-sat)",
+    );
+    assert_ne!(run_in_logic(&source, Logic::UfBv).1[0], CheckStatus::Sat);
+}
+
+#[test]
+fn shared_universal_function_false_assumption_stays_not_sat() {
+    let prelude =
+        format!("{BINARY_WORD_FUNCTION}(declare-const temporary Bool)(assert (not temporary))\n");
+    let source = dag_source(
+        &prelude,
+        &[("x", "y")],
+        "(= (f s24 s24) c)",
+        "(check-sat-assuming (temporary))",
+    );
+    assert_ne!(run_in_logic(&source, Logic::UfBv).1[0], CheckStatus::Sat);
+}
+
+fn shared_mixed_function_root(body: &str) -> String {
+    let mut body = body.to_string();
+    for index in (1..=24usize).rev() {
+        let previous = index - 1;
+        body = format!("(let ((s{index} (bvadd s{previous} s{previous}))) {body})");
+    }
+    format!("(assert (forall ((b Bool) (k (_ BitVec 65))) (let ((s0 k)) {body})))\n")
+}
+
+#[test]
+fn shared_universal_functions_preserve_independent_mixed_prefixes() {
+    let prelude =
+        format!("{BINARY_WORD_FUNCTION}(declare-fun g (Bool (_ BitVec 65)) (_ BitVec 65))\n");
+    let mut source = dag_source(&prelude, &[("x", "y")], "(= (f s24 s24) c)", "");
+    source.push_str(&shared_mixed_function_root("(= (g b s24) c)"));
+    source.push_str("(check-sat)");
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn shared_universal_function_boolean_result_is_sat() {
+    let mut source = String::from("(declare-fun g (Bool (_ BitVec 65)) Bool)\n");
+    source.push_str(&shared_mixed_function_root("(g b s24)"));
+    source.push_str("(check-sat)");
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn shared_universal_false_body_has_a_checked_sample_refutation() {
+    let source = dag_source("", &[("x", "y")], FALSE_BODY, "(check-sat)");
+    assert_eq!(run(&source).1, [CheckStatus::Unsat]);
+}
+
+#[test]
+fn constant_function_templates_preserve_independent_scalar_values() {
+    let prelude = format!(
+        "{BINARY_WORD_FUNCTION}
+         (declare-fun h (Bool (_ BitVec 65)) (_ BitVec 65))
+         (declare-fun p (Bool (_ BitVec 65)) Bool)
+         (declare-const hi (_ BitVec 65))
+         (declare-const lo (_ BitVec 65))
+         (assert (= hi (_ bv18446744073709551616 65)))
+         (assert (= lo (_ bv7 65)))"
+    );
+    let mut source = dag_source(&prelude, &[("x", "y")], "(= (f s24 s24) hi)", "");
+    source.push_str(&shared_mixed_function_root(
+        "(and (= (h b s24) lo) (p b s24))",
+    ));
+    source.push_str("(check-sat)");
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn contradictory_constant_template_falls_back_to_a_function_table() {
+    let prelude = format!(
+        "{BINARY_WORD_FUNCTION}
+         (assert (= (f (_ bv0 65) (_ bv0 65)) (_ bv0 65)))
+         (assert (= (f (_ bv1 65) (_ bv1 65)) (_ bv1 65)))"
+    );
+    let source = dag_source(
+        &prelude,
+        &[("x", "y")],
+        "(= (f s24 s24) (f s24 s24))",
+        "(check-sat)",
+    );
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn compact_universal_function_models_are_checked_without_owned_expansion() {
+    let mut names = Vec::new();
+    let mut sorts = Vec::new();
+    let mut binders = Vec::new();
+    for index in 0..64 {
+        let name = format!("x{index}");
+        let sort = if index == 63 { "(_ BitVec 8)" } else { "Bool" };
+        binders.push(format!("({name} {sort})"));
+        names.push(name);
+        sorts.push(sort);
+    }
+    let source = format!(
+        "(declare-fun f ({}) (_ BitVec 8))(assert (forall ({}) (= (f {}) #x01)))(check-sat)",
+        sorts.join(" "),
+        binders.join(" "),
+        names.join(" "),
+    );
+    assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn stuck_rounds_leave_nested_quantifiers_free_in_counterexamples() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 4))) (or (= x #x3)
+        (exists ((y (_ BitVec 4))) (= (bvadd x y) #x0)))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let lowering = Lowering::of_query(&snapshot).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let (constants, functions, witnesses) = (HashMap::new(), HashMap::new(), HashMap::new());
+    let search = |atom, free_nested| {
+        counterexample(
+            &snapshot,
+            &lowering,
+            atom,
+            &constants,
+            &functions,
+            &witnesses,
+            free_nested,
+            &control,
+        )
+    };
+    let mut relaxed = 0;
+    for index in 0..lowering.atoms.len() {
+        let atom = AtomId(index as u32);
+        match search(atom, false) {
+            // The outer universal: refused with its nested quantifier, proposed with it free.
+            Err(_) => {
+                let tuple = search(atom, true).unwrap().unwrap();
+                assert_ne!(tuple, [Value::Word(Word::from_u64(4, 3))]);
+                relaxed += 1;
+            }
+            // Without nested quantifiers the relaxed search adds nothing.
+            Ok(_) => assert_eq!(search(atom, true).unwrap(), None),
+        }
+    }
+    assert_eq!(relaxed, 1);
 }

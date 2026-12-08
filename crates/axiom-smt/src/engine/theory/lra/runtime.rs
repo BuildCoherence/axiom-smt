@@ -93,9 +93,13 @@ impl LraPlugin {
                 usize::try_from(table.problem_variables()).unwrap(),
             )
         });
+        let mut solver = AtomSolver::new(table);
+        if input.lazy_disequalities {
+            solver.split_disequalities_lazily();
+        }
         Self {
             id,
-            solver: Box::new(AtomSolver::new(table)),
+            solver: Box::new(solver),
             prepared,
             bindings: FxHashMap::default(),
             physical: BTreeMap::new(),
@@ -133,6 +137,9 @@ impl LraPlugin {
             branch_remaining: input.branch_budget,
             confirmed: false,
             integer_point: None,
+            rounding_violation: None,
+            split_draws: super::super::lia::SplitDraws::new(),
+            cut_reasons: Vec::new(),
             bound_pairs: BTreeSet::new(),
             split_admissions: Vec::new(),
             fresh_forms: FreshForms::default(),
@@ -242,6 +249,8 @@ pub(super) enum Search {
     LeastFill(Option<usize>),
     SavedPhases,
     ModelPhases(Option<usize>),
+    /// `ModelPhases`, and the checked difference graph where the atoms' profile admits it.
+    DifferenceModelPhases(Option<usize>),
     FirstEligible,
 }
 
@@ -250,7 +259,7 @@ impl Search {
         match self {
             Self::LeastFill(limit) => plugin.attempt_pivot_budget = limit,
             Self::SavedPhases => plugin.model_phases = false,
-            Self::ModelPhases(limit) => {
+            Self::ModelPhases(limit) | Self::DifferenceModelPhases(limit) => {
                 plugin.attempt_pivot_budget = limit;
                 plugin.model_phases = true;
             }

@@ -74,6 +74,7 @@ pub(crate) fn decide_for_core(
         None,
         FirstAttempt::InputSize,
         bound_propagation,
+        false,
     )
 }
 
@@ -106,6 +107,28 @@ pub(crate) fn decide_model(
     pivot_budget: usize,
 ) -> (Decision, Option<RealModel>) {
     decide_within_model(input, control, pivot_budget, Route::BUILD, NODE_BUDGET)
+}
+
+/// `decide_model` searching for a model: disequalities split only once the model takes their excluded value, so a
+/// refutation can come later than `decide_model`'s.
+pub(crate) fn propose_model(
+    input: &mut impl Read,
+    control: Rc<CheckControl>,
+    pivot_budget: usize,
+) -> (Decision, Option<RealModel>) {
+    let (decision, model, _) = decide_within_observed_budget(
+        input,
+        control,
+        pivot_budget,
+        Route::BUILD,
+        NODE_BUDGET,
+        false,
+        None,
+        FirstAttempt::InputSize,
+        false,
+        true,
+    );
+    (decision, model)
 }
 
 pub(crate) fn decide_model_with_bounds(
@@ -219,6 +242,7 @@ fn decide_within_observed(
         relaxation,
         FirstAttempt::InputSize,
         false,
+        false,
     )
 }
 
@@ -240,6 +264,7 @@ fn decide_within_observed_budget(
     relaxation: Option<RelaxationBinding<'_>>,
     first_attempt_allowance: FirstAttempt,
     bound_propagation: bool,
+    lazy_disequalities: bool,
 ) -> (Decision, Option<RealModel>, Option<Vec<usize>>) {
     let parsed = match read(input, &control) {
         Ok(parsed) => parsed,
@@ -286,19 +311,27 @@ fn decide_within_observed_budget(
             real: variable.sort == RealSyntaxSort::Real,
         })
         .collect();
-    let native_lra =
-        parsed.environment().logic == super::super::RealSyntaxLogic::QfLra && relaxation.is_none();
+    // QF_RDL is real arithmetic over difference atoms: it takes the QF_LRA search policy, and its model-phase
+    // search still selects the checked difference graph when the atoms' profile admits it.
+    let difference_logic =
+        parsed.environment().logic == super::super::RealSyntaxLogic::QfRdl && relaxation.is_none();
+    let native_real = matches!(
+        parsed.environment().logic,
+        super::super::RealSyntaxLogic::QfLra | super::super::RealSyntaxLogic::QfRdl
+    ) && relaxation.is_none();
     let attempt_allowance = match first_attempt_allowance {
         FirstAttempt::InputSize => Some(problem.nodes().len().max(1).saturating_pow(2)),
         #[cfg(test)]
         FirstAttempt::Bounded(work) => Some(work),
         FirstAttempt::Unbounded => None,
     }
-    .filter(|_| native_lra);
+    .filter(|_| native_real);
     let search_policy = join::SearchPolicy {
         first_attempt_allowance: attempt_allowance,
-        model_phases: native_lra,
-        bound_propagation: bound_propagation && native_lra && route == Route::Certified,
+        model_phases: native_real,
+        bound_propagation: bound_propagation && native_real && route == Route::Certified,
+        difference_graph: difference_logic,
+        lazy_disequalities,
     };
     let held = Rc::clone(&control);
     #[cfg(feature = "certify")]
@@ -376,6 +409,7 @@ pub(crate) fn decide_refinement(
             None,
             FirstAttempt::Unbounded,
             false,
+            false,
         );
         return (decision, model);
     }
@@ -437,6 +471,7 @@ pub(crate) fn decide_quantified_candidate(
         None,
         first,
         native,
+        false,
     );
     (decision, model)
 }
@@ -671,6 +706,7 @@ mod tests {
             None,
             FirstAttempt::Bounded(cap),
             false,
+            false,
         )
     }
 
@@ -683,7 +719,7 @@ mod tests {
     }
 
     #[test]
-    fn model_phases_are_enabled_only_for_direct_pure_lra_searches() {
+    fn model_phases_are_enabled_only_for_direct_lra_and_rdl_searches() {
         for route in [Route::Certified, Route::Uncertified] {
             for logic in ["QF_LRA", "QF_RDL"] {
                 for relaxed in [false, true] {
@@ -702,13 +738,10 @@ mod tests {
                             if relaxed { Some(&binding) } else { None },
                             allowance,
                             false,
+                            false,
                         );
                         assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");
-                        let expected = if logic == "QF_LRA" && !relaxed {
-                            "0"
-                        } else {
-                            "1"
-                        };
+                        let expected = if relaxed { "1" } else { "0" };
                         assert_eq!(
                             real_value(&model.unwrap(), 0),
                             crate::certify::real_eval::RealRational::parse(expected).unwrap()
@@ -741,9 +774,9 @@ mod tests {
     }
 
     #[test]
-    fn successful_least_fill_and_rdl_keep_their_models() {
+    fn successful_first_attempts_keep_their_models() {
         for route in [Route::Certified, Route::Uncertified] {
-            for (logic, cap) in [("QF_LRA", 100), ("QF_RDL", 0)] {
+            for (logic, cap) in [("QF_LRA", 100), ("QF_RDL", 100)] {
                 let control = Rc::new(super::super::tests::control());
                 let (decision, model, _) = pivot_decision(logic, route, cap, control);
                 assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");
@@ -782,6 +815,7 @@ mod tests {
                         FirstAttempt::Unbounded
                     },
                     false,
+                    false,
                 );
                 assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");
                 assert_eq!(
@@ -806,6 +840,7 @@ mod tests {
             true,
             None,
             FirstAttempt::Bounded(0),
+            false,
             false,
         );
         assert!(matches!(decision, Decision::CheckedUnsat), "{decision:?}");

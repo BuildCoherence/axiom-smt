@@ -127,6 +127,35 @@ fn checked_multi_bit_overflow_comparison_unsat_agrees_through_cli_and_session() 
 }
 
 #[test]
+fn commuted_products_are_one_product_through_cli_and_session() {
+    let declarations = "(declare-const a (_ BitVec 32))(declare-const b (_ BitVec 32))
+        (declare-const c (_ BitVec 32))";
+    paired(
+        &format!(
+            "{declarations}(assert (bvsle #x00000000 (bvadd c (bvmul a b))))
+            (assert (not (bvsle #x00000000 (bvadd (bvmul b a) c))))"
+        ),
+        CheckStatus::Unsat,
+    );
+    paired(
+        &format!(
+            "{declarations}(assert (bvslt (bvadd c (bvmul a b)) #x00000000))
+            (assert (= c (bvmul b a)))(assert (distinct (bvsub a b) (bvsub b a)))"
+        ),
+        CheckStatus::Sat,
+    );
+    // Distinct products keep their written operand order, so a left operand that folds to `b`
+    // leaves two products of one circuit shape.
+    paired(
+        &format!(
+            "{declarations}(assert (not (= (bvmul b a)
+            (bvmul (bvadd b (bvmul b #x00000000)) a))))"
+        ),
+        CheckStatus::Unsat,
+    );
+}
+
+#[test]
 fn checked_three_distinct_bv1_values_are_unsat_through_cli_and_session() {
     paired(
         "(declare-const x (_ BitVec 1))(declare-const y (_ BitVec 1))
@@ -153,10 +182,10 @@ fn oversized_width_is_reasoned_incomplete_through_cli_and_session() {
 }
 
 #[test]
-fn unused_oversized_width_is_incomplete_before_model_defaults_through_cli_and_session() {
+fn unused_oversized_width_is_sat_through_cli_and_session() {
     paired(
         "(declare-const unused (_ BitVec 4294967295))",
-        CheckStatus::Unknown(UnknownReason::IncompleteReasoning),
+        CheckStatus::Sat,
     );
 }
 

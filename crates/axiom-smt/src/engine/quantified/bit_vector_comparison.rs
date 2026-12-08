@@ -21,6 +21,8 @@ pub(super) struct Instances {
     affine_pairs: crate::engine::hash::FxHashSet<(usize, usize)>,
     affine_counts: Vec<usize>,
     affine_seen: (usize, usize),
+    /// The atoms [`Self::extend_holding`] has visited.
+    held: crate::engine::hash::FxHashSet<usize>,
 }
 
 #[path = "bit_vector_affine.rs"]
@@ -604,9 +606,10 @@ impl Instances {
                                 O::XorBits => {
                                     self.apply(O::XorBits, *sort, &[target, other], control)?
                                 }
-                                O::Urem if equality && position == 0 => {
-                                    Some(target.copy_with(control)?)
-                                }
+                                // Under a comparison the target is the other side, an extreme of the
+                                // order or a neighbour, and a preimage only proposes an instance; for
+                                // one, x << s reaches the largest signed value at x = max >> s.
+                                O::Urem if position == 0 => Some(target.copy_with(control)?),
                                 O::Multiply => {
                                     let value = closed_value(
                                         snapshot,
@@ -628,10 +631,10 @@ impl Instances {
                                         } else { None }
                                     } else { None }
                                 }
-                                O::Shl if equality && position == 0 => {
+                                O::Shl if position == 0 => {
                                     self.shift(snapshot, O::Lshr, *sort, target, other, control)?
                                 }
-                                O::Lshr | O::Ashr if equality && position == 0 => {
+                                O::Lshr | O::Ashr if position == 0 => {
                                     self.shift(snapshot, O::Shl, *sort, target, other, control)?
                                 }
                                 O::Udiv | O::Sdiv if equality && position == 0 => {
@@ -859,6 +862,39 @@ impl Instances {
         while self.next_atom < end && self.work < EVALUATION_NODES {
             let index = self.next_atom;
             self.next_atom += 1;
+            let entry = &lowering.atoms[index];
+            let &[sort] = entry.binders.as_ref() else {
+                continue;
+            };
+            let proposed = self.path_candidates(snapshot, &entry.body, sort, model, control)?;
+            for term in proposed {
+                lowering.instantiate_with(AtomId(index as u32), &[term], lemma_budget, control)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Instances {
+    /// [`Self::extend`] over the atoms `holds` marks, each once: under alternation only an atom
+    /// that must hold needs its symbolic instances, and the others' only grow the ground search.
+    pub(super) fn extend_holding(
+        &mut self,
+        snapshot: &mut QuerySnapshot,
+        lowering: &mut Lowering,
+        holds: &[bool],
+        model: (&HashMap<Declaration, Value>, &HashMap<u32, Value>),
+        lemma_budget: usize,
+        control: &CheckControl,
+    ) -> Result<(), Incomplete> {
+        control.poll().map_err(Incomplete::Stopped)?;
+        if !self.captured {
+            self.capture(snapshot, lowering, control)?;
+        }
+        for (index, &must) in holds.iter().enumerate() {
+            if !must || self.work >= EVALUATION_NODES || !self.held.insert(index) {
+                continue;
+            }
             let entry = &lowering.atoms[index];
             let &[sort] = entry.binders.as_ref() else {
                 continue;

@@ -111,3 +111,89 @@ impl Array {
         text
     }
 }
+
+/// An array from bit-vector indices to scalar arrays: rows hold the indices whose inner array
+/// differs from the default inner array.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Nested {
+    pub(super) index: u32,
+    pub(super) default: Array,
+    pub(super) rows: BTreeMap<Integer, Array>,
+}
+
+impl Nested {
+    pub(super) fn sort(&self) -> Sort {
+        Sort::array(self.index, self.default.sort()).expect("scalar inner array")
+    }
+
+    pub(super) fn select(&self, index: &Integer) -> &Array {
+        self.rows.get(index).unwrap_or(&self.default)
+    }
+
+    pub(super) fn equal(&self, other: &Self) -> bool {
+        if self.sort() != other.sort()
+            || self
+                .rows
+                .keys()
+                .chain(other.rows.keys())
+                .any(|i| !self.select(i).equal(other.select(i)))
+        {
+            return false;
+        }
+        if self.default.equal(&other.default) {
+            return true;
+        }
+        let covered = self.rows.len()
+            + other
+                .rows
+                .keys()
+                .filter(|i| !self.rows.contains_key(*i))
+                .count();
+        1u128
+            .checked_shl(self.index)
+            .is_some_and(|domain| covered as u128 == domain)
+    }
+
+    /// The nested array a flattened array denotes, outer index high: inner index `j` of row `i`
+    /// reads the flattened array at `(concat i j)`.
+    pub(crate) fn unflatten(flat: &Array, sort: Sort) -> Result<Self, String> {
+        let (index, inner) = sort.nested_parts().ok_or("nested array sort")?;
+        let (inner_index, element) = inner.array_parts().ok_or("nested inner array sort")?;
+        if flat.index != index + inner_index || flat.element != element {
+            return Err("flattened nested array sort".into());
+        }
+        let default = Array {
+            index: inner_index,
+            element,
+            default: flat.default.clone(),
+            rows: BTreeMap::new(),
+        };
+        let mut rows = BTreeMap::new();
+        let low = (Integer::from(1) << inner_index) - 1u32;
+        for (position, value) in &flat.rows {
+            let row = rows
+                .entry(Integer::from(position >> inner_index))
+                .or_insert_with(|| default.clone());
+            row.rows
+                .insert(Integer::from(position & &low), value.clone());
+        }
+        Ok(Self {
+            index,
+            default,
+            rows,
+        })
+    }
+
+    pub(super) fn text(&self) -> String {
+        let mut text = "(store ".repeat(self.rows.len());
+        text.push_str(&format!(
+            "((as const {}) {})",
+            self.sort().text(),
+            self.default.text()
+        ));
+        for (index, row) in &self.rows {
+            text.push_str(&format!(" (_ bv{index} {}) {})", self.index, row.text()));
+        }
+        text
+    }
+}

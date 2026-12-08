@@ -215,14 +215,27 @@ fn cached_integrality_step_adds_no_bound_allocations() {
     let expected = measured_allocations(|| {
         let model = solver.model().unwrap();
         assert_eq!(
-            choose_split_variable(&model.values, &flags, bounds.lower(), bounds.upper()),
+            choose_split_variable(
+                &model.values,
+                &flags,
+                bounds.lower(),
+                bounds.upper(),
+                &mut SplitDraws::new()
+            ),
             None
         );
         std::hint::black_box(model);
     });
     let actual = measured_allocations(|| {
         assert!(matches!(
-            step_with_bounds(&solver, &flags, 1, &control, &bounds),
+            step_with_bounds(
+                &solver,
+                &flags,
+                1,
+                &control,
+                &bounds,
+                &mut SplitDraws::new()
+            ),
             LiaStep::IntegerModel(_)
         ));
     });

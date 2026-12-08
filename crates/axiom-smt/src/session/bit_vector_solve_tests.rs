@@ -449,3 +449,46 @@ fn eliminating_checks_park_their_remains_until_the_next_check() {
         assert!(!session.parked_remains());
     }
 }
+
+/// A query past the local-search floor that the search solves publishes its certified model.
+#[test]
+fn local_search_publishes_a_certified_model_for_a_large_sum() {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    let mut sum = String::from("#x0001");
+    for index in 0..600 {
+        execute(
+            &mut session,
+            form(&format!("(declare-const v{index} (_ BitVec 16))")),
+            CheckLimits::default(),
+        )
+        .unwrap();
+        sum = format!("(bvadd (bvmul #x0003 v{index}) {sum})");
+    }
+    execute(
+        &mut session,
+        form(&format!("(assert (= {sum} #xbeef))")),
+        CheckLimits::default(),
+    )
+    .unwrap();
+    census::start();
+    let status = session.check(&[], CheckLimits::default()).unwrap();
+    let counters = census::take();
+    assert_eq!(status, CheckStatus::Sat);
+    assert!(counters.local_search_model);
+    let model = session.current_model_handle().unwrap();
+    let mut total = 1u32;
+    for index in 0..600 {
+        let term = elaborate(&mut session, form(&format!("v{index}")))
+            .unwrap()
+            .term;
+        let value = session.get_value(model, term).unwrap();
+        let text = session.serialize_value(model, value).unwrap();
+        let bits = u32::from_str_radix(&text[2..], 2).unwrap();
+        total = total.wrapping_add(3u32.wrapping_mul(bits));
+    }
+    assert_eq!(total & 0xffff, 0xbeef);
+}

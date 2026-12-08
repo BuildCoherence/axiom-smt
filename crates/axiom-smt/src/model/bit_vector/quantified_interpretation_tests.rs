@@ -16,6 +16,116 @@ fn word(width: u32, value: u64) -> Value {
 }
 
 #[test]
+fn wide_universal_function_model_checks_unsampled_default() {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::UfBv,
+        ..Default::default()
+    })
+    .unwrap();
+    let scalar = session.bit_vector_sort(65).unwrap();
+    let function = session.declare("f", &[scalar], scalar).unwrap();
+    let variable = session.bound_variable(0, scalar).unwrap();
+    let application = session.apply(function, &[variable]).unwrap();
+    let seven = session.bit_vector_literal("7", 65).unwrap();
+    let body = session
+        .construct(Operator::Equal, &[application, seven])
+        .unwrap();
+    let all = session.forall(scalar, body).unwrap();
+    session.assert(all, None).unwrap();
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    for default in [7, 9] {
+        let mut interpretation = TotalInterpretation::default();
+        interpretation.functions.insert(
+            function,
+            UfInterpretation {
+                rows: vec![UfRow {
+                    arguments: vec![word(65, 0)],
+                    result: word(65, 7),
+                }],
+                default: word(65, default),
+            },
+        );
+        let result = certify_quantified_interpretation(
+            snapshot.clone(),
+            &interpretation,
+            &[],
+            &CheckControl::new(&CheckLimits::default()),
+        );
+        if default == 7 {
+            let model = result.unwrap();
+            let table = model
+                .presentation()
+                .interpretations
+                .iter()
+                .find(|table| table.declaration == function)
+                .unwrap();
+            assert_eq!(model.bit_vector_value(table.default).unwrap(), word(65, 7));
+        } else {
+            assert!(matches!(result, Err(ProducerFailure::Invalid(_))));
+        }
+    }
+}
+
+#[test]
+fn wide_mixed_function_model_checks_rows_and_default_symbolically() {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::UfBv,
+        ..Default::default()
+    })
+    .unwrap();
+    let scalar = session.bit_vector_sort(65).unwrap();
+    let boolean = session.bool_sort();
+    let function = session.declare("f", &[boolean, scalar], scalar).unwrap();
+    let b = session.bound_variable(1, boolean).unwrap();
+    let x = session.bound_variable(0, scalar).unwrap();
+    let application = session.apply(function, &[b, x]).unwrap();
+    let zero = session.bit_vector_literal("0", 65).unwrap();
+    let seven = session.bit_vector_literal("7", 65).unwrap();
+    let nine = session.bit_vector_literal("9", 65).unwrap();
+    let at_zero = session.construct(Operator::Equal, &[x, zero]).unwrap();
+    let condition = session.construct(Operator::And, &[b, at_zero]).unwrap();
+    let expected = session
+        .construct(Operator::Ite, &[condition, seven, nine])
+        .unwrap();
+    let body = session
+        .construct(Operator::Equal, &[application, expected])
+        .unwrap();
+    let all_x = session.forall(scalar, body).unwrap();
+    let all = session.forall(boolean, all_x).unwrap();
+    session.assert(all, None).unwrap();
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let mut interpretation = TotalInterpretation::default();
+    interpretation.functions.insert(
+        function,
+        UfInterpretation {
+            rows: vec![UfRow {
+                arguments: vec![Value::Bool(true), word(65, 0)],
+                result: word(65, 7),
+            }],
+            default: word(65, 9),
+        },
+    );
+    let model = certify_quantified_interpretation(
+        snapshot,
+        &interpretation,
+        &[],
+        &CheckControl::new(&CheckLimits::default()),
+    )
+    .unwrap();
+    let table = model
+        .presentation()
+        .interpretations
+        .iter()
+        .find(|table| table.declaration == function)
+        .unwrap();
+    assert_eq!(model.bit_vector_value(table.default).unwrap(), word(65, 9));
+    assert_eq!(
+        model.bit_vector_value(table.rows[0].1).unwrap(),
+        word(65, 7)
+    );
+}
+
+#[test]
 fn quantified_model_publishes_the_judged_function_and_array_defaults() {
     let mut session = session();
     let scalar = session.bit_vector_sort(2).unwrap();

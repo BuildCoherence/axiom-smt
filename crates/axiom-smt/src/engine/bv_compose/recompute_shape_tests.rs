@@ -84,7 +84,7 @@ fn engine_result(aig: &mut Aig, kind: BvOp, parameter: BvParameter, words: &[Wor
         0
     };
     let result = match kind {
-        BvOp::Not => circuits::not(a),
+        BvOp::Not => circuits::not(a).unwrap(),
         BvOp::And => circuits::bitwise_and(aig, a, &words[1]).unwrap(),
         BvOp::Or => circuits::bitwise_or(aig, a, &words[1]).unwrap(),
         BvOp::Xor => circuits::bitwise_xor(aig, a, &words[1]).unwrap(),
@@ -102,8 +102,8 @@ fn engine_result(aig: &mut Aig, kind: BvOp, parameter: BvParameter, words: &[Wor
         BvOp::Repeat => circuits::repeat(a, count).unwrap(),
         BvOp::ZeroExtend => circuits::zero_extend(a, count).unwrap(),
         BvOp::SignExtend => circuits::sign_extend(a, count).unwrap(),
-        BvOp::RotateLeft => circuits::rotate_left(a, count),
-        BvOp::RotateRight => circuits::rotate_right(a, count),
+        BvOp::RotateLeft => circuits::rotate_left(a, count).unwrap(),
+        BvOp::RotateRight => circuits::rotate_right(a, count).unwrap(),
         _ => panic!("shape kind"),
     };
     word_bits(&result)
@@ -226,8 +226,8 @@ fn planted_shape_and_bitwise_versions_have_typed_refusals() {
         let words = operands(&mut aig, kind, width, second, 0);
         let a = &words[0];
         let mut outputs = match plant {
-            Plant::RotationOffset => word_bits(&circuits::rotate_left(a, 2)),
-            Plant::RotationDirection => word_bits(&circuits::rotate_right(a, 1)),
+            Plant::RotationOffset => word_bits(&circuits::rotate_left(a, 2).unwrap()),
+            Plant::RotationDirection => word_bits(&circuits::rotate_right(a, 1).unwrap()),
             Plant::ConcatSwapped => word_bits(&circuits::concat(&words[1], a).unwrap()),
             Plant::ExtractHigh => word_bits(&circuits::extract(a, 4, 1).unwrap()),
             Plant::ExtractLow => word_bits(&circuits::extract(a, 3, 2).unwrap()),

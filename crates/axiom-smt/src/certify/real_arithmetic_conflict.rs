@@ -2,9 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
     Clause, RealArithmeticContext, RealArithmeticEvidence, RealArithmeticRefusal, RealBound,
-    RealPremise, RealRow,
+    RealCut, RealPremise, RealRow,
 };
 use crate::certify::lra_farkas;
+use crate::certify::lra_farkas::LraSide;
 use crate::certify::lra_farkas::{LraBound, LraFarkasOutcome, LraPremise, LraRow, LraRowTerm};
 
 impl RealArithmeticContext {
@@ -26,7 +27,22 @@ impl RealArithmeticContext {
                 if bound_clause != clause {
                     return Err(RealArithmeticRefusal::ClauseMismatch);
                 }
-                self.check_conflict(rows, bounds, premises, clause)
+                self.check_conflict(rows, bounds, &[], premises, clause)
+            }
+            RealArithmeticEvidence::CutConflict {
+                clause: bound_clause,
+                rows,
+                bounds,
+                cuts,
+                premises,
+            } => {
+                if bound_clause != clause {
+                    return Err(RealArithmeticRefusal::ClauseMismatch);
+                }
+                if cuts.is_empty() {
+                    return Err(RealArithmeticRefusal::CutMismatch);
+                }
+                self.check_conflict(rows, bounds, cuts, premises, clause)
             }
             RealArithmeticEvidence::Split {
                 clause: bound_clause,
@@ -95,6 +111,7 @@ impl RealArithmeticContext {
         &self,
         rows: &[RealRow],
         bounds: &[RealBound],
+        cuts: &[RealCut],
         premises: &[RealPremise],
         clause: &Clause,
     ) -> Result<(), RealArithmeticRefusal> {
@@ -140,10 +157,32 @@ impl RealArithmeticContext {
             }
         }
         let mut expected = BTreeSet::new();
+        let mut cut_tags = BTreeSet::new();
+        // The cuts accepted so far, which later cuts may combine; their own premises are expected already.
+        let mut accepted = BTreeMap::new();
+        for cut in cuts {
+            if bound_index.contains_key(&cut.tag) || !cut_tags.insert(cut.tag) {
+                return Err(RealArithmeticRefusal::CutMismatch);
+            }
+            for premise in cut.combination.iter() {
+                if accepted.contains_key(&premise.tag) {
+                    continue;
+                }
+                let bound = bound_index
+                    .get(&premise.tag)
+                    .ok_or(RealArithmeticRefusal::UnknownCheckedBound(premise.tag))?;
+                expected.insert((bound.literal.variable, !bound.literal.positive));
+            }
+            self.check_cut(cut, &bound_index, &accepted)?;
+            accepted.insert(cut.tag, cut);
+        }
         for premise in premises {
             self.control
                 .poll()
                 .map_err(RealArithmeticRefusal::Stopped)?;
+            if cut_tags.contains(&premise.tag) {
+                continue;
+            }
             let bound = bound_index
                 .get(&premise.tag)
                 .ok_or(RealArithmeticRefusal::UnknownCheckedBound(premise.tag))?;
@@ -210,6 +249,33 @@ impl RealArithmeticContext {
                 strict: bound.strict,
             });
         }
+        for cut in cuts {
+            self.control
+                .poll()
+                .map_err(RealArithmeticRefusal::Stopped)?;
+            let variable = next_constant;
+            next_constant = next_constant
+                .checked_add(1)
+                .ok_or(RealArithmeticRefusal::SourceTable)?;
+            checker_rows.push(LraRow {
+                slack: variable,
+                terms: cut
+                    .terms
+                    .iter()
+                    .map(|(variable, coefficient)| LraRowTerm {
+                        variable: *variable,
+                        coefficient: coefficient.clone(),
+                    })
+                    .collect(),
+            });
+            checker_bounds.push(LraBound {
+                tag: cut.tag,
+                variable,
+                side: cut.side,
+                value: cut.value.clone(),
+                strict: false,
+            });
+        }
         let mut checker_premises: Vec<_> = Vec::with_capacity(premises.len());
         for premise in premises {
             self.control
@@ -232,5 +298,87 @@ impl RealArithmeticContext {
             LraFarkasOutcome::Stopped(reason) => Err(RealArithmeticRefusal::Stopped(reason)),
             LraFarkasOutcome::Incomplete => Err(RealArithmeticRefusal::Incomplete),
         }
+    }
+
+    /// Accepts `cut` when it states, up to a positive factor, the integer rounding of its combination of
+    /// checked non-strict bounds and cuts accepted before it: the combination's coefficients are integers
+    /// over integer variables, and dividing `c.x <= d` by the gcd `g` of `c` gives `(c/g).x <= floor(d/g)`.
+    fn check_cut(
+        &self,
+        cut: &RealCut,
+        bound_index: &BTreeMap<u32, &RealBound>,
+        accepted: &BTreeMap<u32, &RealCut>,
+    ) -> Result<(), RealArithmeticRefusal> {
+        if cut.combination.is_empty() {
+            return Err(RealArithmeticRefusal::CutMismatch);
+        }
+        let mut coefficients: BTreeMap<u32, rug::Rational> = BTreeMap::new();
+        let mut constant = rug::Rational::new();
+        for premise in cut.combination.iter() {
+            self.control
+                .poll()
+                .map_err(RealArithmeticRefusal::Stopped)?;
+            let (terms, side, value, strict) = if let Some(earlier) = accepted.get(&premise.tag) {
+                (&earlier.terms, earlier.side, &earlier.value, false)
+            } else {
+                let bound = bound_index
+                    .get(&premise.tag)
+                    .ok_or(RealArithmeticRefusal::UnknownCheckedBound(premise.tag))?;
+                (&bound.terms, bound.side, &bound.value, bound.strict)
+            };
+            let multiplier = premise.multiplier.to_rug();
+            if strict || multiplier <= 0 {
+                return Err(RealArithmeticRefusal::CutMismatch);
+            }
+            let signed = match side {
+                LraSide::Upper => multiplier,
+                LraSide::Lower => -multiplier,
+            };
+            for (variable, coefficient) in terms.iter() {
+                *coefficients.entry(*variable).or_default() += coefficient.to_rug() * &signed;
+            }
+            constant += value.to_rug() * &signed;
+        }
+        coefficients.retain(|_, coefficient| *coefficient != 0);
+        let mut divisor = rug::Integer::new();
+        for (variable, coefficient) in &coefficients {
+            if *variable >= self.problem_variables || !self.integer_variables.contains(variable) {
+                return Err(RealArithmeticRefusal::IntegerVariable);
+            }
+            if *coefficient.denom() != 1 {
+                return Err(RealArithmeticRefusal::IntegerRounding);
+            }
+            divisor.gcd_mut(coefficient.numer());
+        }
+        if divisor == 0 {
+            return Err(RealArithmeticRefusal::CutMismatch);
+        }
+        let rounded = (constant / &divisor).floor();
+        // The stated bound as `u.x <= w`, which must be a positive multiple of the rounded cut.
+        let sign = match cut.side {
+            LraSide::Upper => rug::Rational::from(1),
+            LraSide::Lower => rug::Rational::from(-1),
+        };
+        if cut.terms.len() != coefficients.len() {
+            return Err(RealArithmeticRefusal::CutMismatch);
+        }
+        let mut factor: Option<rug::Rational> = None;
+        for ((variable, stated), (expected_variable, coefficient)) in
+            cut.terms.iter().zip(&coefficients)
+        {
+            if variable != expected_variable {
+                return Err(RealArithmeticRefusal::CutMismatch);
+            }
+            let ratio = stated.to_rug() * &sign * &divisor / coefficient;
+            if ratio <= 0 || factor.as_ref().is_some_and(|held| *held != ratio) {
+                return Err(RealArithmeticRefusal::CutMismatch);
+            }
+            factor = Some(ratio);
+        }
+        let factor = factor.ok_or(RealArithmeticRefusal::CutMismatch)?;
+        if cut.value.to_rug() * &sign != factor * rounded {
+            return Err(RealArithmeticRefusal::CutMismatch);
+        }
+        Ok(())
     }
 }

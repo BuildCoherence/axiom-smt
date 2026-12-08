@@ -74,7 +74,8 @@ pub(super) fn candidate_roots(
     for record in records {
         let evidence = record.evidence.arithmetic()?;
         match evidence {
-            RealArithmeticEvidence::Conflict { bounds, .. } => {
+            RealArithmeticEvidence::Conflict { bounds, .. }
+            | RealArithmeticEvidence::CutConflict { bounds, .. } => {
                 for bound in bounds.iter() {
                     mark(bound.source, &mut marked, &mut budget)?;
                 }

@@ -263,7 +263,7 @@ impl RealArithmeticContext {
 
     /// The integer bindings of `source`, in binding order; the read counter
     /// records how many entries each lookup reads.
-    fn integer_entries(&self, source: RealSource) -> &[(SatLiteral, Canonical)] {
+    pub(super) fn integer_entries(&self, source: RealSource) -> &[(SatLiteral, Canonical)] {
         let entries = self
             .integer_bindings
             .get(&source)
@@ -273,7 +273,7 @@ impl RealArithmeticContext {
         entries
     }
 
-    fn integer_shape(
+    pub(super) fn integer_shape(
         &self,
         source: RealSource,
         literal: SatLiteral,

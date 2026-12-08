@@ -45,8 +45,33 @@ const LARGE_NUMERAL_ENCODE_TIME: Duration = Duration::from_secs(1);
 const WIDE_PROBE_TIME: Duration = Duration::from_secs(6);
 const WIDE_PROBE_SYMBOLS: usize = 64;
 
+/// The factor cases' time after the integer widths.
 #[allow(clippy::disallowed_methods, reason = "R B072")]
 const FACTOR_PROBE_TIME: Duration = Duration::from_secs(3);
+
+/// The factor cover's time before the real cell search. Its linearizations search for models with
+/// lazy disequality splits, which often need some seconds where an exhausted unsatisfiable domain
+/// gives its time to the next.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed factor-cover ceiling; parent deadlines and work limits still apply"
+)]
+pub(super) const COVER_TIME: Duration = Duration::from_secs(6);
+
+/// The factor cover's time before the integer widths. Termination templates' integer
+/// linearizations often need 3-5 s in the narrowest domain, which takes half the cover's time.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed integer factor-cover ceiling; parent deadlines and work limits still apply"
+)]
+const INTEGER_COVER_TIME: Duration = Duration::from_secs(10);
+
+/// The escalated integer refinement's time after the factor cover.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "L: fixed refutation ceiling after the factor cover; parent deadlines and work limits still apply"
+)]
+const REFUTATION_TIME: Duration = Duration::from_secs(10);
 
 /// The search takes at most this fraction of a check timeout's remaining time.
 const TIMEOUT_DIVISOR: u32 = 2;
@@ -58,6 +83,13 @@ const ARITHMETIC_FACTOR: u32 = 2;
 /// The widest numeral encoded: every operation's width is at most this or the cap.
 const NUMERAL_BITS: u32 = 64;
 
+/// What the bounded search answers.
+pub(super) enum Bounded {
+    Model(RealModel),
+    /// The escalated integer refinement refuted the script.
+    Unsat,
+}
+
 /// A model of `script`, judged on the originals, proposed by integer completion, division
 /// abstraction, numeral-sized or bounded-width probes, or linear factor cases; `None` answers nothing.
 pub(super) fn search(
@@ -65,6 +97,29 @@ pub(super) fn search(
     logic: RealSyntaxLogic,
     control: &CheckControl,
 ) -> Option<RealModel> {
+    match search_stages(script, logic, control, false)? {
+        Bounded::Model(model) => Some(model),
+        Bounded::Unsat => None,
+    }
+}
+
+/// [`search`], which once the factor cover has found no model runs the escalated integer
+/// refinement for `REFUTATION_TIME`: termination lassos that the refinement before the search
+/// left open often refute with more time, and the cover's models come first.
+pub(super) fn search_or_refute(
+    script: &str,
+    logic: RealSyntaxLogic,
+    control: &CheckControl,
+) -> Option<Bounded> {
+    search_stages(script, logic, control, true)
+}
+
+fn search_stages(
+    script: &str,
+    logic: RealSyntaxLogic,
+    control: &CheckControl,
+    refute: bool,
+) -> Option<Bounded> {
     #[allow(clippy::disallowed_methods, reason = "R B071")]
     let started = Instant::now();
     let check_share = control
@@ -94,7 +149,7 @@ pub(super) fn search(
             if let Some(model) =
                 model.and_then(|model| published(&source.originals, model, control))
             {
-                return Some(model);
+                return Some(Bounded::Model(model));
             }
         }
         control.poll().ok()?;
@@ -102,23 +157,50 @@ pub(super) fn search(
     if let Some(model) =
         super::nonlinear_abstraction::partial_model(&source.originals, true, None, control)
     {
-        return published(&source.originals, model, control);
+        return published(&source.originals, model, control).map(Bounded::Model);
     }
     #[allow(clippy::disallowed_methods, reason = "R B072")]
     let elapsed = || started.elapsed();
     let remaining = || share.saturating_sub(elapsed());
+    // An exact linearization under small factor domains answers template-coefficient queries
+    // before uniform-width encodings, which cannot hold their large linear values.
+    let covering = control.within(INTEGER_COVER_TIME.min(remaining()));
+    if let Some(model) = super::nonlinear_abstraction::covered_model(&originals, &covering) {
+        if let Some(model) = published(&source.originals, model, control) {
+            return Some(Bounded::Model(model));
+        }
+    }
+    control.poll().ok()?;
+    if refute {
+        let refining = Rc::new(control.within(REFUTATION_TIME.min(remaining())));
+        match super::nonlinear_abstraction::check_integer_refinement_escalated(
+            script, logic, refining,
+        ) {
+            (super::script::ScriptAnswer::Unsat, _) => {
+                control.poll().ok()?;
+                return Some(Bounded::Unsat);
+            }
+            (super::script::ScriptAnswer::Sat, Some(model)) => {
+                if let Some(model) = published(&source.originals, model, control) {
+                    return Some(Bounded::Model(model));
+                }
+            }
+            _ => {}
+        }
+        control.poll().ok()?;
+    }
     let separable = control.within(NUMERAL_PROBE_TIME.min(remaining()));
     if let Some(model) =
         super::nonlinear_abstraction::separable_integer_model(&source.originals, &separable)
     {
         if let Some(model) = published(&source.originals, model, control) {
-            return Some(model);
+            return Some(Bounded::Model(model));
         }
     }
     control.poll().ok()?;
     if let Some(model) = numeral_probe(&originals, remaining(), control) {
         if let Some(model) = published(&source.originals, model, control) {
-            return Some(model);
+            return Some(Bounded::Model(model));
         }
     }
     for (index, &width) in WIDTHS.iter().enumerate() {
@@ -133,7 +215,7 @@ pub(super) fn search(
         let cap = ARITHMETIC_FACTOR * width;
         let active = control.within(time);
         if let Some(model) = model_at_controlled(&originals, width, cap, &active) {
-            return published(&source.originals, model, control);
+            return published(&source.originals, model, control).map(Bounded::Model);
         }
         if index == 0 && !division && originals.symbols.len() <= WIDE_PROBE_SYMBOLS {
             let active = control.within(WIDE_PROBE_TIME.min(remaining()));
@@ -143,7 +225,7 @@ pub(super) fn search(
             {
                 if active.poll().is_ok() {
                     if let Some(model) = published(&source.originals, model, control) {
-                        return Some(model);
+                        return Some(Bounded::Model(model));
                     }
                 }
             }
@@ -154,7 +236,7 @@ pub(super) fn search(
     let active = control.within(factor_probe_budget(check_share, elapsed()));
     if let Some(model) = super::nonlinear_abstraction::bounded_model(&originals, &active) {
         if let Some(model) = published(&source.originals, model, control) {
-            return Some(model);
+            return Some(Bounded::Model(model));
         }
     }
     None

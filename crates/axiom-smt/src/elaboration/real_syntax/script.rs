@@ -235,7 +235,10 @@ impl ArithmeticScript {
     }
 
     pub(crate) fn set_bound_propagation(&mut self, enabled: bool) {
-        self.bound_propagation = enabled && !self.quantified && !self.uf && self.logic == "QF_LRA";
+        self.bound_propagation = enabled
+            && !self.quantified
+            && !self.uf
+            && matches!(self.logic.as_str(), "QF_LRA" | "QF_RDL");
     }
 
     pub(crate) fn set_nonlinear_continuation(&mut self, enabled: bool) {
@@ -497,10 +500,17 @@ impl ArithmeticScript {
                     refined
                 } else {
                     let bounded = (single_query && logic == RealSyntaxLogic::QfNia)
-                        .then(|| super::nonlinear_bounded::search(&script, logic, &control))
+                        .then(|| {
+                            super::nonlinear_bounded::search_or_refute(&script, logic, &control)
+                        })
                         .flatten();
                     match bounded {
-                        Some(model) => (ScriptAnswer::Sat, Some(model)),
+                        Some(super::nonlinear_bounded::Bounded::Model(model)) => {
+                            (ScriptAnswer::Sat, Some(model))
+                        }
+                        Some(super::nonlinear_bounded::Bounded::Unsat) => {
+                            (ScriptAnswer::Unsat, None)
+                        }
                         None => {
                             let mut preparation = self
                                 .integer_preparation

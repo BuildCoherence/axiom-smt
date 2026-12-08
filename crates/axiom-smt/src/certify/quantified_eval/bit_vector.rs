@@ -9,9 +9,20 @@ use crate::term::quantified::{OriginalFormulaRef, OriginalKind};
 use crate::term::{Declaration, Operator, Sort};
 
 mod symbolic;
+pub(crate) use symbolic::propose_universal;
 pub(crate) use symbolic::validate as validate_symbolically;
 
-const MAX_DEPTH: usize = 512;
+/// Validates constant witnesses for closed quantified formulas.
+pub(crate) fn validate_closed_points(
+    snapshot: &QuerySnapshot,
+    control: &CheckControl,
+    node_budget: usize,
+) -> Result<Option<Evaluation>, Failure> {
+    symbolic::try_closed_points(snapshot, &Interpretation::default(), control, node_budget)
+}
+
+/// The deepest term the bit-vector certifiers walk.
+pub(crate) const MAX_DEPTH: usize = 512;
 pub(crate) const MAX_ASSIGNMENTS: usize = 4096;
 
 #[derive(Debug)]

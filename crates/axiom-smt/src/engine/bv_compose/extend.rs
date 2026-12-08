@@ -44,6 +44,8 @@ pub(crate) struct ExtendingBv<'a> {
     pub(crate) appends: Vec<Append>,
     solver: Solver<NoTheory, UnplacedSink>,
     fed: usize,
+    /// The payload clauses that assert a root, by position, with the root's node.
+    root_units: FxHashMap<usize, IrId>,
 }
 
 impl<'a> ExtendingBv<'a> {
@@ -66,6 +68,7 @@ impl<'a> ExtendingBv<'a> {
             appends: Vec::new(),
             solver: Solver::new_with_certificate(NoTheory, UnplacedSink),
             fed: 0,
+            root_units: FxHashMap::default(),
         }
     }
 
@@ -162,6 +165,10 @@ impl<'a> ExtendingBv<'a> {
                 AigLit::FALSE => BitRoot::False,
                 edge => BitRoot::Wire(self.wire(edge, control, &mut work)?),
             };
+            if !matches!(bit_root, BitRoot::True) {
+                self.root_units
+                    .insert(self.payload.clauses.len(), root.node);
+            }
             match bit_root {
                 BitRoot::True => {}
                 BitRoot::False => self.append_clause(&[], control, &mut work)?,
@@ -317,6 +324,55 @@ impl<'a> ExtendingBv<'a> {
                 Ok(()) => Err(ComposeError::IncompleteSolver),
             },
             SolveResult::Sat => self.decode(control).map(Searched::Satisfiable),
+        }
+    }
+
+    /// The asserted roots a refutation of everything appended needs, by node: a fresh search over
+    /// the definition clauses, each root an assumption rather than a unit, and its failed
+    /// assumptions. `None` when that search does not refute within `polls` polls of its control.
+    /// Uncertified, the core only selects what a checked decision then refutes.
+    pub(crate) fn core(
+        &self,
+        control: &CheckControl,
+        polls: usize,
+    ) -> Result<Option<Vec<IrId>>, ComposeError> {
+        let mut solver: Solver<NoTheory, UnplacedSink> =
+            Solver::new_with_certificate(NoTheory, UnplacedSink);
+        while solver.num_vars() < self.payload.num_vars {
+            solver.new_var();
+        }
+        let mut assumptions = Vec::new();
+        let mut roots = FxHashMap::default();
+        for (index, clause) in self.payload.clauses.iter().enumerate() {
+            control.poll().map_err(ComposeError::Stopped)?;
+            let literals: Vec<_> = clause
+                .iter()
+                .map(|literal| Var(literal.variable).lit(!literal.positive))
+                .collect();
+            match (self.root_units.get(&index), literals.as_slice()) {
+                (Some(&node), []) => return Ok(Some(vec![node])),
+                (Some(&node), &[literal]) => {
+                    roots.insert(literal, node);
+                    assumptions.push(literal);
+                }
+                (Some(_), _) => return Err(ComposeError::PayloadChanged),
+                (None, _) => {
+                    solver.add_clause(&literals);
+                }
+            }
+        }
+        let slice = control.within_work(polls);
+        match solver.solve(&assumptions, &mut || slice.poll().is_err()) {
+            SolveResult::Unsat => Ok(Some(
+                solver
+                    .failed_assumptions()
+                    .iter()
+                    .filter_map(|literal| roots.get(literal).copied())
+                    .collect(),
+            )),
+            SolveResult::Sat => Ok(None),
+            // A spent slice names no core; a stop of the check itself still stops.
+            SolveResult::Unknown => control.poll().map(|()| None).map_err(ComposeError::Stopped),
         }
     }
 

@@ -103,7 +103,9 @@ impl Driver {
     }
 
     fn from_script(logic: &str, mut script: ArithmeticScript) -> Self {
-        script.set_bound_propagation(cfg!(feature = "certify") && logic == "QF_LRA");
+        script.set_bound_propagation(
+            cfg!(feature = "certify") && matches!(logic, "QF_LRA" | "QF_RDL"),
+        );
         Self {
             script,
             model: None,

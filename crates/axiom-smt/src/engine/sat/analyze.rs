@@ -211,6 +211,25 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         &mut self,
         conflict: Conflict,
     ) -> Result<(u32, u32, ArtifactId), C::Error> {
+        let analyzed = self.analyze_marked(conflict);
+        if analyzed.is_err() {
+            // A refused explanation or artifact ends the analysis early; a later one on this solver, as a resumed
+            // search runs, must not find these marks and leave its conflict's literals uncounted.
+            self.clear_analysis_marks();
+        }
+        analyzed
+    }
+
+    /// Unmarks the variables an analysis marked.
+    fn clear_analysis_marks(&mut self) {
+        for &v in self.analyzed.iter().chain(&self.minimized) {
+            self.seen[v as usize] = 0;
+        }
+        self.analyzed.clear();
+        self.minimized.clear();
+    }
+
+    fn analyze_marked(&mut self, conflict: Conflict) -> Result<(u32, u32, ArtifactId), C::Error> {
         #[cfg(test)]
         super::observe::record(|| {
             let lits = match conflict {
@@ -308,14 +327,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         };
         let glue = self.glue_of_learnt();
         self.bump_analyzed();
-        for &v in &self.analyzed {
-            self.seen[v as usize] = 0;
-        }
-        for &v in &self.minimized {
-            self.seen[v as usize] = 0;
-        }
-        self.analyzed.clear();
-        self.minimized.clear();
+        self.clear_analysis_marks();
         #[cfg(test)]
         super::observe::record(|| {
             super::observe::Event::AnalysisFinished(artifact, self.learnt.clone())
@@ -759,7 +771,15 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// Collects into `failed` the assumptions that imply the negation of the false `assumption`.
     #[inline(never)]
     pub(super) fn analyze_final(&mut self, assumption: Lit) -> Result<(), C::Error> {
-        self.analyze_final_core(assumption)?;
+        if let Err(error) = self.analyze_final_core(assumption) {
+            // The walk unmarks each variable it passes; an early end leaves the rest of the trail marked.
+            if let Some(&start) = self.trail_lim.first() {
+                for i in start..self.trail.len() {
+                    self.seen[self.trail[i].var().index()] = 0;
+                }
+            }
+            return Err(error);
+        }
         if C::CHECK_TRANSIENT && self.certificate.has_clause_projection() {
             if self
                 .failed

@@ -217,6 +217,7 @@ fn input(problem: &IntegerProblem, branch_budget: usize) -> Option<Rc<Input>> {
         integer_vars,
         branch_budget,
         integer_branching: crate::engine::theory::lra::integer_join::Branching::Combinations,
+        lazy_disequalities: false,
     }))
 }
 

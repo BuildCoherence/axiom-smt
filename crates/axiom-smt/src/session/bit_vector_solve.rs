@@ -3,11 +3,19 @@ use crate::engine::aig::{AigBudget, AigError};
 use crate::engine::bv_compose::{BvOutcome, Candidate, ComposeError, ComposeLimits, DecodedNode};
 use crate::engine::encode::bv_terminal::Elimination;
 use crate::engine::ir::{BvKind, IrKind};
-use crate::engine::{bv_binding, bv_preprocess, bv_query};
+use crate::engine::{bv_binding, bv_local_search, bv_preprocess, bv_query};
 use crate::model::{certify_bit_vector, BitVectorModelError};
+use crate::term::Operator;
 
 const AIG_BUDGET: AigBudget = AigBudget::CONTROLLED;
 const ZERO_MODEL_WORK: usize = 1024;
+/// The fewest lowered nodes worth a local search; bit-blasting decides smaller problems at once.
+const LOCAL_SEARCH_MIN_NODES: usize = 512;
+/// The moves and node evaluations local search may spend before the bit-blasting search runs.
+const LOCAL_SEARCH_MOVES: u64 = 1 << 22;
+const LOCAL_SEARCH_EVALUATIONS: u64 = 1 << 22;
+
+mod mask_model;
 
 fn zero_candidate(
     snapshot: &QuerySnapshot,
@@ -79,6 +87,68 @@ fn zero_candidate(
     }
 }
 
+/// A model propagation-based local search finds within its move and evaluation budgets, once the
+/// original evaluator accepts it; otherwise the search declines and the bit-blasting search runs.
+fn local_search_candidate(
+    snapshot: &QuerySnapshot,
+    lowered: &bv_query::LoweredQuery,
+    control: &CheckControl,
+) -> Result<Option<Candidate>, ProducerFailure<FinalizeError>> {
+    if lowered.problem.nodes().len() < LOCAL_SEARCH_MIN_NODES {
+        return Ok(None);
+    }
+    let values = match bv_local_search::search(
+        &lowered.problem,
+        control,
+        LOCAL_SEARCH_MOVES,
+        LOCAL_SEARCH_EVALUATIONS,
+    )
+    .map_err(ProducerFailure::Stopped)?
+    {
+        Ok(bv_local_search::Outcome::Found(values)) => values,
+        Ok(bv_local_search::Outcome::Exhausted) | Err(_) => return Ok(None),
+    };
+    let mut nodes = Vec::new();
+    nodes
+        .try_reserve_exact(lowered.problem.nodes().len())
+        .map_err(|_| {
+            ProducerFailure::Stopped(
+                control
+                    .exhaust(crate::check_control::ResourceKind::Memory)
+                    .unwrap_err(),
+            )
+        })?;
+    for (node, value) in lowered.problem.nodes().iter().zip(values) {
+        control.poll().map_err(ProducerFailure::Stopped)?;
+        let width = node.width.map(|width| width.get());
+        let bits = (0..width.unwrap_or(1))
+            .map(|bit| bit < u64::BITS && (value >> bit) & 1 == 1)
+            .collect();
+        nodes.push(DecodedNode {
+            source: node.id,
+            width,
+            bits,
+        });
+    }
+    let candidate = Candidate { nodes };
+    match certify_bit_vector(snapshot.clone(), &candidate, &lowered.terms, control) {
+        Ok(_) => {
+            #[cfg(test)]
+            crate::engine::bv_compose::census::update(|counters| {
+                counters.local_search_model = true;
+            });
+            Ok(Some(candidate))
+        }
+        Err(ProducerFailure::Stopped(reason)) => Err(ProducerFailure::Stopped(reason)),
+        Err(ProducerFailure::Invalid(
+            BitVectorModelError::Veto(_) | BitVectorModelError::Incomplete,
+        )) => Ok(None),
+        Err(ProducerFailure::Invalid(BitVectorModelError::Artifact(error))) => {
+            Err(FinalizeError::Model(error).into())
+        }
+    }
+}
+
 #[test]
 fn public_construction_uses_runtime_control_instead_of_the_former_fixed_caps() {
     crate::engine::aig::resource_tests::assert_lowers_beyond_former_limits(&AIG_BUDGET);
@@ -89,6 +159,7 @@ pub(super) struct CheckedUnsat {
     evidence: crate::certify::UnsatEvidenceLevel,
     uf_receipt: Option<Box<crate::engine::uf_bv::AcceptedUfUnsat>>,
     quantified: Option<Box<crate::certify::quantified::QuantifiedRefutation>>,
+    finite_domain: Option<Box<crate::certify::finite_domain_bv::Refutation>>,
 }
 
 impl CheckedUnsat {
@@ -108,6 +179,7 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: None,
             quantified: None,
+            finite_domain: None,
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -128,6 +200,7 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: Some(receipt),
             quantified: None,
+            finite_domain: None,
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -149,6 +222,22 @@ impl CheckedUnsat {
             evidence: crate::certify::UnsatEvidenceLevel::Lemma,
             uf_receipt: None,
             quantified: Some(Box::new(receipt)),
+            finite_domain: None,
+        };
+        checked.validate(snapshot)?;
+        Ok(checked)
+    }
+
+    pub(super) fn finite_domain(
+        snapshot: &QuerySnapshot,
+        receipt: crate::certify::finite_domain_bv::Refutation,
+    ) -> Result<Self, ArtifactError> {
+        let checked = Self {
+            snapshot: snapshot.clone(),
+            evidence: crate::certify::UnsatEvidenceLevel::Lemma,
+            uf_receipt: None,
+            quantified: None,
+            finite_domain: Some(Box::new(receipt)),
         };
         checked.validate(snapshot)?;
         Ok(checked)
@@ -167,6 +256,10 @@ impl CheckedUnsat {
                 .is_some_and(|receipt| !receipt.validates())
             || self
                 .quantified
+                .as_ref()
+                .is_some_and(|receipt| !receipt.refutes(snapshot))
+            || self
+                .finite_domain
                 .as_ref()
                 .is_some_and(|receipt| !receipt.refutes(snapshot))
         {
@@ -218,6 +311,13 @@ pub(super) fn compose_error(
                 Ok(()) => Ok(incomplete()),
             }
         }
+        E::Word(crate::engine::bitblast::WordError::AllocationFailed) => {
+            Err(ProducerFailure::Stopped(
+                control
+                    .exhaust(crate::check_control::ResourceKind::Memory)
+                    .expect_err("allocation failure exhausts memory"),
+            ))
+        }
         E::EvaluatorArtifact { .. }
         | E::MissingVariable(_)
         | E::UndefinedBit(_)
@@ -227,6 +327,29 @@ pub(super) fn compose_error(
         | E::WidthMismatch(_) => Err(FinalizeError::BitVector(Box::new(error)).into()),
         _ => Ok(FinalDecision::CertificateRejected),
     }
+}
+
+fn mask_fragment(
+    problem: &crate::engine::ir::BvProblem,
+    control: &CheckControl,
+) -> Result<bool, ProducerFailure<FinalizeError>> {
+    let mut has_and = false;
+    for node in problem.nodes() {
+        control.poll().map_err(ProducerFailure::Stopped)?;
+        match node.kind {
+            IrKind::BitVector(BvKind::And) => has_and = true,
+            IrKind::BitVector(
+                BvKind::Constant(_) | BvKind::Extract(_, _) | BvKind::BitSelect(_),
+            ) => {}
+            IrKind::Ground(Operator::BoolConst(_)) => {}
+            IrKind::Ground(
+                Operator::Equal | Operator::Distinct | Operator::And | Operator::Or | Operator::Not,
+            ) => {}
+            IrKind::Ground(Operator::Apply(_)) if node.arguments.is_empty() => {}
+            _ => return Ok(false),
+        }
+    }
+    Ok(has_and)
 }
 
 #[cold]
@@ -249,12 +372,28 @@ pub(super) fn propose(
             return Err(FinalizeError::Artifact(ArtifactError::AnswerContextMismatch).into())
         }
     };
+    let masks = mask_fragment(&lowered.problem, control)?;
+    let elimination = if elimination == Elimination::Run && masks {
+        Elimination::Skip
+    } else {
+        elimination
+    };
+
     let limits = ComposeLimits {
         elimination,
         edge_pivots: true,
         ..ComposeLimits::for_budget(&AIG_BUDGET)
     };
-    let result = if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
+    let mask_candidate = if masks {
+        mask_model::propose(&snapshot, &lowered, control)?
+    } else {
+        None
+    };
+    let result = if let Some(candidate) = mask_candidate {
+        Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
+    } else if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
+        Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
+    } else if let Some(candidate) = local_search_candidate(&snapshot, &lowered, control)? {
         Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
     } else {
         bv_preprocess::decide_preprocessed_checked_with_remains(

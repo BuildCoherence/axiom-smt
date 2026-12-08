@@ -155,12 +155,13 @@ fn declared_state_refutations_keep_literal_tokens_and_live_definitions() {
 
 #[test]
 fn state_projection_assumptions_keep_the_native_answer_and_reason() {
+    // The opaque producer `next` keeps the native finite-domain refutation out of the check.
     for logic in ["QF_UFBV", "QF_AUFBV"] {
         clean(
             &format!(
                 "(set-logic {logic})(declare-sort S 0)(declare-const s S)
-                (declare-fun value (S) (_ BitVec 1))
-                (assert (= (value s) #b0))(assert (= (value s) #b1))
+                (declare-fun next (S) S)(declare-fun value (S) (_ BitVec 1))
+                (assert (= (value (next s)) #b0))(assert (= (value (next s)) #b1))
                 (check-sat)(check-sat-assuming ())(get-info :reason-unknown)"
             ),
             "unsat\nunknown\n(:reason-unknown incomplete)\n",
@@ -211,12 +212,13 @@ fn state_projection_refutations_have_no_unknown_reason() {
 
 #[test]
 fn rejected_state_projection_mutations_disable_the_source_shadow() {
+    // The opaque producer `next` keeps the native finite-domain refutation out of the check.
     for logic in ["QF_UFBV", "QF_AUFBV"] {
         let output = cli(
             &format!(
                 "(set-logic {logic})(declare-sort S 0)(declare-const s S)
-                (declare-fun value (S) (_ BitVec 1))
-                (assert (= (value s) #b0))(assert (= (value s) #b1))
+                (declare-fun next (S) S)(declare-fun value (S) (_ BitVec 1))
+                (assert (= (value (next s)) #b0))(assert (= (value (next s)) #b1))
                 (check-sat)(pop 1)(get-info :reason-unknown)
                 (check-sat)(get-info :reason-unknown)"
             ),
@@ -261,14 +263,15 @@ fn state_projection_prefixes_keep_native_sort_validation() {
 #[cfg(feature = "certify")]
 #[test]
 fn state_projection_core_producers_keep_the_native_route() {
+    // The opaque producer `next` keeps the native finite-domain refutation out of the check.
     for logic in ["QF_UFBV", "QF_AUFBV"] {
         clean(
             &format!(
                 "(set-option :produce-unsat-cores true)(set-logic {logic})
                 (declare-sort S 0)(declare-const s S)
-                (declare-fun value (S) (_ BitVec 1))
-                (assert (! (= (value s) #b0) :named a))
-                (assert (! (= (value s) #b1) :named b))
+                (declare-fun next (S) S)(declare-fun value (S) (_ BitVec 1))
+                (assert (! (= (value (next s)) #b0) :named a))
+                (assert (! (= (value (next s)) #b1) :named b))
                 (check-sat)(get-info :reason-unknown)"
             ),
             "unknown\n(:reason-unknown incomplete)\n",

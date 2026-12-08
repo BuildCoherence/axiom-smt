@@ -704,3 +704,68 @@ fn deadline_during_surviving_rewritten_search_withholds_answer_and_refusal() {
         assert_eq!(rewritten_calls.get(), 2);
     }
 }
+
+#[test]
+fn a_committed_turn_prepares_within_its_deadline_and_searches_with_the_parent() {
+    let parent = parent();
+    let result = race_with_stage_slices(
+        &parent,
+        |preparation, search| {
+            assert!(preparation
+                .remaining()
+                .is_some_and(|remaining| remaining <= PREPARATION_TIME));
+            assert!(!preparation.has_work_slice());
+            assert!(Rc::ptr_eq(&search, &parent));
+            Slice::Complete(1)
+        },
+        |_| -> Slice<()> { panic!("the original runs only after a refusal") },
+        COMMITTED_WORK + 1,
+        COMMITTED_WORK + 1,
+    );
+    assert_eq!(result, Ok(Winner::Rewritten(1)));
+}
+
+#[test]
+fn a_committed_refusal_gives_the_parent_to_the_original() {
+    let parent = parent();
+    let rewritten_calls = Cell::new(0);
+    let result = race_with_stage_slices(
+        &parent,
+        |_, _| {
+            rewritten_calls.set(rewritten_calls.get() + 1);
+            Slice::<()>::Refused
+        },
+        |control| {
+            assert!(Rc::ptr_eq(&control, &parent));
+            Slice::Complete(2)
+        },
+        COMMITTED_WORK + 1,
+        COMMITTED_WORK + 1,
+    );
+    assert_eq!(result, Ok(Winner::Original(2)));
+    assert_eq!(rewritten_calls.get(), 1);
+}
+
+#[test]
+fn alternating_slices_end_in_the_committed_turn() {
+    let original_slices = Cell::new(0);
+    let result = race_with_slice(
+        &parent(),
+        |control| {
+            if control.has_work_slice() {
+                exhaust(&control);
+                Slice::Refused
+            } else {
+                Slice::Complete(7)
+            }
+        },
+        |control| {
+            original_slices.set(original_slices.get() + 1);
+            exhaust(&control);
+            Slice::<()>::Refused
+        },
+        1,
+    );
+    assert_eq!(result, Ok(Winner::Rewritten(7)));
+    assert!(original_slices.get() > 0);
+}

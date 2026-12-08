@@ -102,6 +102,7 @@ pub(super) fn input(row: &Row, branch_budget: usize) -> Rc<Input> {
         integer_vars: integer,
         branch_budget,
         integer_branching: crate::engine::theory::lra::integer_join::Branching::Combinations,
+        lazy_disequalities: false,
     })
 }
 

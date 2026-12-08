@@ -12,8 +12,7 @@ fn consumption_witness_key_must_match_emitted_conflict() {
     let mut hub = TheoryHub::<Combined>::new_combined(Vec::new()).unwrap();
     hub.mode
         .explanations
-        .conflicts
-        .push((owner, key, clause.clone()));
+        .record_conflict(owner, key, clause.clone());
     let record = TheoryWitnessRecord {
         owner,
         explanation: Some(key),
@@ -126,7 +125,7 @@ fn propagation_authentication_requires_the_captured_explanation_binding() {
     assert!(hub
         .bind_consumption_witness(owner, forged, &clause)
         .is_none());
-    assert!(hub.mode.explanations.conflicts.is_empty());
+    assert!(hub.mode.explanations.conflicts().is_empty());
     assert!(hub
         .bind_consumption_witness(owner, record.clone(), &clause)
         .is_some());

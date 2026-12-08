@@ -50,7 +50,45 @@ impl RealArithmeticContext {
             .poll()
             .map_err(RealArithmeticRefusal::Stopped)?;
         let shape = self.bound_canonical(recipe.source, recipe.literal)?;
-        let expected = Self::expected_sides(&shape);
+        let shape = match self.matching_recipe(recipe, &shape) {
+            Ok(()) => shape,
+            Err(error) => {
+                // A literal bound as an integer atom may instead state the integer rounding of its shape, which only
+                // its checked integer form supplies: over the form's integer variables and integer coefficients, the
+                // complement of `a.x <= k` is `a.x >= k + 1`.
+                if !self
+                    .integer_entries(recipe.source)
+                    .iter()
+                    .any(|(bound, _)| bound.variable == recipe.literal.variable)
+                {
+                    return Err(error);
+                }
+                let rounded = super::integer::table_canonical(
+                    &self.integer_shape(recipe.source, recipe.literal)?,
+                );
+                if rounded == shape {
+                    return Err(error);
+                }
+                self.matching_recipe(recipe, &rounded).map_err(|_| error)?;
+                rounded
+            }
+        };
+        if let Some(row) = recipe.row {
+            self.rows.insert(row, shape.terms);
+        }
+        for bound in &recipe.bounds {
+            self.checked_bounds.insert(bound.tag, bound.clone());
+        }
+        Ok(())
+    }
+
+    /// Whether `recipe` states exactly the bounds of `shape`, consistent with the rows and bounds already checked.
+    fn matching_recipe(
+        &self,
+        recipe: &RealBoundRecipe,
+        shape: &super::Canonical,
+    ) -> Result<(), RealArithmeticRefusal> {
+        let expected = Self::expected_sides(shape);
         if expected.len() != recipe.bounds.len() {
             return Err(RealArithmeticRefusal::BoundRecipeMismatch);
         }
@@ -93,12 +131,6 @@ impl RealArithmeticContext {
             {
                 return Err(RealArithmeticRefusal::BoundChanged(bound.tag));
             }
-        }
-        if let Some(row) = recipe.row {
-            self.rows.insert(row, shape.terms);
-        }
-        for bound in &recipe.bounds {
-            self.checked_bounds.insert(bound.tag, bound.clone());
         }
         Ok(())
     }

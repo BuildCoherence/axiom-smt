@@ -186,7 +186,9 @@ struct PluginExplanation {
 pub(super) struct ExplanationStore {
     by_lit: FxHashMap<Lit, PluginExplanation>,
     pub(super) causal: super::causal::Bindings,
-    pub(super) conflicts: Vec<(PluginId, ExplanationKey, Vec<Lit>)>,
+    conflicts: Vec<(PluginId, ExplanationKey, Vec<Lit>)>,
+    /// The positions in `conflicts` of each owner and key, so a stored conflict is found without a scan.
+    conflict_positions: FxHashMap<(PluginId, ExplanationKey), Vec<usize>>,
     pub(super) fresh_atoms: Vec<AtomView>,
     pub(super) arithmetic: Option<std::rc::Rc<super::lra::Input>>,
     pub(super) control: Option<std::rc::Rc<crate::check_control::CheckControl>>,
@@ -220,6 +222,41 @@ impl ExplanationStore {
 
     pub(super) fn clear_euf(&mut self, lit: Lit) {
         self.set(lit, None);
+    }
+
+    /// The stored conflict explanations, in emission order.
+    pub(super) fn conflicts(&self) -> &[(PluginId, ExplanationKey, Vec<Lit>)] {
+        &self.conflicts
+    }
+
+    /// Stores a conflict explanation; the store only grows.
+    pub(super) fn record_conflict(
+        &mut self,
+        owner: PluginId,
+        key: ExplanationKey,
+        clause: Vec<Lit>,
+    ) {
+        self.conflict_positions
+            .entry((owner, key))
+            .or_default()
+            .push(self.conflicts.len());
+        self.conflicts.push((owner, key, clause));
+    }
+
+    /// Whether `owner` stored the conflict `clause` under `key`.
+    pub(super) fn stores_conflict(
+        &self,
+        owner: PluginId,
+        key: ExplanationKey,
+        clause: &[Lit],
+    ) -> bool {
+        self.conflict_positions
+            .get(&(owner, key))
+            .is_some_and(|positions| {
+                positions
+                    .iter()
+                    .any(|&position| self.conflicts[position].2 == clause)
+            })
     }
 
     pub(super) fn get(&self, lit: Lit) -> Option<(PluginId, ExplanationKey)> {
@@ -328,8 +365,7 @@ impl<'a, 'ctx> PluginCtx<'a, 'ctx> {
         let antecedents: Vec<_> = clause.iter().map(|lit| !*lit).collect();
         assert!(antecedents.iter().all(|lit| self.value(*lit).is_true()));
         self.explanations
-            .conflicts
-            .push((self.plugin, key, clause.to_vec()));
+            .record_conflict(self.plugin, key, clause.to_vec());
         self.explanations
             .causal
             .capture(self.plugin, key, clause.to_vec());

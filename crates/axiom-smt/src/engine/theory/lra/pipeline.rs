@@ -89,7 +89,8 @@ impl<M: Mode> ProofPolicy for Sink<M> {
         let mut stats = self.stats.borrow_mut();
         stats.accepted += 1;
         match evidence {
-            RealArithmeticEvidence::Conflict { .. } => stats.conflicts += 1,
+            RealArithmeticEvidence::Conflict { .. }
+            | RealArithmeticEvidence::CutConflict { .. } => stats.conflicts += 1,
             RealArithmeticEvidence::Split { .. } => stats.splits += 1,
         }
         Ok(())
@@ -612,7 +613,9 @@ fn prepare_with_mode<M: Mode>(
     if !M::ENABLED
         && matches!(
             search,
-            runtime::Search::LeastFill(_) | runtime::Search::SavedPhases
+            runtime::Search::LeastFill(_)
+                | runtime::Search::SavedPhases
+                | runtime::Search::DifferenceModelPhases(_)
         )
     {
         hub.arithmetic_mut(super::ARITHMETIC)

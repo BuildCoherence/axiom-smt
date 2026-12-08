@@ -1,5 +1,9 @@
 use super::*;
 
+/// The widest significand whose exact add, sub, mul, div and sqrt circuits enter the projection:
+/// x87 extended precision, which the evaluator-differential tests cover.
+const MAX_EXACT_ARITHMETIC_PRECISION: u32 = 64;
+
 impl Projection<'_> {
     pub(super) fn fused(
         &mut self,
@@ -177,7 +181,9 @@ impl Projection<'_> {
         mode: &Typed,
         args: &[Typed],
     ) -> Result<Typed, String> {
-        if self.exact && matches!(args[0].sort, Sort::Float(f) if f.precision <= 53) {
+        if self.exact
+            && matches!(args[0].sort, Sort::Float(f) if f.precision <= MAX_EXACT_ARITHMETIC_PRECISION)
+        {
             return self.exact_arithmetic(name, mode, args);
         }
         let output = self.arithmetic(name, args)?;

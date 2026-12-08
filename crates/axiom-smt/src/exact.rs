@@ -277,11 +277,26 @@ impl PartialOrd for ExactInteger {
     }
 }
 
+/// Binary (Stein) gcd: shifts and subtractions in place of the division of Euclid's steps; gcd(0, 0) is 0.
 fn gcd(mut left: u64, mut right: u64) -> u64 {
-    while right != 0 {
-        (left, right) = (right, left % right);
+    if left == 0 || right == 1 {
+        return right;
     }
-    left
+    if right == 0 || left == 1 {
+        return left;
+    }
+    let shift = (left | right).trailing_zeros();
+    left >>= left.trailing_zeros();
+    loop {
+        right >>= right.trailing_zeros();
+        if left > right {
+            std::mem::swap(&mut left, &mut right);
+        }
+        right -= left;
+        if right == 0 {
+            return left << shift;
+        }
+    }
 }
 
 fn gcd_i128(left: i128, right: i128) -> i128 {
@@ -329,6 +344,13 @@ fn rational_sum(
     (right, right_denom): (i64, u64),
     subtract: bool,
 ) -> Option<ExactRational> {
+    if left_denom == 1 && right_denom == 1 {
+        let (left, right) = (i128::from(left), i128::from(right));
+        return Some(rational_from_reduced_parts(
+            if subtract { left - right } else { left + right },
+            1,
+        ));
+    }
     let common = gcd(left_denom, right_denom);
     let left_scale = right_denom / common;
     let right_scale = left_denom / common;
@@ -518,6 +540,21 @@ impl ExactRational {
     }
 
     pub(crate) fn add(&self, other: &Self) -> Self {
+        if let (
+            RationalRepr::Small {
+                numer: left,
+                denom: 1,
+            },
+            RationalRepr::Small {
+                numer: right,
+                denom: 1,
+            },
+        ) = (&self.0, &other.0)
+        {
+            if let Some(numer) = left.checked_add(*right) {
+                return Self(RationalRepr::Small { numer, denom: 1 });
+            }
+        }
         match (self.as_small(), other.as_small()) {
             (Some(left), Some(right)) => {
                 if let Some(sum) = rational_sum(left, right, false) {
@@ -534,6 +571,21 @@ impl ExactRational {
     }
 
     pub(crate) fn sub(&self, other: &Self) -> Self {
+        if let (
+            RationalRepr::Small {
+                numer: left,
+                denom: 1,
+            },
+            RationalRepr::Small {
+                numer: right,
+                denom: 1,
+            },
+        ) = (&self.0, &other.0)
+        {
+            if let Some(numer) = left.checked_sub(*right) {
+                return Self(RationalRepr::Small { numer, denom: 1 });
+            }
+        }
         match (self.as_small(), other.as_small()) {
             (Some(left), Some(right)) => {
                 if let Some(difference) = rational_sum(left, right, true) {
@@ -550,6 +602,21 @@ impl ExactRational {
     }
 
     pub(crate) fn mul(&self, other: &Self) -> Self {
+        if let (
+            RationalRepr::Small {
+                numer: left,
+                denom: 1,
+            },
+            RationalRepr::Small {
+                numer: right,
+                denom: 1,
+            },
+        ) = (&self.0, &other.0)
+        {
+            if let Some(numer) = left.checked_mul(*right) {
+                return Self(RationalRepr::Small { numer, denom: 1 });
+            }
+        }
         match (self.as_small(), other.as_small()) {
             (Some((left, left_denom)), Some((right, right_denom))) => {
                 let left_divisor = gcd(left.unsigned_abs(), right_denom);
@@ -635,7 +702,12 @@ impl ExactRational {
         }
     }
 
-    fn is_zero(&self) -> bool {
+    /// Whether the value is the integer `value`.
+    pub(crate) fn is_integer(&self, value: i64) -> bool {
+        matches!(&self.0, RationalRepr::Small { numer, denom: 1 } if *numer == value)
+    }
+
+    pub(crate) fn is_zero(&self) -> bool {
         match &self.0 {
             RationalRepr::Small { numer, .. } => *numer == 0,
             RationalRepr::Big(value) => value == &0,
@@ -658,6 +730,11 @@ impl Hash for ExactRational {
 impl Ord for ExactRational {
     fn cmp(&self, other: &Self) -> Ordering {
         match (&self.0, &other.0) {
+            // Denominators are positive, so equal ones leave the numerators to decide.
+            (
+                RationalRepr::Small { numer: a, denom: b },
+                RationalRepr::Small { numer: c, denom: d },
+            ) if b == d => a.cmp(c),
             (
                 RationalRepr::Small { numer: a, denom: b },
                 RationalRepr::Small { numer: c, denom: d },
@@ -1197,6 +1274,52 @@ mod tests {
         let parsed_wide = ExactInteger::parse("18446744073709551617x");
         assert_eq!(divided_wide, Err(ExactNumberError::NonExactDivision));
         assert_eq!(parsed_wide, Err(ExactNumberError::Malformed));
+    }
+
+    #[test]
+    fn binary_gcd_matches_euclid() {
+        fn euclid(mut left: u64, mut right: u64) -> u64 {
+            while right != 0 {
+                (left, right) = (right, left % right);
+            }
+            left
+        }
+        let edges = [
+            0,
+            1,
+            2,
+            3,
+            4,
+            6,
+            12,
+            97,
+            1 << 32,
+            (1 << 63) + 1,
+            u64::MAX,
+            u64::MAX - 1,
+        ];
+        for &left in &edges {
+            for &right in &edges {
+                assert_eq!(
+                    super::gcd(left, right),
+                    euclid(left, right),
+                    "{left} {right}"
+                );
+            }
+        }
+        let mut state = 0x2545_f491_4f6c_dd1d_u64;
+        for _ in 0..200_000 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let left = state >> (state % 61);
+            let right = state.rotate_left(29) >> (state % 53) | (state & 0x3f) << 7;
+            assert_eq!(
+                super::gcd(left, right),
+                euclid(left, right),
+                "{left} {right}"
+            );
+        }
     }
 
     fn check_gcd_and_sign_laws(left: &ExactInteger, right: &ExactInteger) {

@@ -38,6 +38,26 @@ pub(crate) enum Sort {
     Array(u32, u32),
     FloatArray(u32, Format),
     BoolArray(u32),
+    /// An array from bit-vector indices of the given width to arrays of a scalar array sort.
+    NestedArray(u32, ScalarArray),
+}
+
+/// An array sort whose elements are scalars: the inner sort of a [`Sort::NestedArray`].
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum ScalarArray {
+    Bits(u32, u32),
+    Float(u32, Format),
+    Bool(u32),
+}
+
+impl ScalarArray {
+    pub(crate) fn sort(self) -> Sort {
+        match self {
+            Self::Bits(index, element) => Sort::Array(index, element),
+            Self::Float(index, format) => Sort::FloatArray(index, format),
+            Self::Bool(index) => Sort::BoolArray(index),
+        }
+    }
 }
 
 impl Sort {
@@ -47,7 +67,11 @@ impl Sort {
             Self::Bits(w) => Some(w),
             Self::Float(f) => Some(f.width()),
             Self::Rounding => Some(3),
-            Self::Array(_, _) | Self::FloatArray(_, _) | Self::BoolArray(_) | Self::Real => None,
+            Self::Array(_, _)
+            | Self::FloatArray(_, _)
+            | Self::BoolArray(_)
+            | Self::NestedArray(_, _)
+            | Self::Real => None,
         }
     }
 
@@ -65,6 +89,9 @@ impl Sort {
                 format!("(Array (_ BitVec {index}) {})", element.text())
             }
             Self::BoolArray(index) => format!("(Array (_ BitVec {index}) Bool)"),
+            Self::NestedArray(index, inner) => {
+                format!("(Array (_ BitVec {index}) {})", inner.sort().text())
+            }
         }
     }
 
@@ -73,8 +100,32 @@ impl Sort {
             Self::Bits(width) => Ok(Self::Array(index, width)),
             Self::Float(format) => Ok(Self::FloatArray(index, format)),
             Self::Bool => Ok(Self::BoolArray(index)),
+            Self::Array(inner, element) => {
+                Ok(Self::NestedArray(index, ScalarArray::Bits(inner, element)))
+            }
+            Self::FloatArray(inner, format) => {
+                Ok(Self::NestedArray(index, ScalarArray::Float(inner, format)))
+            }
+            Self::BoolArray(inner) => Ok(Self::NestedArray(index, ScalarArray::Bool(inner))),
             _ => Err("unsupported FP array element sort".into()),
         }
+    }
+
+    /// The outer index width and inner array sort of a nested array.
+    pub(crate) fn nested_parts(self) -> Option<(u32, Sort)> {
+        match self {
+            Self::NestedArray(index, inner) => Some((index, inner.sort())),
+            _ => None,
+        }
+    }
+
+    /// The scalar array a nested array denotes over the concatenation of its outer and inner
+    /// indices, outer index high: `(select (select m i) j)` is the flattened array at `(concat i j)`.
+    pub(crate) fn flattened(self) -> Option<Sort> {
+        let (index, inner) = self.nested_parts()?;
+        let (inner_index, element) = inner.array_parts()?;
+        let width = index.checked_add(inner_index)?;
+        Self::array(width, element).ok()
     }
 
     pub(crate) fn array_parts(self) -> Option<(u32, Self)> {

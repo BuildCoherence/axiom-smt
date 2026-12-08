@@ -33,12 +33,13 @@ mod rewrite_search;
 #[cfg(test)]
 mod tests;
 
+pub(super) use pipe::{
+    propose_relaxation, run_nonlinear_refinement, run_relaxation, run_relaxation_with_preparation,
+    RelaxationBinding,
+};
 pub(crate) use pipe::{
     run, run_for_core, run_incremental, run_quantified_candidate, run_refinement,
     run_refinement_full, run_refinement_incremental, run_script, Limits, Outcome,
-};
-pub(super) use pipe::{
-    run_nonlinear_refinement, run_relaxation, run_relaxation_with_preparation, RelaxationBinding,
 };
 #[cfg(test)]
 use printer::equivalence_script;

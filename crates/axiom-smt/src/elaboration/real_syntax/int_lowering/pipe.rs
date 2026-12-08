@@ -35,6 +35,17 @@ impl Limits {
     }
 }
 
+/// How a relaxation's integer search runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum IntegerSearch {
+    Ordinary,
+    /// Saved SAT phases instead of arithmetic-model preferences, for quantified candidates.
+    SavedPhases,
+    /// Disequalities split only once the model takes their excluded value: a search for models,
+    /// whose refutations come later.
+    LazyDisequalities,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Outcome {
     CheckedSat,
@@ -395,7 +406,7 @@ pub(crate) fn run_script(
         None,
         Some(rewrite),
         None,
-        false,
+        IntegerSearch::Ordinary,
     )
 }
 
@@ -426,7 +437,7 @@ pub(crate) fn run_incremental(
             previous,
             preparation,
         }),
-        false,
+        IntegerSearch::Ordinary,
     )
 }
 
@@ -446,6 +457,32 @@ pub(in super::super) fn run_relaxation(
     binding: Option<RelaxationBinding<'_>>,
 ) -> ResultRow {
     run_relaxation_with_preparation(input, source, logic, control, limits, binding, None)
+}
+
+/// `run_relaxation` searching for a model: disequalities split only once the model takes their
+/// excluded value, so a refutation can come later.
+pub(in super::super) fn propose_relaxation(
+    input: &mut impl Read,
+    source: &str,
+    logic: RealSyntaxLogic,
+    control: std::rc::Rc<CheckControl>,
+    limits: Limits,
+) -> ResultRow {
+    run_mode_with_full(
+        input,
+        source,
+        logic,
+        control,
+        limits,
+        !cfg!(feature = "certify"),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        IntegerSearch::LazyDisequalities,
+    )
 }
 
 /// Reuses preparation while preserving the caller's current relaxation binding.
@@ -474,7 +511,7 @@ pub(in super::super) fn run_relaxation_with_preparation(
             previous: None,
             preparation,
         }),
-        false,
+        IntegerSearch::Ordinary,
     )
 }
 
@@ -557,7 +594,7 @@ pub(crate) fn run_quantified_candidate(
         None,
         None,
         None,
-        true,
+        IntegerSearch::SavedPhases,
     )
 }
 
@@ -598,7 +635,7 @@ fn run_refinement_mode(
             previous: None,
             preparation,
         }),
-        false,
+        IntegerSearch::Ordinary,
     );
     let level = matches!(row.outcome, Outcome::Unsat).then_some(if observation.checked_unsat {
         UnsatEvidenceLevel::Lemma
@@ -644,7 +681,7 @@ pub(crate) fn run_refinement_full(
         Some(&mut full),
         None,
         None,
-        false,
+        IntegerSearch::Ordinary,
     );
     finish_full(row, full, &control)
 }
@@ -718,7 +755,7 @@ fn run_mode(
         None,
         None,
         None,
-        false,
+        IntegerSearch::Ordinary,
     )
 }
 
@@ -741,7 +778,7 @@ fn run_mode_with_full(
     mut full: Option<&mut FullObservation<'_>>,
     rewrite: Option<&super::RewriteSession>,
     mut incremental: Option<IncrementalCheck<'_>>,
-    saved_phases: bool,
+    integer_search: IntegerSearch,
 ) -> ResultRow {
     let mut meter = Meter {
         control: &control,
@@ -994,16 +1031,16 @@ fn run_mode_with_full(
             None,
         )
     } else if default {
+        let check = if integer_search == IntegerSearch::LazyDisequalities {
+            integer_join::check_integer_default_lazily
+        } else {
+            integer_join::check_integer_default
+        };
         (
-            integer_join::check_integer_default(
-                &problem,
-                control.clone(),
-                limits.branches,
-                limits.pivots,
-            ),
+            check(&problem, control.clone(), limits.branches, limits.pivots),
             None,
         )
-    } else if saved_phases {
+    } else if integer_search == IntegerSearch::SavedPhases {
         (
             integer_join::check_integer_saved_phases(
                 &problem,
@@ -1021,8 +1058,13 @@ fn run_mode_with_full(
             limits.pivots,
         )
     } else {
+        let check = if integer_search == IntegerSearch::LazyDisequalities {
+            integer_join::check_integer_lazily
+        } else {
+            integer_join::check_integer
+        };
         (
-            integer_join::check_integer(&problem, control.clone(), limits.branches, limits.pivots),
+            check(&problem, control.clone(), limits.branches, limits.pivots),
             None,
         )
     };
@@ -1173,7 +1215,7 @@ mod full_tests {
                 Some(&mut full),
                 None,
                 None,
-                false,
+                IntegerSearch::Ordinary,
             );
             assert_eq!(row.outcome, Outcome::Unsat);
             assert!(full.receipt.is_some());

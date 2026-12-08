@@ -9,7 +9,21 @@ pub(crate) fn check_integer_default(
     branches: usize,
     pivots: usize,
 ) -> JoinRun {
-    match run_default_with_model_probe(problem, &control, branches, pivots) {
+    match run_default_with_model_probe(problem, &control, branches, pivots, false) {
+        Ok(result) => result,
+        Err(error) => failed_run(error, [0; 4]),
+    }
+}
+
+/// `check_integer_default` searching for a model: disequalities split only once the model takes their excluded
+/// value, so a refutation can come later.
+pub(crate) fn check_integer_default_lazily(
+    problem: &Problem,
+    control: Rc<CheckControl>,
+    branches: usize,
+    pivots: usize,
+) -> JoinRun {
+    match run_default_with_model_probe(problem, &control, branches, pivots, true) {
         Ok(result) => result,
         Err(error) => failed_run(error, [0; 4]),
     }
@@ -81,8 +95,12 @@ fn run_default_with_model_probe(
     control: &Rc<CheckControl>,
     branches: usize,
     pivots: usize,
+    lazy_disequalities: bool,
 ) -> Result<JoinRun, BuildFailure> {
     let mut prepared = input(problem, control, true, branches)?;
+    Rc::get_mut(&mut prepared)
+        .expect("fresh arithmetic input is unshared")
+        .lazy_disequalities = lazy_disequalities;
     run_prepared_with_model_probe(problem, control, &mut prepared, pivots)
 }
 
@@ -682,12 +700,12 @@ mod tests {
         }
         let control = session.begin(Rc::new(CheckControl::new(&CheckLimits::default())));
         assert!(!control.difference_search_enabled());
-        let native = run_default_with_model_probe(&problem, &control, 8, 1)
+        let native = run_default_with_model_probe(&problem, &control, 8, 1, false)
             .unwrap_or_else(|_| panic!("integer setup"));
         assert_eq!(native.raw, SolveResult::Unknown);
         let fresh = crate::check_control::DifferenceSession::default();
         let control = fresh.begin(Rc::new(CheckControl::new(&CheckLimits::default())));
-        let first = run_default_with_model_probe(&problem, &control, 8, 1)
+        let first = run_default_with_model_probe(&problem, &control, 8, 1, false)
             .unwrap_or_else(|_| panic!("integer setup"));
         assert_eq!(first.raw, SolveResult::Unsat);
     }
@@ -1198,7 +1216,7 @@ mod tests {
         #[test]
         fn native_unsat_continuation_preserves_refutations_at_every_poll() {
             let problem = Rc::new(crate::engine::lra::atoms::loop_tests::parse_problem(
-                "branch_refutation\tconjunctions\t2\tE:2,-1:0:0,0:0;E:0,1:0:0,0:1\ta,0;a,1\t0,1\tunsat",
+                "branch_refutation\tconjunctions\t2\tL:2,-1:0:0,0:0;G:2,-1:0:0,0:0;L:0,1:0:0,0:1;G:0,1:0:0,0:1\ta,0;a,1;a,2;a,3\t0,1,2,3\tunsat",
             ));
             let parent = parent();
             let mut split_interrupted = false;

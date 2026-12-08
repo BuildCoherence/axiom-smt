@@ -43,9 +43,9 @@ impl Delta {
     pub(super) fn add(&self, other: &Self) -> Self {
         Self {
             real: self.real.add(&other.real),
-            infinitesimal: if self.infinitesimal == rational(0) {
+            infinitesimal: if self.infinitesimal.is_zero() {
                 other.infinitesimal.clone()
-            } else if other.infinitesimal == rational(0) {
+            } else if other.infinitesimal.is_zero() {
                 self.infinitesimal.clone()
             } else {
                 self.infinitesimal.add(&other.infinitesimal)
@@ -56,9 +56,9 @@ impl Delta {
     pub(super) fn sub(&self, other: &Self) -> Self {
         Self {
             real: self.real.sub(&other.real),
-            infinitesimal: if other.infinitesimal == rational(0) {
+            infinitesimal: if other.infinitesimal.is_zero() {
                 self.infinitesimal.clone()
-            } else if self.infinitesimal == rational(0) {
+            } else if self.infinitesimal.is_zero() {
                 other.infinitesimal.neg()
             } else {
                 self.infinitesimal.sub(&other.infinitesimal)
@@ -67,13 +67,13 @@ impl Delta {
     }
 
     pub(super) fn scale(&self, coefficient: &ExactRational) -> Self {
-        if *coefficient == rational(0) {
+        if coefficient.is_zero() {
             return Self::zero();
         }
-        if *coefficient == rational(1) {
+        if coefficient.is_integer(1) {
             return self.clone();
         }
-        if *coefficient == rational(-1) {
+        if coefficient.is_integer(-1) {
             return Self {
                 real: self.real.neg(),
                 infinitesimal: self.infinitesimal.neg(),
@@ -81,7 +81,7 @@ impl Delta {
         }
         Self {
             real: self.real.mul(coefficient),
-            infinitesimal: if self.infinitesimal == rational(0) {
+            infinitesimal: if self.infinitesimal.is_zero() {
                 rational(0)
             } else {
                 self.infinitesimal.mul(coefficient)
@@ -90,7 +90,7 @@ impl Delta {
     }
 
     pub(super) fn concrete(&self, epsilon: &ExactRational) -> ExactRational {
-        if self.infinitesimal == rational(0) {
+        if self.infinitesimal.is_zero() {
             self.real.clone()
         } else {
             self.real.add(&self.infinitesimal.mul(epsilon))

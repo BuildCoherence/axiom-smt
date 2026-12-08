@@ -67,6 +67,7 @@ pub(crate) fn check(problem: &Problem, control: Rc<CheckControl>, pivot_budget: 
         None,
         Branching::Combinations,
         false,
+        false,
     )
     .0
 }
@@ -87,6 +88,30 @@ pub(crate) fn check_integer(
         None,
         Branching::Combinations,
         false,
+        false,
+    )
+    .0
+}
+
+/// `check_integer` searching for a model: disequalities split only once the model takes their excluded value, so a
+/// refutation can come later.
+pub(crate) fn check_integer_lazily(
+    problem: &Problem,
+    control: Rc<CheckControl>,
+    branch_budget: usize,
+    pivot_budget: usize,
+) -> JoinRun {
+    run(
+        problem,
+        control,
+        true,
+        branch_budget,
+        pivot_budget,
+        false,
+        None,
+        Branching::Combinations,
+        false,
+        true,
     )
     .0
 }
@@ -107,6 +132,7 @@ pub(crate) fn check_integer_saved_phases(
         None,
         Branching::Combinations,
         true,
+        false,
     )
     .0
 }
@@ -126,6 +152,7 @@ pub(crate) fn check_integer_for_core(
         true,
         None,
         Branching::Combinations,
+        false,
         false,
     )
 }
@@ -164,6 +191,7 @@ pub(crate) fn check_integer_full_with_branching(
         false,
         Some(binding),
         branching,
+        false,
         false,
     )
     .0
@@ -222,6 +250,7 @@ fn run(
     binding: Option<Rc<()>>,
     branching: Branching,
     saved_phases: bool,
+    lazy_disequalities: bool,
 ) -> (JoinRun, Option<Vec<usize>>) {
     let mut input = match input(problem, &control, integer, branch_budget) {
         Ok(input) => input,
@@ -237,9 +266,9 @@ fn run(
             )
         }
     };
-    Rc::get_mut(&mut input)
-        .expect("fresh arithmetic input is unshared")
-        .integer_branching = branching;
+    let fresh = Rc::get_mut(&mut input).expect("fresh arithmetic input is unshared");
+    fresh.integer_branching = branching;
+    fresh.lazy_disequalities = lazy_disequalities;
     run_prepared(
         problem,
         control,
@@ -576,7 +605,7 @@ mod retained_tests {
     #[test]
     fn checked_unsat_continuation_preserves_refutations_at_every_poll() {
         let problem = crate::engine::lra::atoms::loop_tests::parse_problem(
-            "branch_refutation\tconjunctions\t2\tE:2,-1:0:0,0:0;E:0,1:0:0,0:1\ta,0;a,1\t0,1\tunsat",
+            "branch_refutation\tconjunctions\t2\tL:2,-1:0:0,0:0;G:2,-1:0:0,0:0;L:0,1:0:0,0:1;G:0,1:0:0,0:1\ta,0;a,1;a,2;a,3\t0,1,2,3\tunsat",
         );
         let parent = parent();
         let mut split_interrupted = false;

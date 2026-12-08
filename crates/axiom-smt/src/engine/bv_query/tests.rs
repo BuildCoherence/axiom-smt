@@ -143,7 +143,35 @@ fn captured_shape_operations_use_the_original_result_sort() {
 }
 
 #[test]
-fn extreme_declared_width_is_refused_before_bit_expansion() {
+fn wide_literal_lowers_and_decides_with_genuine_guards() {
+    let mut session = session();
+    let literal = session.bit_vector_literal("1", 5000).unwrap();
+    let equality = session
+        .construct(Operator::Equal, &[literal, literal])
+        .unwrap();
+    session.assert(equality, None).unwrap();
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let lowered = lower(&snapshot, &CheckControl::new(&CheckLimits::default())).unwrap();
+    let budget = AigBudget {
+        max_vars: 100_000,
+        max_clauses: 400_000,
+        max_work: 1_000_000,
+    };
+    assert!(matches!(
+        decide_bv_with_limits(
+            &lowered.problem,
+            &budget,
+            &ComposeLimits::for_budget(&budget),
+            &CheckControl::new(&CheckLimits::default()),
+        )
+        .unwrap()
+        .0,
+        BvOutcome::Satisfiable(_)
+    ));
+}
+
+#[test]
+fn extreme_literal_refuses_via_cancellation_not_the_legacy_cap() {
     let mut session = session();
     let literal = session.bit_vector_literal("1", u32::MAX).unwrap();
     let equality = session
@@ -151,28 +179,126 @@ fn extreme_declared_width_is_refused_before_bit_expansion() {
         .unwrap();
     session.assert(equality, None).unwrap();
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let cancellation = CancellationToken::new();
+    cancellation.cancel();
+    let control = CheckControl::new(&CheckLimits {
+        cancellation: Some(cancellation),
+        ..CheckLimits::default()
+    });
     assert!(matches!(
-        lower(&snapshot, &CheckControl::new(&CheckLimits::default())),
-        Err(Error::Unsupported(Unsupported::Width {
-            width: u32::MAX,
-            limit: MAX_BV_WIDTH
-        }))
+        lower(&snapshot, &control),
+        Err(Error::Stopped(StopReason::Cancelled))
     ));
 }
 
 #[test]
-fn unused_extreme_declaration_is_refused_before_model_default_expansion() {
+fn unused_extreme_declaration_lowers_and_decides() {
     let mut session = session();
     let sort = session.bit_vector_sort(u32::MAX).unwrap();
     session.declare("unused", &[], sort).unwrap();
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-    assert!(matches!(
-        lower(&snapshot, &CheckControl::new(&CheckLimits::default())),
-        Err(Error::Unsupported(Unsupported::Width {
-            width: u32::MAX,
-            limit: MAX_BV_WIDTH
-        }))
-    ));
+    let lowered = lower(&snapshot, &CheckControl::new(&CheckLimits::default())).unwrap();
+    assert_eq!(lowered.problem.nodes().len(), 0);
+}
+
+#[test]
+fn public_check_on_unused_extreme_declaration_completes_within_a_short_budget() {
+    let mut session = session();
+    let sort = session.bit_vector_sort(u32::MAX).unwrap();
+    session.declare("unused", &[], sort).unwrap();
+    let status = session
+        .check(
+            &[],
+            CheckLimits {
+                timeout: Some(std::time::Duration::from_millis(200)),
+                cancellation: None,
+            },
+        )
+        .unwrap();
+    assert!(
+        matches!(
+            status,
+            crate::session::CheckStatus::Sat
+                | crate::session::CheckStatus::Unsat
+                | crate::session::CheckStatus::Unknown(_)
+        ),
+        "controlled outcome on an empty extreme-width query: {status:?}"
+    );
+}
+
+#[test]
+fn public_check_on_wide_widths_keeps_source_and_model_checks_honest() {
+    let width = 5000usize;
+    let literal_text = format!("#b{}1", "0".repeat(width - 1));
+
+    // Source admission: a wide literal is admitted, the check decides, the
+    // SAT candidate commits a validated model, and the public model read-back
+    // path still refuses values above the unchanged model width cap.
+    {
+        let mut session = session();
+        command(
+            &mut session,
+            &format!("(declare-const x (_ BitVec {width}))"),
+        );
+        command(&mut session, &format!("(assert (= x {literal_text}))"));
+        let status = session
+            .check(&[], CheckLimits::default())
+            .expect("check must not fail");
+        assert_eq!(
+            status,
+            crate::session::CheckStatus::Sat,
+            "wide SAT is decided and published"
+        );
+        assert!(
+            session.current_model_handle().is_some(),
+            "SAT commits a model"
+        );
+    }
+
+    // Public model read-back: the value's sort admits wide widths in the
+    // model cert, but the content-free read-back path still enforces the
+    // unchanged model cap and refuses honestly.
+    {
+        let mut session = session();
+        let sort = session.bit_vector_sort(width as u32).unwrap();
+        let declaration = session.declare("x", &[], sort).unwrap();
+        let x = session.apply(declaration, &[]).unwrap();
+        let literal = session.bit_vector_literal("1", width as u32).unwrap();
+        let equality = session.construct(Operator::Equal, &[x, literal]).unwrap();
+        session.assert(equality, None).unwrap();
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            crate::session::CheckStatus::Sat
+        );
+        let handle = session.current_model_handle().expect("SAT commits a model");
+        let error = session.get_value(handle, x).unwrap_err();
+        assert!(
+            matches!(error, crate::session::ModelAccessError::InvalidValueTerm),
+            "the unchanged model read-back cap still refuses wide values: {error:?}"
+        );
+    }
+
+    // UNSAT candidate: x equal to the literal and x distinct from it.
+    {
+        let mut session = session();
+        command(
+            &mut session,
+            &format!("(declare-const x (_ BitVec {width}))"),
+        );
+        command(&mut session, &format!("(assert (= x {literal_text}))"));
+        command(
+            &mut session,
+            &format!("(assert (distinct x {literal_text}))"),
+        );
+        let status = session
+            .check(&[], CheckLimits::default())
+            .expect("check must not fail");
+        assert_eq!(
+            status,
+            crate::session::CheckStatus::Unsat,
+            "wide UNSAT is decided without a model"
+        );
+    }
 }
 
 #[test]

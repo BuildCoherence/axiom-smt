@@ -117,6 +117,74 @@ impl Reference {
         };
         arena.finish(results)
     }
+
+    /// The product of operand 0 and the constant `factor`, least significant bit first and as
+    /// wide as the operand, negated by subtraction from zero: a multiplier's recipe for a
+    /// constant operand whose negation, `factor`, is the sparser. `factor_first` makes the
+    /// constant the first factor, as the operand it stands for was.
+    pub(super) fn negated_constant_product(
+        factor: &[bool],
+        factor_first: bool,
+        work: &mut Work<'_>,
+    ) -> Result<Self, WorkError> {
+        let width = factor.len();
+        let mut arena = Arena::new(work)?;
+        let mut operand = arena.work.vector(width)?;
+        for bit in 0..width {
+            operand.push(arena.push(Node::Operand { operand: 0, bit })?);
+        }
+        let mut constant = arena.work.vector(width)?;
+        for &bit in factor {
+            constant.push(if bit { arena.truth() } else { arena.falsity() });
+        }
+        let product = if factor_first {
+            arena.multiply_columns(&constant, &operand, width)?
+        } else {
+            arena.multiply_columns(&operand, &constant, width)?
+        };
+        let negated = arena.negate(&product)?;
+        arena.finish(negated)
+    }
+
+    /// The product of operand 0, `width` bits wide, and the constant whose signed digits are
+    /// given as (subtracted, position): the operand shifted to each digit's position, added or
+    /// subtracted, starting from the lowest added copy and taking the others from the least
+    /// significant. A multiplier's recipe for a constant operand with few signed digits.
+    pub(super) fn signed_digit_product(
+        width: usize,
+        digits: &[(bool, usize)],
+        work: &mut Work<'_>,
+    ) -> Result<Self, WorkError> {
+        let mut arena = Arena::new(work)?;
+        let mut operand = arena.work.vector(width)?;
+        for bit in 0..width {
+            operand.push(arena.push(Node::Operand { operand: 0, bit })?);
+        }
+        let shifted = |arena: &mut Arena<'_, '_>, position: usize| {
+            let mut copy = arena.work.filled(position, arena.falsity())?;
+            arena.work.grow(&mut copy, width - position)?;
+            copy.extend_from_slice(&operand[..width - position]);
+            Ok::<_, WorkError>(copy)
+        };
+        let first = digits.iter().position(|&(subtract, _)| !subtract);
+        let mut product = match first {
+            Some(index) => shifted(&mut arena, digits[index].1)?,
+            None => arena.work.filled(width, arena.falsity())?,
+        };
+        for (index, &(subtract, position)) in digits.iter().enumerate() {
+            arena.work.step()?;
+            if Some(index) == first {
+                continue;
+            }
+            let copy = shifted(&mut arena, position)?;
+            product = if subtract {
+                arena.subtract(&product, &copy)?.0
+            } else {
+                arena.add(&product, &copy)?.0
+            };
+        }
+        arena.finish(product)
+    }
 }
 
 struct Arena<'a, 'b> {

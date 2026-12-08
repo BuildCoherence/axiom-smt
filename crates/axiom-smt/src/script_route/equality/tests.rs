@@ -2,6 +2,66 @@ use super::*;
 use crate::query::{CancellationToken, CheckLimits};
 use crate::reader::{FormReader, ReadOutcome};
 
+#[cfg(feature = "certify")]
+#[test]
+fn native_word_model_replay_checks_wide_quantified_source_and_profile() {
+    let source = "(assert (forall ((x (_ BitVec 65)))
+        (= ((_ extract 64 0) (concat (_ bv0 1) x)) x)))";
+    for enabled in [false, true] {
+        let mut driver = Driver::new("AUFBVDTLIA").unwrap();
+        driver.set_ground_checks(enabled);
+        commands(&mut driver, source);
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            if enabled {
+                Decision::Sat
+            } else {
+                Decision::Unknown
+            }
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn native_word_model_replay_keeps_false_roots_and_existing_refutations() {
+    for source in [
+        "(assert (forall ((x (_ BitVec 4))) (distinct x x)))",
+        "(assert (forall ((x (_ BitVec 4))) (= x x)))(assert false)",
+        "(declare-const i Int)(assert (forall ((x (_ BitVec 4))) (= x x)))
+            (assert (distinct i i))",
+        "(declare-fun f ((_ BitVec 4)) (_ BitVec 4))
+            (assert (forall ((x (_ BitVec 4))) (distinct (f x) (f x))))",
+    ] {
+        let mut driver = Driver::new("AUFBVDTLIA").unwrap();
+        driver.set_ground_checks(true);
+        commands(&mut driver, source);
+        assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn native_word_model_replay_keeps_query_assumptions() {
+    let mut driver = Driver::new("AUFBVDTLIA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const p Bool)
+        (assert (forall ((x (_ BitVec 4))) (and p (= x x))))",
+    );
+    let mut reader = FormReader::new("word assumption");
+    reader.feed(b"(check-sat-assuming ((not p)))").unwrap();
+    reader.finish();
+    let ReadOutcome::Item(form) = reader.next_form().unwrap() else {
+        panic!("missing assumption")
+    };
+    assert_eq!(
+        driver.check_assuming(form, control()).unwrap().unwrap(),
+        Decision::Unsat
+    );
+}
+
 #[test]
 fn deep_let_scopes_preserve_checked_boolean_answers() {
     for value in [false, true] {
@@ -409,6 +469,58 @@ fn quantified_abv_checked_models_follow_push_and_pop() {
     assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
     driver.pop(Some(1)).unwrap().unwrap();
     assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn nested_array_store_exists_models_satisfy_original_assertions() {
+    for equation in ["(= a (store b #b01 x))", "(= (store b #b01 x) a)"] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-const a (Array (_ BitVec 2) (Array (_ BitVec 1) (_ BitVec 1))))
+                 (declare-const b (Array (_ BitVec 2) (Array (_ BitVec 1) (_ BitVec 1))))
+                 (assert (exists ((x (Array (_ BitVec 1) (_ BitVec 1)))) {equation}))
+                 (assert (= (select (select a #b01) #b1) #b1))"
+            ),
+        );
+        let token = CancellationToken::new();
+        token.cancel();
+        assert_eq!(
+            driver
+                .check(Rc::new(CheckControl::new(&CheckLimits {
+                    cancellation: Some(token),
+                    ..CheckLimits::default()
+                })))
+                .unwrap(),
+            Decision::Unknown
+        );
+        assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(
+            &mut driver,
+            "(assert (distinct (select (select a #b10) #b1) (select (select b #b10) #b1)))",
+        );
+        assert_ne!(driver.check(control()).unwrap(), Decision::Sat);
+        driver.pop(Some(1)).unwrap().unwrap();
+        assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_ground_models_cannot_witness_a_false_array_quantifier() {
+    for assertion in [
+        "(assert (exists ((x (Array (_ BitVec 1) (_ BitVec 1)))) (distinct x x)))",
+        "(assert (forall ((x (Array (_ BitVec 1) (_ BitVec 1)))) false))",
+    ] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(&mut driver, assertion);
+        assert_ne!(driver.check(control()).unwrap(), Decision::Sat);
+    }
 }
 
 #[cfg(feature = "certify")]
@@ -1122,21 +1234,71 @@ fn native_quantified_routes_do_not_enter_equality_abstraction() {
 }
 
 #[test]
-fn all_fp_logics_and_unlisted_logics_remain_excluded() {
+fn fp_logics_without_datatypes_and_unlisted_logics_remain_excluded() {
     for logic in [
-        "ABVFP",
-        "ABVFPLRA",
-        "AUFBVFP",
-        "AUFBVFPDTNIRA",
-        "AUFFPDTNIRA",
-        "UFBVFP",
-        "UFBVFPDTNIRA",
-        "UFFPDTNIRA",
-        "FP",
-        "QF_FP",
-        "ALL",
+        "ABVFP", "ABVFPLRA", "AUFBVFP", "UFBVFP", "FP", "QF_FP", "ALL",
     ] {
         assert!(Driver::new(logic).is_none());
+    }
+}
+
+const FP_DATATYPE_LOGICS: [&str; 4] =
+    ["UFFPDTNIRA", "AUFFPDTNIRA", "UFBVFPDTNIRA", "AUFBVFPDTNIRA"];
+
+#[cfg(feature = "certify")]
+#[test]
+fn floating_point_terms_refute_as_uninterpreted_operators() {
+    for logic in FP_DATATYPE_LOGICS {
+        let mut driver = Driver::new(logic).unwrap();
+        commands(
+            &mut driver,
+            "(declare-fun f (Float32) Bool)
+             (declare-fun x () (_ FloatingPoint 8 24))
+             (declare-fun m () RoundingMode)
+             (assert (forall ((y Float32))
+                 (and (f (fp.add RNE y (fp #b0 #b01111110 #b00000000000000000000000)))
+                      (f ((_ to_fp 8 24) m (fp.to_real y))))))
+             (assert (or (not (f (fp.add roundNearestTiesToEven x
+                                         (fp #b0 #b01111110 #b00000000000000000000000))))
+                         (not (f ((_ to_fp 8 24) m (fp.to_real (_ -zero 8 24)))))))",
+        );
+        assert_eq!(driver.check(control()).unwrap(), Decision::Unsat, "{logic}");
+    }
+}
+
+#[test]
+fn floating_point_semantics_never_decide_a_check() {
+    // Each script is satisfiable; the abstraction can refute none of them and never reports sat.
+    let scripts = [
+        "(assert (fp.eq (_ +zero 8 24) (_ -zero 8 24)))(assert (forall ((b Bool)) (or b (not b))))",
+        "(declare-fun x () Float64)(assert (fp.isNaN x))(assert (forall ((y Float64)) (fp.isNaN (fp.abs (fp.add RTZ x y)))))",
+        "(declare-fun x () Float32)(assert (forall ((y Float32)) (=> (fp.lt y x) (not (fp.isNaN y)))))",
+        "(declare-fun x () Float16)(assert (forall ((y Float16)) (not (fp.eq y x))))",
+    ];
+    for (script, logic) in scripts.into_iter().zip(FP_DATATYPE_LOGICS) {
+        let mut driver = Driver::new(logic).unwrap();
+        commands(&mut driver, script);
+        let limits = CheckLimits {
+            timeout: Some(std::time::Duration::from_secs(2)),
+            ..CheckLimits::default()
+        };
+        let decision = driver.check(Rc::new(CheckControl::new(&limits))).unwrap();
+        assert_eq!(decision, Decision::Unknown, "{logic}: {script}");
+    }
+}
+
+#[test]
+fn floating_point_vocabulary_stays_outside_other_logics() {
+    for script in [
+        "(declare-fun x () Float32)(assert (forall ((y Int)) (= x x)))",
+        "(declare-fun x () (_ BitVec 32))(assert (forall ((y Int)) (fp.isZero ((_ to_fp 8 24) x))))",
+        "(declare-fun f ((_ BitVec 32)) Bool)(assert (forall ((y Int)) (f (fp #b0 #b01111110 #b00000000000000000000000))))",
+        "(declare-fun x () Int)(assert (forall ((y Int)) (= (RNE) (RNE))))",
+        "(declare-fun x () Int)(assert (forall ((y Int)) (= ((_ +zero 8 24)) ((_ +zero 8 24)))))",
+    ] {
+        let mut driver = Driver::new("AUFBVDTNIRA").unwrap();
+        commands(&mut driver, script);
+        assert!(driver.prepare(&control()).is_err(), "{script}");
     }
 }
 

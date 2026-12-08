@@ -3,7 +3,7 @@
 //! selected ite branches and true equalities. A clash yields one lemma per read, built exactly as
 //! the reduction checker re-derives it from its schema record.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use crate::certify::bv_eval::uf::{ArrayKind, ArrayValue, UfNode};
 use crate::certify::bv_eval::Value;
@@ -14,6 +14,7 @@ use crate::term::{Context, Operator, Sort};
 use super::query::Source;
 use super::refinement::poll_count;
 use super::{equality, model, Error};
+use crate::engine::hash::{FxHashMap, FxHashSet};
 use crate::engine::ir::{IrArena, IrId};
 
 #[derive(Clone, Copy, Debug)]
@@ -33,11 +34,11 @@ pub(super) struct ReadInfo {
 pub(super) struct Abstraction {
     pub(super) roles: Vec<ArrayRole>,
     pub(super) reads: Vec<ReadInfo>,
-    pub(super) stores: HashMap<IrId, [IrId; 3]>,
-    pub(super) ites: HashMap<IrId, [IrId; 3]>,
-    pub(super) equalities: HashMap<IrId, [IrId; 2]>,
+    pub(super) stores: FxHashMap<IrId, [IrId; 3]>,
+    pub(super) ites: FxHashMap<IrId, [IrId; 3]>,
+    pub(super) equalities: FxHashMap<IrId, [IrId; 2]>,
     /// Stores, ites and equalities that have an array node as an operand.
-    pub(super) parents: HashMap<IrId, Vec<IrId>>,
+    pub(super) parents: FxHashMap<IrId, Vec<IrId>>,
     pub(super) variables: Vec<IrId>,
     pub(super) generated: Vec<(Generated<IrId>, IrId)>,
 }
@@ -497,8 +498,23 @@ impl Values<'_> {
     }
 }
 
-/// Each (node, index value) a read reached, with the first read there, its path and its value.
-type Reached = HashMap<(IrId, Value), (usize, Vec<Step<IrId>>, Value)>;
+/// Each (node, index) a read reached, the index by its position among the distinct read
+/// indices, with the first read there and the value it read.
+type Reached = FxHashMap<(IrId, usize), (usize, Value)>;
+
+/// Each node one read's search reached after its base, with the node and step it came from.
+type Links = FxHashMap<IrId, (IrId, Step<IrId>)>;
+
+/// The steps of a read's search from its base to `node`, by following the links back.
+fn path(links: &Links, mut node: IrId) -> Vec<Step<IrId>> {
+    let mut steps = Vec::new();
+    while let Some(&(previous, step)) = links.get(&node) {
+        steps.push(step);
+        node = previous;
+    }
+    steps.reverse();
+    steps
+}
 
 pub(super) struct Check {
     pub(super) violations: Vec<Schema<IrId>>,
@@ -516,16 +532,31 @@ pub(super) fn check(
 ) -> Result<Check, Error> {
     let truth =
         |id: IrId| -> Result<bool, Error> { Ok(values.original(id)? == &Value::Bool(true)) };
-    let mut table: Reached = HashMap::new();
+    let mut table = Reached::default();
+    // The distinct read indices, each once, so the table hashes positions rather than values.
+    let mut indices = FxHashMap::<Value, usize>::default();
+    let mut index_values = Vec::new();
+    // Each read's search, kept so that a later read's clash can name the earlier read's path;
+    // paths are built only for the clashes found.
+    let mut searches: Vec<Links> = Vec::with_capacity(abstraction.reads.len());
     let mut violations = Vec::new();
     let mut work = 0usize;
     for (position, info) in abstraction.reads.iter().enumerate() {
         let index = values.read_index(info)?;
         let result = values.read_result(info)?;
-        let mut visited = HashSet::new();
-        let mut queue = VecDeque::from([(info.base, Vec::<Step<IrId>>::new())]);
+        let key = match indices.get(&index) {
+            Some(&key) => key,
+            None => {
+                indices.insert(index.clone(), index_values.len());
+                index_values.push(index.clone());
+                index_values.len() - 1
+            }
+        };
+        let mut visited = FxHashSet::default();
+        let mut links = Links::default();
+        let mut queue = VecDeque::from([info.base]);
         visited.insert(info.base);
-        'read: while let Some((node, path)) = queue.pop_front() {
+        'read: while let Some(node) = queue.pop_front() {
             poll_count(control, work)?;
             work = work.wrapping_add(1);
             let mut edges: Vec<Step<IrId>> = Vec::new();
@@ -534,7 +565,7 @@ pub(super) fn check(
                     if values.original(element)? != &result {
                         violations.push(Schema::ReadOverWrite {
                             read: info.read,
-                            path,
+                            path: path(&links, node),
                         });
                         break 'read;
                     }
@@ -569,39 +600,37 @@ pub(super) fn check(
                     edges.push(Step::Equal(parent));
                 }
             }
-            match table.get(&(node, index.clone())) {
-                Some((other, other_path, value)) if value != &result => {
+            match table.get(&(node, key)) {
+                Some((other, value)) if value != &result => {
+                    let earlier = searches.get(*other).ok_or(Error::MissingNode(node))?;
                     violations.push(Schema::Congruence {
                         reads: [abstraction.reads[*other].read, info.read],
-                        paths: [other_path.clone(), path],
+                        paths: [path(earlier, node), path(&links, node)],
                     });
                     break 'read;
                 }
                 Some(_) => {}
                 None => {
-                    table.insert(
-                        (node, index.clone()),
-                        (position, path.clone(), result.clone()),
-                    );
+                    table.insert((node, key), (position, result.clone()));
                 }
             }
             for step in edges {
                 let target = next(abstraction, node, step);
                 if visited.insert(target) {
-                    let mut extended = path.clone();
-                    extended.push(step);
-                    queue.push_back((target, extended));
+                    links.insert(target, (node, step));
+                    queue.push_back(target);
                 }
             }
         }
+        searches.push(links);
     }
     let mut rows: HashMap<IrId, Vec<(Value, Value)>> = HashMap::new();
     for &variable in &abstraction.variables {
         rows.insert(variable, Vec::new());
     }
-    for ((node, index), (_, _, value)) in table {
+    for ((node, key), (_, value)) in table {
         if let Some(entries) = rows.get_mut(&node) {
-            entries.push((index, value));
+            entries.push((index_values[key].clone(), value));
         }
     }
     Ok(Check { violations, rows })

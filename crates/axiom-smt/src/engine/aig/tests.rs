@@ -1426,7 +1426,7 @@ fn build_op(width: u32, op: BvOp) -> Built {
         | BvOp::RotateRight => panic!("shape and bitwise kinds have separate tests"),
         BvOp::Neg => {
             let a = in_word();
-            let r = negate(&mut aig, &a);
+            let r = negate(&mut aig, &a).unwrap();
             Built {
                 aig,
                 op,

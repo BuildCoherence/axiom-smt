@@ -39,6 +39,10 @@ pub(crate) use query::Source;
 
 /// Caps eager congruence materialization; larger forecasts use candidate-driven refinement.
 pub(crate) const EAGER_PAIR_LIMIT: u64 = 4096;
+/// The public route's eager forecast. Each pair's lemma compares whole argument tuples, so a few
+/// thousand pairs of 256-bit applications build millions of gates before the first search, while
+/// candidate-driven refinement installs only the pairs a candidate violates.
+const PUBLIC_SEED_PAIRS: u64 = 1000;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Limits {
@@ -64,12 +68,13 @@ impl Limits {
     }
 
     /// The public route's bounds: no fixed node, round, lemma or circuit cap; the check's control
-    /// stops it.
+    /// stops it. Congruence is seeded eagerly only up to [`PUBLIC_SEED_PAIRS`].
     pub(crate) fn public() -> Self {
         Self {
             nodes: usize::MAX,
             rounds: usize::MAX,
             lemmas: usize::MAX,
+            seed_pairs: PUBLIC_SEED_PAIRS,
             aig: AigBudget::CONTROLLED,
             ..Self::default()
         }
@@ -820,12 +825,7 @@ fn compose_certified_round(
         // independently checks the original round; word preprocessing remains on ordinary UF.
         decide_bv_certified_with_limits(&problem, &limits.aig, &compose, control)
     } else {
-        compose.elimination = if !refinement.reduced.applications.is_empty()
-            && problem
-                .widths()
-                .iter()
-                .all(|(_, width)| width.get() <= u64::BITS)
-        {
+        compose.elimination = if !refinement.reduced.applications.is_empty() {
             Elimination::Skip
         } else {
             Elimination::Run

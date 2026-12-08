@@ -193,15 +193,26 @@ fn roots_bind_in_their_order_and_number() {
 
 #[test]
 fn a_literal_is_read_least_significant_bit_first_at_its_width() {
+    let control = control();
+    let mut poll = Poll {
+        control: &control,
+        steps: 0,
+    };
     assert_eq!(
-        literal_bits("6", 4).as_deref(),
+        literal_bits("6", 4, &mut poll).unwrap().as_deref(),
         Some(&[false, true, true, false][..])
     );
-    assert_eq!(literal_bits("0", 2).as_deref(), Some(&[false, false][..]));
-    assert_eq!(literal_bits("15", 4).as_deref(), Some(&[true; 4][..]));
-    assert_eq!(literal_bits("16", 4), None);
-    assert_eq!(literal_bits("-1", 4), None);
-    assert_eq!(literal_bits("", 4), None);
+    assert_eq!(
+        literal_bits("0", 2, &mut poll).unwrap().as_deref(),
+        Some(&[false, false][..])
+    );
+    assert_eq!(
+        literal_bits("15", 4, &mut poll).unwrap().as_deref(),
+        Some(&[true; 4][..])
+    );
+    assert_eq!(literal_bits("16", 4, &mut poll).unwrap(), None);
+    assert_eq!(literal_bits("-1", 4, &mut poll).unwrap(), None);
+    assert_eq!(literal_bits("", 4, &mut poll).unwrap(), None);
 }
 
 #[test]

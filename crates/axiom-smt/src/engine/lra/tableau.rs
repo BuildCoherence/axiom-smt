@@ -489,8 +489,11 @@ mod integer_patch {
 
 type Row = FxHashMap<u32, ExactRational>;
 
-/// Pivots in one check after which the entering variable is the row's first eligible one: Bland's rule, which cannot
-/// cycle, in place of the fewest-entries choice.
+/// Repeated leavings in one check after which the entering variable is the row's first eligible one: Bland's rule,
+/// which cannot cycle, in place of the fewest-entries choice. A pivot repeats when its leaving variable already left
+/// the basis in the check. Each variable leaves once without repeating, so a check reaches Bland's rule after at most
+/// as many pivots as variables plus this threshold. Z3 and Yices count repeated leavings the same way; counting every
+/// pivot instead hands a large first check to Bland's rule while it is still far from feasible.
 const BLAND_AFTER: usize = 1000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -597,6 +600,10 @@ pub(crate) struct Simplex {
     next_boundary: u64,
     feasible: bool,
     pivots: usize,
+    /// The variables that left the basis in the current check, and how many pivots had a leaving variable already in
+    /// it.
+    left_basis: FxHashSet<u32>,
+    repeated: usize,
     first_eligible: bool,
     /// Exactly the variables whose bounds cross: a bound assertion adds a variable whose bounds it crosses, and a
     /// backtrack removes each variable whose bounds it uncrosses.
@@ -631,7 +638,7 @@ fn accumulate_entry(
     match row.entry(variable) {
         Entry::Occupied(mut entry) => {
             let sum = entry.get().add(&coefficient);
-            if sum == rational(0) {
+            if sum.is_zero() {
                 entry.remove();
                 columns[index(variable)].remove(&basic);
             } else {
@@ -639,7 +646,7 @@ fn accumulate_entry(
             }
         }
         Entry::Vacant(entry) => {
-            if coefficient != rational(0) {
+            if !coefficient.is_zero() {
                 entry.insert(coefficient);
                 columns[index(variable)].insert(basic);
             }
@@ -651,14 +658,14 @@ fn accumulate(row: &mut Row, variable: u32, coefficient: ExactRational) {
     match row.entry(variable) {
         Entry::Occupied(mut entry) => {
             let sum = entry.get().add(&coefficient);
-            if sum == rational(0) {
+            if sum.is_zero() {
                 entry.remove();
             } else {
                 *entry.get_mut() = sum;
             }
         }
         Entry::Vacant(entry) => {
-            if coefficient != rational(0) {
+            if !coefficient.is_zero() {
                 entry.insert(coefficient);
             }
         }
@@ -898,8 +905,8 @@ impl Simplex {
     }
 
     /// The variable to enter for `basic`, which violates its `side` bound: among the row's eligible variables, the
-    /// one in the fewest rows (the least fill-in), the first on a tie; after `BLAND_AFTER` pivots in the check, the
-    /// first eligible. A table configured with `use_blands_rule` always takes the first eligible.
+    /// one in the fewest rows (the least fill-in), the first on a tie; after `BLAND_AFTER` repeated leavings in the
+    /// check, the first eligible. A table configured with `use_blands_rule` always takes the first eligible.
     fn entering(&self, basic: u32, side: Side) -> Option<u32> {
         let eligible = self.rows[index(basic)]
             .as_ref()
@@ -909,7 +916,7 @@ impl Simplex {
                 self.eligible(variable, Self::blocking_side(side, coefficient))
                     .then_some(variable)
             });
-        if self.first_eligible || self.pivots >= BLAND_AFTER {
+        if self.first_eligible || self.repeated >= BLAND_AFTER {
             eligible.min()
         } else {
             eligible.min_by_key(|&variable| (self.columns[index(variable)].len(), variable))
@@ -924,8 +931,8 @@ impl Simplex {
         let inverse = reciprocal(&old.remove(&entering).expect("eligible coefficient"));
         let mut replacement = Row::default();
         replacement.insert(leaving, inverse.clone());
-        let positive_unit = inverse == rational(1);
-        let negative_unit = inverse == rational(-1);
+        let positive_unit = inverse.is_integer(1);
+        let negative_unit = inverse.is_integer(-1);
         for (variable, coefficient) in old {
             let factor = if positive_unit {
                 coefficient.neg()
@@ -941,8 +948,8 @@ impl Simplex {
                 .as_mut()
                 .expect("a column's basic row");
             let coefficient = row.remove(&entering).expect("a column's entry");
-            let positive_unit = coefficient == rational(1);
-            let negative_unit = coefficient == rational(-1);
+            let positive_unit = coefficient.is_integer(1);
+            let negative_unit = coefficient.is_integer(-1);
             for (&variable, factor) in &replacement {
                 let product = if positive_unit {
                     factor.clone()
@@ -992,6 +999,8 @@ impl Simplex {
     fn search(&mut self, control: &CheckControl, pivot_budget: usize) -> CheckResult {
         self.feasible = false;
         self.pivots = 0;
+        self.left_basis.clear();
+        self.repeated = 0;
         #[cfg(test)]
         if !self.reference && crate::engine::recompute_switch::gate_numerator_scan() {
             self.peak_bits = self.current_numerator_bits();
@@ -1023,6 +1032,9 @@ impl Simplex {
                 .expect("violated bound")
                 .value
                 .clone();
+            if !self.left_basis.insert(basic) {
+                self.repeated += 1;
+            }
             self.pivot(basic, entering);
             self.update(basic, target);
             self.pivots += 1;
@@ -1168,6 +1180,61 @@ impl Simplex {
 
     pub(crate) fn pivots(&self) -> usize {
         self.pivots
+    }
+
+    /// The number of variables, problem variables and slacks.
+    pub(crate) fn variable_count(&self) -> usize {
+        self.variables.len()
+    }
+
+    /// The basic variables whose values have no infinitesimal part, each with that value.
+    pub(crate) fn real_basic_values(&self) -> impl Iterator<Item = (u32, &ExactRational)> + '_ {
+        self.rows
+            .iter()
+            .zip(&self.variables)
+            .enumerate()
+            .filter_map(|(position, (row, entry))| {
+                row.as_ref()?;
+                entry.value.infinitesimal.is_zero().then(|| {
+                    let variable = u32::try_from(position).expect("kernel variable fits u32");
+                    (variable, &entry.value.real)
+                })
+            })
+    }
+
+    /// A basic variable's row: each non-basic variable with its coefficient.
+    pub(crate) fn row_entries(
+        &self,
+        basic: u32,
+    ) -> Option<impl Iterator<Item = (u32, &ExactRational)> + '_> {
+        let row = self.rows.get(index(basic))?.as_ref()?;
+        Some(
+            row.iter()
+                .map(|(&variable, coefficient)| (variable, coefficient)),
+        )
+    }
+
+    /// The side and tag of a non-strict bound whose value a variable takes, the lower one first.
+    pub(crate) fn tight_bound(&self, variable: u32) -> Option<(Side, u32)> {
+        let entry = self.variables.get(index(variable))?;
+        [Side::Lower, Side::Upper].into_iter().find_map(|side| {
+            let bound = entry.bounds.get(side)?;
+            (bound.value == entry.value && bound.value.infinitesimal.is_zero())
+                .then_some((side, bound.tag))
+        })
+    }
+
+    /// A slack's definition over the problem variables; `None` for a problem variable.
+    pub(crate) fn definition(
+        &self,
+        variable: u32,
+    ) -> Option<impl Iterator<Item = (u32, &ExactRational)> + '_> {
+        let definition = self.variables.get(index(variable))?.definition.as_ref()?;
+        Some(
+            definition
+                .iter()
+                .map(|(&term, coefficient)| (term, coefficient)),
+        )
     }
 
     /// The selection a check made before the crossed set: the first variable whose bounds cross.
@@ -1475,9 +1542,11 @@ mod tests {
     }
 
     #[test]
-    fn blands_rule_chooses_after_the_pivot_threshold() {
-        let (mut simplex, sum, x, _) = two_candidates();
+    fn blands_rule_chooses_after_the_repeated_leaving_threshold() {
+        let (mut simplex, sum, x, y) = two_candidates();
         simplex.pivots = BLAND_AFTER;
+        assert_eq!(simplex.entering(sum, Side::Lower), Some(y));
+        simplex.repeated = BLAND_AFTER;
         assert_eq!(simplex.entering(sum, Side::Lower), Some(x));
     }
 

@@ -412,3 +412,149 @@ fn affine_model_search_publishes_an_exact_coupled_model() {
         &control
     ));
 }
+
+fn covered_attempt(body: &str) -> Option<RealModel> {
+    covered_attempt_in(super::super::super::RealSyntaxLogic::QfNia, body)
+}
+
+fn covered_attempt_in(
+    logic: super::super::super::RealSyntaxLogic,
+    body: &str,
+) -> Option<RealModel> {
+    let control = CheckControl::new(&CheckLimits::default());
+    let name = match logic {
+        super::super::super::RealSyntaxLogic::QfNia => "QF_NIA",
+        _ => "QF_NRA",
+    };
+    let script = format!("(set-logic {name}){body}(check-sat)");
+    let originals = super::super::tests::originals_of(&script, logic, &control);
+    let found = covered(&originals, &control)?;
+    let roots = RealRoots {
+        assertions: originals.roots.clone().into(),
+        assumptions: Box::new([]),
+    };
+    assert!(satisfies(
+        &originals,
+        &roots,
+        &found,
+        &Limits::corpus(),
+        &control
+    ));
+    Some(found)
+}
+
+fn int_value(model: &RealModel, name: &str) -> rug::Integer {
+    let index = model
+        .symbols
+        .iter()
+        .position(|symbol| symbol.name == name)
+        .expect("declared symbol");
+    match &model.values[model.symbol_values[index].expect("assigned") as usize] {
+        RealEvalValue::Int(value) => value.clone(),
+        other => panic!("{name} is not an integer: {other:?}"),
+    }
+}
+
+#[test]
+fn factor_cover_finds_template_models_with_wide_linear_values() {
+    // Template coefficients c and d are narrow; the multipliers and the linear slack are not, and
+    // the slack needs more than sixteen bits.
+    let found = covered_attempt(
+        "(declare-const c Int)(declare-const d Int)(declare-const l Int)(declare-const m Int)\
+         (declare-const s Int)\
+         (assert (and (<= (- 2) c) (<= c 2) (<= (- 2) d) (<= d 2) (>= l 0) (>= m 0)))\
+         (assert (= (+ (* c l) (* (+ d 0) m) s) 0))\
+         (assert (> (* c l) 50001))(assert (< (* d m) (- 3)))(assert (< s (- 65536)))",
+    )
+    .expect("a model");
+    assert!(int_value(&found, "s").significant_bits() > 16);
+}
+
+#[test]
+fn factor_cover_widens_artificial_domains_within_declared_bounds() {
+    // Neither factor is narrow; the first artificial domain holding a factor of 391 = 17 * 23
+    // starts at the declared lower bound.
+    let found = covered_attempt(
+        "(declare-const x Int)(declare-const y Int)\
+         (assert (= (* x y) 391))(assert (> x 1))(assert (> y 1))",
+    )
+    .expect("a model");
+    let (x, y) = (int_value(&found, "x"), int_value(&found, "y"));
+    assert_eq!(rug::Integer::from(&x * &y), 391);
+}
+
+#[test]
+fn factor_cover_linearizes_squares_and_nested_products() {
+    assert!(covered_attempt(
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)\
+         (assert (= (* x x) 49))(assert (< x 0))\
+         (assert (= (* (* 2 y) (- z 1)) 12))(assert (> z 3))",
+    )
+    .is_some());
+}
+
+#[test]
+fn factor_cover_publishes_nothing_without_a_model_in_its_domains() {
+    // 1009 is prime, so no domain holds a model; the cover never answers otherwise.
+    assert!(covered_attempt(
+        "(declare-const x Int)(declare-const y Int)\
+         (assert (= (* x y) 1009))(assert (> x 1))(assert (> y 1))",
+    )
+    .is_none());
+}
+
+#[test]
+fn factor_cover_refuses_terms_outside_degree_two_polynomials() {
+    assert!(covered_attempt(
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)\
+         (assert (= (* x y z) 30))(assert (> x 1))(assert (> y 1))(assert (> z 1))",
+    )
+    .is_none());
+    assert!(covered_attempt(
+        "(declare-const x Int)(declare-const y Int)\
+         (assert (= (* x (div y 2)) 30))(assert (> x 1))",
+    )
+    .is_none());
+}
+
+fn real_value(model: &RealModel, name: &str) -> rug::Rational {
+    let index = model
+        .symbols
+        .iter()
+        .position(|symbol| symbol.name == name)
+        .expect("declared symbol");
+    match &model.values[model.symbol_values[index].expect("assigned") as usize] {
+        RealEvalValue::Real(value) => {
+            rug::Rational::from((value.numerator().clone(), value.denominator().clone()))
+        }
+        other => panic!("{name} is not a real: {other:?}"),
+    }
+}
+
+#[test]
+fn factor_cover_finds_real_models_with_fractional_other_factors() {
+    // The covering factor takes integer values above its strict bound; the other factor of each
+    // product is then a real solved exactly by the linear relaxation.
+    let found = covered_attempt_in(
+        super::super::super::RealSyntaxLogic::QfNra,
+        "(declare-const c Real)(declare-const l Real)(declare-const s Real)\
+         (assert (> c 1))(assert (= (* c l) 1))(assert (= (+ (* c c) s) (/ 1 3)))",
+    )
+    .expect("a model");
+    let c = real_value(&found, "c");
+    let l = real_value(&found, "l");
+    assert_eq!(*c.denom(), 1);
+    assert!(c > 1);
+    assert_ne!(*l.denom(), 1);
+    assert_eq!(c * l, 1);
+}
+
+#[test]
+fn factor_cover_publishes_no_real_model_outside_its_integer_domains() {
+    // Only an irrational x squares to 2, and no domain value of the covering factor is one.
+    assert!(covered_attempt_in(
+        super::super::super::RealSyntaxLogic::QfNra,
+        "(declare-const x Real)(assert (= (* x x) 2))",
+    )
+    .is_none());
+}

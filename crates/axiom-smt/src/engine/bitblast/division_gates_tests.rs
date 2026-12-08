@@ -18,7 +18,7 @@ fn hand_bvudiv_width2(aig: &mut Aig, a: &Word, b: &Word) -> Word {
     let s0 = a.bit(1);
     let s1 = r0;
     let s_word = Word::of(vec![s0, s1]);
-    let (d, borrow) = sub_borrow(aig, &s_word, b, AigLit::FALSE);
+    let (d, borrow) = sub_borrow(aig, &s_word, b, AigLit::FALSE).unwrap();
     let q1 = or(aig, top, borrow.negate());
     r0 = ite(aig, q1, d[0], s0);
     r1 = ite(aig, q1, d[1], s1);
@@ -27,7 +27,7 @@ fn hand_bvudiv_width2(aig: &mut Aig, a: &Word, b: &Word) -> Word {
     let s0 = a.bit(0);
     let s1 = r0;
     let s_word = Word::of(vec![s0, s1]);
-    let (d, borrow) = sub_borrow(aig, &s_word, b, AigLit::FALSE);
+    let (d, borrow) = sub_borrow(aig, &s_word, b, AigLit::FALSE).unwrap();
     let q0 = or(aig, top, borrow.negate());
     r0 = ite(aig, q0, d[0], s0);
     r1 = ite(aig, q0, d[1], s1);

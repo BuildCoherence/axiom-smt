@@ -35,7 +35,12 @@ pub(in crate::engine::theory) struct BoundPropagation {
     by_variable: FxHashMap<u32, Vec<u32>>,
     by_literal: FxHashMap<u32, Vec<u32>>,
     cursor: usize,
+    allowance: usize,
     remaining: usize,
+    /// Backtracks of at least one level, a count of the search's conflicts.
+    backjumps: usize,
+    /// Whether the allowance may renew: decided at the first callback.
+    renewable: Option<bool>,
     issued: u32,
     reasons: Vec<Reason>,
     by_key: FxHashMap<ExplanationKey, usize>,
@@ -91,15 +96,18 @@ pub(super) mod test_fault {
 impl BoundPropagation {
     fn new() -> Self {
         #[cfg(test)]
-        let remaining = super::join::policy_test::optional_work().min(OPTIONAL_WORK);
+        let allowance = super::join::policy_test::optional_work().min(OPTIONAL_WORK);
         #[cfg(not(test))]
-        let remaining = OPTIONAL_WORK;
+        let allowance = OPTIONAL_WORK;
         Self {
             indexed: 0,
             by_variable: FxHashMap::default(),
             by_literal: FxHashMap::default(),
             cursor: 0,
-            remaining,
+            allowance,
+            remaining: allowance,
+            backjumps: 0,
+            renewable: None,
             issued: 0,
             reasons: Vec::new(),
             by_key: FxHashMap::default(),
@@ -251,6 +259,7 @@ impl BoundPropagation {
         if count == 0 {
             return;
         }
+        self.backjumps += 1;
         let keep = self.marks.len() - count;
         for reason in self.reasons.drain(self.marks[keep]..) {
             assert!(self.by_key.remove(&reason.key).is_some());
@@ -289,6 +298,17 @@ impl LraPlugin {
         state: &mut BoundPropagation,
         cx: &mut PluginCtx<'_, '_>,
     ) -> Option<PluginCheck> {
+        // One allowance serves the whole search, except over a difference graph without equality atoms while
+        // arithmetic conflicts make up at least two fifths of the backjumps: there path propagation is what the search
+        // converges by, and the allowance renews at each callback. Z3 gates difference-logic propagation by the same
+        // proportion (`ARITH_PROP_PROPORTIONAL`, threshold 0.4). Equality atoms come from array and function lowering,
+        // whose searches the renewed path searches slow more than they shorten.
+        let renewable = *state.renewable.get_or_insert_with(|| {
+            self.solver.uses_difference() && !self.solver.table().has_equality_atoms()
+        });
+        if renewable && 5 * self.cost.conflicts >= 2 * state.backjumps {
+            state.remaining = state.allowance;
+        }
         if state.available() == 0 || state.remaining == 0 {
             return None;
         }
@@ -381,6 +401,10 @@ impl LraPlugin {
 #[cfg(test)]
 fn recheck_proposal(table: &AtomTable, proposal: &Proposal) {
     let mut fresh = AtomTable::new(table.problem_variables()).unwrap();
+    // An integer table's bounds hold over the integers; the recheck reads them the same way.
+    if table.rounds_integer_bounds() {
+        fresh.round_integer_bounds();
+    }
     for atom in 0..table.atom_count() {
         let literal = Literal(u32::try_from(atom).unwrap() * 2);
         assert_eq!(

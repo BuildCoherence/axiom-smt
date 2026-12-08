@@ -7,12 +7,15 @@ use rug::Rational;
 // Polling work is shared across preparation, proposals and checked refutations, so an
 // inconclusive integer round leaves the caller's model search available.
 const WORK: usize = 4_194_304;
-const ATTEMPT_WORK: usize = WORK / 8;
 const PAIRS: usize = 4096;
+/// The escalated general strategy's work: its caller's time bounds it instead.
+const ESCALATED_WORK: usize = WORK * 4096;
 const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
     General,
+    /// The general strategy's rounds without a round or branch limit; its time bounds them.
+    Escalated,
     NarrowPlanes,
     NarrowPlanesAndOrder,
     MagnitudePlanes,
@@ -70,6 +73,24 @@ pub(super) fn check(
     result
 }
 
+/// The general strategy with [`ESCALATED_WORK`] and no round limit, within `control`. Termination
+/// lassos often stop [`check`]'s strategies on their work or round limit; given far more, many
+/// refute within seconds.
+pub(super) fn check_escalated(
+    script: &str,
+    logic: RealSyntaxLogic,
+    control: Rc<CheckControl>,
+) -> (ScriptAnswer, Option<RealModel>) {
+    check_with_strategy(
+        script,
+        logic,
+        control,
+        ESCALATED_WORK,
+        PAIRS,
+        Strategy::Escalated,
+    )
+}
+
 fn check_with_limits(
     script: &str,
     logic: RealSyntaxLogic,
@@ -95,10 +116,11 @@ fn check_with_strategy(
     let control = Rc::new(parent.within_work(work));
     let limits = Limits {
         work,
-        branches: if models {
-            Limits::corpus().branches
-        } else {
-            ABSTRACTION_BRANCHES
+        // Lassos whose integer searches need more than the abstraction's splits stop on them; the
+        // escalated strategy's caller bounds its searches by time instead.
+        branches: match strategy {
+            Strategy::Models | Strategy::Escalated => Limits::corpus().branches,
+            _ => ABSTRACTION_BRANCHES,
         },
         ..Limits::corpus()
     };
@@ -176,7 +198,7 @@ fn check_with_strategy(
         );
     }
     let mut preparation = int_lowering::IncrementalPreparation::new();
-    let rounds = if models {
+    let rounds = if models || matches!(strategy, Strategy::Escalated) {
         usize::MAX
     } else {
         CHECKED_REFINEMENT_ROUNDS
@@ -207,7 +229,7 @@ fn check_with_strategy(
                 if models {
                     Rc::clone(&control)
                 } else {
-                    Rc::new(control.within_work(ATTEMPT_WORK))
+                    Rc::new(control.within_work(work / 8))
                 },
                 limits,
             ),
@@ -229,7 +251,7 @@ fn check_with_strategy(
                 .replace(" Int", " Real");
             super::super::lowering::decide_model(
                 &mut proposal.as_bytes(),
-                Rc::new(control.within_work(ATTEMPT_WORK)),
+                Rc::new(control.within_work(work / 8)),
                 limits.pivots,
             )
             .1

@@ -841,7 +841,7 @@ fn abstract_fp_bounded_arithmetic_and_congruence_require_checked_evidence() {
 
 #[test]
 fn abstract_fp_exact_arithmetic_matches_tiny_exhaustion_and_standard_samples() {
-    for (e, p) in [(2, 2), (3, 3), (5, 11), (8, 24), (11, 53)] {
+    for (e, p) in [(2, 2), (3, 3), (5, 11), (8, 24), (11, 53), (15, 64)] {
         let f = Format::new(e, p).unwrap();
         let mask = u128::MAX >> (128 - f.width());
         let sign = 1u128 << (f.width() - 1);
@@ -872,7 +872,8 @@ fn abstract_fp_exact_arithmetic_matches_tiny_exhaustion_and_standard_samples() {
                         .flat_map(|x| edge.iter().map(move |y| (*x, *y)))
                         .collect::<Vec<_>>();
                     let mut seed = 0x81a7_9b23_e701_5d43u128;
-                    for _ in 0..32 {
+                    // x87 circuits are wide: fewer random pairs keep the test brief.
+                    for _ in 0..if p > 53 { 8 } else { 32 } {
                         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
                         let x = seed & mask;
                         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
