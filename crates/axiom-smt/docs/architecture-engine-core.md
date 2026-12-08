@@ -642,7 +642,8 @@ Residual refutations exclude other original assertions; sampled candidates retai
     operators. Guarded and remainder preimages retain checked instance admission.
     Typed extract, extension, and concat preimages append authenticated projection descriptors under the shared selection allowance. A later stage combines same-sort Skolem terms across word binders, setting direct shift-amount binders to
     zero. The stage closes other binders before reusing single-variable preimages. Each new eligible atom is visited
-    once. When a quantified atom nests quantifiers in its body, BV rounds instead check the atoms that must hold: those
+    once. A counterexample's binder that its lowered query no longer mentions takes zero. When a quantified atom nests
+    quantifiers in its body, BV rounds instead check the atoms that must hold: those
     occurring positively in a root or in a lemma that matters, unless the candidate makes them false. Each root is
     monotone in each occurrence, so such an atom needs only the Skolem lemma that justifies it where that lemma
     matters. An atom whose body nests quantifiers takes its

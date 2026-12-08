@@ -167,6 +167,19 @@ fn an_atom_the_candidate_makes_false_need_not_hold() {
 }
 
 #[test]
+fn a_binder_the_counterexample_query_drops_takes_zero() {
+    // The body never mentions `y`, so the counterexample query's model has no value for it.
+    let (_, answers) = run(
+        "(declare-const c (_ BitVec 32))
+        (assert (exists ((x (_ BitVec 32))) (or
+            (exists ((y (_ BitVec 32)) (z (_ BitVec 32)))
+                (= #x0000000c (bvadd (bvmul #x0000003f x) (bvmul #x00000022 z) (bvmul #xffffffe9 c))))
+            (= c #x00000001))))(check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
 fn the_lemma_ceiling_preserves_a_refuting_partial_batch() {
     let (mut session, _) = run("(assert (forall ((x (_ BitVec 1))) false))");
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();

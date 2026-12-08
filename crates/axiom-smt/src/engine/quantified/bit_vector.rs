@@ -570,11 +570,16 @@ fn counterexample(
     match propose(&lowered, control)? {
         Some(candidate) => {
             let mut values = decoded(&capture, &lowered, &candidate)?;
-            declarations
-                .into_iter()
-                .map(|declaration| values.remove(&declaration).ok_or(Incomplete::Originals))
-                .collect::<Result<Vec<_>, _>>()
-                .map(Some)
+            // A binder the lowered query does not mention leaves the body's value unchanged, so
+            // zero falsifies it as well as any other value does.
+            let zeros = seeds(snapshot, &entry.binders, false)?;
+            Ok(Some(
+                declarations
+                    .into_iter()
+                    .zip(zeros)
+                    .map(|(declaration, zero)| values.remove(&declaration).unwrap_or(zero))
+                    .collect(),
+            ))
         }
         None => Ok(None),
     }
