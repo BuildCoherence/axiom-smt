@@ -1227,7 +1227,7 @@ fn productive_passes_stop_at_the_round_based_cap() {
         solve.run(&control()),
         LoopOutcome::Unknown(LoopUnknown::RoundBudget)
     ));
-    assert_eq!(solve.lowering().instances, 41);
+    assert_eq!(solve.lowering().instances, 56);
     assert_eq!(solve.rounds(), 9);
 }
 
@@ -2648,4 +2648,74 @@ fn observed_candidates_still_produce_a_checked_conflicting_instance() {
         check_refutation(&query.snapshot, steps, &control()),
         LoopOutcome::Unsat(_)
     ));
+}
+
+const EQUAL_ARGUMENTS: &str = "(declare-sort U 0)(declare-fun f (U U) U)
+    (declare-fun a () U)(declare-fun b () U)(declare-fun c () U)
+    (assert (= a b))(assert (= (f a b) c))";
+
+#[test]
+fn ematching_binds_a_repeated_variable_through_equal_classes() {
+    let (_, mut lowering, model) = prepare(&format!(
+        "{EQUAL_ARGUMENTS}(assert (forall ((x U)) (distinct (f x x) c)))"
+    ));
+    assert_eq!(lowering.match_closed_triggers(100, &control()).unwrap(), 0);
+    assert_eq!(
+        lowering
+            .ematch_instances(&model, 100, 100, &control())
+            .unwrap(),
+        1
+    );
+    let source = lowering
+        .sources
+        .iter()
+        .find(|source| !source.skolem)
+        .unwrap();
+    let mut state = vec![None];
+    state[0] = model
+        .eval(&source.tuple[0], &Vec::new(), &control())
+        .unwrap();
+    let body = &lowering.atoms[source.atom.0 as usize].body;
+    assert_eq!(
+        model.eval(body, &state, &control()).unwrap(),
+        Some(Value::Bool(false))
+    );
+}
+
+#[test]
+fn ematching_skips_an_instance_the_model_already_satisfies() {
+    let (_, mut lowering, model) = prepare(&format!(
+        "{EQUAL_ARGUMENTS}(assert (forall ((x U)) (= (f x x) c)))"
+    ));
+    assert_eq!(
+        lowering
+            .ematch_instances(&model, 100, 100, &control())
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn ematching_takes_each_atom_in_turn() {
+    let (_, mut lowering, model) = prepare(
+        "(declare-sort U 0)(declare-fun p (U) Bool)(declare-fun q (U) Bool)
+        (declare-fun r (U) Bool)(declare-fun s (U) Bool)
+        (declare-fun a1 () U)(declare-fun a2 () U)(declare-fun a3 () U)
+        (assert (distinct a1 a2 a3))(assert (p a1))(assert (p a2))(assert (p a3))(assert (q a1))
+        (assert (forall ((x U)) (or (not (p x)) (r x))))
+        (assert (forall ((y U)) (or (not (q y)) (s y))))",
+    );
+    assert_eq!(
+        lowering
+            .ematch_instances(&model, 2, 100, &control())
+            .unwrap(),
+        2
+    );
+    let atoms: HashSet<_> = lowering
+        .sources
+        .iter()
+        .filter(|source| !source.skolem)
+        .map(|source| source.atom.0)
+        .collect();
+    assert_eq!(atoms.len(), 2);
 }

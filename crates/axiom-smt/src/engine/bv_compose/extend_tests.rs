@@ -123,3 +123,44 @@ fn a_problem_that_drops_an_appended_root_is_refused() {
         Err(ComposeError::SourceChanged)
     ));
 }
+
+#[test]
+fn the_core_names_the_roots_a_refutation_needs() {
+    let mut context = Context::new();
+    let mut arena = IrArena::try_new(context.bool_sort()).unwrap();
+    let word = arena.intern_bv_sort(&mut context, 4).unwrap();
+    let [x, y] = ["x", "y"].map(|name| {
+        let declaration = context.declare(name, &[], word).unwrap();
+        arena.intern_bv_variable(&context, declaration).unwrap()
+    });
+    let mut constant = |value: u64| {
+        let bits: Vec<_> = (0..4).map(|bit| value >> bit & 1 == 1).collect();
+        arena.intern_bv_constant(word, &bits).unwrap()
+    };
+    let [one, two, three] = [1, 2, 3].map(&mut constant);
+    let free = arena.intern_bv_equal(y, three).unwrap();
+    let first = arena.intern_bv_equal(x, one).unwrap();
+    let second = arena.intern_bv_equal(x, two).unwrap();
+    let control = control();
+    let limits = ComposeLimits::for_budget(&AigBudget::CONTROLLED);
+    let mut extending = ExtendingBv::new(limits, &control);
+    let satisfiable = arena.freeze_bv_problem(&[free, first]).unwrap();
+    extending.append(&satisfiable, &control).unwrap();
+    assert_eq!(extending.core(&control, usize::MAX).unwrap(), None);
+    assert!(matches!(
+        extending.search(&control).unwrap(),
+        Searched::Satisfiable(_)
+    ));
+    let refuted = arena.freeze_bv_problem(&[free, first, second]).unwrap();
+    extending.append(&refuted, &control).unwrap();
+    let mut core = extending.core(&control, usize::MAX).unwrap().unwrap();
+    core.sort();
+    let mut expected = vec![first, second];
+    expected.sort();
+    assert_eq!(core, expected);
+    // The core leaves the kept search itself unchanged.
+    assert!(matches!(
+        extending.search(&control).unwrap(),
+        Searched::Unsatisfiable
+    ));
+}

@@ -217,6 +217,23 @@ fn argument_order_is_kept() {
 }
 
 #[test]
+fn commuted_products_are_one_function_argument() {
+    let declarations = "(set-logic QF_UFBV)(declare-fun f ((_ BitVec 32)) (_ BitVec 32))
+        (declare-const x (_ BitVec 32))(declare-const y (_ BitVec 32))";
+    paired(
+        &format!("{declarations}(assert (distinct (f (bvmul x y)) (f (bvmul y x))))(check-sat)"),
+        "unsat",
+    );
+    paired(
+        &format!(
+            "{declarations}(assert (distinct (f (bvsub x y)) (f (bvsub y x))))
+            (assert (= (f (bvmul x y)) (bvmul y x)))(check-sat)"
+        ),
+        "sat",
+    );
+}
+
+#[test]
 fn uninterpreted_sorts_are_incomplete_before_translation() {
     let script = "(set-logic QF_UFBV)(declare-sort U 0)
         (declare-fun f ((_ BitVec 1)) (_ BitVec 1))

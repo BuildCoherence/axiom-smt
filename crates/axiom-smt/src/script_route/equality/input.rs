@@ -30,6 +30,7 @@ struct Macro {
 struct Input<'a> {
     control: &'a CheckControl,
     real: bool,
+    floating: bool,
     sorts: Vec<(String, Sort)>,
     globals: Scope,
     declarations: Vec<Signature>,
@@ -136,6 +137,17 @@ impl Input<'_> {
                     return Err("input empty bit-vector sort".into());
                 }
                 Ok(Sort::BitVec(width))
+            }
+            [head, name, exponent, significand]
+                if self.floating
+                    && keyword(head) == Some("_")
+                    && keyword(name) == Some("FloatingPoint") =>
+            {
+                let (exponent, significand) = (index(exponent)?, index(significand)?);
+                if exponent < 2 || significand < 2 {
+                    return Err("input floating-point format".into());
+                }
+                Ok(Sort::Float(exponent, significand))
             }
             _ => Err("input unsupported sort".into()),
         }
@@ -538,9 +550,10 @@ impl Input<'_> {
                 }
                 TokenKind::SimpleSymbol | TokenKind::QuotedSymbol => {
                     let name = user(form)?;
-                    let meaning = lookup(locals, name)
-                        .or_else(|| lookup(globals, name))
-                        .ok_or("input unbound identifier")?;
+                    let Some(meaning) = lookup(locals, name).or_else(|| lookup(globals, name))
+                    else {
+                        return self.rounding_mode(name, token.kind == TokenKind::SimpleSymbol);
+                    };
                     return self.call(meaning, &[], locals, globals, depth);
                 }
                 _ => return Err("input unsupported literal kind".into()),
@@ -594,6 +607,15 @@ impl Input<'_> {
             }
             (Some("as"), [value, sort]) => {
                 return self.read(value, locals, globals, Some(&self.sort(sort, 0)?), depth)
+            }
+            (Some("_"), [value, exponent, significand])
+                if self.floating
+                    && matches!(
+                        keyword(value),
+                        Some("+zero" | "-zero" | "+oo" | "-oo" | "NaN")
+                    ) =>
+            {
+                return self.special_value(value, exponent, significand);
             }
             (Some("_"), [value, width]) => {
                 let value = keyword(value).ok_or("input bit-vector value")?;
@@ -724,8 +746,35 @@ impl Input<'_> {
             .iter()
             .map(|&id| self.nodes[id].sort.clone())
             .collect::<Vec<_>>();
+        if !self.floating && operations::floating(name) {
+            return Err("input floating-point operator".into());
+        }
         let (operator, sort) = operations::check(name, &indices, &sorts)?;
         self.operation(operator, children, sort)
+    }
+
+    // The floating-point leaves stay out of `expression`, whose frame bounds definition recursion.
+    fn rounding_mode(&mut self, name: &str, simple: bool) -> Result<usize> {
+        let mode = operations::rounding(name)
+            .filter(|_| self.floating && simple)
+            .ok_or("input unbound identifier")?;
+        Ok(self.node(
+            Operator::Theory(mode.into(), vec![]),
+            vec![],
+            Sort::RoundingMode,
+        ))
+    }
+
+    fn special_value(
+        &mut self,
+        value: &SExpr,
+        exponent: &SExpr,
+        significand: &SExpr,
+    ) -> Result<usize> {
+        let name = keyword(value).ok_or("input special value")?;
+        let indices = vec![index(exponent)?, index(significand)?];
+        let (operator, sort) = operations::check(name, &indices, &[])?;
+        Ok(self.node(operator, vec![], sort))
     }
 
     fn operation(&mut self, operator: Operator, children: Vec<usize>, sort: Sort) -> Result<usize> {
@@ -777,6 +826,7 @@ pub(super) fn check(
     let mut input = Input {
         control,
         real: logic.contains('R') && !logic.contains('I'),
+        floating: logic.contains("FP"),
         sorts: vec![
             ("Bool".into(), Sort::Bool),
             ("Int".into(), Sort::Int),
@@ -791,6 +841,22 @@ pub(super) fn check(
         sort_count: 0,
         binder_count: 0,
     };
+    if input.floating {
+        input.sorts.extend(
+            [
+                (5, 11, "Float16"),
+                (8, 24, "Float32"),
+                (11, 53, "Float64"),
+                (15, 113, "Float128"),
+            ]
+            .map(|(exponent, significand, name)| {
+                (name.to_owned(), Sort::Float(exponent, significand))
+            }),
+        );
+        input
+            .sorts
+            .push(("RoundingMode".into(), Sort::RoundingMode));
+    }
     for (level, commands) in levels.iter().enumerate() {
         for (ordinal, command) in commands.iter().enumerate() {
             input.command(command, (level, ordinal))?;

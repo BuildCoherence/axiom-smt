@@ -46,7 +46,7 @@ fn word65_one() -> Value {
 }
 
 fn admit_with(snapshot: &QuerySnapshot, claim: SampledInstanceClaim) -> Result<FactId, Verdict> {
-    let mut checker = QuantifiedChecker::new(&snapshot);
+    let mut checker = QuantifiedChecker::new(snapshot);
     checker.admit_sampled_instance(
         claim,
         &InstanceBudget::default(),

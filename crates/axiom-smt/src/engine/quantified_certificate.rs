@@ -119,6 +119,20 @@ impl Lowering {
         Ok(steps)
     }
 
+    /// The universal claim of `atom`.
+    pub(crate) fn atom_claim(
+        &self,
+        atom: super::AtomId,
+        control: &CheckControl,
+    ) -> Result<ClaimNode, Incomplete> {
+        self.claim(
+            &Formula::Atom(atom),
+            0,
+            control,
+            &mut ExpansionBudget::new(MAX_OWNED_NODES),
+        )
+    }
+
     /// A formula of the lowering as a claim, each atom written as its universal.
     fn claim(
         &self,

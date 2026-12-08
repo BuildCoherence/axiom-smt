@@ -219,7 +219,7 @@ fn fp_real_rounding_literal_bindings_preserve_models_and_scopes() {
             let mut driver = Driver::with_reals();
             command(&mut driver, &source, false);
             let control = CheckControl::new(&CheckLimits::default());
-            let (_, model) = driver.decide(&control).unwrap();
+            let (_, model) = driver.decide(None, &control).unwrap();
             assert!(
                 matches!(model.eval(&mode, &Default::default(), &control), Ok(fp::Value::Rounding(found)) if found == tag as u8)
             );
@@ -233,9 +233,9 @@ fn fp_real_rounding_literal_bindings_preserve_models_and_scopes() {
                 &format!("(assert (= mode {conflicting}))"),
                 false,
             );
-            assert!(driver.decide(&control).is_err());
+            assert!(driver.decide(None, &control).is_err());
             driver.pop(Some(1)).unwrap().unwrap();
-            let (_, restored) = driver.decide(&control).unwrap();
+            let (_, restored) = driver.decide(None, &control).unwrap();
             assert!(
                 matches!(restored.eval(&mode, &Default::default(), &control), Ok(fp::Value::Rounding(found)) if found == tag as u8)
             );

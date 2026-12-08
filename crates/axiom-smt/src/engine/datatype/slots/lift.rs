@@ -1,6 +1,6 @@
 //! The model of an admitted script decoded from a model of its reduced query: each list the
-//! occupied prefix of its cells, each enumeration the constructor whose constant its element
-//! equals. SAT stands only when the independent evaluator finds every original assertion true on
+//! occupied prefix of its cells, each enumeration the constructor whose index its element's
+//! Booleans spell. SAT stands only when the independent evaluator finds every original assertion true on
 //! the decoded model.
 
 use crate::certify::qf_uf::{check_qf_uf, Certification};
@@ -130,12 +130,20 @@ impl<'a> Decoder<'a> {
             .ok_or_else(|| "slot model Boolean missing".into())
     }
 
-    fn element(&mut self, term: Term, sort: usize) -> Result<usize, String> {
-        let value = self.model.value(term).ok_or("slot model element missing")?;
-        let constructor = self.reduction.constructors[sort]
-            .iter()
-            .position(|&constant| self.model.value(constant) == Some(value))
-            .ok_or("slot model element outside its constructors")?;
+    fn element(&mut self, bits: &[Term], sort: usize) -> Result<usize, String> {
+        // A Boolean no assertion constrains takes false; the evaluator judges the decoded model.
+        let mut constructor = 0usize;
+        for (index, &bit) in bits.iter().enumerate() {
+            let set = self
+                .model
+                .value(bit)
+                .and_then(|value| value.as_bool())
+                .unwrap_or(false);
+            constructor |= usize::from(set) << index;
+        }
+        if constructor >= self.input.signature.sorts[sort].constructors.len() {
+            return Err("slot model element outside its constructors".into());
+        }
         Ok(self.node(ValueNode::Datatype {
             instance: sort,
             constructor,
@@ -167,7 +175,7 @@ impl<'a> Decoder<'a> {
             fields: Vec::new(),
         });
         for slot in (0..length).rev() {
-            let first = self.element(cells[slot], element)?;
+            let first = self.element(&cells[slot], element)?;
             let mut fields = vec![0; 2];
             fields[head] = first;
             fields[tail] = list;
@@ -186,7 +194,7 @@ impl<'a> Decoder<'a> {
                 let truth = self.boolean(*term)?;
                 Ok(self.node(ValueNode::Bool(truth)))
             }
-            (Value::Element(term), Some(sort)) => self.element(*term, sort),
+            (Value::Element(bits), Some(sort)) => self.element(bits, sort),
             (Value::List { .. }, Some(sort)) => self.list(value, sort),
             (Value::Record(values), Some(sort)) => {
                 let field_sorts = self.input.signature.sorts[sort].constructors[0]
@@ -268,8 +276,9 @@ impl<'a> Decoder<'a> {
             let constructor = &self.input.signature.sorts[index].constructors[cons];
             let (head_selector, tail_selector) =
                 (constructor.selectors[head], constructor.selectors[tail]);
-            let head_default = match self.reduction.empty_heads.get(&index) {
-                Some(&term) => self.element(term, element)?,
+            let reduction = self.reduction;
+            let head_default = match reduction.empty_heads.get(&index) {
+                Some(bits) => self.element(bits, element)?,
                 None => self.default(element),
             };
             let tail_default = match self.reduction.empty_tails.get(&index).cloned() {

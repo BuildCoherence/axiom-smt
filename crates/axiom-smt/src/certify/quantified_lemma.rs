@@ -526,6 +526,23 @@ enum Identity {
 }
 
 impl GroundQuery {
+    /// The Boolean constant the query gives the closed universal `claim`, when a fact names it.
+    pub(crate) fn atom_declaration(
+        &self,
+        claim: &ClaimNode,
+        control: &CheckControl,
+    ) -> Option<Declaration> {
+        let mut meter = Meter::new(&InstanceBudget::default(), control);
+        let (negated, key) = canonical(claim, self.source_bool, &mut meter).ok()?;
+        if negated {
+            return None;
+        }
+        match self.snapshot.term(*self.atoms.get(&key)?)?.operator {
+            Operator::Apply(mapped) => Some(mapped),
+            _ => None,
+        }
+    }
+
     /// Each declaration of the query with its [`GroundIdentity`].
     pub(crate) fn identities(&self) -> HashMap<Declaration, GroundIdentity> {
         let sources = self

@@ -1234,21 +1234,71 @@ fn native_quantified_routes_do_not_enter_equality_abstraction() {
 }
 
 #[test]
-fn all_fp_logics_and_unlisted_logics_remain_excluded() {
+fn fp_logics_without_datatypes_and_unlisted_logics_remain_excluded() {
     for logic in [
-        "ABVFP",
-        "ABVFPLRA",
-        "AUFBVFP",
-        "AUFBVFPDTNIRA",
-        "AUFFPDTNIRA",
-        "UFBVFP",
-        "UFBVFPDTNIRA",
-        "UFFPDTNIRA",
-        "FP",
-        "QF_FP",
-        "ALL",
+        "ABVFP", "ABVFPLRA", "AUFBVFP", "UFBVFP", "FP", "QF_FP", "ALL",
     ] {
         assert!(Driver::new(logic).is_none());
+    }
+}
+
+const FP_DATATYPE_LOGICS: [&str; 4] =
+    ["UFFPDTNIRA", "AUFFPDTNIRA", "UFBVFPDTNIRA", "AUFBVFPDTNIRA"];
+
+#[cfg(feature = "certify")]
+#[test]
+fn floating_point_terms_refute_as_uninterpreted_operators() {
+    for logic in FP_DATATYPE_LOGICS {
+        let mut driver = Driver::new(logic).unwrap();
+        commands(
+            &mut driver,
+            "(declare-fun f (Float32) Bool)
+             (declare-fun x () (_ FloatingPoint 8 24))
+             (declare-fun m () RoundingMode)
+             (assert (forall ((y Float32))
+                 (and (f (fp.add RNE y (fp #b0 #b01111110 #b00000000000000000000000)))
+                      (f ((_ to_fp 8 24) m (fp.to_real y))))))
+             (assert (or (not (f (fp.add roundNearestTiesToEven x
+                                         (fp #b0 #b01111110 #b00000000000000000000000))))
+                         (not (f ((_ to_fp 8 24) m (fp.to_real (_ -zero 8 24)))))))",
+        );
+        assert_eq!(driver.check(control()).unwrap(), Decision::Unsat, "{logic}");
+    }
+}
+
+#[test]
+fn floating_point_semantics_never_decide_a_check() {
+    // Each script is satisfiable; the abstraction can refute none of them and never reports sat.
+    let scripts = [
+        "(assert (fp.eq (_ +zero 8 24) (_ -zero 8 24)))(assert (forall ((b Bool)) (or b (not b))))",
+        "(declare-fun x () Float64)(assert (fp.isNaN x))(assert (forall ((y Float64)) (fp.isNaN (fp.abs (fp.add RTZ x y)))))",
+        "(declare-fun x () Float32)(assert (forall ((y Float32)) (=> (fp.lt y x) (not (fp.isNaN y)))))",
+        "(declare-fun x () Float16)(assert (forall ((y Float16)) (not (fp.eq y x))))",
+    ];
+    for (script, logic) in scripts.into_iter().zip(FP_DATATYPE_LOGICS) {
+        let mut driver = Driver::new(logic).unwrap();
+        commands(&mut driver, script);
+        let limits = CheckLimits {
+            timeout: Some(std::time::Duration::from_secs(2)),
+            ..CheckLimits::default()
+        };
+        let decision = driver.check(Rc::new(CheckControl::new(&limits))).unwrap();
+        assert_eq!(decision, Decision::Unknown, "{logic}: {script}");
+    }
+}
+
+#[test]
+fn floating_point_vocabulary_stays_outside_other_logics() {
+    for script in [
+        "(declare-fun x () Float32)(assert (forall ((y Int)) (= x x)))",
+        "(declare-fun x () (_ BitVec 32))(assert (forall ((y Int)) (fp.isZero ((_ to_fp 8 24) x))))",
+        "(declare-fun f ((_ BitVec 32)) Bool)(assert (forall ((y Int)) (f (fp #b0 #b01111110 #b00000000000000000000000))))",
+        "(declare-fun x () Int)(assert (forall ((y Int)) (= (RNE) (RNE))))",
+        "(declare-fun x () Int)(assert (forall ((y Int)) (= ((_ +zero 8 24)) ((_ +zero 8 24)))))",
+    ] {
+        let mut driver = Driver::new("AUFBVDTNIRA").unwrap();
+        commands(&mut driver, script);
+        assert!(driver.prepare(&control()).is_err(), "{script}");
     }
 }
 

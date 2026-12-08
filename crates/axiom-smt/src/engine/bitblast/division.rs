@@ -18,9 +18,9 @@ use super::{
 fn core(aig: &mut Aig, a: &Word, b: &Word) -> Result<(Word, Word), WordError> {
     let w = a.width() as usize;
     let mut q = reserve_word_edges(w)?;
-    q.extend(std::iter::repeat(AigLit::FALSE).take(w));
+    q.extend(std::iter::repeat_n(AigLit::FALSE, w));
     let mut r = reserve_word_edges(w)?;
-    r.extend(std::iter::repeat(AigLit::FALSE).take(w));
+    r.extend(std::iter::repeat_n(AigLit::FALSE, w));
     for i in (0..w).rev() {
         let top = r[w - 1];
         let mut s = reserve_word_edges(w)?;

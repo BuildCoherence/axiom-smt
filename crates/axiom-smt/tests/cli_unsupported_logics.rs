@@ -173,6 +173,10 @@ fn equality_admitted(logic: &str) -> bool {
             "AUFBVDTLIA",
             "AUFBVDTNIA",
             "AUFBVDTNIRA",
+            "UFFPDTNIRA",
+            "AUFFPDTNIRA",
+            "UFBVFPDTNIRA",
+            "AUFBVFPDTNIRA",
         ]
         .contains(&logic)
 }

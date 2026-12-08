@@ -130,6 +130,56 @@ fn pending_nested_witness_batches_are_solved_beyond_twelve_rounds() {
 }
 
 #[test]
+fn alternating_quantifiers_are_decided_by_recursive_counterexamples() {
+    // Each refutation instantiates the middle universal at values a nested counterexample query
+    // finds for the current outer witness; the model's middle witness is checked the same way.
+    for source in [
+        "(assert (exists ((x (_ BitVec 32))) (forall ((y (_ BitVec 32))) (exists ((z (_ BitVec 32)))
+            (and (= (bvmul z #x00000003) (bvadd y x)) (bvult z #x00000005))))))(check-sat)",
+        "(assert (exists ((x (_ BitVec 32))) (forall ((y (_ BitVec 32))) (exists ((z (_ BitVec 32)))
+            (and (bvsgt (bvadd (bvmul x #x0000000b) (bvmul y #xffffffe9)) (bvmul z #x00000005))
+                 (= (bvmul z #x00000002) (bvadd y #x00000007)))))))(check-sat)",
+    ] {
+        let (_, answers) = run(source);
+        assert_eq!(answers, [CheckStatus::Unsat], "{source}");
+    }
+    let (_, answers) = run(
+        "(assert (forall ((x (_ BitVec 32))) (exists ((y (_ BitVec 32))) (forall ((z (_ BitVec 32)))
+            (or (bvult (bvadd (bvmul x #x00000005) y) #x00000064)
+                (not (= (bvmul z #x00000002) (bvadd y #x00000001))))))))(check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
+fn an_atom_the_candidate_makes_false_need_not_hold() {
+    // The trivial existentials are atoms whose value no root depends on in the direction the
+    // candidate gives them. Requiring them to hold anyway proposed only instances already made,
+    // and the refinement never reached the middle universal's refutation.
+    let (_, answers) = run("(declare-const c (_ BitVec 32))
+        (assert (forall ((x (_ BitVec 32))) (and
+            (exists ((y (_ BitVec 32))) (forall ((z (_ BitVec 32)))
+                (bvsgt #x00000061 (bvadd (bvmul x #x0000003d) (bvmul z #xffffffa4)
+                    (bvmul #x00000005 y) (bvmul #xffffffba c)))))
+            (exists ((y (_ BitVec 32))) true)
+            (exists ((y (_ BitVec 32)) (w (_ BitVec 32))) true))))(check-sat)");
+    assert_eq!(answers, [CheckStatus::Unsat]);
+}
+
+#[test]
+fn a_binder_the_counterexample_query_drops_takes_zero() {
+    // The body never mentions `y`, so the counterexample query's model has no value for it.
+    let (_, answers) = run(
+        "(declare-const c (_ BitVec 32))
+        (assert (exists ((x (_ BitVec 32))) (or
+            (exists ((y (_ BitVec 32)) (z (_ BitVec 32)))
+                (= #x0000000c (bvadd (bvmul #x0000003f x) (bvmul #x00000022 z) (bvmul #xffffffe9 c))))
+            (= c #x00000001))))(check-sat)",
+    );
+    assert_eq!(answers, [CheckStatus::Sat]);
+}
+
+#[test]
 fn the_lemma_ceiling_preserves_a_refuting_partial_batch() {
     let (mut session, _) = run("(assert (forall ((x (_ BitVec 1))) false))");
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
@@ -664,7 +714,7 @@ fn ground_round<'s>(
 fn kept_rounds_extend_one_search_and_agree_with_fresh_decisions() {
     let control = CheckControl::new(&CheckLimits::default());
     let (_session, mut snapshot, mut lowering) = unit_offset();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     instantiate(&mut snapshot, &mut lowering, &[1]);
     let (_, first) = ground_round(&snapshot, &lowering);
     let lowered = lower(first.snapshot(), &control).unwrap();
@@ -710,7 +760,7 @@ fn a_round_that_does_not_extend_the_kept_search_decides_fresh() {
     instantiate(&mut snapshot, &mut lowering, &[2]);
     let (_, second) = ground_round(&snapshot, &lowering);
     let second_lowered = lower(second.snapshot(), &control).unwrap();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     assert!(matches!(
         rounds.decide(&second, &second_lowered, &control).unwrap(),
         BvOutcome::Satisfiable(_)
@@ -727,7 +777,7 @@ fn a_round_that_does_not_extend_the_kept_search_decides_fresh() {
 fn a_stalled_kept_round_decides_fresh_once_and_the_next_round_is_kept_again() {
     let control = CheckControl::new(&CheckLimits::default());
     let (_session, mut snapshot, mut lowering) = unit_offset();
-    let mut rounds = GroundRounds::new(&control);
+    let mut rounds = GroundRounds::new(false, &control);
     assert!(!rounds.retry_fresh());
     instantiate(&mut snapshot, &mut lowering, &[1]);
     let (_, first) = ground_round(&snapshot, &lowering);
@@ -994,4 +1044,41 @@ fn compact_universal_function_models_are_checked_without_owned_expansion() {
         names.join(" "),
     );
     assert_eq!(run_in_logic(&source, Logic::UfBv).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn stuck_rounds_leave_nested_quantifiers_free_in_counterexamples() {
+    let (mut session, _) = run("(assert (forall ((x (_ BitVec 4))) (or (= x #x3)
+        (exists ((y (_ BitVec 4))) (= (bvadd x y) #x0)))))");
+    let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+    let lowering = Lowering::of_query(&snapshot).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let (constants, functions, witnesses) = (HashMap::new(), HashMap::new(), HashMap::new());
+    let search = |atom, free_nested| {
+        counterexample(
+            &snapshot,
+            &lowering,
+            atom,
+            &constants,
+            &functions,
+            &witnesses,
+            free_nested,
+            &control,
+        )
+    };
+    let mut relaxed = 0;
+    for index in 0..lowering.atoms.len() {
+        let atom = AtomId(index as u32);
+        match search(atom, false) {
+            // The outer universal: refused with its nested quantifier, proposed with it free.
+            Err(_) => {
+                let tuple = search(atom, true).unwrap().unwrap();
+                assert_ne!(tuple, [Value::Word(Word::from_u64(4, 3))]);
+                relaxed += 1;
+            }
+            // Without nested quantifiers the relaxed search adds nothing.
+            Ok(_) => assert_eq!(search(atom, true).unwrap(), None),
+        }
+    }
+    assert_eq!(relaxed, 1);
 }

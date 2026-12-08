@@ -8,6 +8,8 @@ use crate::query::Logic;
 use crate::query::QuerySnapshot;
 use crate::term::{BitVectorOperator, Declaration, Operator, Sort, Term};
 
+use super::aig::AigBudget;
+use super::hash::FxHashMap;
 use super::ir::{BvComparison, BvError, BvKind, BvOverflow, BvProblem, IrArena, IrError, IrId};
 
 pub(crate) const MAX_BV_WIDTH: u32 = 4096;
@@ -307,11 +309,23 @@ fn lower_terms(
     }
     let mut terms = Vec::new();
     reserve(&mut terms, count, control)?;
+    // Each product by its operands in written order. Multiplication commutes, so a product
+    // written in the other order of an earlier one is that node; both binding checks accept
+    // either captured order. Other products keep their written order, which their circuits'
+    // shapes follow.
+    let mut products = FxHashMap::<(IrId, IrId), IrId>::default();
     for index in 0..count {
         control.poll().map_err(Error::Stopped)?;
         let index = u32::try_from(index).map_err(|_| Error::Invalid(Invalid::IdentitySpace))?;
         let node = table.node(index);
         let sort = target.sort(&mut arena, node.sort)?;
+        // A word wider than the AIG's variable space can never be bit-blasted.
+        if let Some(width) = snapshot.bit_vector_width(node.sort) {
+            let limit = u32::try_from(AigBudget::CONTROLLED.max_vars).unwrap_or(u32::MAX);
+            if width > limit {
+                return Err(Error::Unsupported(Unsupported::Width { width, limit }));
+            }
+        }
         let mut arguments = Vec::new();
         reserve(&mut arguments, table.args(index).len(), control)?;
         for &argument in table.args(index) {
@@ -359,6 +373,29 @@ fn lower_terms(
                     }
                 }
                 match (descriptor.operator, descriptor.literal.as_deref()) {
+                    (Some(BitVectorOperator::Multiply), None) if arguments.len() == 2 => {
+                        let (left, right) = (arguments[0], arguments[1]);
+                        match products.get(&(right, left)) {
+                            Some(&product) => product,
+                            None => {
+                                let product = operator(
+                                    &mut arena,
+                                    BitVectorOperator::Multiply,
+                                    sort,
+                                    &arguments,
+                                )?;
+                                products.try_reserve(1).map_err(|_| {
+                                    Error::Stopped(
+                                        control
+                                            .exhaust(ResourceKind::Memory)
+                                            .expect_err("allocation failure exhausts memory"),
+                                    )
+                                })?;
+                                products.insert((left, right), product);
+                                product
+                            }
+                        }
+                    }
                     (Some(operation), None) => operator(&mut arena, operation, sort, &arguments)?,
                     (None, Some(decimal)) if arguments.is_empty() => {
                         let width = descriptor

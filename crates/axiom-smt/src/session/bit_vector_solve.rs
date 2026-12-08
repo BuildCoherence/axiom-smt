@@ -3,12 +3,17 @@ use crate::engine::aig::{AigBudget, AigError};
 use crate::engine::bv_compose::{BvOutcome, Candidate, ComposeError, ComposeLimits, DecodedNode};
 use crate::engine::encode::bv_terminal::Elimination;
 use crate::engine::ir::{BvKind, IrKind};
-use crate::engine::{bv_binding, bv_preprocess, bv_query};
+use crate::engine::{bv_binding, bv_local_search, bv_preprocess, bv_query};
 use crate::model::{certify_bit_vector, BitVectorModelError};
 use crate::term::Operator;
 
 const AIG_BUDGET: AigBudget = AigBudget::CONTROLLED;
 const ZERO_MODEL_WORK: usize = 1024;
+/// The fewest lowered nodes worth a local search; bit-blasting decides smaller problems at once.
+const LOCAL_SEARCH_MIN_NODES: usize = 512;
+/// The moves and node evaluations local search may spend before the bit-blasting search runs.
+const LOCAL_SEARCH_MOVES: u64 = 1 << 22;
+const LOCAL_SEARCH_EVALUATIONS: u64 = 1 << 22;
 
 mod mask_model;
 
@@ -72,6 +77,68 @@ fn zero_candidate(
     match attempt {
         Ok(candidate) => Ok(Some(candidate)),
         Err(ProducerFailure::Stopped(_)) if probe.work_stopped() => Ok(None),
+        Err(ProducerFailure::Stopped(reason)) => Err(ProducerFailure::Stopped(reason)),
+        Err(ProducerFailure::Invalid(
+            BitVectorModelError::Veto(_) | BitVectorModelError::Incomplete,
+        )) => Ok(None),
+        Err(ProducerFailure::Invalid(BitVectorModelError::Artifact(error))) => {
+            Err(FinalizeError::Model(error).into())
+        }
+    }
+}
+
+/// A model propagation-based local search finds within its move and evaluation budgets, once the
+/// original evaluator accepts it; otherwise the search declines and the bit-blasting search runs.
+fn local_search_candidate(
+    snapshot: &QuerySnapshot,
+    lowered: &bv_query::LoweredQuery,
+    control: &CheckControl,
+) -> Result<Option<Candidate>, ProducerFailure<FinalizeError>> {
+    if lowered.problem.nodes().len() < LOCAL_SEARCH_MIN_NODES {
+        return Ok(None);
+    }
+    let values = match bv_local_search::search(
+        &lowered.problem,
+        control,
+        LOCAL_SEARCH_MOVES,
+        LOCAL_SEARCH_EVALUATIONS,
+    )
+    .map_err(ProducerFailure::Stopped)?
+    {
+        Ok(bv_local_search::Outcome::Found(values)) => values,
+        Ok(bv_local_search::Outcome::Exhausted) | Err(_) => return Ok(None),
+    };
+    let mut nodes = Vec::new();
+    nodes
+        .try_reserve_exact(lowered.problem.nodes().len())
+        .map_err(|_| {
+            ProducerFailure::Stopped(
+                control
+                    .exhaust(crate::check_control::ResourceKind::Memory)
+                    .unwrap_err(),
+            )
+        })?;
+    for (node, value) in lowered.problem.nodes().iter().zip(values) {
+        control.poll().map_err(ProducerFailure::Stopped)?;
+        let width = node.width.map(|width| width.get());
+        let bits = (0..width.unwrap_or(1))
+            .map(|bit| bit < u64::BITS && (value >> bit) & 1 == 1)
+            .collect();
+        nodes.push(DecodedNode {
+            source: node.id,
+            width,
+            bits,
+        });
+    }
+    let candidate = Candidate { nodes };
+    match certify_bit_vector(snapshot.clone(), &candidate, &lowered.terms, control) {
+        Ok(_) => {
+            #[cfg(test)]
+            crate::engine::bv_compose::census::update(|counters| {
+                counters.local_search_model = true;
+            });
+            Ok(Some(candidate))
+        }
         Err(ProducerFailure::Stopped(reason)) => Err(ProducerFailure::Stopped(reason)),
         Err(ProducerFailure::Invalid(
             BitVectorModelError::Veto(_) | BitVectorModelError::Incomplete,
@@ -325,6 +392,8 @@ pub(super) fn propose(
     let result = if let Some(candidate) = mask_candidate {
         Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
     } else if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
+        Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
+    } else if let Some(candidate) = local_search_candidate(&snapshot, &lowered, control)? {
         Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
     } else {
         bv_preprocess::decide_preprocessed_checked_with_remains(

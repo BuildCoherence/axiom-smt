@@ -177,6 +177,31 @@ fn shift_value_preimages_use_genuine_typed_operations() {
 }
 
 #[test]
+fn shifted_comparisons_take_the_preimage_of_the_order_extreme() {
+    for width in [4, 65] {
+        let max = format!("(bvlshr (bvnot (_ bv0 {width})) (_ bv1 {width}))");
+        let ones = format!("(bvnot (_ bv0 {width}))");
+        for (shifted, bound, relation) in [
+            ("bvshl", max.as_str(), "bvsge"),
+            ("bvshl", ones.as_str(), "bvuge"),
+            ("bvlshr", ones.as_str(), "bvuge"),
+        ] {
+            // The condition under which some x reaches t; x = bound >> s (or << s) is the witness.
+            let source = format!(
+                "(declare-const s (_ BitVec {width})) (declare-const t (_ BitVec {width}))
+                (assert ({relation} (bvand ({shifted} {bound} s) {bound}) t))
+                (assert (forall ((x (_ BitVec {width}))) (not ({relation} ({shifted} x s) t))))"
+            );
+            let (snapshot, lowering, _) = prepared(&source);
+            assert!(
+                refuted(&snapshot, &lowering),
+                "{shifted} {relation}, width {width}"
+            );
+        }
+    }
+}
+
+#[test]
 fn power_of_two_dividend_candidates_cover_both_signed_targets() {
     for (operator, targets) in [("bvudiv", [3, 7]), ("bvsdiv", [3, 13])] {
         for target in targets {

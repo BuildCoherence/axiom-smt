@@ -197,7 +197,11 @@ fn fp_array_route_global_aliases_resets_and_refusals() {
     let out = run("(set-option :global-declarations true)(set-logic QF_ABVFP)(push 1)(define-sort A () (Array (_ BitVec 2) (_ BitVec 8)))(declare-const a A)(pop 1)(assert (= (select a #b00) #x01))(check-sat)(reset-assertions)(assert (= (select a #b00) #x02))(check-sat)(reset)(set-logic QF_ABVFP)(declare-const a (Array (_ BitVec 2) (_ BitVec 8)))(assert (= (select a #b00) #x03))(check-sat)", &[]);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"sat\nsat\nsat\n");
-    for sort in ["(Array (_ BitVec 4) Float32)", "(Array (_ BitVec 4) Bool)"] {
+    for sort in [
+        "(Array (_ BitVec 4) Float32)",
+        "(Array (_ BitVec 4) Bool)",
+        "(Array (_ BitVec 4) (Array (_ BitVec 4) Float32))",
+    ] {
         let out = run(
             &format!("(set-logic QF_ABVFP)(declare-const a {sort})(check-sat)"),
             &[],
@@ -208,7 +212,7 @@ fn fp_array_route_global_aliases_resets_and_refusals() {
     for sort in [
         "(Array Bool (_ BitVec 8))",
         "(Array Float32 (_ BitVec 8))",
-        "(Array (_ BitVec 4) (Array (_ BitVec 4) Float32))",
+        "(Array (_ BitVec 4) (Array (_ BitVec 4) (Array (_ BitVec 4) Bool)))",
     ] {
         let out = run(
             &format!("(set-logic QF_ABVFP)(declare-const a {sort})(check-sat)"),
@@ -216,6 +220,141 @@ fn fp_array_route_global_aliases_resets_and_refusals() {
         );
         assert!(out.status.success(), "{out:?}");
         assert_eq!(out.stdout, b"unknown\n");
+    }
+}
+
+#[test]
+fn bit_vector_array_scripts_hand_nested_arrays_to_the_fp_route() {
+    let nested = "(Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8)))";
+    // The native prefix keeps scopes and declarations made before the first nested array.
+    let prefix = "(set-logic QF_ABV)(declare-fun a () (_ BitVec 4))(assert (bvugt a #x2))";
+    let body = format!("(declare-fun m () {nested})(declare-fun n () {nested})(assert (= n (store m a (store (select m a) #x1 #x07))))(assert (= (select (select n a) #x1) (select (select m #x5) #x1)))(assert (not (= a #x5)))");
+    let script = format!("(set-option :produce-models true){prefix}(push 1)(assert (= a #x0))(pop 1){body}(check-sat)(get-value (a (select (select m #x5) #x1)))");
+    let out = run(&script, &[]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(text.starts_with("sat\n"), "{text}");
+    assert!(
+        text.contains("((select (select m #x5) #x1) (_ bv7 8))"),
+        "{text}"
+    );
+    assert!(!text.contains("(a (_ bv0 4))"), "{text}");
+    let out = run(
+        &format!("{prefix}{body}(check-sat)"),
+        &["--competition=single-query"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"sat\n");
+    // A nested array script with no model the route can judge stays unknown.
+    let out = run(
+        &format!("(set-logic QF_ABV)(declare-fun m () {nested})(assert (= (select m #x1) (select m #x2)))(check-sat)"),
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"unknown\n");
+    // Scripts without nested arrays keep the native answers, refutations included.
+    let out = run(
+        "(set-logic QF_ABV)(declare-fun b () (Array (_ BitVec 4) (_ BitVec 8)))(assert (not (= (select (store b #x1 #x02) #x1) #x02)))(check-sat)",
+        &[],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"unsat\n");
+}
+
+#[test]
+fn fp_nested_array_route_models_updated_rows_and_refuses_other_shapes() {
+    let nested = "(Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8)))";
+    let declarations = format!("(set-logic QF_ABVFP)(declare-fun m () {nested})(declare-fun n () {nested})(declare-fun a () (_ BitVec 4))(declare-fun x () Float32)");
+    let body = format!("{declarations}(assert (= n (store m a (store (select m a) #x1 #x07))))(assert (= (select (select n a) #x1) (select (select m #x5) #x1)))(assert (not (= a #x5)))(assert (= x ((_ to_fp 8 24) RNE (select (select m #x5) #x1))))");
+    let out = run(
+        &format!("(set-option :produce-models true){body}(check-sat)(get-model)(get-value ((select (select m #x5) #x1) (select n a)))"),
+        &[],
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(text.starts_with("sat\n"), "{text}");
+    assert!(
+        text.contains(&format!("(define-fun |m| () {nested}")),
+        "{text}"
+    );
+    assert!(
+        text.contains("((as const (Array (_ BitVec 4) (_ BitVec 8))) (_ bv0 8))"),
+        "{text}"
+    );
+    assert!(
+        text.contains("((select (select m #x5) #x1) (_ bv7 8))"),
+        "{text}"
+    );
+    let out = run(
+        &format!("(set-option :print-success false){body}(check-sat)(exit)"),
+        &["--competition=single-query"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"sat\n");
+    for assertions in [
+        // A let-bound row, updated under a condition and written back.
+        "(assert (= a #x2))(assert (= n (let ((r (select m a))) (store m a (ite (= a #x2) (store r #x1 #x07) r)))))(assert (= (select (select n #x2) #x1) #x07))(assert (distinct m n))",
+        // An inner let rebinding the row's index name leaves the row where it was selected.
+        "(assert (= a #x1))(assert (let ((r (select m a))) (let ((a #x9)) (and (= (select r #x0) #x05) (= (select (select m a) #x0) #x06)))))",
+    ] {
+        let out = run(
+            &format!("{declarations}{assertions}(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"sat\n", "{assertions}");
+    }
+    // Flattening preserves satisfiability, so checked refutations of the flattened script stand.
+    for assertions in [
+        "(assert (= (select (select m a) #x3) #x41))(assert (= (select (select (store m a (store (select m a) #x3 #x55)) a) #x3) #x41))",
+        "(assert (= n (store m a (store (select m a) #x1 #x07))))(assert (= m n))(assert (= (select (select m a) #x1) #x08))",
+    ] {
+        let out = run(
+            &format!("{declarations}(assert (fp.isNaN x)){assertions}(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"unsat\n", "{assertions}");
+    }
+    for assertion in [
+        // A row of another array is not a point update of this one.
+        "(assert (= n (store m a (select n #x1))))",
+        // Equality of two rows compares whole inner arrays.
+        "(assert (= (select m #x1) (select m #x2)))",
+        // Rows from different selects share no flattened index.
+        "(assert (= #x01 (select (ite (= a #x0) (select m #x1) (select m #x2)) #x3)))",
+    ] {
+        let out = run(&format!("{declarations}{assertion}(check-sat)"), &[]);
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"unknown\n", "{assertion}");
+    }
+}
+
+#[test]
+fn fp_nested_array_route_reads_rows_through_let_chains() {
+    // Each let binds the row the previous one returns. Reading a row's index under a copy of
+    // every binding doubled the flattened script at each let.
+    let mut row = "(select m a)".to_owned();
+    for k in 0..30 {
+        row = format!("(let ((r (store {row} #x1 #x{k:02x}))) r)");
+    }
+    let declarations = "(set-logic QF_ABVFP)(declare-fun m () (Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8))))(declare-fun a () (_ BitVec 4))(declare-fun x () Float32)";
+    for (assertions, answer) in [
+        (
+            format!("(assert (= (select {row} #x1) #x1d))"),
+            &b"sat\n"[..],
+        ),
+        (
+            format!("(assert (fp.isNaN x))(assert (= (select {row} #x1) #x00))"),
+            &b"unsat\n"[..],
+        ),
+    ] {
+        let out = run(
+            &format!("{declarations}{assertions}(check-sat)"),
+            &["--competition=single-query"],
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, answer);
     }
 }
 

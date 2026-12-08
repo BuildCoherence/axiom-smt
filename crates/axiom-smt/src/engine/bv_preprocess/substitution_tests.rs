@@ -7,7 +7,7 @@ use crate::reader::{ReadOutcome, SExprReader};
 use crate::session::Session;
 
 const SAT: &str = "(assert (= x (bvmul a b))) (assert (= y x))
-    (assert (= y (bvmul b a))) (assert (= a #x2)) (assert (= b #x3))";
+    (assert (= y (bvneg (bvmul (bvneg b) a)))) (assert (= a #x2)) (assert (= b #x3))";
 
 fn control() -> CheckControl {
     CheckControl::new(&CheckLimits::default())
@@ -54,7 +54,7 @@ fn problem_width(assertions: &str, width: u32) -> BvProblem {
 }
 
 fn bv_lit(value: u32, width: u32) -> String {
-    let digits = (width as usize + 3) / 4;
+    let digits = (width as usize).div_ceil(4);
     format!("#x{value:0digits$x}")
 }
 

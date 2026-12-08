@@ -5,8 +5,9 @@ use crate::engine::aig::{Aig, AigBudget, AigLit, LoweredAig, NodeKind};
 use crate::engine::bitblast::{
     add, add_signed_overflow, add_unsigned_overflow, bvsge, bvsgt, bvsle, bvslt, bvuge, bvugt,
     bvule, bvult, const_word, distinct, div_signed_overflow, equal, full_multiply, input_word,
-    mul_signed_overflow, mul_unsigned_overflow, multiply, neg_overflow, negate, sign_extend, sub,
-    sub_signed_overflow, sub_unsigned_overflow, zero_extend, Word, WordError,
+    mul_signed_overflow, mul_unsigned_overflow, multiply, neg_overflow, negate, sign_extend,
+    signed_digits, sparser_negation, sub, sub_signed_overflow, sub_unsigned_overflow, zero_extend,
+    Word, WordError,
 };
 use crate::engine::lit::LBool;
 
@@ -658,6 +659,44 @@ fn multiply_matches_the_reference_at_every_width() {
         }
     }
     assert_eq!(cases, 340, "widths 1..4: 4 + 16 + 64 + 256 pairs");
+}
+
+#[test]
+fn constant_products_match_the_reference_on_either_side_at_every_width() {
+    let (mut digits, mut dense) = (0usize, 0usize);
+    for width in 1..=8u32 {
+        for constant in 0..1u64 << width {
+            for constant_first in [false, true] {
+                let mut aig = Aig::new();
+                let x = input_word(&mut aig, width).expect("the width is one");
+                let c = const_word(constant, width).expect("the width is one");
+                let product = if constant_first {
+                    multiply(&mut aig, &c, &x)
+                } else {
+                    multiply(&mut aig, &x, &c)
+                }
+                .expect("matching widths");
+                for value in 0..1u64 << width {
+                    let mut assign = HashMap::new();
+                    assign_word(&mut assign, &x, value);
+                    assert_eq!(
+                        word_value(&aig, &product, &assign),
+                        ref_mul(value, constant, width),
+                        "width {width}: {value} * {constant}"
+                    );
+                }
+            }
+            let word = const_word(constant, width).expect("the width is one");
+            if signed_digits(&word).expect("small word").is_some() {
+                digits += 1;
+            } else if sparser_negation(&word).expect("small word").is_some() {
+                dense += 1;
+            }
+        }
+    }
+    // Both constant recipes run on a share of these constants: 60 = 64 - 4 at width 8 takes
+    // signed digits, and -2 at width 4 the sparser negation.
+    assert!(digits > 0 && dense > 0, "{digits} {dense}");
 }
 
 #[test]

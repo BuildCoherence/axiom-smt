@@ -82,7 +82,8 @@ Both default and `certify` builds admit the following names. Each family solves 
 
 A `certify` build additionally admits `UFLIRA`, `UFNIRA`, `AUFLIA`, `AUFLIRA`, `AUFNIA`, `UFDT`, `UFDTLIA`,
 `UFDTLIRA`, `UFDTNIRA`, `AUFDTLIA`, `AUFDTLIRA`, `AUFDTNIRA`, `ABV`, `UFBVDT`, `UFBVLIA`, `UFBVDTLIA`,
-`UFBVDTNIA`, `UFBVDTNIRA`, `AUFBVDTLIA`, `AUFBVDTNIA`, and `AUFBVDTNIRA` through checked equality abstraction.
+`UFBVDTNIA`, `UFBVDTNIRA`, `AUFBVDTLIA`, `AUFBVDTNIA`, `AUFBVDTNIRA`, `UFFPDTNIRA`, `AUFFPDTNIRA`, `UFBVFPDTNIRA`,
+and `AUFBVFPDTNIRA` through checked equality abstraction.
 Admitted logic names are shared across tracks; each track further restricts commands and artifact requests.
 
 ### Library logic admission

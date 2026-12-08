@@ -51,7 +51,7 @@ impl<'a> Search<'a> {
         self.remaining -= 1;
         Ok(true)
     }
-    fn values(
+    pub(super) fn values(
         &mut self,
         f: &'a Formula,
         state: State,

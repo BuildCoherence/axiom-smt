@@ -148,6 +148,9 @@ fn native_bit_vector_logic(logic: &str) -> bool {
     matches!(logic, "QF_UFBV" | "QF_AUFBV")
 }
 
+/// The logic whose native prefix hands the script to the FP route's nested array flattening.
+const NESTED_ARRAY_LOGIC: &str = "QF_ABV";
+
 /// The driver serving `logic`, if a family answers it.
 fn driver(logic: &str) -> Option<Box<dyn ScriptDriver>> {
     #[cfg(feature = "certify")]
@@ -166,7 +169,8 @@ fn driver(logic: &str) -> Option<Box<dyn ScriptDriver>> {
         "QF_FPLRA" | "QF_BVFPLRA" | "QF_ABVFPLRA" | "QF_UFFPDTNIRA" => {
             Some(Box::new(fp::Driver::with_reals()))
         }
-        "QF_FP" | "QF_BVFP" | "QF_ABVFP" | "QF_UFFP" | "QF_AUFBVFP" => {
+        // Bit-vector array scripts stay native unless they mention nested arrays.
+        "QF_FP" | "QF_BVFP" | "QF_ABVFP" | "QF_UFFP" | "QF_AUFBVFP" | NESTED_ARRAY_LOGIC => {
             Some(Box::new(fp::Driver::default()))
         }
         "QF_DT" | "QF_UFDT" => Some(Box::new(datatype::Driver::default())),
@@ -630,7 +634,9 @@ fn serve_inner(
             return None;
         }
         let logic = argument?;
-        if native_bit_vector_logic(logic) && (cores.is_some() || proof_mode == ProofMode::Enabled) {
+        if (native_bit_vector_logic(logic) || logic == NESTED_ARRAY_LOGIC)
+            && (cores.is_some() || proof_mode == ProofMode::Enabled)
+        {
             return None;
         }
         let rewrite = (cores.is_none() && matches!(logic, "QF_LIA" | "QF_IDL"))
@@ -657,7 +663,10 @@ fn serve_inner(
                 #[cfg(not(feature = "certify"))]
                 difference,
                 native_prefix: native_bit_vector_logic(logic)
-                    || matches!(logic, "QF_UFBVLIA" | "QF_AUFBVLIA" | "QF_AUFBVNIA"),
+                    || matches!(
+                        logic,
+                        "QF_UFBVLIA" | "QF_AUFBVLIA" | "QF_AUFBVNIA" | NESTED_ARRAY_LOGIC
+                    ),
                 cores: cores.is_some(),
                 ..RouteState::default()
             },
@@ -668,7 +677,14 @@ fn serve_inner(
             Some(Reply::Success)
         };
     };
-    if open.state.native_prefix && !native_bit_vector_logic(&open.logic) && mixed_syntax(form) {
+    if open.state.native_prefix
+        && !native_bit_vector_logic(&open.logic)
+        && if open.logic == NESTED_ARRAY_LOGIC {
+            fp::mentions_nested_form(form)
+        } else {
+            mixed_syntax(form)
+        }
+    {
         open.state.native_prefix = false;
     }
     if matches!(
@@ -861,6 +877,7 @@ fn serve_inner(
                         | "QF_FP"
                         | "QF_BVFP"
                         | "QF_ABVFP"
+                        | NESTED_ARRAY_LOGIC
                         | "QF_FPLRA"
                         | "QF_BVFPLRA"
                         | "BVFP"

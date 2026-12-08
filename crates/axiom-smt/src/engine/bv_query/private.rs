@@ -419,13 +419,18 @@ pub(crate) fn check_binding_arrays(
         let view = query.arena.view(id).map_err(|_| mismatch)?;
         let sort = view.sort;
         let kind = view.kind;
-        let children: Vec<IrId> = view.arguments().collect();
-        let expected: Vec<IrId> = table
+        let mut children: Vec<IrId> = view.arguments().collect();
+        let mut expected: Vec<IrId> = table
             .args(position)
             .iter()
             .map(|&child| query.terms.get(child as usize).map(|&(_, id)| id))
             .collect::<Option<_>>()
             .ok_or(mismatch)?;
+        if kind == IrKind::BitVector(BvKind::Multiply) {
+            // Multiplication commutes; the lowering keeps one operand order.
+            children.sort_unstable();
+            expected.sort_unstable();
+        }
         if term != node.term
             || children != expected
             || !same_sort(snapshot, query, node.sort, sort)?

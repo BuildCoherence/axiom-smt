@@ -387,6 +387,29 @@ fn clauses_match_as_sets_of_at_most_three_members() {
     }
 }
 
+/// The clause list is a multiset whatever its order: a reversed honest list is accepted, and one
+/// of equal length that repeats a clause in place of another is rejected.
+#[test]
+fn clause_order_does_not_change_the_multiset_match() {
+    let mut reversed = small_honest();
+    let mut clauses: Vec<Vec<SatLiteral>> = reversed.clauses.iter().map(<[_]>::to_vec).collect();
+    clauses.reverse();
+    reversed.clauses = clauses.into();
+    assert!(check_bit_blast(&reversed).is_ok());
+    for (slot, copied) in [(1, 0), (3, 2), (0, 3)] {
+        let mut payload = small_honest();
+        let clause = payload.clauses[copied].to_vec();
+        payload.clauses.replace(slot, clause);
+        assert!(
+            matches!(
+                check_bit_blast(&payload),
+                Err(BitBlastError::DuplicateClause { .. } | BitBlastError::ExtraClause { .. })
+            ),
+            "clause {copied} in place of clause {slot}"
+        );
+    }
+}
+
 /// Equal expected clauses are each matched once, in any payload order.
 #[test]
 fn equal_root_units_are_each_matched_once() {
