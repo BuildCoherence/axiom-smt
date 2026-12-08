@@ -34,10 +34,13 @@ not start another route. Default builds retain their UF/array routing.
 
 The runner selects `UFLIRA`, `UFNRA`, `UFNIA`, `UFNIRA`, `AUFNIRA`, `AUFLIA`, `AUFLIRA`, `AUFNIA`, `UFDT`, `UFDTLIA`,
 `UFDTLIRA`, `UFDTNIA`, `UFDTNIRA`, `AUFDTLIA`, `AUFDTLIRA`, `AUFDTNIRA`, `ABV`, `UFBVDT`, `UFBVLIA`, `UFBVDTLIA`,
-`UFBVDTNIA`, `UFBVDTNIRA`, `AUFBVDTLIA`, `AUFBVDTNIA`, or `AUFBVDTNIRA` at start mode. In certify builds these logics
+`UFBVDTNIA`, `UFBVDTNIRA`, `AUFBVDTLIA`, `AUFBVDTNIA`, `AUFBVDTNIRA`, `UFFPDTNIRA`, `AUFFPDTNIRA`, `UFBVFPDTNIRA`, or
+`AUFBVFPDTNIRA` at start mode. In certify builds these logics
 admit typed declarations, assertions, nonrecursive definitions, quantifiers, sort aliases, and nonparametric datatypes.
 N-ary `=>` associates right, `xor` associates left, and `=` chains adjacent equalities. `distinct` compares every pair.
-Boolean structure and equality can establish `unsat` even when theory operations remain uninterpreted. Before
+Boolean structure and equality can establish `unsat` even when theory operations remain uninterpreted. In the four
+floating-point logics, floating-point sorts, rounding modes, literals, and operations all stay uninterpreted, so a
+refutation never relies on floating-point semantics. Before
 publication, an independent reader matches every captured term and assertion to the parsed commands, including names,
 token kinds, binding scopes, sorts, literals, indices, and ordered operands. A mismatch answers `unknown`. Every
 published refutation is checked against a fresh abstraction bound to the original typed query. An inconclusive

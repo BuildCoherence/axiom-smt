@@ -15,9 +15,20 @@ pub(super) enum Sort {
     Int,
     Real,
     BitVec(u32),
+    // Exponent and significand widths.
+    Float(u32, u32),
+    RoundingMode,
     Array(Box<Sort>, Box<Sort>),
     Declared(usize),
 }
+
+// The named floating-point sorts with their exponent and significand widths.
+const FLOAT_SORTS: [(&str, u32, u32); 4] = [
+    ("Float16", 5, 11),
+    ("Float32", 8, 24),
+    ("Float64", 11, 53),
+    ("Float128", 15, 113),
+];
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(super) struct Signature {
@@ -82,6 +93,8 @@ struct Reader<'a> {
     next_sort: usize,
     next_binder: usize,
     real_numerals: bool,
+    // Floating-point sorts and operators are read only in a floating-point logic.
+    floating: bool,
     control: &'a CheckControl,
 }
 
@@ -236,8 +249,19 @@ pub(super) fn capture(
         next_sort: 0,
         next_binder: 0,
         real_numerals: logic.contains('R') && !logic.contains('I'),
+        floating: logic.contains("FP"),
         control,
     };
+    if reader.floating {
+        for (name, exponent, significand) in FLOAT_SORTS {
+            reader
+                .sorts
+                .insert(name.into(), Sort::Float(exponent, significand));
+        }
+        reader
+            .sorts
+            .insert("RoundingMode".into(), Sort::RoundingMode);
+    }
     for (level, commands) in levels.iter().enumerate() {
         for (ordinal, command) in commands.iter().enumerate() {
             poll(control)?;
@@ -271,6 +295,12 @@ impl Reader<'_> {
                     return Err("zero bit-vector width".into());
                 }
                 Ok(Sort::BitVec(width))
+            }
+            [head, name, exponent, significand]
+                if self.floating && word(head)? == "_" && word(name)? == "FloatingPoint" =>
+            {
+                float_format(numeral(exponent)?, numeral(significand)?)
+                    .ok_or_else(|| "floating-point format".into())
             }
             _ => Err("unsupported sort".into()),
         }
@@ -660,6 +690,11 @@ impl Reader<'_> {
                     return self.apply(symbol, &[], environment, symbols, depth);
                 }
             }
+            if self.floating && token.kind == TokenKind::SimpleSymbol {
+                if let Some(id) = self.rounding_constant(&token.text)? {
+                    return Ok(id);
+                }
+            }
             let (operator, sort) = match token.kind {
                 TokenKind::Numeral | TokenKind::Decimal => (
                     Operator::Literal(token.text.clone()),
@@ -752,6 +787,12 @@ impl Reader<'_> {
                         arguments: Vec::new(),
                         sort: Sort::BitVec(width),
                     });
+                }
+                ("_", [value, exponent, significand])
+                    if self.floating
+                        && matches!(word(value)?, "+zero" | "-zero" | "+oo" | "-oo" | "NaN") =>
+                {
+                    return self.special_value(value, exponent, significand);
                 }
                 ("!", [body, ..]) => {
                     self.named(form)?;
@@ -907,6 +948,9 @@ impl Reader<'_> {
             .iter()
             .map(|&id| self.snapshot.terms[id].sort.clone())
             .collect::<Vec<_>>();
+        if !self.floating && floating_operator(&name) {
+            return Err("floating-point operator outside a floating-point logic".into());
+        }
         let (core, sort) = signature(&name, &indices, &sorts)?;
         let operator = if core {
             Operator::Core(name)
@@ -916,6 +960,35 @@ impl Reader<'_> {
         self.intern_application(Term {
             operator,
             arguments,
+            sort,
+        })
+    }
+
+    // The floating-point leaves stay out of `raw`, whose frame bounds definition recursion.
+    fn rounding_constant(&mut self, name: &str) -> Result<Option<usize>> {
+        let Some(mode) = rounding_mode(name) else {
+            return Ok(None);
+        };
+        self.intern(Term {
+            operator: Operator::Theory(mode.into(), Vec::new()),
+            arguments: Vec::new(),
+            sort: Sort::RoundingMode,
+        })
+        .map(Some)
+    }
+
+    fn special_value(
+        &mut self,
+        value: &SExpr,
+        exponent: &SExpr,
+        significand: &SExpr,
+    ) -> Result<usize> {
+        let name = word(value)?;
+        let indices = vec![numeral(exponent)?, numeral(significand)?];
+        let (_, sort) = signature(name, &indices, &[])?;
+        self.intern(Term {
+            operator: Operator::Theory(name.to_owned(), indices),
+            arguments: Vec::new(),
             sort,
         })
     }
@@ -983,8 +1056,95 @@ impl Reader<'_> {
     }
 }
 
+fn float_format(exponent: u32, significand: u32) -> Option<Sort> {
+    (exponent > 1 && significand > 1).then_some(Sort::Float(exponent, significand))
+}
+
+/// The canonical name of a rounding-mode constant.
+fn rounding_mode(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "RNE" | "roundNearestTiesToEven" => "RNE",
+        "RNA" | "roundNearestTiesToAway" => "RNA",
+        "RTP" | "roundTowardPositive" => "RTP",
+        "RTN" | "roundTowardNegative" => "RTN",
+        "RTZ" | "roundTowardZero" => "RTZ",
+        _ => return None,
+    })
+}
+
+fn floating_operator(name: &str) -> bool {
+    name.starts_with("fp.")
+        || rounding_mode(name).is_some()
+        || matches!(
+            name,
+            "fp" | "to_fp" | "to_fp_unsigned" | "+zero" | "-zero" | "+oo" | "-oo" | "NaN"
+        )
+}
+
+/// The result sort of a floating-point operator. The abstraction keeps every one of them
+/// uninterpreted, so a refutation never depends on floating-point semantics.
+fn float_signature(name: &str, indices: &[u32], arguments: &[Sort]) -> Option<Sort> {
+    use Sort::*;
+    let float = |sort: &Sort| matches!(sort, Float(..));
+    let uniform = |sorts: &[Sort]| {
+        sorts
+            .first()
+            .is_some_and(|first| float(first) && sorts.iter().all(|s| s == first))
+    };
+    match (name, indices, arguments) {
+        (mode, [], []) if rounding_mode(mode) == Some(mode) => Some(RoundingMode),
+        ("+zero" | "-zero" | "+oo" | "-oo" | "NaN", [exponent, significand], []) => {
+            float_format(*exponent, *significand)
+        }
+        ("fp", [], [BitVec(1), BitVec(exponent), BitVec(trailing)]) => {
+            float_format(*exponent, trailing.checked_add(1)?)
+        }
+        ("fp.abs" | "fp.neg", [], [x]) if float(x) => Some(x.clone()),
+        ("fp.rem" | "fp.min" | "fp.max", [], [_, _]) if uniform(arguments) => {
+            Some(arguments[0].clone())
+        }
+        ("fp.add" | "fp.sub" | "fp.mul" | "fp.div", [], [RoundingMode, rest @ ..])
+            if rest.len() == 2 && uniform(rest) =>
+        {
+            Some(rest[0].clone())
+        }
+        ("fp.fma", [], [RoundingMode, rest @ ..]) if rest.len() == 3 && uniform(rest) => {
+            Some(rest[0].clone())
+        }
+        ("fp.sqrt" | "fp.roundToIntegral", [], [RoundingMode, x]) if float(x) => Some(x.clone()),
+        ("fp.leq" | "fp.lt" | "fp.geq" | "fp.gt" | "fp.eq", [], _)
+            if arguments.len() >= 2 && uniform(arguments) =>
+        {
+            Some(Bool)
+        }
+        (
+            "fp.isNormal" | "fp.isSubnormal" | "fp.isZero" | "fp.isInfinite" | "fp.isNaN"
+            | "fp.isNegative" | "fp.isPositive",
+            [],
+            [x],
+        ) if float(x) => Some(Bool),
+        ("fp.to_real", [], [x]) if float(x) => Some(Real),
+        ("fp.to_ubv" | "fp.to_sbv", [width], [RoundingMode, x]) if *width > 0 && float(x) => {
+            Some(BitVec(*width))
+        }
+        ("to_fp", [exponent, significand], [BitVec(width)])
+            if exponent.checked_add(*significand) == Some(*width) =>
+        {
+            float_format(*exponent, *significand)
+        }
+        ("to_fp", [exponent, significand], [RoundingMode, Float(..) | Real | Int | BitVec(_)])
+        | ("to_fp_unsigned", [exponent, significand], [RoundingMode, BitVec(_)]) => {
+            float_format(*exponent, *significand)
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn signature(name: &str, indices: &[u32], arguments: &[Sort]) -> Result<(bool, Sort)> {
     use Sort::*;
+    if let Some(result) = float_signature(name, indices, arguments) {
+        return Ok((false, result));
+    }
     let same = arguments
         .first()
         .is_some_and(|a| arguments.iter().all(|b| a == b));

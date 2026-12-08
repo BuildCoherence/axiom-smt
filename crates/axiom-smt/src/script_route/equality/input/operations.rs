@@ -54,7 +54,130 @@ pub(super) fn known(name: &str) -> bool {
         )
 }
 
+const FP_UNARY: &[&str] = &["fp.abs", "fp.neg"];
+const FP_BINARY: &[&str] = &["fp.rem", "fp.min", "fp.max"];
+const FP_ROUNDED: &[(&str, usize)] = &[
+    ("fp.add", 2),
+    ("fp.sub", 2),
+    ("fp.mul", 2),
+    ("fp.div", 2),
+    ("fp.fma", 3),
+    ("fp.sqrt", 1),
+    ("fp.roundToIntegral", 1),
+];
+const FP_RELATIONS: &[&str] = &["fp.leq", "fp.lt", "fp.geq", "fp.gt", "fp.eq"];
+const FP_CLASSES: &[&str] = &[
+    "fp.isNormal",
+    "fp.isSubnormal",
+    "fp.isZero",
+    "fp.isInfinite",
+    "fp.isNaN",
+    "fp.isNegative",
+    "fp.isPositive",
+];
+const FP_SPECIAL: &[&str] = &["+zero", "-zero", "+oo", "-oo", "NaN"];
+
+/// The canonical rounding-mode constant `name` abbreviates or spells out.
+pub(super) fn rounding(name: &str) -> Option<&'static str> {
+    [
+        ("RNE", "roundNearestTiesToEven"),
+        ("RNA", "roundNearestTiesToAway"),
+        ("RTP", "roundTowardPositive"),
+        ("RTN", "roundTowardNegative"),
+        ("RTZ", "roundTowardZero"),
+    ]
+    .into_iter()
+    .find(|(short, long)| name == *short || name == *long)
+    .map(|(short, _)| short)
+}
+
+/// Whether `name` is floating-point vocabulary, read only in a floating-point logic.
+pub(super) fn floating(name: &str) -> bool {
+    name.starts_with("fp.")
+        || rounding(name).is_some()
+        || FP_SPECIAL.contains(&name)
+        || matches!(name, "fp" | "to_fp" | "to_fp_unsigned")
+}
+
+/// The result of an uninterpreted floating-point operation, if `sorts` and `indices` fit it.
+fn float_result(name: &str, indices: &[u32], sorts: &[Sort]) -> Option<Sort> {
+    let format = |exponent: u32, significand: u32| {
+        (exponent >= 2 && significand >= 2).then_some(Sort::Float(exponent, significand))
+    };
+    if FP_SPECIAL.contains(&name) {
+        let [exponent, significand] = indices else {
+            return None;
+        };
+        return sorts
+            .is_empty()
+            .then(|| format(*exponent, *significand))
+            .flatten();
+    }
+    if rounding(name) == Some(name) {
+        return (indices.is_empty() && sorts.is_empty()).then_some(Sort::RoundingMode);
+    }
+    if matches!(name, "to_fp" | "to_fp_unsigned") {
+        let [exponent, significand] = indices else {
+            return None;
+        };
+        let fits = match sorts {
+            [Sort::BitVec(width)] => {
+                name == "to_fp" && exponent.checked_add(*significand) == Some(*width)
+            }
+            [Sort::RoundingMode, Sort::BitVec(_)] => true,
+            [Sort::RoundingMode, Sort::Float(..) | Sort::Real | Sort::Int] => name == "to_fp",
+            _ => false,
+        };
+        return fits.then(|| format(*exponent, *significand)).flatten();
+    }
+    if let ("fp.to_ubv" | "fp.to_sbv", [width]) = (name, indices) {
+        return match sorts {
+            [Sort::RoundingMode, Sort::Float(..)] if *width > 0 => Some(Sort::BitVec(*width)),
+            _ => None,
+        };
+    }
+    if !indices.is_empty() {
+        return None;
+    }
+    if name == "fp" {
+        let [Sort::BitVec(1), Sort::BitVec(exponent), Sort::BitVec(trailing)] = sorts else {
+            return None;
+        };
+        return format(*exponent, trailing.checked_add(1)?);
+    }
+    let (rounded, operands) = match FP_ROUNDED.iter().find(|(n, _)| *n == name) {
+        Some((_, count)) => match sorts.split_first() {
+            Some((Sort::RoundingMode, operands)) if operands.len() == *count => (true, operands),
+            _ => return None,
+        },
+        None => (false, sorts),
+    };
+    let first @ Sort::Float(..) = operands.first()? else {
+        return None;
+    };
+    if operands.iter().any(|sort| sort != first) {
+        return None;
+    }
+    if rounded
+        || (FP_UNARY.contains(&name) && operands.len() == 1)
+        || (FP_BINARY.contains(&name) && operands.len() == 2)
+    {
+        Some(first.clone())
+    } else if (FP_RELATIONS.contains(&name) && operands.len() >= 2)
+        || (FP_CLASSES.contains(&name) && operands.len() == 1)
+    {
+        Some(Sort::Bool)
+    } else if name == "fp.to_real" && operands.len() == 1 {
+        Some(Sort::Real)
+    } else {
+        None
+    }
+}
+
 pub(super) fn check(name: &str, indices: &[u32], sorts: &[Sort]) -> Result<(Operator, Sort)> {
+    if let Some(result) = float_result(name, indices, sorts) {
+        return Ok((Operator::Theory(name.into(), indices.to_vec()), result));
+    }
     let core = BOOLEAN.contains(&name) || RELATIONS.contains(&name);
     let result = if BOOLEAN.contains(&name) {
         if sorts.iter().any(|s| *s != Sort::Bool) {

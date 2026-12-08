@@ -106,6 +106,10 @@ impl Driver {
                 | "AUFBVDTLIA"
                 | "AUFBVDTNIA"
                 | "AUFBVDTNIRA"
+                | "UFFPDTNIRA"
+                | "AUFFPDTNIRA"
+                | "UFBVFPDTNIRA"
+                | "AUFBVFPDTNIRA"
         ) {
             return None;
         }
