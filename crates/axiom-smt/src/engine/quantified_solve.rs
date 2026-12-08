@@ -8,9 +8,9 @@
 //! so no internal symbol reaches its symbol table, a model or a value.
 //!
 //! Round zero searches the lowered assertions alone. Later rounds prefer hinted
-//! constructor triggers, then conflicting saved-model instances, then unit-propagating
-//! and E-matched ones together, then fall back to trigger matching and enumeration,
-//! and search again. A satisfiable ground problem decides nothing: the solve
+//! constructor triggers, then conflicting saved-model instances (joined by E-matched
+//! ones after the opening passes), then unit-propagating and E-matched ones together,
+//! then fall back to trigger matching and enumeration, and search again. A satisfiable ground problem decides nothing: the solve
 //! goes on while its round and lemma budgets last, and otherwise answers unknown
 //! with the budget it spent. A refuted ground problem is checked by the independent
 //! quantified checker before it is an UNSAT: the lowering's lemmas are the
@@ -42,6 +42,12 @@ const DEFAULT_ROUNDS: usize = 12;
 /// Bound guided and ordinary searches together, reserving one ordinary pass
 /// in each group so productive guidance cannot starve matching.
 const PASSES_PER_ROUND: usize = 8;
+
+/// The passes in which false instances stand alone; later passes that find one also E-match.
+const OPENING_PASSES: usize = 3;
+
+/// A pass that finds false instances E-matches up to this fraction of its allowance.
+const CONFLICT_EMATCH_SHARE: usize = 4;
 
 /// The bounds of one quantified solve.
 #[derive(Clone, Copy, Debug)]
@@ -242,7 +248,9 @@ impl<'s> QuantifiedSolve<'s> {
             if self.conflict_passes < PASSES_PER_ROUND - 1 {
                 // A false instance refutes the model outright; otherwise unit-propagating and
                 // E-matched instances, each up to the pass allowance, join one search, so neither
-                // kind starves the other.
+                // kind starves the other. Past the opening passes, E-matched instances join false
+                // ones as well, up to a share of the allowance: false instances alone can keep
+                // refuting each new model without ever covering the terms a refutation needs.
                 if self.lowering.guided_instances(
                     model,
                     Guidance::Falsifying,
@@ -251,6 +259,14 @@ impl<'s> QuantifiedSolve<'s> {
                     control,
                 )? > 0
                 {
+                    if self.search_passes > OPENING_PASSES {
+                        self.lowering.ematch_instances(
+                            model,
+                            self.budget.lemmas,
+                            (instances / CONFLICT_EMATCH_SHARE).max(1),
+                            control,
+                        )?;
+                    }
                     return Ok(true);
                 }
                 let propagated = self.lowering.guided_instances(
