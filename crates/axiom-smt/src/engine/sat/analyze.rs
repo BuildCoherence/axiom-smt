@@ -197,13 +197,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         Ok(())
     }
 
-    /// The join `current` has composed so far. Only a pair ledger has one before the accumulation closes.
-    #[inline]
-    pub(super) fn composed_artifact(&self, current: &ArtifactAccumulator) -> ArtifactId {
-        debug_assert!(!C::DEFERS_ARTIFACT_JOINS);
-        current.root
-    }
-
     /// First-UIP learning into `self.learnt` from a conflict at the current level. Returns the
     /// backjump level and the glue; `learnt[0]` is the asserting literal and `learnt[1]` has the
     /// backjump level.
@@ -231,14 +224,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
     fn analyze_marked(&mut self, conflict: Conflict) -> Result<(u32, u32, ArtifactId), C::Error> {
         #[cfg(test)]
-        super::observe::record(|| {
-            let lits = match conflict {
-                Conflict::Clause(c, _) => self.arena.lits(c).to_vec(),
-                Conflict::Binary(a, b, _) => vec![a, b],
-                Conflict::Lits(_) => self.conflict_lits.clone(),
-            };
-            super::observe::Event::AnalysisStarted(conflict.artifact(), lits)
-        });
+        super::observe::record(|| super::observe::Event::AnalysisStarted);
         let level = self.decision_level();
         let mut artifact = self.open_accumulation(self.local_artifact);
         self.record_artifact(&mut artifact, conflict.artifact())?;
@@ -247,7 +233,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         let mut open = 0u32;
         match conflict {
             Conflict::Clause(c, _) => {
-                self.bump_clause_quality(c);
+                self.bump_clause(c);
                 for k in 0..self.arena.size(c) {
                     let lit = self.arena.data[c as usize + HEADER + k];
                     self.mark(lit, level, &mut open, &mut artifact)?;
@@ -284,12 +270,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             }
             let reason = self.reasons[v.index()];
             #[cfg(test)]
-            super::observe::record(|| {
-                super::observe::Event::ReasonConsumed(
-                    lit,
-                    super::observe::physical_reason(self, lit, reason),
-                )
-            });
+            super::observe::record(|| super::observe::Event::ReasonConsumed);
             self.record_artifact(&mut artifact, reason.artifact())?;
             match reason.kind() {
                 ReasonKind::Clause(c) => {
@@ -306,12 +287,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         self.learnt[0] = !uip;
         self.minimize(&mut artifact)?;
         let artifact = self.close_accumulation(artifact, self.local_artifact)?;
-        if self.retained.is_some() {
-            let mut learnt = std::mem::take(&mut self.learnt);
-            let guarded = self.preserve_guards(&mut learnt, artifact);
-            self.learnt = learnt;
-            guarded?;
-        }
 
         let jump = if self.learnt.len() == 1 {
             0
@@ -328,10 +303,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         let glue = self.glue_of_learnt();
         self.bump_analyzed();
         self.clear_analysis_marks();
-        #[cfg(test)]
-        super::observe::record(|| {
-            super::observe::Event::AnalysisFinished(artifact, self.learnt.clone())
-        });
         Ok((jump, glue, artifact))
     }
 
@@ -369,7 +340,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         open: &mut u32,
         artifact: &mut ArtifactAccumulator,
     ) -> Result<(), ArtifactError> {
-        self.bump_clause_quality(c);
+        self.bump_clause(c);
         for k in 1..self.arena.size(c) {
             let lit = self.arena.data[c as usize + HEADER + k];
             self.mark(lit, level, open, artifact)?;
@@ -382,8 +353,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// it propagates again after the backjump (Yices `cache_tclauses`); otherwise it is an
     /// unwatched explanation that lives while it is a reason.
     pub(super) fn explain_var(&mut self, v: Var, cache: bool) -> Result<(), C::Error> {
-        #[cfg(test)]
-        let cache = super::observe::explanation_cache(cache);
         let lit = if self.values[v.pos().index()].is_true() {
             v.pos()
         } else {
@@ -403,11 +372,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         };
         if let Err(error) = check_theory(
             &mut self.certificate,
-            || {
-                self.retained
-                    .as_deref()
-                    .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-            },
             &self.theory,
             site,
             std::iter::once(lit).chain(clause.iter().map(|&antecedent| !antecedent)),
@@ -442,10 +406,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         let last = clause.len() - 1;
         clause.swap(0, last);
         let artifact = self.close_accumulation(artifact, seed)?;
-        let checked = clause.len();
-        self.preserve_guards(&mut clause, artifact)?;
-        // The checked literals, reordered, plus any guards, which are only appended.
-        let guarded = clause.len() != checked;
         let reason = match partner {
             Some(i) if cache && clause.len() <= CACHE_THEORY_CLAUSE => {
                 #[cfg(test)]
@@ -453,21 +413,15 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 // The swap above moved the antecedent at index 0 to the end.
                 let at = if i == 0 { last } else { i };
                 clause.swap(1, at);
-                self.recheck_theory_clause(site, &clause, guarded)?;
+                self.recheck_theory_clause(site, &clause, false)?;
                 let glue = self.clause_quality_glue(&clause);
-                if C::CAPTURE_ROOTS {
-                    self.capture_stored_transient(&clause, self.storage_artifact(artifact))?;
-                }
                 self.add_learnt_clause(&clause, glue, artifact).reason()
             }
             _ => {
                 #[cfg(test)]
                 super::observe::theory_branch(|branches| &mut branches.uncached_explanations);
-                self.recheck_theory_clause(site, &clause, guarded)?;
+                self.recheck_theory_clause(site, &clause, false)?;
                 let stored_artifact = self.storage_artifact(artifact);
-                if C::CAPTURE_ROOTS {
-                    self.certificate.record_storage_mutation();
-                }
                 let c = self
                     .arena
                     .alloc(&clause, Kind::Explanation, 0, stored_artifact);
@@ -482,36 +436,10 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                     });
                 }
                 self.explanations.push(c);
-                if C::CAPTURE_ROOTS {
-                    self.capture_stored_transient(&clause, stored_artifact)?;
-                }
                 Reason::clause(c, artifact)
             }
         };
-        #[cfg(test)]
-        super::observe::record(|| {
-            super::observe::Event::Explained(
-                lit,
-                artifact,
-                clause.clone(),
-                match reason.kind() {
-                    ReasonKind::Binary(_) => true,
-                    ReasonKind::Clause(c) => self.learnts.contains(&c),
-                    _ => unreachable!(),
-                },
-            )
-        });
         self.reasons[v.index()] = reason;
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
-        #[cfg(test)]
-        super::observe::record(|| {
-            super::observe::Event::ExplanationStored(
-                lit,
-                super::observe::physical_reason(self, lit, self.reasons[v.index()]),
-            )
-        });
         self.explain_buf = clause;
         Ok(())
     }
@@ -697,7 +625,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
     fn bump_reason_lit(&mut self, other: Lit) {
         let u = other.var().index();
-        if self.levels[u] == 0 || self.is_retained_base_variable(other.var()) {
+        if self.levels[u] == 0 {
             return;
         }
         if self.seen[u] == 0 {
@@ -780,28 +708,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             }
             return Err(error);
         }
-        if C::CHECK_TRANSIENT && self.certificate.has_clause_projection() {
-            if self
-                .failed
-                .iter()
-                .any(|lit| !self.assumptions.contains(lit))
-            {
-                self.failed.clear();
-                return Err(C::proof_error(
-                    crate::certify::CertificateError::InvalidDefinition,
-                ));
-            }
-            let result = check_transient(
-                &mut self.certificate,
-                TransientSite::AssumptionAnalysis,
-                self.failed.iter().map(|lit| !*lit),
-                || TransientPayload::TrustedLearnedClause,
-            );
-            if result.is_err() {
-                self.failed.clear();
-            }
-            result?;
-        }
         Ok(())
     }
 
@@ -811,16 +717,11 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             self.theory.explain(!assumption, &mut antecedents);
             check_theory(
                 &mut self.certificate,
-                || {
-                    self.retained
-                        .as_deref()
-                        .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                },
                 &self.theory,
                 TransientSite::AssumptionAnalysis,
                 std::iter::once(!assumption).chain(antecedents.iter().map(|&lit| !lit)),
             )?;
-        } else if !self.certificate.wants_rup() && !self.certificate.has_clause_projection() {
+        } else if !self.certificate.wants_rup() {
             check_transient(
                 &mut self.certificate,
                 TransientSite::AssumptionAnalysis,
@@ -873,30 +774,9 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
 #[allow(private_bounds)]
 impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
-    // Guarded base facts retain their physical reasons, but do not contribute
-    // optional reason-side activity as fresh root facts would not contribute it.
-    #[inline(always)]
-    fn is_retained_base_variable(&self, var: Var) -> bool {
-        C::CAPTURE_ROOTS
-            && self.retained.as_ref().is_some_and(|context| {
-                context.is_quality_selector(var)
-                    || self.levels[var.index()]
-                        .checked_sub(1)
-                        .and_then(|level| self.assumptions.get(level as usize))
-                        .is_some_and(|assumption| context.is_quality_selector(assumption.var()))
-            })
-    }
-
     #[inline(always)]
     pub(super) fn clause_quality_glue(&mut self, clause: &[Lit]) -> u32 {
-        if C::CAPTURE_ROOTS && self.retained.is_some() {
-            let stamp = self.next_stamp();
-            let levels: u32 = clause
-                .iter()
-                .map(|&lit| self.retained_quality_level(lit, stamp))
-                .sum();
-            levels.saturating_sub(1)
-        } else if C::ACTIVATION_ASSUMPTIONS {
+        if C::ACTIVATION_ASSUMPTIONS {
             let stamp = self.next_stamp();
             let levels: u32 = clause
                 .iter()
@@ -909,7 +789,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     }
 
     // Every assumption level holds one activation decision and its consequences, base facts for
-    // quality as in the retained solver.
+    // quality.
     fn activation_quality_level(&mut self, lit: Lit, stamp: u32) -> u32 {
         if self.value(lit).is_undef() {
             return 1;
@@ -921,64 +801,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         self.level_stamp[level] = stamp;
         1
     }
-
-    // Activation decisions establish the current formula. Their consequences
-    // count as base facts for quality, while semantic assumptions keep their levels.
-    fn retained_quality_level(&mut self, lit: Lit, stamp: u32) -> u32 {
-        let context = self.retained.as_ref().unwrap();
-        if context.is_quality_selector(lit.var()) {
-            return 0;
-        }
-        if self.value(lit).is_undef() {
-            return 1;
-        }
-        let level = self.level(lit) as usize;
-        if level > 0
-            && self
-                .assumptions
-                .get(level - 1)
-                .is_some_and(|assumption| context.is_quality_selector(assumption.var()))
-        {
-            return 0;
-        }
-        if self.level_stamp[level] == stamp {
-            return 0;
-        }
-        self.level_stamp[level] = stamp;
-        1
-    }
-
-    #[inline(always)]
-    fn bump_clause_quality(&mut self, c: CRef) {
-        if C::CAPTURE_ROOTS && self.retained.is_some() {
-            if !self.arena.is_learnt(c) {
-                return;
-            }
-            let glue = self.arena.glue(c);
-            if glue > TIER1_GLUE {
-                let stamp = self.next_stamp();
-                let mut levels: u32 = 0;
-                for k in 0..self.arena.size(c) {
-                    let lit = self.arena.data[c as usize + HEADER + k];
-                    levels += self.retained_quality_level(lit, stamp);
-                }
-                let current = levels.saturating_sub(1);
-                if current < glue {
-                    self.arena.set_glue(c, current);
-                }
-            }
-            self.arena.set_used(c, MAX_USED);
-        } else {
-            self.bump_clause(c);
-        }
-    }
 }
 
 #[cfg(test)]
-mod retained_quality_tests {
-    include!("retained_quality_tests.rs");
-
-    mod activity_tests {
-        include!("retained_activity_tests.rs");
-    }
-}
+mod quality_tests;

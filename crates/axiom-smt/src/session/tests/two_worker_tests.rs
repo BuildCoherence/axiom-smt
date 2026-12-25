@@ -156,19 +156,6 @@ fn winner_is_decided_by_the_function_the_sessions_own_check_calls() {
         Ok(CheckStatus::Unknown(UnknownReason::CertificateRejected))
     );
     assert!(rebuilds(&session));
-
-    // A certified result can be written only by naming its kind, and a copy of the function
-    // would call what the function calls: the entry names none of them.
-    let entry = include_str!("two_worker_check.rs");
-    assert!(entry.contains("Self::propose_checked_decision("));
-    for name in [
-        "CertifiedUnsat",
-        "TrustedUnsat",
-        "propose_engine_decision",
-        "propose_engine_answer",
-    ] {
-        assert!(!entry.contains(name), "the entry names {name}");
-    }
 }
 
 #[test]

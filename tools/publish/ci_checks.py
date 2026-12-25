@@ -8,9 +8,11 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
 import xml.etree.ElementTree as ET
@@ -27,6 +29,26 @@ PARTS = (*ci_test_source.ROLES, "other")
 SHARDS = range(1, 5)
 SHARD_SECONDS = 1800
 ARCHIVE_CARGO_OPTIONS = ("--config", "profile.test.package.axiom-smt.codegen-units=16")
+FAULT_FEATURES = "certify,proofs,test-panic-injection"
+# These two tests plant their fault in their own process, so each run selects one and sets its variable.
+IN_PROCESS_FAULTS = (
+    ("replay::deep_tests::internal_recovery_keeps_original_context_handles",
+     {"AXIOM_SMT_TEST_CERTIFICATE": "sat-model"}),
+    ("replay::deep_tests::incomplete_recovery_keeps_original_context_handles",
+     {"AXIOM_SMT_TEST_PANIC": "check"}),
+)
+WEEKLY_FEATURES = "certify,two-worker"
+# Each group selects library tests by name; the flag selects ignored tests instead of ordinary ones.
+WEEKLY_GROUPS = (
+    ("two-worker engine", r"^engine::worker::", False),
+    ("two-worker encoding", r"^engine::encode::(.*::)?worker_check", False),
+    ("two-worker sessions", r"^session::tests::(.*::)?two_worker", False),
+    ("long checks", r"(^|::)weekly_", True),
+)
+WEEKLY_MODULES = (
+    ("tools/bench/full_corpus", "check_admission_binaries"),
+    ("tools/bench/checkpoint", "check_all_builds"),
+)
 
 
 def run(command, cwd=None, **kwargs):
@@ -336,6 +358,59 @@ def smoke(output=None):
     return receipt
 
 
+def nextest(package, *arguments, env=None, cwd=None):
+    """Run one selection; an empty selection fails instead of passing."""
+    run(["cargo", "nextest", "run", "--locked", "--package", package, "--profile", "gate",
+         "--no-tests", "fail", *arguments], env=env, cwd=cwd)
+
+
+def faults():
+    """Run every process-boundary test with fault injection compiled in."""
+    nextest("axiom-smt", "--no-default-features", "--features", FAULT_FEATURES, "--test", "*")
+    native = ["--no-default-features", "--features", "certify,proofs,axiom-smt/test-panic-injection",
+              "--run-ignored", "all"]
+    exact = [f"test(={name})" for name, _ in IN_PROCESS_FAULTS]
+    nextest("axiom-native-consumer", *native, "-E", f"not ({' | '.join(exact)})")
+    for selection, (_, env) in zip(exact, IN_PROCESS_FAULTS):
+        nextest("axiom-native-consumer", *native, "-E", selection, env=dict(os.environ, **env))
+
+
+def weekly_library():
+    """Build library tests in the archive roles, because one whole build exceeds a hosted runner's memory."""
+    options = ["--no-default-features", "--features", WEEKLY_FEATURES, "--lib", *ARCHIVE_CARGO_OPTIONS]
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+    empty = {group for group, _, _ in WEEKLY_GROUPS}
+    parts = target / "ci-parts"
+    parts.mkdir(parents=True, exist_ok=True)
+    for role in ci_test_source.ROLES:
+        # A fresh parent per run: a killed run leaves its copy behind, and prepare refuses an existing directory.
+        with (tempfile.TemporaryDirectory(prefix="weekly-", dir=parts) as parent,
+              ci_test_source.prepare(ROOT, Path(parent) / role, role) as prepared):
+            place = {"env": prepared.environment(), "cwd": prepared.root}
+            with tempfile.TemporaryFile() as output:
+                run(["cargo", "nextest", "list", "--locked", "--package", "axiom-smt", *options,
+                     "--message-format", "json"], stdout=output, **place)
+                output.seek(0)
+                suites = json.load(output)["rust-suites"].values()
+            cases = [(name, case["ignored"]) for suite in suites for name, case in suite["testcases"].items()]
+            for group, pattern, ignored in WEEKLY_GROUPS:
+                if any(state == ignored and re.search(pattern, name) for name, state in cases):
+                    print(f"weekly: {group}, library part {role}", flush=True)
+                    nextest("axiom-smt", *options, "--run-ignored", "only" if ignored else "default",
+                            "-E", f"test(/{pattern}/)", **place)
+                    empty.discard(group)
+    if empty:
+        raise ValueError("no weekly test matches: " + ", ".join(sorted(empty)))
+
+
+def weekly():
+    """Run the checks that are too slow or too remote from shipped code for every landing."""
+    weekly_library()
+    for directory, module in WEEKLY_MODULES:
+        print(f"weekly: {module}", flush=True)
+        run([sys.executable, "-m", "unittest", module], cwd=ROOT / directory)
+
+
 def scan(fork: bool = False) -> None:
     command = [sys.executable, str(ROOT / "tools/publish/scan.py"), "full", "--repo", str(ROOT)]
     if fork:
@@ -366,7 +441,7 @@ def main():
     item.add_argument("--tiered", action="store_true")
     item = commands.add_parser("smoke")
     item.add_argument("--out", type=Path)
-    for name in ("fetch", "toolchain", "scan"):
+    for name in ("fetch", "toolchain", "scan", "faults", "weekly"):
         commands.add_parser(name)
     args = parser.parse_args()
     if args.command == "fetch":
@@ -374,6 +449,10 @@ def main():
     elif args.command == "clippy":
         run(["cargo", "clippy", "--package", "axiom-smt", *FEATURES[args.feature],
              "--all-targets", "--", "-D", "warnings"])
+    elif args.command == "faults":
+        faults()
+    elif args.command == "weekly":
+        weekly()
     elif args.command == "archive":
         archive(args.feature, args.out.resolve())
     elif args.command == "shard":

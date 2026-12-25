@@ -39,24 +39,8 @@ struct Learner<'d> {
     stack: Vec<(u32, bool, bool)>,
     needed: Vec<(u32, bool)>,
 }
-
-#[cfg(test)]
-thread_local! {
-    static RUNS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
-}
-
-#[cfg(test)]
-pub(crate) fn take_runs_for_test() -> (usize, usize) {
-    RUNS.with(|runs| runs.replace((0, 0)))
-}
-
 /// Pairs of uninterpreted-sort DAG nodes that every model of the assertions makes equal.
 pub(crate) fn implied_equalities(dag: &Dag) -> Vec<Derived<(u32, u32)>> {
-    #[cfg(test)]
-    RUNS.with(|runs| {
-        let (full, assertion) = runs.get();
-        runs.set((full + 1, assertion));
-    });
     let budget = WORK_PER_NODE.saturating_mul(dag.len()).max(1 << 16);
     let mut learner = Learner {
         dag,
@@ -90,30 +74,6 @@ pub(crate) fn implied_equalities(dag: &Dag) -> Vec<Derived<(u32, u32)>> {
     learned
 }
 
-#[cfg(any(test, feature = "certify"))]
-pub(crate) fn implied_equalities_for_assertion(
-    dag: &Dag,
-    index: usize,
-) -> Vec<Derived<(u32, u32)>> {
-    #[cfg(test)]
-    RUNS.with(|runs| {
-        let (full, assertion) = runs.get();
-        runs.set((full, assertion + 1));
-    });
-    let budget = WORK_PER_NODE.saturating_mul(dag.len()).max(1 << 16);
-    let mut learner = Learner {
-        dag,
-        memo: vec![[UNKNOWN; 2]; dag.len()],
-        reach: reach(dag),
-        lattice: Lattice::new(budget, MAX_PART),
-        stack: Vec::new(),
-        needed: Vec::new(),
-    };
-    let mut learned = Vec::new();
-    learner.learn_assertion(index, dag.assertions[index], &mut learned);
-    learned
-}
-
 /// [`Learner::reach`], bottom-up: only a positive equality or a negated binary `distinct` of
 /// uninterpreted terms yields a nonempty partition, and the empty partition absorbs every
 /// combination without charging work, so an unset bit lets `abstraction` skip the operand.
@@ -144,27 +104,6 @@ fn reach(dag: &Dag) -> Vec<u8> {
 }
 
 impl Learner<'_> {
-    #[cfg(any(test, feature = "certify"))]
-    fn learn_assertion(&mut self, index: usize, root: u32, learned: &mut Vec<Derived<(u32, u32)>>) {
-        if !self.is_connective(root) {
-            return;
-        }
-        let part = self.abstraction(root, true);
-        let metadata = ArtifactMeta::new(
-            EqualityLearning::DISCIPLINE,
-            self.dag.assertion_provenance(index).clone(),
-            ValidityContext::SingleQuery(self.dag.single_query_key()),
-        )
-        .expect("equality learning metadata has exact root and query validity");
-        learned.extend(
-            self.lattice
-                .part(part)
-                .iter()
-                .filter(|&&(term, rep)| term != rep)
-                .map(|&(term, rep)| Derived::new((rep, term), metadata.clone())),
-        );
-    }
-
     fn reaches(&self, id: u32, positive: bool) -> bool {
         let bit = if positive { POS } else { NEG };
         self.reach[id as usize] & bit != 0

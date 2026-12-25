@@ -522,6 +522,7 @@ fn caught_ite_branches_swapped() {
     );
 }
 
+// Also catches a missing final select on that overflow bit.
 #[test]
 fn caught_big_without_its_last_bit() {
     let mut g = Aig::new();
@@ -545,19 +546,6 @@ fn caught_big_from_bit_below_s() {
         word_bits(&g, &r, &HashMap::new()),
         vec![false, false, true, false],
         "1 << 2 is 4 at width 4; the OR takes the amount's bits s and up"
-    );
-}
-
-#[test]
-fn caught_missing_final_ite() {
-    let mut g = Aig::new();
-    let a = const_word(1, 4).expect("the width is four");
-    let b = const_word(8, 4).expect("the width is four");
-    let r = bvshl(&mut g, &a, &b).expect("matching widths");
-    assert_eq!(
-        word_bits(&g, &r, &HashMap::new()),
-        vec![false, false, false, false],
-        "an amount at the width fills every bit"
     );
 }
 

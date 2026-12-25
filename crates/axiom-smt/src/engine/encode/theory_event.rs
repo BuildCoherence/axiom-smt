@@ -2,7 +2,7 @@ macro_rules! theory_event_hooks {
     () => {
         fn begin_theory_event(&mut self) {
             self.end_theory_event();
-            if self.current_map.is_some() && !self.wants_rup() {
+            if self.theory_events && !self.wants_rup() {
                 self.checker.begin_theory_event();
             }
         }
@@ -14,7 +14,7 @@ macro_rules! theory_event_hooks {
 }
 
 #[cfg(test)]
-impl<'a, P: sat::certificate::ProofPolicy, R: CapturePolicy> CheckingCertificate<'a, P, R> {
+impl<P: sat::certificate::ProofPolicy, S: LemmaStorage> CheckingCertificate<'_, P, S> {
     fn theory_event_payload(
         &self,
         clause: &[SatLiteral],
@@ -25,13 +25,7 @@ impl<'a, P: sat::certificate::ProofPolicy, R: CapturePolicy> CheckingCertificate
         }
         let clause = clause
             .iter()
-            .filter_map(|lit| match self.project_literal(*lit) {
-                Ok(Some(_)) => Some(Ok(lit)),
-                Ok(None) => None,
-                Err(error) => Some(Err(error)),
-            })
             .map(|lit| {
-                let lit = lit?;
                 let &(term, positive) = self
                     .sat_terms
                     .get(lit.variable as usize)

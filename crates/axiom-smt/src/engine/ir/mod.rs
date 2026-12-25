@@ -561,6 +561,7 @@ impl IrArena {
         self.signatures.len()
     }
 
+    #[cfg(test)]
     pub(crate) fn atom_id(&self, kind: AtomKind) -> Option<AtomId> {
         let (first, second) = match kind {
             AtomKind::Boolean(term) => (term, None),
@@ -1470,14 +1471,6 @@ impl IrArena {
             .get(index + 1)
             .map_or(self.binders.len(), |node| node.binders as usize);
         &self.binders[start..end]
-    }
-}
-
-#[cfg(test)]
-impl IrId {
-    /// The arena index, without the run-specific epoch.
-    pub(crate) fn test_index(self) -> u32 {
-        self.index
     }
 }
 

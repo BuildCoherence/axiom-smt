@@ -311,7 +311,15 @@ pub(super) fn select(
     script: &Script,
     control: &CheckControl,
 ) -> Result<Option<Vec<usize>>, String> {
-    let work = script.arena.len().max(1).saturating_pow(3);
+    select_from(script, control, script.arena.len().max(1).saturating_pow(3))
+}
+
+/// Discovery with a first budget and, when that finds no seed, twice as much.
+pub(super) fn select_from(
+    script: &Script,
+    control: &CheckControl,
+    work: usize,
+) -> Result<Option<Vec<usize>>, String> {
     if let Some(seed) = select_bounded(script, control, work)? {
         return Ok(Some(seed));
     }

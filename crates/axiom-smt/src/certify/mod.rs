@@ -146,8 +146,6 @@ mod strings_tests;
 #[cfg(test)]
 mod unsat_tests;
 
-pub use handoff::RetainedCertificateIssuer;
-
 #[cfg(test)]
 pub(crate) use symmetry::orbit_normal_verify_tests::orbit_canonical_forms;
 

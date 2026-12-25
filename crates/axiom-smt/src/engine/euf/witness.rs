@@ -148,40 +148,6 @@ impl Euf {
         }
     }
 
-    pub(crate) fn certificate_payload_bound(
-        &self,
-        raw: &[Lit],
-        positions: &[Option<u32>],
-    ) -> Option<TheoryPayload> {
-        #[cfg(test)]
-        if let Some(requests) = &self.bound_certificate_requests {
-            requests
-                .lock()
-                .unwrap()
-                .push((raw.to_vec(), positions.to_vec()));
-        }
-        if raw.len() != positions.len() {
-            return None;
-        }
-        let mut semantic = Vec::new();
-        for (&lit, &position) in raw.iter().zip(positions) {
-            if let Some(position) = position {
-                if usize::try_from(position).ok()? != semantic.len() {
-                    return None;
-                }
-                semantic.push(lit);
-            } else if !lit.is_negated()
-                || self
-                    .var_node
-                    .get(lit.var().index())
-                    .is_some_and(|&node| node != NONE)
-            {
-                return None;
-            }
-        }
-        self.certificate_payload(&semantic)
-    }
-
     fn witness_node(&self, node: u32) -> Option<QfUfNode> {
         if node <= FALSE {
             return Some(QfUfNode::Bool(node == TRUE));
@@ -1063,70 +1029,6 @@ mod tests {
                     || (relation.a == d.0 && relation.b == c.0)
             );
         }
-    }
-
-    #[test]
-    fn bound_ordered_export_preserves_raw_positions_and_current_nodes() {
-        let (mut euf, [a, b, _, _, fa, fb, _]) = fixture();
-        euf.register_eq(Var(17), a, b);
-        euf.register_eq(Var(18), fa, fb);
-        let semantic = [Var(17).neg(), Var(18).pos(), Var(17).neg()];
-        let expected = euf.certificate_payload(&semantic).unwrap();
-        for position in 0..=semantic.len() {
-            let mut raw = semantic.to_vec();
-            raw.insert(position, Var(3).neg());
-            let mut positions = vec![Some(0), Some(1), Some(2)];
-            positions.insert(position, None);
-            assert_eq!(
-                euf.certificate_payload_bound(&raw, &positions),
-                Some(expected.clone())
-            );
-            let mut swapped = positions.clone();
-            swapped.swap((position + 1) % 4, (position + 2) % 4);
-            assert!(euf.certificate_payload_bound(&raw, &swapped).is_none());
-        }
-        assert!(euf
-            .certificate_payload_bound(&semantic, &[Some(0)])
-            .is_none());
-        assert!(euf
-            .certificate_payload_bound(&semantic, &[Some(0), Some(2), Some(1)])
-            .is_none());
-        assert!(euf
-            .certificate_payload_bound(&semantic, &[None, Some(0), None])
-            .is_none());
-        assert!(euf
-            .certificate_payload_bound(
-                &[Var(3).pos(), Var(17).neg(), Var(17).pos()],
-                &[None, Some(0), Some(1)],
-            )
-            .is_none());
-        assert!(euf
-            .certificate_payload_bound(
-                &[Var(17).neg(), Var(17).neg(), Var(17).pos()],
-                &[None, Some(0), Some(1)],
-            )
-            .is_none());
-        euf.clear_certificate_nodes();
-        assert!(euf
-            .certificate_payload_bound(&semantic, &[Some(0), Some(1), Some(2)])
-            .is_none());
-    }
-
-    #[test]
-    fn retained_euf_binding_reset_clears_absent_next_query_nodes() {
-        let (mut euf, [a, b, _, _, fa, fb, _]) = fixture();
-        euf.register_eq(Var(0), a, b);
-        euf.register_eq(Var(1), fa, fb);
-        let clause = [Var(0).neg(), Var(1).pos()];
-        assert!(euf.certificate_payload(&clause).is_some());
-        let bindings = euf.certificate_nodes.clone();
-        euf.clear_certificate_nodes();
-        euf.bind_certificate_node(a, bindings[a.0 as usize].unwrap());
-        euf.bind_certificate_node(fa, bindings[fa.0 as usize].unwrap());
-        assert!(euf.certificate_payload(&clause).is_none());
-        euf.bind_certificate_node(b, bindings[b.0 as usize].unwrap());
-        euf.bind_certificate_node(fb, bindings[fb.0 as usize].unwrap());
-        assert!(euf.certificate_payload(&clause).is_some());
     }
 
     #[test]

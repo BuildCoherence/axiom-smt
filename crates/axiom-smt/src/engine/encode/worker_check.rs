@@ -3,64 +3,28 @@
 use std::time::Instant;
 
 use crate::certify::{
-    AcceptedStepId, AtomRef, CertificateRule, CheckBinding, Clause, Literal, SatLiteral,
-    TransientCertificateFailure, TransientCertificateSink, TransientEvidence, TransientPayload,
-    TransientSite, UnsatEvidenceLevel,
+    AtomRef, CertificateRule, Clause, Literal, SatLiteral, TransientCertificateFailure,
+    TransientCertificateSink, TransientEvidence, TransientPayload, TransientSite,
+    UnsatEvidenceLevel,
 };
 use crate::check_control::CheckControl;
 use crate::query::{ProofMode, QuerySnapshot};
 
 use super::super::ir::AtomId;
 use super::super::lit::{Lit, Var};
-use super::super::retained::ReplayIncompatibility;
 use super::super::sat::certificate::{NoLrat, ProofPolicy};
 use super::super::sat::{SolveResult, Solver};
 use super::super::symmetry::MemberOrder;
 use super::super::theory::{TheoryHub, UfOnly};
 use super::super::worker::base::{BaseError, WorkerBase};
 use super::super::worker::exchange::{LemmaExchange, SharedLemma};
-use super::structural_capture::{
-    CapturePolicy, CaptureStorage, IntroductionRecipe, SubmissionDisposition,
-};
+use super::lemma_storage::LemmaStorage;
 use super::{solve_with_dag, CheckingCertificate, EngineAnswer, EngineStats};
 
-/// Selects the lemma exchange as the capture storage of a checked worker's sink.
-struct LemmaSharing;
-
-impl CapturePolicy for LemmaSharing {
-    const RETAIN: bool = false;
-    type Source<'a> = ();
-    type Storage = LemmaExchange;
-    fn source(_: &QuerySnapshot) -> Self::Source<'_> {}
-    fn prepare(
-        _: &LemmaExchange,
-        _: &(),
-        _: &CertificateRule,
-    ) -> Result<Option<IntroductionRecipe>, ReplayIncompatibility> {
-        Ok(None)
-    }
-}
-
-// The exchange keeps no replay capture: it takes the atom registrations and the theory lemmas,
-// and its owner's search takes the peer's lemmas.
-impl CaptureStorage for LemmaExchange {
+// The exchange takes the atom registrations and the theory lemmas, and the search of its owner takes
+// the lemmas of the peer.
+impl LemmaStorage for LemmaExchange {
     const SHARES_LEMMAS: bool = true;
-    fn record(
-        &mut self,
-        _: &CertificateRule,
-        _: AcceptedStepId,
-        _: IntroductionRecipe,
-        _: &CheckBinding,
-        _: SubmissionDisposition,
-    ) {
-    }
-    fn reject(&mut self, _: ReplayIncompatibility) {}
-    fn failure(&self) -> Option<ReplayIncompatibility> {
-        None
-    }
-    fn introductions(&self) -> &[IntroductionRecipe] {
-        &[]
-    }
     fn registered_atom(&mut self, atom: AtomId, literal: Lit) {
         self.register_atom(atom, literal);
     }
@@ -73,8 +37,8 @@ impl CaptureStorage for LemmaExchange {
     fn member_order(&self) -> MemberOrder {
         LemmaExchange::member_order(self)
     }
-    fn search<P: ProofPolicy, R: CapturePolicy<Storage = Self>>(
-        solver: &mut WorkerSolver<'_, P, R>,
+    fn search<P: ProofPolicy>(
+        solver: &mut WorkerSolver<'_, P>,
         assumptions: &[Lit],
         stop: &mut dyn FnMut() -> bool,
     ) -> SolveResult {
@@ -82,24 +46,24 @@ impl CaptureStorage for LemmaExchange {
     }
 }
 
-type WorkerSolver<'a, P, R> = Solver<TheoryHub<UfOnly>, CheckingCertificate<'a, P, R>>;
+type WorkerSolver<'a, P> = Solver<TheoryHub<UfOnly>, CheckingCertificate<'a, P, LemmaExchange>>;
 
 /// Searches in slices, draining bounded inbox batches before each slice and keeping learned clauses.
 /// Each take polls the worker's control; full batches ask `stop` before another batch.
 /// The inbox closes at search end. A worker that decides true first sets that phase before its
 /// first slice.
-fn search_taking_lemmas<P: ProofPolicy, R: CapturePolicy<Storage = LemmaExchange>>(
-    solver: &mut WorkerSolver<'_, P, R>,
+fn search_taking_lemmas<P: ProofPolicy>(
+    solver: &mut WorkerSolver<'_, P>,
     assumptions: &[Lit],
     stop: &mut dyn FnMut() -> bool,
 ) -> SolveResult {
     const { assert!(!P::ENABLED, "a sink that records proofs takes no lemmas") };
-    if solver.certificate.structural_capture.decides_true_first() {
+    if solver.certificate.lemmas.decides_true_first() {
         for variable in 0..solver.num_vars() {
             solver.set_phase(Var(variable), true);
         }
     }
-    let Some(inbox) = solver.certificate.structural_capture.take_inbox() else {
+    let Some(inbox) = solver.certificate.lemmas.take_inbox() else {
         return solver.solve(assumptions, stop);
     };
     let control = solver.certificate.control;
@@ -163,13 +127,10 @@ pub(crate) fn drain_lemmas(
 /// lemma before anything is submitted, because a rejected submission would end the worker's own
 /// stream. An accepted lemma is submitted as the worker's own theory lemma, and its clause is
 /// admitted as valid for this check alone.
-fn import<P: ProofPolicy, R: CapturePolicy<Storage = LemmaExchange>>(
-    solver: &mut WorkerSolver<'_, P, R>,
-    lemma: SharedLemma,
-) {
+fn import<P: ProofPolicy>(solver: &mut WorkerSolver<'_, P>, lemma: SharedLemma) {
     let (clause, witness) = lemma.into_parts();
     let sink = &mut solver.certificate;
-    let Some(literals) = sink.structural_capture.own_clause(&clause) else {
+    let Some(literals) = sink.lemmas.own_clause(&clause) else {
         return;
     };
     let checked: Option<Clause> = literals
@@ -182,7 +143,7 @@ fn import<P: ProofPolicy, R: CapturePolicy<Storage = LemmaExchange>>(
             .is_ok()
     });
     let imported = accepted && {
-        sink.structural_capture.begin_import();
+        sink.lemmas.begin_import();
         let submitted = sink.check_transient(TransientEvidence {
             site: TransientSite::CallbackLemma,
             clause: literals.iter().map(|&literal| literal.into()).collect(),
@@ -191,12 +152,12 @@ fn import<P: ProofPolicy, R: CapturePolicy<Storage = LemmaExchange>>(
         let artifact = solver.assumption_artifact();
         submitted.is_ok() && solver.add_clause_with_artifact(&literals, artifact).is_ok()
     };
-    solver.certificate.structural_capture.end_import(imported);
+    solver.certificate.lemmas.end_import(imported);
 }
 
 /// The literal the sink's transient check submits for `literal`: the term bound to its variable.
-fn checked_literal<P: ProofPolicy, R: CapturePolicy>(
-    sink: &CheckingCertificate<'_, P, R>,
+fn checked_literal<P: ProofPolicy>(
+    sink: &CheckingCertificate<'_, P, LemmaExchange>,
     literal: SatLiteral,
 ) -> Option<Literal> {
     let &(term, positive) = sink.sat_terms.get(literal.variable as usize)?.as_ref()?;
@@ -206,7 +167,7 @@ fn checked_literal<P: ProofPolicy, R: CapturePolicy>(
     })
 }
 
-type SharingCertificate<'a> = CheckingCertificate<'a, NoLrat, LemmaSharing>;
+type SharingCertificate<'a> = CheckingCertificate<'a, NoLrat, LemmaExchange>;
 
 /// The Lemma-checking sink of a worker's run, holding the worker's side of the exchange.
 fn sharing_certificate<'a>(
@@ -216,7 +177,7 @@ fn sharing_certificate<'a>(
 ) -> SharingCertificate<'a> {
     let mut certificate = SharingCertificate::with_level(snapshot, UnsatEvidenceLevel::Lemma);
     certificate.control = Some(control);
-    certificate.structural_capture = std::mem::take(exchange);
+    certificate.lemmas = std::mem::take(exchange);
     certificate
 }
 
@@ -246,7 +207,7 @@ pub(crate) fn solve_checked_from_base(
     let mut mark = Instant::now();
     let (answer, mut certificate) =
         solve_with_dag(snapshot, control, stats, certificate, base.dag(), &mut mark);
-    *exchange = std::mem::take(&mut certificate.structural_capture);
+    *exchange = std::mem::take(&mut certificate.lemmas);
     Ok(certificate.finish_answer(answer))
 }
 
@@ -495,7 +456,7 @@ mod tests {
             .map(|(_, witness)| witness.clone());
         ExportingRun {
             submitted: clauses.zip(witnesses).collect(),
-            counts: certificate.structural_capture.counts(),
+            counts: certificate.lemmas.counts(),
             lemmas: inbox.try_iter().collect(),
             stats,
         }
@@ -750,8 +711,8 @@ mod tests {
             &mut Instant::now(),
         );
         RecordedRun {
-            counts: certificate.structural_capture.counts(),
-            imports: certificate.structural_capture.imports(),
+            counts: certificate.lemmas.counts(),
+            imports: certificate.lemmas.imports(),
             transient: certificate.transient_raw().to_vec(),
             witness_checks: certificate.checker.ordered_checks,
             answer: certificate.finish_answer(answer),
@@ -782,8 +743,7 @@ mod tests {
         encoder.assert_symmetry_breaking();
         assert!(encoder.assert_implied_equalities().is_ok());
         encoder.bind_certificate_nodes();
-        let mut assumptions = encoder.solver.certificate.activation_prefix();
-        assumptions.extend(encoder.assumption_lits());
+        let assumptions = encoder.assumption_lits();
         Staged {
             encoder,
             assumptions,
@@ -801,7 +761,7 @@ mod tests {
         }
 
         fn imports(&self) -> ImportCounts {
-            self.encoder.solver.certificate.structural_capture.imports()
+            self.encoder.solver.certificate.lemmas.imports()
         }
 
         fn witness_checks(&self) -> usize {
@@ -887,7 +847,7 @@ mod tests {
         assert!(worker.stored(&literals).is_some());
         // The lemma is the peer's: the worker sends it to no one.
         assert_eq!(sent.try_iter().count(), 0);
-        let exchange = &worker.encoder.solver.certificate.structural_capture;
+        let exchange = &worker.encoder.solver.certificate.lemmas;
         assert_eq!(exchange.counts(), ExchangeCounts::default());
     }
 

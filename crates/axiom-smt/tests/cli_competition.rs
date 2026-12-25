@@ -252,11 +252,16 @@ fn competition_modes() -> Vec<Vec<&'static str>> {
 #[cfg(feature = "test-panic-injection")]
 #[test]
 fn competition_panic_injection_matrix_terminates_artifact_requests() {
-    let prefix = "(set-option :produce-models true)(declare-const p Bool)";
+    let prefix = "(set-option :produce-models true)(set-option :produce-unsat-cores true)\
+        (declare-const p Bool)";
     for args in competition_modes() {
         for (site, script, expected) in [
             ("elaboration", "(assert false)(check-sat)", ""),
-            ("core", "(get-unsat-core)(check-sat)", ""),
+            (
+                "core",
+                "(assert (! false :named a))(check-sat)(get-unsat-core)(check-sat)",
+                "unsat\n",
+            ),
             ("artifact", "(get-proof)(check-sat)", ""),
             ("model", "(check-sat)(get-model)(check-sat)", "sat\n"),
             (

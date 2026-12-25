@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::engine::artifact::{JoinShape, ShadowAudit};
-use crate::engine::retained::{RetainedAbort, RetainedPreparationError};
 use crate::engine::sat::analyze::ArtifactAccumulator;
 use crate::engine::sat::certificate::{ConsumptionSink, DeferredJoinSink};
 use std::cell::RefCell;
@@ -722,32 +721,6 @@ fn a_corrupted_clause_artifact_ends_in_unknown() {
             )))
         );
     }
-}
-
-#[test]
-fn a_deferring_solver_never_becomes_a_retained_owner() {
-    let (_session, snapshot, ids) = query(1);
-    let mut solver = deferring(NoTheory);
-    admit_leaves(&mut solver, &snapshot, &[scoped_leaf(&snapshot, &ids)]);
-    assert_eq!(solver.artifacts.join_shape(), JoinShape::AntecedentLists);
-    assert_eq!(
-        solver.detach_artifact_storage(),
-        Err(ArtifactError::InvalidRetainedContext)
-    );
-    assert!(matches!(
-        solver.issue_retained_check(&snapshot),
-        Err(RetainedPreparationError::Aborted(
-            RetainedAbort::FailedOwner
-        ))
-    ));
-    assert_eq!(solver.artifacts.join_shape(), JoinShape::AntecedentLists);
-    assert_eq!(solver.artifacts.failure(), None);
-
-    let mut pairs = Solver::new(NoTheory);
-    admit_leaves(&mut pairs, &snapshot, &[scoped_leaf(&snapshot, &ids)]);
-    assert_eq!(pairs.artifacts.join_shape(), JoinShape::Pairs);
-    pairs.detach_artifact_storage().unwrap();
-    assert_eq!(pairs.artifacts.join_shape(), JoinShape::Pairs);
 }
 
 struct AssumptionLemma {

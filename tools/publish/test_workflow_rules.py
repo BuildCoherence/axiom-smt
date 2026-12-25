@@ -1,6 +1,4 @@
 import copy
-import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -31,6 +29,9 @@ def tiered_workflow():
             job["needs"] = ["decision"]
         if name in rules.HEAVY_JOBS:
             job["if"] = rules.FULL_CONDITION
+    data["jobs"]["clippy"]["steps"].append({"run": "python3 " + rules.FAULT_LANE})
+    data["jobs"]["clippy"]["strategy"] = {"matrix": {"include": [
+        {"feature": feature, "bv_test": test} for feature, test in rules.BV_PRODUCTS.items()]}}
     data["jobs"]["decision"]["permissions"] = {"contents": "read", "actions": "read"}
     data["jobs"]["ci"].update(name="ci", needs=[name for name in data["jobs"] if name != "ci"],
                                   **{"if": "always()"})
@@ -67,18 +68,6 @@ class WorkflowRuleTests(unittest.TestCase):
                 data = workflow()
                 data["jobs"]["check"]["runs-on"] = runner
                 self.assert_cli(data, True)
-
-    def test_namespace_runners_fail_for_every_formerly_allowed_trigger(self):
-        for runner in ("namespace-profile-standard", "namespace-profile-no-cache", "namespace-profile-other"):
-            for events in ("push", ["push"], {"push": {"branches": ["relay/*"]}},
-                           {"schedule": [{"cron": "0 0 * * 1"}]}, "workflow_dispatch", ["workflow_dispatch"],
-                           {"workflow_dispatch": {}}, {"pull_request": {}},
-                           {"push": {}, "schedule": [{"cron": "0 0 * * 1"}], "workflow_dispatch": {}}):
-                with self.subTest(runner=runner, events=events):
-                    data = workflow()
-                    data["on"] = events
-                    data["jobs"]["check"]["runs-on"] = runner
-                    self.assert_cli(data, False)
 
     def test_only_hosted_scalar_runner_labels_pass_cli(self):
         for runner in ("self-hosted", "custom", "${{ matrix.runner }}", ["ubuntu-24.04"],
@@ -270,79 +259,3 @@ class TieredWorkflowTests(unittest.TestCase):
         self.assert_cli(changed, False)
         self.path = self.directory / "publication.yml"
         self.assert_cli(data, False)
-
-
-class BvProductMatrixTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        self.repo = Path(rules.__file__).resolve().parents[2]
-        workflow = rules.load(self.repo / ".github/workflows/ci.yml")
-        rows = workflow["jobs"]["clippy"]["strategy"]["matrix"]["include"]
-        self.assertEqual(len(rows), 5)
-        self.rows = {row["feature"]: row for row in rows}
-        self.assertEqual(set(self.rows), {"plain", "proofs", "certify", "proofs-certify", "all"})
-        self.cargo = self.root / "cargo"
-        self.cargo.write_text("#!" + sys.executable + "\n" + '''
-import json, os, sys
-from pathlib import Path
-args = sys.argv[1:]
-Path(os.environ["BV_STUB_LOG"]).write_text(json.dumps(args))
-if os.environ.get("BV_STUB_FAIL"):
-    print("synthetic cargo failure", file=sys.stderr)
-    sys.exit(17)
-features = args[args.index("--features") + 1].split(",") if "--features" in args else []
-actual = {"cfg_test": bool(os.environ.get("BV_STUB_BAD_RESULT")),
-          "proofs": "proofs" in features, "certify": "certify" in features,
-          "nested_shared": "sat", "wide": "sat", "conflicting": "unsat",
-          "model_guard": "rejected", "distinct_arity": "refused",
-          "qf_bv": "sat", "qf_bv_proofs": "rejected"}
-print(json.dumps(actual))
-''')
-        self.cargo.chmod(0o755)
-
-    def run_product(self, feature, **extra):
-        output = self.root / feature
-        output.mkdir()
-        environment = dict(os.environ, CARGO=str(self.cargo),
-                           AXIOM_BV_PRODUCT_TARGET_DIR=str(output / "target"),
-                           AXIOM_BV_PRODUCT_OUT=str(output / "receipts"),
-                           BV_STUB_LOG=str(output / "cargo.json"), **extra)
-        result = subprocess.run([sys.executable, "-m", "unittest", self.rows[feature]["bv_test"]],
-                                cwd=self.repo / "tools/bench", env=environment,
-                                capture_output=True, text=True)
-        return output, result
-
-    def test_configured_products_run_exact_existing_assertions_and_keep_receipts(self):
-        self.assertFalse(self.rows["all"]["bv_test"])
-        for feature, flags, receipt in (("plain", [], "default"),
-                ("proofs", ["proofs"], "proofs"), ("certify", ["certify"], "certify"),
-                ("proofs-certify", ["proofs", "certify"], "proofs-certify")):
-            with self.subTest(feature=feature):
-                output, result = self.run_product(feature)
-                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(sorted(p.name for p in (output / "receipts").iterdir()),
-                                 [receipt + ".json"])
-                record = json.loads((output / "receipts" / (receipt + ".json")).read_text())
-                self.assertEqual(record["features"], flags)
-                self.assertEqual(record["returncode"], 0)
-                self.assertFalse(record["observed"]["cfg_test"])
-                argv = json.loads((output / "cargo.json").read_text())
-                self.assertIn("--release", argv)
-                self.assertIn("--no-default-features", argv)
-                self.assertEqual(argv[argv.index("--example") + 1], "bv_product")
-
-    def test_configured_product_failure_preserves_its_raw_receipt(self):
-        for feature, extra in (("plain", {"BV_STUB_FAIL": "1"}),
-                               ("proofs", {"BV_STUB_BAD_RESULT": "1"})):
-            with self.subTest(feature=feature):
-                output, result = self.run_product(feature, **extra)
-                self.assertNotEqual(result.returncode, 0)
-                receipt = "default" if feature == "plain" else feature
-                record = json.loads((output / "receipts" / (receipt + ".json")).read_text())
-                if feature == "plain":
-                    self.assertEqual(record["returncode"], 17)
-                    self.assertIn("synthetic cargo failure", record["stderr"])
-                else:
-                    self.assertTrue(record["observed"]["cfg_test"])

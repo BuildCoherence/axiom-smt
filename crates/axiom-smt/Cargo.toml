@@ -10,6 +10,8 @@ default = []
 proofs = []
 certify = []
 test-panic-injection = []
+# The parallel two-worker engine. No shipped check runs it.
+two-worker = []
 
 [dependencies]
 num-bigint = { version = "=0.5.1", default-features = false }
@@ -21,3 +23,4 @@ path = "../../tools/bench/bv_product.rs"
 
 [lints.clippy]
 disallowed_methods = "allow"
+disallowed_types = "allow"

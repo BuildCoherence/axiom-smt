@@ -436,66 +436,51 @@ fn same_core_assumptions_restore_constructor_labels() {
         })
         .expect("declared datatype constant");
 
-    for round in 0..4 {
-        for (stage, (assumptions, expected, constructor)) in [
-            (vec![left, right], SolveResult::Unsat, None),
-            (vec![left], SolveResult::Sat, Some(0)),
-            (vec![right], SolveResult::Sat, Some(1)),
-            (vec![left, right], SolveResult::Unsat, None),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let scope = round * 4 + stage;
-            prepared.solver.reset_retained_bindings_for_test();
-            prepared
+    // The refutation comes last: its accepted terminal conflict ends the proof stream.
+    let switches = [
+        (vec![left], SolveResult::Sat, Some(0)),
+        (vec![right], SolveResult::Sat, Some(1)),
+    ];
+    let refuted = (vec![left, right], SolveResult::Unsat, None);
+    for (assumptions, expected, constructor) in
+        switches.iter().cycle().take(8).chain([&refuted]).cloned()
+    {
+        prepared
+            .solver
+            .with_artifacts_and_certificate(|_, sink| sink.set_assumptions(&assumptions))
+            .unwrap();
+        let result = prepared
+            .solver
+            .solve(&assumptions, &mut || control.poll().is_err());
+        assert_eq!(result, expected, "{:?}", prepared.solver.unknown_reason());
+        assert_eq!(
+            prepared.receipt.borrow().records_consumed,
+            prepared.records.borrow().len()
+        );
+        assert!(prepared.receipt.borrow().checked > 0);
+        if let Some(expected_constructor) = constructor {
+            let snapshot = prepared
                 .solver
-                .theory_mut()
-                .datatype_rebind_certificate_nodes(&prepared.input);
+                .theory()
+                .datatype()
+                .model_snapshot()
+                .expect("accepted model snapshot");
+            let model =
+                super::model::build_with_control(&prepared.input, snapshot, &control, 1_000_000)
+                    .unwrap();
             println!(
-                "scope {scope}, proof and theory bindings reset, static certificate nodes rebound"
+                "actual model nodes {}, constants {}, functions {}, selectors {}",
+                model.nodes.len(),
+                model.constants.len(),
+                model.functions.len(),
+                model.selectors.len()
             );
-            prepared
-                .solver
-                .with_artifacts_and_certificate(|_, sink| sink.set_assumptions(&assumptions))
-                .unwrap();
-            let result = prepared
-                .solver
-                .solve(&assumptions, &mut || control.poll().is_err());
-            assert_eq!(result, expected, "{:?}", prepared.solver.unknown_reason());
-            assert_eq!(
-                prepared.receipt.borrow().records_consumed,
-                prepared.records.borrow().len()
-            );
-            assert!(prepared.receipt.borrow().checked > 0);
-            if let Some(expected_constructor) = constructor {
-                let snapshot = prepared
-                    .solver
-                    .theory()
-                    .datatype()
-                    .model_snapshot()
-                    .expect("accepted model snapshot");
-                let model = super::model::build_with_control(
-                    &prepared.input,
-                    snapshot,
-                    &control,
-                    1_000_000,
-                )
-                .unwrap();
-                println!(
-                    "actual model nodes {}, constants {}, functions {}, selectors {}",
-                    model.nodes.len(),
-                    model.constants.len(),
-                    model.functions.len(),
-                    model.selectors.len()
-                );
-                let super::model::ValueNode::Datatype { constructor, .. } =
-                    model.nodes[model.term_values[&x]]
-                else {
-                    panic!("datatype model value");
-                };
-                assert_eq!(constructor, expected_constructor);
-            }
+            let super::model::ValueNode::Datatype { constructor, .. } =
+                model.nodes[model.term_values[&x]]
+            else {
+                panic!("datatype model value");
+            };
+            assert_eq!(constructor, expected_constructor);
         }
     }
     let plugin = prepared.solver.theory().datatype();

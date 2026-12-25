@@ -38,14 +38,7 @@ HISTORICAL_REVIEWED_STATUS_SOURCES = {
         "2eefa55926c54974f2223e6e6431e694c75eb9f0f1fcba1781154897b5987b77",
 }
 
-REVIEWED_STATUS_SOURCES = {
-    "crates/axiom-smt/src/main.rs": "36b754404040ab407b26c836c755d714e2d648d42bffee7f2aac7a980aaed799",
-    "crates/axiom-smt/src/session.rs": "e57dc2af89baf74ee8928cd1424da1ae0d0a498519f0b807b361ebdd56fee604",
-    "crates/axiom-smt/src/model_eval.rs": "748e661b4a4fe5cb0b18f4693e47d07820e88e7494aef6ae8ee97db4ff67b479",
-    "crates/axiom-smt/src/proof_root.rs": "8352999db89254764fa6976f79dcfb4692b6a923ba009746bf1d260f5ccad655",
-    "crates/native-consumer/src/replay.rs":
-        "a2833e9487bc730ede5911d156ca8455a870f142120f67b1c62dbc8be384846c",
-}
+REVIEWED_STATUS_SOURCES = json.loads((REPO / "tools/gate/landing/reviewed-sources.json").read_text())
 
 
 def require(condition: bool, message: str) -> None:

@@ -135,7 +135,7 @@ impl AtomTable {
         self.iter().count()
     }
 
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(test)]
     fn iter(&self) -> impl Iterator<Item = (AtomId, AtomRecord)> + '_ {
         let paged = self.pages.iter().enumerate().flat_map(move |(at, page)| {
             page.iter()
@@ -584,48 +584,8 @@ impl TheoryHub<UfOnly> {
         })
     }
 
-    pub(crate) fn validate_term_binding(
-        &self,
-        id: IrId,
-        sort: Sort,
-        role: ENodeRole,
-        node: NodeId,
-    ) -> Result<(), HubError> {
-        let record = self
-            .identities
-            .terms
-            .get(&id)
-            .ok_or(HubError::UnknownTerm(id))?;
-        if record.sort == sort && record.role == role && record.node == node {
-            Ok(())
-        } else {
-            Err(HubError::TermIdentityConflict(id))
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn observe_bound_certificate_requests(
-        &mut self,
-    ) -> crate::engine::euf::BoundCertificateRequests {
-        self.mode.egraph.observe_bound_certificate_requests()
-    }
-
-    pub(crate) fn clear_certificate_nodes(&mut self) {
-        self.mode.egraph.clear_certificate_nodes();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn certificate_node_count_for_test(&self) -> usize {
-        self.mode.egraph.certificate_node_count_for_test()
-    }
-
     pub(crate) fn bind_certificate_node(&mut self, node: NodeId, term: crate::certify::QfUfNode) {
         self.mode.egraph.bind_certificate_node(node, term);
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn certificate_node(&self, node: NodeId) -> Option<&crate::certify::QfUfNode> {
-        self.mode.egraph.certificate_node(node)
     }
 
     #[inline]
@@ -638,197 +598,9 @@ impl TheoryHub<UfOnly> {
         self.mode.egraph.num_nodes()
     }
 
+    #[cfg(test)]
     pub(crate) fn atom_lit(&self, atom: AtomId) -> Option<Lit> {
         self.identities.atoms.get(atom).map(|record| record.lit)
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    #[allow(dead_code, reason = "The checked retained search is fenced.")]
-    pub(crate) fn producers_by_variable(&self) -> FxHashMap<Var, (AtomKind, Lit)> {
-        let table = &self.identities.atoms;
-        let mut producers = FxHashMap::default();
-        if let Some(first) = table.first {
-            for record in table
-                .pages
-                .iter()
-                .flatten()
-                .flat_map(|page| page.iter().flatten())
-            {
-                let kind = match record.form {
-                    PagedForm::Boolean => LocalAtomKind::Boolean(record.first),
-                    PagedForm::Equality => LocalAtomKind::Equality(record.first, record.second),
-                };
-                producers
-                    .entry(record.lit.var())
-                    .or_insert((false, first.kind(kind), record.lit));
-            }
-        }
-        let key = |kind| match kind {
-            AtomKind::Boolean(term) => (0, term, term),
-            AtomKind::Equality(left, right) => (1, left, right),
-        };
-        for record in table.spilled.values() {
-            let selected =
-                producers
-                    .entry(record.lit.var())
-                    .or_insert((true, record.kind, record.lit));
-            if selected.0 && key(record.kind) < key(selected.1) {
-                *selected = (true, record.kind, record.lit);
-            }
-        }
-        producers
-            .into_iter()
-            .map(|(variable, (_, kind, literal))| (variable, (kind, literal)))
-            .collect()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn producer_for_variable(&self, variable: Var) -> Option<(AtomKind, Lit)> {
-        let table = &self.identities.atoms;
-        for record in table
-            .pages
-            .iter()
-            .flatten()
-            .flat_map(|page| page.iter().flatten())
-        {
-            if record.lit.var() == variable {
-                let kind = match record.form {
-                    PagedForm::Boolean => LocalAtomKind::Boolean(record.first),
-                    PagedForm::Equality => LocalAtomKind::Equality(record.first, record.second),
-                };
-                return Some((table.first?.kind(kind), record.lit));
-            }
-        }
-        table
-            .spilled
-            .iter()
-            .filter(|(_, record)| record.lit.var() == variable)
-            .min_by_key(|(_, record)| match record.kind {
-                AtomKind::Boolean(term) => (0, term, term),
-                AtomKind::Equality(left, right) => (1, left, right),
-            })
-            .map(|(_, record)| (record.kind, record.lit))
-    }
-
-    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
-    pub(crate) fn atom_kinds_for_variable(&self, variable: Var) -> Vec<AtomKind> {
-        self.identities
-            .atoms
-            .iter()
-            .filter_map(|(_, record)| (record.lit.var() == variable).then_some(record.kind))
-            .collect()
-    }
-
-    /// The `variable -> atom kinds` records naming the candidate variables, built in one pass
-    /// over the atom table.
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn atom_kinds_by_variable(
-        &self,
-        variables: &FxHashSet<Var>,
-    ) -> FxHashMap<Var, Vec<AtomKind>> {
-        let mut by_variable: FxHashMap<Var, Vec<AtomKind>> = FxHashMap::default();
-        for (_, record) in self.identities.atoms.iter() {
-            if variables.contains(&record.lit.var()) {
-                by_variable
-                    .entry(record.lit.var())
-                    .or_default()
-                    .push(record.kind);
-            }
-        }
-        by_variable
-    }
-
-    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
-    pub(crate) fn can_retire_atom_variable(&self, variable: Var) -> bool {
-        self.mode
-            .euf_atoms
-            .get(variable.index())
-            .is_some_and(Option::is_some)
-            && self.mode.egraph.can_retire_atom(variable)
-    }
-
-    /// Answer `can_retire_atom_variable` for every candidate on the engine's one-scan answer plus
-    /// the per-candidate `euf_atoms` lookup.
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn can_retire_atom_variables(&self, variables: &[Var]) -> Vec<bool> {
-        let euf = self.mode.egraph.can_retire_atoms(variables);
-        let answers: Vec<bool> = variables
-            .iter()
-            .enumerate()
-            .map(|(index, &variable)| {
-                self.mode
-                    .euf_atoms
-                    .get(variable.index())
-                    .is_some_and(Option::is_some)
-                    && euf[index]
-            })
-            .collect();
-        #[cfg(debug_assertions)]
-        for (variable, &answer) in variables.iter().zip(&answers) {
-            assert_eq!(
-                answer,
-                self.can_retire_atom_variable(*variable),
-                "one-scan can_retire_atom_variables diverges from can_retire_atom_variable",
-            );
-        }
-        answers
-    }
-
-    /// Retire every candidate that `can_retire_atom_variables` answered, all-or-nothing: if any
-    /// candidate is refused, return without changing anything; otherwise one engine batch
-    /// retirement, one identity-table pass (the page clear and `spilled`) and
-    /// the per-candidate `euf_atoms` and `local_atoms` clearing.
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn retire_atom_variables(&mut self, variables: &[Var]) -> bool {
-        let answers = self.can_retire_atom_variables(variables);
-        if answers.iter().any(|&answer| !answer) {
-            return false;
-        }
-        if !self.mode.egraph.retire_atoms(variables) {
-            return false;
-        }
-        let retiring: FxHashSet<Var> = variables.iter().copied().collect();
-        let table = &mut self.identities.atoms;
-        for record in table
-            .pages
-            .iter_mut()
-            .flatten()
-            .flat_map(|page| page.iter_mut())
-        {
-            if record.is_some_and(|record| retiring.contains(&record.lit.var())) {
-                *record = None;
-            }
-        }
-        table
-            .spilled
-            .retain(|_, record| !retiring.contains(&record.lit.var()));
-        #[cfg(test)]
-        self.identities
-            .reference_atom_observers
-            .retain(|(atom, _)| table.get(*atom).is_some());
-        for &variable in variables {
-            if let Some(atoms) = self.identities.local_atoms.get_mut(variable.index()) {
-                atoms.clear();
-            }
-            self.mode.euf_atoms[variable.index()] = None;
-        }
-        true
-    }
-
-    #[cfg(test)]
-    pub(crate) fn inject_atom_retirement_state_for_test(&mut self, variable: Var, field: u8) {
-        if field == 21 {
-            self.mode.euf_atoms[variable.index()] = None;
-            return;
-        }
-        self.mode
-            .egraph
-            .inject_atom_retirement_state_for_test(variable, field);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn certificate_atom_node_for_test(&self, variable: Var) -> NodeId {
-        self.mode.egraph.var_atom_node(variable)
     }
 
     #[cfg(test)]
@@ -848,38 +620,9 @@ impl TheoryHub<UfOnly> {
             .collect()
     }
 
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(test)]
     pub(crate) fn term_node(&self, term: IrId) -> Option<NodeId> {
         self.identities.terms.get(&term).map(|record| record.node)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn omit_term_for_test(&mut self, term: IrId) {
-        self.identities.terms.remove(&term);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn omit_atoms_for_test(&mut self) {
-        self.identities.atoms = AtomTable::default();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn reverse_atom_for_test(&mut self, atom: AtomId) {
-        let table = &mut self.identities.atoms;
-        if table.first.is_some_and(|first| first.same_arena(atom)) {
-            let index = atom.index() as usize;
-            if let Some(record) = table
-                .pages
-                .get_mut(index / AtomTable::PAGE)
-                .and_then(Option::as_mut)
-                .and_then(|page| page[index % AtomTable::PAGE].as_mut())
-            {
-                record.lit = !record.lit;
-                return;
-            }
-        }
-        let record = table.spilled.get_mut(&atom).expect("reached current atom");
-        record.lit = !record.lit;
     }
 }
 
@@ -888,16 +631,6 @@ impl Theory for TheoryHub<UfOnly> {
 
     fn certificate_payload(&self, clause: &[Lit]) -> Option<crate::certify::TheoryPayload> {
         self.mode.egraph.certificate_payload(clause)
-    }
-
-    fn certificate_payload_bound(
-        &self,
-        clause: &[Lit],
-        positions: &[Option<u32>],
-    ) -> Option<crate::certify::TheoryPayload> {
-        self.mode
-            .egraph
-            .certificate_payload_bound(clause, positions)
     }
 
     #[inline]
@@ -1590,20 +1323,6 @@ impl TheoryHub<Combined> {
         self.mode.plugins[index].internalize_shared_term(view, &mut cx)?;
         self.identities.observe_term(id, plugin, index)
     }
-    #[cfg(test)]
-    pub(crate) fn datatype_rebind_certificate_nodes(
-        &mut self,
-        input: &crate::engine::datatype::Input,
-    ) {
-        for term in &input.terms {
-            let node = self.identities.terms[&term.id].node;
-            let source = match term.operator {
-                crate::term::Operator::BoolConst(value) => crate::certify::QfUfNode::Bool(value),
-                _ => crate::certify::QfUfNode::Term(crate::certify::TermRef::Original(term.term)),
-            };
-            self.mode.egraph.bind_certificate_node(node, source);
-        }
-    }
     pub(crate) fn datatype_certificate_node(
         &mut self,
         node: NodeId,
@@ -1766,13 +1485,6 @@ impl Theory for TheoryHub<Combined> {
 #[cfg(test)]
 #[path = "witness_binding_tests.rs"]
 mod witness_binding_tests;
-
-impl crate::engine::sat::certificate::AttachmentTheory for TheoryHub<Combined> {
-    fn reset_certificate_bindings(&mut self) {
-        self.mode.explanations.causal.begin_callback();
-        self.mode.egraph.clear_certificate_nodes();
-    }
-}
 
 #[cfg(test)]
 mod datatype_tests;

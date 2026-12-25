@@ -5,12 +5,15 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "publish"))
 from common import parse_tests
 import gate
+import relay
 from test_sections import elf
 
 
@@ -47,8 +50,7 @@ class GateTests(unittest.TestCase):
         example.write_text("fn main() {}\n")
         pin = self.tree / gate.PIN_FILE
         pin.parent.mkdir(parents=True)
-        pin.write_text("REVIEWED_STATUS_SOURCES = " + repr({
-            "crates/axiom-smt/source.rs": hashlib.sha256(b"reviewed").hexdigest()}) + "\n")
+        pin.write_text(json.dumps({"crates/axiom-smt/source.rs": hashlib.sha256(b"reviewed").hexdigest()}))
         self.out = self.root / "out"
         self.environment = patch.dict(os.environ, AXIOM_SMT_DATA=str(self.root / "data"),
                                       AXIOM_SMT_STATE=str(self.root / "state"))
@@ -57,7 +59,7 @@ class GateTests(unittest.TestCase):
         self.counts = {"passed": 3, "failed": 0, "ignored": 2, "pending": 0}
         self.args = argparse.Namespace(tree=self.tree, out=self.out, timeout=10,
                                        reference_default=None, reference_certify=None,
-                                       reviewed_digests=None, feature_set=[])
+                                       reviewed_digests=None, feature_set=[], full_matrix=False)
         self.commands = []
         self.fail_step = None
         self.command_text = "fixture command\n"
@@ -111,8 +113,11 @@ class GateTests(unittest.TestCase):
                             for command, _, _ in self.commands))
         self.assertTrue(any(command[:2] == ["cargo", "test"] and "--doc" in command
                             for command, _, _ in self.commands))
-        self.assertEqual(len([row for row in rows if row["step"].startswith("clippy-")]), 5)
-        self.assertEqual(len([row for row in rows if row["step"].startswith("test-")]), 5)
+        steps = [row["step"] for row in rows]
+        self.assertEqual([step for step in steps if step.startswith("clippy-")], ["clippy-certify", "clippy-all"])
+        self.assertEqual([step for step in steps if step.startswith("test-")],
+                         ["test-certify", "test-proofs-certify", "test-extra-1"])
+        self.assertIn("fault-injection", steps)
         for command, cwd, env in self.commands:
             self.assertEqual(env["CARGO_TARGET_DIR"], str(self.out / "target"))
             self.assertIn(cwd, (self.crate, self.tree))
@@ -123,30 +128,39 @@ class GateTests(unittest.TestCase):
         self.assertIn(["rustfmt", "--check", "--edition", "2021", "src/example_tests.rs"],
                       [item[0] for item in self.commands])
 
+    def test_full_matrix_adds_the_rows_that_hosted_ci_normally_covers(self):
+        self.args.full_matrix = True
+        code, rows, output = self.run_gate()
+        self.assertEqual(code, 0, output)
+        steps = [row["step"] for row in rows]
+        self.assertEqual([step for step in steps if step.startswith("clippy-")],
+                         ["clippy-plain", "clippy-proofs", "clippy-certify", "clippy-proofs-certify", "clippy-all"])
+        self.assertEqual([step for step in steps if step.startswith("test-")],
+                         ["test-plain", "test-proofs", "test-certify", "test-proofs-certify"])
+
     def test_precheck_preserves_named_lines_and_success_marker(self):
         self.args.precheck_only = True
         code, rows, output = self.run_gate()
         self.assertEqual(code, 0, output)
-        expected = [f"clippy [{' '.join(features)}] OK" for features in
-                    (*gate.FEATURE_SETS, ("--all-features",))] + ["PRECHECK-OK"]
-        self.assertEqual(output.splitlines(), expected)
-        self.assertEqual(len([command for command, _, _ in self.commands if command[:2] == ["cargo", "clippy"]]), 5)
+        self.assertEqual(output.splitlines(), ["clippy [--no-default-features --features certify] OK",
+                                               "clippy [--all-features] OK", "PRECHECK-OK"])
+        self.assertEqual(len([command for command, _, _ in self.commands if command[:2] == ["cargo", "clippy"]]), 2)
         self.assertFalse(any(command[:2] in (["cargo", "build"], ["cargo", "test"], ["cargo", "nextest"])
                              for command, _, _ in self.commands))
 
     def test_precheck_stops_at_first_failed_feature(self):
         self.args.precheck_only = True
-        self.fail_step = "clippy [--features proofs]"
+        self.fail_step = "clippy [--no-default-features --features certify]"
         code, rows, output = self.run_gate()
         self.assertEqual(code, 1)
-        self.assertEqual(len([command for command, _, _ in self.commands if command[:2] in (["cargo", "fmt"], ["cargo", "clippy"])]), 3)
+        self.assertEqual(len([command for command, _, _ in self.commands if command[:2] in (["cargo", "fmt"], ["cargo", "clippy"])]), 2)
         self.assertEqual(rows[-1]["step"], self.fail_step)
         self.assertIn(self.fail_step + " FAILED", output)
         self.assertNotIn("PRECHECK-OK", output)
 
     def test_precheck_clippy_finds_late_diagnostics_and_bounds_context(self):
         self.args.precheck_only = True
-        self.fail_step = "clippy [--no-default-features]"
+        self.fail_step = "clippy [--no-default-features --features certify]"
         lines = [f"Compiling dependency {index}" for index in range(60)]
         expected = []
         for ordinal, kind in enumerate(("error", "warning", "error", "warning"), 1):
@@ -172,11 +186,11 @@ class GateTests(unittest.TestCase):
         self.assertNotIn("PRECHECK-OK", output)
 
     def test_failed_clippy_finishes_lints_and_never_starts_heavy_checks(self):
-        self.fail_step = "clippy-2"
+        self.fail_step = "clippy-certify"
         code, rows, _ = self.run_gate()
         self.assertEqual(code, 1)
-        self.assertFalse(next(row for row in rows if row["step"] == "clippy-2")["ok"])
-        self.assertEqual(rows[-1]["step"], "clippy-5")
+        self.assertFalse(next(row for row in rows if row["step"] == "clippy-certify")["ok"])
+        self.assertEqual(rows[-1]["step"], "clippy-all")
         self.assertFalse(any(command[:2] in (["cargo", "build"], ["cargo", "test"], ["cargo", "nextest"])
                              for command, _, _ in self.commands))
 
@@ -237,7 +251,7 @@ class GateTests(unittest.TestCase):
             self.assertEqual(runner.run(), 1)
             self.assertFalse(json.loads(path.read_text())["passed"])
 
-    def test_full_gate_keeps_twenty_two_names_and_precheck_leaves_full_record_untouched(self):
+    def test_full_gate_records_every_relay_gate_and_precheck_leaves_full_record_untouched(self):
         source = "st1:" + "0" * 64
         proof = "pi1:" + "1" * 64
         path = self.root / "state/landing-gates" / (source.replace(":", "-") + ".json")
@@ -265,7 +279,7 @@ class GateTests(unittest.TestCase):
             record = json.loads(path.read_text())
             self.assertTrue(record["passed"])
             self.assertEqual(record["proof_inputs"], proof)
-            self.assertEqual(len(record["gates"]), 22)
+            self.assertEqual({row["name"] for row in record["gates"]}, relay.FULL_GATE_NAMES)
             self.assertTrue(observed_pending)
             self.assertEqual(set(observed_pending), {False})
             before = path.read_bytes()
@@ -315,7 +329,7 @@ class GateTests(unittest.TestCase):
         code, rows, _ = self.run_gate()
         self.assertEqual(code, 1)
         suites = [row for row in rows if row["step"].startswith("test-")]
-        self.assertEqual(len(suites), 4)
+        self.assertEqual(len(suites), 2)
         self.assertTrue(all(not row["ok"] for row in suites))
 
     def test_unaccounted_nextest_case_is_red_even_when_commands_exit_zero(self):

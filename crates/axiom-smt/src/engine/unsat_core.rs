@@ -49,11 +49,7 @@ impl CertificateEmission for SelectorSink {
         _snapshot: &QuerySnapshot,
         literals: &[Lit],
         artifact: ArtifactId,
-        insert: bool,
     ) -> Result<bool, Self::Error> {
-        if !insert {
-            return Ok(true);
-        }
         let metadata = solver.artifact_metadata(artifact)?;
         let mut clause = std::mem::take(&mut solver.certificate.clause);
         clause.clear();
@@ -152,9 +148,7 @@ fn negations(encoder: &mut Encoder<'_, SelectorSink>) -> FxHashMap<AssertionId, 
 fn encode_failure(reason: EncodeAbort) -> CoreAnswer {
     match reason {
         EncodeAbort::Stopped(reason) => CoreAnswer::Stopped(reason),
-        EncodeAbort::Certificate | EncodeAbort::Projection | EncodeAbort::BooleanBinding => {
-            CoreAnswer::Unknown
-        }
+        EncodeAbort::Certificate | EncodeAbort::Projection => CoreAnswer::Unknown,
     }
 }
 

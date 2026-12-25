@@ -63,8 +63,10 @@ flowchart LR
 ### Dependency direction
 
 The engine core and worker component import each other, and base types live here because private replay shares their
-immutable capture. `build_worker_base` has callers only in tests. The checked-worker run that consumes Lemma Exchange
-compiles only in test builds.
+immutable capture. The component, `build_worker_base`,
+and the engine core's checked-worker run compile only under the non-default Cargo feature `two-worker`.
+`build_worker_base` has callers only in tests, and the checked-worker run compiles only in test builds. The weekly
+hosted run tests the feature.
 
 ## 2. Seams
 

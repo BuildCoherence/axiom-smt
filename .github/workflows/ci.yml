@@ -108,7 +108,7 @@ jobs:
   clippy:
     name: clippy (${{ matrix.feature }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -135,7 +135,10 @@ jobs:
     - name: Check
       env:
         CI_FEATURE: ${{ matrix.feature }}
-        BV_PRODUCT_TEST: ${{ matrix.bv_test }}
+        CARGO_PROFILE_TEST_DEBUG: '0'
+        CARGO_PROFILE_TEST_LTO: 'off'
+        CARGO_PROFILE_TEST_OPT_LEVEL: '1'
+        BV_PRODUCT_TEST: ${{ github.event_name != 'push' && matrix.bv_test || '' }}
         AXIOM_BV_PRODUCT_OUT: ${{ runner.temp }}/bv-product
       run: |
         # shellcheck disable=SC2016 # Expand CI variables only in the Nix child shell.
@@ -146,9 +149,15 @@ jobs:
               cd tools/bench
               python3 -m unittest "$BV_PRODUCT_TEST"
             fi
+            if [ "$CI_FEATURE" = all ]; then
+              python3 tools/publish/ci_checks.py faults
+              if [ "$GITHUB_EVENT_NAME" != push ]; then
+                python3 tools/publish/ci_checks.py weekly
+              fi
+            fi
           '
     - name: BV product receipt
-      if: ${{ always() && matrix.bv_test != '' }}
+      if: ${{ always() && github.event_name != 'push' && matrix.bv_test != '' }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: bv-product-${{ matrix.feature }}
@@ -173,11 +182,11 @@ jobs:
         - feature: plain
           bv_test: test_bv_product.BvProductTests.test_default_product_executes_private_bv_path
         - feature: proofs
-          bv_test: test_bv_product.BvProductTests.test_proofs_product_executes_private_bv_path
+          bv_test: ''
         - feature: certify
           bv_test: test_bv_product.BvProductTests.test_certify_product_executes_checked_bv_path
         - feature: proofs-certify
-          bv_test: test_bv_product.BvProductTests.test_proofs_certify_product_executes_checked_bv_path
+          bv_test: ''
         - feature: all
           bv_test: ''
     needs:

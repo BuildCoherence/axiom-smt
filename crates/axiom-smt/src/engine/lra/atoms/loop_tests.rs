@@ -1,8 +1,6 @@
 //! End-to-end tests use the shipped CDCL core and its guarded theory callbacks.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-use std::time::{Duration, Instant};
 
 use rug::Rational;
 
@@ -20,16 +18,6 @@ use super::{AtomTable, Expression, Literal, Relation};
 use crate::engine::theory::lra::problem::encode_boolean_problem_checked;
 pub(crate) use crate::engine::theory::lra::problem::{InputAtom, Node, Problem};
 
-const GROUPS: [&str; 8] = [
-    "conjunctions",
-    "clauses",
-    "equalities",
-    "strict_chains",
-    "boolean",
-    "shared_rows",
-    "unbounded",
-    "large_rationals",
-];
 const DEFAULT_PIVOT_BUDGET: usize = 100_000;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -40,18 +28,11 @@ enum Incomplete {
 
 #[derive(Default, Clone, Debug)]
 struct Cost {
-    problems: usize,
     checks: usize,
     pivots: usize,
     conflicts: usize,
     accepted: usize,
     splits: usize,
-    stopped: usize,
-    budget: usize,
-    sat: usize,
-    unsat: usize,
-    unsat_clauses: usize,
-    seconds: Duration,
 }
 
 struct ArithmeticTheory {
@@ -164,12 +145,10 @@ impl ArithmeticTheory {
             }
             Check::DifferenceIncomplete(_) => unreachable!("difference solver is disabled"),
             Check::Stopped(_) => {
-                self.cost.stopped += 1;
                 self.incomplete = Some(Incomplete::Stopped);
                 FinalCheck::Incomplete(Incomplete::Stopped)
             }
             Check::Incomplete { .. } => {
-                self.cost.budget += 1;
                 self.incomplete = Some(Incomplete::Budget);
                 FinalCheck::Incomplete(Incomplete::Budget)
             }
@@ -366,10 +345,6 @@ pub(crate) fn encode_boolean_problem<T: Theory>(
     }
 }
 
-fn duration(duration: Duration) -> String {
-    format!("{}.{:09}", duration.as_secs(), duration.subsec_nanos())
-}
-
 pub(crate) fn measured_loop(problem: &Problem) -> (SolveResult, [usize; 4]) {
     let mut solver = build_solver(problem);
     let answer = solver.solve(&[], &mut || false);
@@ -385,100 +360,6 @@ pub(crate) fn measured_loop(problem: &Problem) -> (SolveResult, [usize; 4]) {
         answer,
         [cost.checks, cost.pivots, cost.conflicts, cost.splits],
     )
-}
-
-#[test]
-fn generated_boolean_problems_match_two_solvers() {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lra/generated-problems.tsv");
-    let fixture = std::fs::read_to_string(path).unwrap();
-    let mut lines = fixture.lines();
-    assert_eq!(lines.next().unwrap(), "# problems=5000 groups=8 counts=conjunctions:625,clauses:625,equalities:625,strict_chains:625,boolean:625,shared_rows:625,unbounded:625,large_rationals:625");
-    assert_eq!(
-        lines.next().unwrap(),
-        "id\tgroup\tvariables\tatoms\tnodes\tassertions\tstatus"
-    );
-    let mut groups = BTreeMap::<String, Cost>::new();
-    let mut identities = BTreeSet::new();
-    let mut slowest = (Duration::ZERO, String::new(), 0usize);
-    let mut equal = 0usize;
-    let mut models = 0usize;
-    let mut min_assertions = usize::MAX;
-    let mut max_assertions = 0usize;
-    for line in lines {
-        let problem = parse_problem(line);
-        min_assertions = min_assertions.min(problem.assertions.len());
-        max_assertions = max_assertions.max(problem.assertions.len());
-        assert!(identities.insert(problem.identity.clone()));
-        let start = Instant::now();
-        let mut solver = build_solver(&problem);
-        let answer = solver.solve(&[], &mut || false);
-        assert_eq!(
-            answer,
-            problem.expected,
-            "{}: {:?}",
-            problem.identity,
-            solver.unknown_reason()
-        );
-        equal += 1;
-        if answer == SolveResult::Sat {
-            let model = solver.theory().model.as_ref().expect("final theory model");
-            assert!(
-                original_assertions_hold(&problem, model),
-                "original formula false in {}",
-                problem.identity
-            );
-            models += 1;
-        }
-        let cost = &solver.theory().cost;
-        assert_eq!(cost.conflicts, cost.accepted);
-        assert_eq!(cost.stopped, 0);
-        assert_eq!(cost.budget, 0);
-        let elapsed = start.elapsed();
-        if elapsed > slowest.0 {
-            slowest = (elapsed, problem.identity, cost.pivots);
-        }
-        let group = groups.entry(problem.group).or_default();
-        group.problems += 1;
-        group.checks += cost.checks;
-        group.pivots += cost.pivots;
-        group.conflicts += cost.conflicts;
-        group.accepted += cost.accepted;
-        group.splits += cost.splits;
-        group.seconds += elapsed;
-        group.sat += usize::from(answer == SolveResult::Sat);
-        group.unsat += usize::from(answer == SolveResult::Unsat);
-        if answer == SolveResult::Unsat {
-            group.unsat_clauses += cost.conflicts;
-        }
-    }
-    assert_eq!(equal, 5000);
-    assert_eq!(min_assertions, 2);
-    assert_eq!(max_assertions, 40);
-    assert_eq!(groups.len(), 8);
-    let mut total = Cost::default();
-    for name in GROUPS {
-        let cost = &groups[name];
-        assert_eq!(cost.problems, 625);
-        assert!(cost.sat > 0 && cost.unsat > 0);
-        total.checks += cost.checks;
-        total.pivots += cost.pivots;
-        total.conflicts += cost.conflicts;
-        total.accepted += cost.accepted;
-        total.splits += cost.splits;
-        total.sat += cost.sat;
-        total.unsat += cost.unsat;
-        total.unsat_clauses += cost.unsat_clauses;
-        assert!(
-            cost.unsat_clauses > 0,
-            "every group requires arithmetic conflicts on unsat problems"
-        );
-        println!("group={name} problems={} sat={} unsat={} checks={} pivots={} conflicts={} accepted={} unsat_clauses={} splits={} seconds={}", cost.problems, cost.sat, cost.unsat, cost.checks, cost.pivots, cost.conflicts, cost.accepted, cost.unsat_clauses, cost.splits, duration(cost.seconds));
-    }
-    assert_eq!(models, total.sat);
-    assert_eq!(total.conflicts, total.accepted);
-    assert!(total.splits > 0);
-    println!("loop problems=5000 groups=8 equal={equal} sat={} models={models} unsat={} checks={} pivots={} theory_clauses={} accepted={} unsat_clauses={} unsat_accepted={} splits={} stopped=0 budget=0 slowest={} seconds={} slowest_pivots={}", total.sat, total.unsat, total.checks, total.pivots, total.conflicts, total.accepted, total.unsat_clauses, total.unsat_clauses, total.splits, slowest.1, duration(slowest.0), slowest.2);
 }
 
 #[test]

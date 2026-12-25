@@ -9,7 +9,7 @@ use crate::certify::{
 use crate::engine::hash::{FxHashMap, FxHashSet};
 use crate::engine::ir::{AtomId, AtomKind, IrId};
 use crate::engine::lit::{Lit, Var};
-use crate::engine::sat::certificate::{AttachmentSink, ProofPolicy};
+use crate::engine::sat::certificate::ProofPolicy;
 use crate::engine::theory::{ExplanationKey, PluginId, TheoryWitnessEvidence, TheoryWitnessRecord};
 use crate::term::{Declaration, Operator};
 
@@ -115,7 +115,6 @@ struct AcceptedLog {
 
 pub(crate) struct CheckedSink {
     input: Rc<Input>,
-    revoked: bool,
     log: RefCell<AcceptedLog>,
     archive: RefCell<FxHashMap<Vec<Lit>, ArchivedProof>>,
     seeds: FxHashSet<Vec<Lit>>,
@@ -154,7 +153,6 @@ impl CheckedSink {
         }
         let sink = Self {
             input,
-            revoked: false,
             projection_units,
             assumptions: FxHashSet::default(),
             scope_ids: RefCell::new(FxHashSet::default()),
@@ -334,9 +332,6 @@ impl CheckedSink {
     }
 
     pub(crate) fn set_assumptions(&mut self, assumptions: &[Lit]) -> Result<(), String> {
-        if self.revoked {
-            return Err("Revoked datatype checker".into());
-        }
         if assumptions
             .iter()
             .any(|&literal| bound_atom(&self.input, literal).is_none())
@@ -443,9 +438,6 @@ impl ProofPolicy for CheckedSink {
         clause: &[Lit],
     ) -> Result<(), CertificateError> {
         let rejected = |_| CertificateError::InvalidTheoryLemma;
-        if self.revoked {
-            return Err(CertificateError::InvalidTheoryLemma);
-        }
         self.consume_record(record, clause).map_err(rejected)?;
         self.receipt.borrow_mut().checked += 1;
         self.accept(clause.to_vec()).map_err(rejected)?;
@@ -501,23 +493,6 @@ impl CheckedSink {
     }
 }
 
-impl AttachmentSink for CheckedSink {
-    fn revoke_retained_authority(&mut self) {
-        self.revoked = true;
-    }
-    fn attachment_failure(&self) -> Option<Self::Failure> {
-        self.revoked
-            .then_some(TransientCertificateFailure::MISSING_PAYLOAD)
-    }
-    fn attachment_matches(
-        &self,
-        _snapshot: &crate::query::QuerySnapshot,
-        _control: &crate::check_control::CheckControl,
-    ) -> bool {
-        false
-    }
-}
-
 impl TransientCertificateSink for CheckedSink {
     type Failure = TransientCertificateFailure;
     const CHECK_TRANSIENT: bool = true;
@@ -528,9 +503,6 @@ impl TransientCertificateSink for CheckedSink {
     }
 
     fn accepted_clause(&self, clause: &[SatLiteral]) -> Option<AcceptedClauseId> {
-        if self.revoked {
-            return None;
-        }
         let clause = canonical(
             &clause
                 .iter()
@@ -555,9 +527,6 @@ impl TransientCertificateSink for CheckedSink {
     }
 
     fn check_transient(&mut self, evidence: TransientEvidence) -> Result<(), Self::Failure> {
-        if self.revoked {
-            return Err(TransientCertificateFailure::MISSING_PAYLOAD);
-        }
         let clause: Vec<_> = evidence
             .clause
             .iter()

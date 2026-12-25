@@ -5,8 +5,11 @@ type: sop
 # Build an SMT-COMP submission archive
 
 The solver maintainer prepares a reviewed source checkout, its revision, an offline prover toolchain, and an unused
-output directory. Run the builder inside that toolchain; it needs Python 3.11 or newer, Cargo, taskset, ldd, and
-readelf. The toolchain must target x86-64 GNU/Linux. No network access is used.
+output directory. The prepared revision needs one successful on-demand run of the CI workflow (`workflow_dispatch`),
+which adds the BV product, two-worker, real-binary admission and eight-way build-receipt checks that relay pushes omit.
+When hosted CI is unavailable, run `tools/gate/gate.py --full-matrix`, `python3 tools/publish/ci_checks.py weekly`, and
+`python3 -m unittest test_bv_product` from `tools/bench`. Run the builder inside that toolchain; it needs Python 3.11 or
+newer, Cargo, taskset, ldd, and readelf. The toolchain must target x86-64 GNU/Linux. No network access is used.
 
 1. Regenerate [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) with
    `python3 /ABSOLUTE/CHECKOUT/tools/submission/notices.py --source-dir /ABSOLUTE/CHECKOUT --output /ABSOLUTE/CHECKOUT/tools/submission/THIRD-PARTY-NOTICES.txt`.

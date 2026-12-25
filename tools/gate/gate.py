@@ -2,7 +2,6 @@
 """Run the worker delivery gate in the caller's development environment."""
 
 import argparse
-import ast
 from dataclasses import asdict
 import json
 from datetime import datetime, timezone
@@ -20,14 +19,18 @@ import sections
 from landing import runtime, source_tree
 
 
-FEATURE_SETS = (
-    ("--no-default-features",),
-    ("--features", "proofs"),
-    ("--no-default-features", "--features", "certify"),
-    ("--features", "proofs,certify"),
-)
+FEATURES = {
+    "plain": ("--no-default-features",),
+    "proofs": ("--features", "proofs"),
+    "certify": ("--no-default-features", "--features", "certify"),
+    "proofs-certify": ("--features", "proofs,certify"),
+    "all": ("--all-features",),
+}
+# Hosted CI runs every feature row. The local gate runs these, and every row under --full-matrix.
+CLIPPY = ("certify", "all")
+SUITES = ("certify", "proofs-certify")
 DIGEST = re.compile(r"[0-9a-fA-F]{64}\Z")
-PIN_FILE = "tools/bench/checkpoint/candidate_supplemental.py"
+PIN_FILE = "tools/gate/landing/reviewed-sources.json"
 FIXTURE_CHECKS = tuple((name, ("check",)) for name in (
     "array_reference_vectors", "bv_formula_vectors", "bv_reference_vectors", "bv_shape_vectors",
     "bv_shift_division_vectors", "bv_wide_reference_vectors", "bv_wide_vectors",
@@ -39,13 +42,7 @@ FIXTURE_CHECKS = tuple((name, ("check",)) for name in (
 
 
 def reviewed_sources(tree: Path, extra: Path | None) -> tuple[bool, str]:
-    module = ast.parse((tree / PIN_FILE).read_text())
-    definitions = [node.value for node in module.body if isinstance(node, ast.Assign)
-                   and any(isinstance(target, ast.Name) and target.id == "REVIEWED_STATUS_SOURCES"
-                           for target in node.targets)]
-    if len(definitions) != 1:
-        raise ValueError("expected one literal REVIEWED_STATUS_SOURCES pin map")
-    pins = ast.literal_eval(definitions[0])
+    pins = json.loads((tree / PIN_FILE).read_text())
     allowed = json.loads(extra.read_text()) if extra else {}
     if not isinstance(pins, dict) or not pins or not isinstance(allowed, dict):
         raise ValueError("reviewed digests must be path-to-digest maps")
@@ -125,7 +122,7 @@ class Gate:
         self.env.setdefault("CARGO_PROFILE_TEST_OPT_LEVEL", "1")
         self.env.setdefault("CARGO_PROFILE_TEST_INCREMENTAL", "false")
         self.threads = min(getattr(args, "cores", 4), len(os.sched_getaffinity(0)))
-        self.env["CARGO_BUILD_JOBS"] = str(self.threads)
+        self.env["CARGO_BUILD_JOBS"] = self.env["NEXTEST_TEST_THREADS"] = str(self.threads)
         self.cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
         self.rows: list[dict] = []
         self.completed = False
@@ -397,8 +394,10 @@ class Gate:
             self.simple("fetch", ["cargo", "fetch", "--locked"])
             if not self.rows[-1]["ok"]:
                 return 1
-        for index, features in enumerate((*FEATURE_SETS, ("--all-features",)), 1):
-            name = f"clippy [{' '.join(features)}]" if precheck else f"clippy-{index}"
+        full = getattr(self.args, "full_matrix", False)
+        for row in FEATURES if full else CLIPPY:
+            features = FEATURES[row]
+            name = f"clippy [{' '.join(features)}]" if precheck else f"clippy-{row}"
             self.simple(name, ["cargo", "clippy", "--package", "axiom-smt", "--offline", *features, "--all-targets", "--", "-D", "warnings"])
             if precheck and not self.rows[-1]["ok"]:
                 return 1
@@ -409,12 +408,13 @@ class Gate:
             return 0
         self.simple("nextest-tool-tests", [sys.executable, "-m", "unittest", "discover", "-s", "tools/bench",
                                             "-p", "test_nextest_gate.py"])
-        for index, features in enumerate(FEATURE_SETS, 1):
-            self.suite(f"test-{index}", features)
+        for row in [row for row in FEATURES if row != "all"] if full else SUITES:
+            self.suite(f"test-{row}", FEATURES[row])
+        self.simple("fault-injection", [sys.executable, str(self.tree / "tools/publish/ci_checks.py"), "faults"])
         for index, feature in enumerate(self.args.feature_set, 1):
             self.suite(f"test-extra-{index}", ("--features", feature))
-        self.build("default", FEATURE_SETS[0])
-        self.build("certify", FEATURE_SETS[2])
+        self.build("default", FEATURES["plain"])
+        self.build("certify", FEATURES["certify"])
         self.landing_checks()
         return int(any(not row["ok"] for row in self.rows))
 
@@ -427,6 +427,8 @@ def main() -> int:
     parser.add_argument("--cpus", help="optional subset of the leased CPUs")
     parser.add_argument("--cores", type=int, default=4, help="untimed lease thread count")
     parser.add_argument("--precheck-only", action="store_true")
+    parser.add_argument("--full-matrix", action="store_true",
+                        help="run every feature row locally, for use while hosted CI is unavailable")
     parser.add_argument("--qfuf-instructions", action="store_true")
     parser.add_argument("--reference-default")
     parser.add_argument("--reference-certify")

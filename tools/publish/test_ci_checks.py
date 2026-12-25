@@ -57,10 +57,12 @@ if args[:2] == ['nextest', 'archive']:
     if flags: raise SystemExit(38)
     if role != 'other' and not os.environ.get('RUSTC_WRAPPER'): raise SystemExit(38)
     pathlib.Path(args[args.index('--archive-file') + 1]).write_text(role)
+elif args[:2] == ['nextest', 'list'] and '--archive-file' not in args:
+    print(json.dumps({'rust-suites': {'axiom-smt': {'testcases': json.loads(os.environ['AXIOM_CARGO_PROBE_WEEKLY'])}}}))
 elif args[:2] == ['nextest', 'list']:
     role = pathlib.Path(args[args.index('--archive-file') + 1]).read_text()
     print(json.dumps(listing(role)))
-elif args[:2] == ['nextest', 'run']:
+elif args[:2] == ['nextest', 'run'] and '--archive-file' in args:
     import tomllib
     from xml.etree.ElementTree import Element, SubElement, tostring
     role = pathlib.Path(args[args.index('--archive-file') + 1]).read_text()
@@ -322,44 +324,47 @@ class ArchiveBoundaryTests(unittest.TestCase):
         self.assertNotEqual(self.cli("fetch", AXIOM_CARGO_PROBE_FAIL_AT="1").returncode, 0)
         self.assertEqual(len(self.calls()), 1)
 
-    def test_archive_cli_sources_targets_profiles_and_native_listings(self):
-        for feature in ci_checks.MATRIX_FEATURES:
-            with self.subTest(feature=feature):
-                self.log.unlink(missing_ok=True)
-                archive = self.build(feature)
+    def test_archive_keeps_every_target_kind_in_its_own_clean_target_directory(self):
+        self.build("certify")
+        calls = self.calls()
+        builds = [row for row in calls if row["args"][:2] == ["nextest", "archive"]]
+        selected = [[item for item in row["args"] if item in ("--lib", "--bins", "--test", "*")] for row in builds]
+        self.assertEqual(sorted(selected), [["--bins", "--test", "*"], ["--lib"], ["--lib"]])
+        self.assertEqual([row["args"][0] for row in calls if "--doc" in row["args"]], ["test"])
+        self.assertTrue(all(row["env"]["CARGO_ENCODED_RUSTFLAGS"] is None for row in calls))
+        targets = {row["env"]["CARGO_TARGET_DIR"] for row in builds}
+        self.assertEqual(len(targets), 3)
+        self.assertFalse(any(Path(target).exists() for target in targets))
+
+    def test_fault_lane_refuses_empty_selections_and_stops_at_each_failure(self):
+        self.assert_ok(self.cli("faults"))
+        self.assertEqual(len(self.calls()), 4)
+        for failed in range(1, 5):
+            with self.subTest(failed=failed):
+                self.log.unlink()
+                self.assertNotEqual(self.cli("faults", AXIOM_CARGO_PROBE_FAIL_AT=str(failed)).returncode, 0)
                 calls = self.calls()
-                self.assertEqual(len(calls), 7)
-                targets = set()
-                for index, role in enumerate(ci_checks.PARTS):
-                    build, listing = calls[index * 2:index * 2 + 2]
-                    expected_targets = ["--bins", "--test", "*"] if role == "other" else ["--lib"]
-                    self.assertEqual(build["args"], ["nextest", "archive", "--locked", "--package", "axiom-smt", *ci_checks.FEATURES[feature],
-                        *ci_checks.ARCHIVE_CARGO_OPTIONS, *expected_targets,
-                        "--archive-file", str(archive / "archives" / (role + ".tar.zst"))])
-                    self.assertEqual(listing["args"], ["nextest", "list", "--archive-file", build["args"][-1],
-                        "--extract-to", str(Path(build["env"]["CARGO_TARGET_DIR"]).parent / "listing-extract"),
-                        "--message-format", "json"])
-                    self.assertIsNone(build["env"]["CARGO_ENCODED_RUSTFLAGS"])
-                    if role == "other":
-                        self.assertIsNone(build["env"]["RUSTC_WRAPPER"])
-                        self.assertEqual(build["cwd"], str(self.checkout))
+                self.assertEqual(len(calls), failed)
+                self.assertTrue(all(row["args"][row["args"].index("--no-tests") + 1] == "fail" for row in calls))
+
+    def test_weekly_lane_refuses_any_group_without_a_matching_test(self):
+        cases = {"two-worker engine": ("engine::worker::case", False),
+                 "two-worker encoding": ("engine::encode::worker_check::case", False),
+                 "two-worker sessions": ("session::tests::two_worker_case", False),
+                 "long checks": ("model::tests::weekly_case", True)}
+        for missing in (None, *cases):
+            with self.subTest(missing=missing):
+                self.log.unlink(missing_ok=True)
+                listed = {name: {"ignored": ignored} for group, (name, ignored) in cases.items() if group != missing}
+                environment = dict(self.env, AXIOM_CARGO_PROBE_WEEKLY=json.dumps(listed))
+                with patch.dict(os.environ, environment, clear=True):
+                    if missing is None:
+                        ci_checks.weekly_library()
                     else:
-                        self.assertTrue(build["env"]["RUSTC_WRAPPER"].endswith("ci-rustc-wrapper.py"))
-                        self.assertIn("inputs-", build["cwd"])
-                    self.assertFalse(Path(build["env"]["CARGO_TARGET_DIR"]).exists())
-                    self.assertEqual(build["env"], listing["env"])
-                    targets.add(build["env"]["CARGO_TARGET_DIR"])
-                self.assertEqual(len(targets), 3)
-                doc = calls[-1]
-                self.assertEqual(doc["args"], ["test", "--locked", "--package", "axiom-smt", "--doc", *ci_checks.FEATURES[feature],
-                                               *ci_checks.ARCHIVE_CARGO_OPTIONS])
-                self.assertIsNone(doc["env"]["CARGO_ENCODED_RUSTFLAGS"])
-                self.assertEqual(doc["env"], calls[-3]["env"])
-                self.assertEqual(doc["cwd"], str(self.checkout))
-                self.assertTrue(all(row["env"]["CARGO_PROFILE_TEST_LTO"] == "off" for row in calls))
-                _, _, union = ci_checks.feature_inventory(archive, feature, archives=True)
-                self.assertEqual(union["test-count"], 23)
-                self.assertEqual(union["rust-suites"]["axiom-smt::bin/axiom-sat"]["testcases"], {})
+                        with self.assertRaisesRegex(ValueError, "no weekly test matches: " + missing + "$"):
+                            ci_checks.weekly_library()
+                runs = [row for row in self.calls() if row["args"][:2] == ["nextest", "run"]]
+                self.assertEqual(len(runs), len(listed) * len(ci_checks.ci_test_source.ROLES))
 
     def test_archive_build_list_doc_failures_never_publish_manifest(self):
         for failed in range(1, 8):

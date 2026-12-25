@@ -37,7 +37,7 @@ fn variable(index: u32) -> Expression {
     }
 }
 
-fn input(problem: &Problem) -> Rc<Input> {
+pub(super) fn input(problem: &Problem) -> Rc<Input> {
     let mut session = Session::new();
     let boolean = session.bool_sort();
     let real = session.declare_sort("Real").unwrap();
@@ -615,56 +615,76 @@ fn hub_real_value_substitutes_safe_delta_and_evaluates_affine_term() {
     verify_conflicts(solver.theory_mut());
 }
 
-#[test]
-fn hub_registered_generated_problems_match_loop_and_original_assertions() {
+/// Solves one generated problem through the hub and compares its answer and work with the loop's.
+pub(super) fn assert_hub_matches_loop(
+    problem: &Problem,
+    input: Rc<Input>,
+    (loop_answer, loop_counts): (SolveResult, [usize; 4]),
+) {
+    let mut solver = solver(problem, input.clone(), control(), PIVOT_BUDGET);
+    let answer = solver.solve(&[], &mut || false);
+    assert_eq!(
+        answer,
+        loop_answer,
+        "{}: {:?}",
+        problem.identity,
+        solver.unknown_reason()
+    );
+    if answer == SolveResult::Sat {
+        assert!(
+            original_assertions_hold(problem, &model(solver.theory(), &input)),
+            "{}",
+            problem.identity
+        );
+    }
+    verify_conflicts(solver.theory_mut());
+    let cost = &solver.theory().arithmetic(ID).cost;
+    assert_eq!(
+        [cost.checks, cost.pivots, cost.conflicts, cost.splits],
+        loop_counts,
+        "{} counts",
+        problem.identity
+    );
+}
+
+/// The real-node input whose arithmetic atoms normalize to the problem's own atoms.
+pub(super) fn checked_node_input(problem: &Problem) -> Rc<Input> {
+    let input = node_input(problem);
+    assert!(input.forms.is_empty());
+    for (&(_, kind), original) in input.atoms.iter().zip(&problem.atoms) {
+        let (left, relation, right) = comparison(&input, kind).unwrap();
+        assert_eq!(
+            normalize(&left, relation, &right, problem.variables).unwrap(),
+            normalize(
+                &original.left,
+                original.relation,
+                &original.right,
+                problem.variables
+            )
+            .unwrap(),
+            "{} original arithmetic atom",
+            problem.identity
+        );
+    }
+    input
+}
+
+pub(super) fn generated_problems() -> String {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lra/generated-problems.tsv");
-    let fixture = std::fs::read_to_string(path).unwrap();
-    let mut equal = 0usize;
-    let mut sat = 0usize;
-    let mut unsat = 0usize;
-    let mut totals = [0usize; 4];
-    let mut unsat_clauses = 0usize;
-    for line in fixture.lines().skip(2) {
+    std::fs::read_to_string(path).unwrap()
+}
+
+#[test]
+#[ignore = "Weekly: the change gate runs the registered form on every eighth generated problem."]
+fn weekly_hub_registered_form_matches_the_loop_on_every_generated_problem() {
+    let mut problems = 0;
+    for line in generated_problems().lines().skip(2) {
         let problem = parse_problem(line);
-        let input = input(&problem);
-        let mut solver = solver(&problem, input.clone(), control(), PIVOT_BUDGET);
-        let answer = solver.solve(&[], &mut || false);
-        assert_eq!(
-            answer,
-            problem.expected,
-            "{}: {:?}",
-            problem.identity,
-            solver.unknown_reason()
-        );
-        equal += 1;
-        if answer == SolveResult::Sat {
-            assert!(
-                original_assertions_hold(&problem, &model(solver.theory(), &input)),
-                "{}",
-                problem.identity
-            );
-            sat += 1;
-        } else {
-            unsat += 1;
-            unsat_clauses += solver.theory().arithmetic(ID).cost.conflicts;
-        }
-        verify_conflicts(solver.theory_mut());
-        let cost = &solver.theory().arithmetic(ID).cost;
-        let counts = [cost.checks, cost.pivots, cost.conflicts, cost.splits];
-        let (loop_answer, loop_counts) = measured_loop(&problem);
-        assert_eq!(answer, loop_answer, "{}", problem.identity);
-        assert_eq!(counts, loop_counts, "{} counts", problem.identity);
-        for (total, count) in totals.iter_mut().zip(counts) {
-            *total += count;
-        }
+        assert_hub_matches_loop(&problem, input(&problem), measured_loop(&problem));
+        problems += 1;
     }
-    assert_eq!(equal, 5000);
-    assert_eq!(sat, 2504);
-    assert_eq!(unsat, 2496);
-    assert_eq!(totals, [23875, 43057, 4745, 1605]);
-    assert_eq!(unsat_clauses, 2721);
-    println!("hub problems={equal} sat_original_true={sat} unsat={unsat} checks={} pivots={} conflicts={} accepted={} unsat_clauses={unsat_clauses} unsat_accepted={unsat_clauses} splits={} counts_equal=yes", totals[0], totals[1], totals[2], totals[2], totals[3]);
+    assert_eq!(problems, 5000);
 }
 
 #[test]
@@ -1187,72 +1207,4 @@ fn real_reader_handles_deep_and_shared_dags_and_rejects_non_affine_nodes() {
         panic!("equal branches are affine")
     };
     assert_eq!(branch, variable(0));
-}
-
-#[test]
-fn hub_real_node_generated_problems_match_loop_and_original_assertions() {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lra/generated-problems.tsv");
-    let fixture = std::fs::read_to_string(path).unwrap();
-    let mut equal = 0usize;
-    let mut sat = 0usize;
-    let mut unsat = 0usize;
-    let mut totals = [0usize; 4];
-    let mut unsat_clauses = 0usize;
-    for line in fixture.lines().skip(2) {
-        let problem = parse_problem(line);
-        let input = node_input(&problem);
-        assert!(input.forms.is_empty());
-        for (&(_, kind), original) in input.atoms.iter().zip(&problem.atoms) {
-            let (left, relation, right) = comparison(&input, kind).unwrap();
-            assert_eq!(
-                normalize(&left, relation, &right, problem.variables).unwrap(),
-                normalize(
-                    &original.left,
-                    original.relation,
-                    &original.right,
-                    problem.variables
-                )
-                .unwrap(),
-                "{} original arithmetic atom",
-                problem.identity
-            );
-        }
-        let mut solver = solver(&problem, input.clone(), control(), PIVOT_BUDGET);
-        let answer = solver.solve(&[], &mut || false);
-        assert_eq!(
-            answer,
-            problem.expected,
-            "{}: {:?}",
-            problem.identity,
-            solver.unknown_reason()
-        );
-        equal += 1;
-        if answer == SolveResult::Sat {
-            assert!(
-                original_assertions_hold(&problem, &model(solver.theory(), &input)),
-                "{}",
-                problem.identity
-            );
-            sat += 1;
-        } else {
-            unsat += 1;
-            unsat_clauses += solver.theory().arithmetic(ID).cost.conflicts;
-        }
-        verify_conflicts(solver.theory_mut());
-        let cost = &solver.theory().arithmetic(ID).cost;
-        let counts = [cost.checks, cost.pivots, cost.conflicts, cost.splits];
-        let (loop_answer, loop_counts) = measured_loop(&problem);
-        assert_eq!(answer, loop_answer, "{}", problem.identity);
-        assert_eq!(counts, loop_counts, "{} counts", problem.identity);
-        for (total, count) in totals.iter_mut().zip(counts) {
-            *total += count;
-        }
-    }
-    assert_eq!(equal, 5000);
-    assert_eq!(sat, 2504);
-    assert_eq!(unsat, 2496);
-    assert_eq!(totals, [23875, 43057, 4745, 1605]);
-    assert_eq!(unsat_clauses, 2721);
-    println!("hub_real_nodes problems={equal} sat_original_true={sat} unsat={unsat} checks={} pivots={} conflicts={} accepted={} unsat_clauses={unsat_clauses} unsat_accepted={unsat_clauses} splits={} counts_equal=yes", totals[0], totals[1], totals[2], totals[2], totals[3]);
 }

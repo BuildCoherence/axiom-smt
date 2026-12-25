@@ -47,19 +47,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         }
         candidates.sort_unstable_by(|a, b| b.0.cmp(&a.0));
         let target = candidates.len() * REDUCE_PERCENT / 100;
-        #[cfg(test)]
-        let target = if super::observe::DELETE_ALL_UNPROTECTED.with(|flag| flag.get()) {
-            candidates.len()
-        } else {
-            target
-        };
         for &(_, c) in &candidates[..target] {
-            #[cfg(test)]
-            super::observe::reduction_deletion(
-                "learned",
-                self.arena.artifact(c),
-                self.arena.lits(c),
-            );
             self.delete_clause(c);
         }
         self.reduce_buf = candidates;
@@ -69,12 +57,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         for i in 0..self.explanations.len() {
             let c = self.explanations[i];
             if !self.is_locked(c) {
-                #[cfg(test)]
-                super::observe::reduction_deletion(
-                    "explanation",
-                    self.arena.artifact(c),
-                    self.arena.lits(c),
-                );
                 self.delete_stored_clause(c);
             }
         }
@@ -107,9 +89,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// Keeps the derived unit artifact when releasing root reason references.
     fn forget_root_reasons(&mut self) {
         let end = self.trail_lim.first().copied().unwrap_or(self.trail.len());
-        if C::CAPTURE_ROOTS && end > 0 {
-            self.certificate.record_storage_mutation();
-        }
         for &lit in &self.trail[..end] {
             let artifact = self.reasons[lit.var().index()].artifact();
             self.reasons[lit.var().index()] = Reason::unit(artifact);
@@ -142,12 +121,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                         .iter()
                         .any(|lit| self.is_frozen(lit.var()))
                 {
-                    #[cfg(test)]
-                    super::observe::reduction_deletion(
-                        "root-satisfied",
-                        self.arena.artifact(c),
-                        self.arena.lits(c),
-                    );
                     self.delete_clause(c);
                 }
             }
@@ -164,19 +137,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         }
     }
 
-    fn signal_transient_deletion(&mut self, c: CRef) {
-        if C::CAPTURE_ROOTS {
-            let mut body = self.arena.lits(c).to_vec();
-            body.sort_unstable();
-            let artifact = self.arena.artifact(c);
-            if self.arena.is_learnt(c)
-                || self.arena.is_explanation(c)
-                || self.certificate.has_transient_store(&body, artifact)
-            {
-                self.certificate.transient_clause_deleted(&body, artifact);
-            }
-        }
-    }
     pub(super) fn delete_clause(&mut self, c: CRef) {
         let lits = self.arena.lits(c);
         let (a, b) = (lits[0], lits[1]);
@@ -194,10 +154,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
     #[inline(always)]
     pub(super) fn delete_stored_clause(&mut self, c: CRef) {
-        self.signal_transient_deletion(c);
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         self.proof_clauses.delete_stored(c);
         self.arena.delete(c);
     }
@@ -213,11 +169,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
     /// Compacts the arena, then re-points reasons and rebuilds every long-clause watch list.
     pub(super) fn collect_garbage(&mut self) {
-        #[cfg(any(test, feature = "certify"))]
-        self.invalidate_occurrence_baseline(super::retained::OccurrenceFallback::Remap);
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         let old = self.arena.compact([
             &mut self.originals,
             &mut self.learnts,

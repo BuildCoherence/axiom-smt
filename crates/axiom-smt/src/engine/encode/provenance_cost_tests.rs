@@ -202,11 +202,10 @@ fn provenance_cost_probe() {
     if let Some(observation) = &observation {
         for event in observation.take() {
             match event {
-                Event::Assigned(..) => assigned += 1,
+                Event::Assigned => assigned += 1,
                 Event::Consumed(..) => artifact_reads += 1,
-                Event::AnalysisStarted(..) => analyses += 1,
-                Event::ReasonConsumed(..) => reason_reads += 1,
-                _ => {}
+                Event::AnalysisStarted => analyses += 1,
+                Event::ReasonConsumed => reason_reads += 1,
             }
         }
     }

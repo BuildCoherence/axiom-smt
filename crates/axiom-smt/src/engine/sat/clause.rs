@@ -92,10 +92,6 @@ impl Arena {
     }
 
     #[inline]
-    pub(super) fn is_explanation(&self, c: CRef) -> bool {
-        self.meta(c) & EXPLANATION != 0
-    }
-    #[inline]
     pub(super) fn is_deleted(&self, c: CRef) -> bool {
         self.meta(c) & DELETED != 0
     }

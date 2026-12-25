@@ -130,7 +130,6 @@ fn only_the_fresh_owner_with_the_disabled_sink_defers_joins() {
     const {
         assert!(<DeferredJoinSink as TransientCertificateSink>::DEFERS_ARTIFACT_JOINS);
         assert!(!<DisabledCertificateSink as TransientCertificateSink>::DEFERS_ARTIFACT_JOINS);
-        assert!(!<BaseRecording as TransientCertificateSink>::DEFERS_ARTIFACT_JOINS);
         assert!(!<CheckingCertificate<'static> as TransientCertificateSink>::DEFERS_ARTIFACT_JOINS);
         assert!(
             !<CheckingCertificate<'static, sat::certificate::ProofIds> as TransientCertificateSink>::DEFERS_ARTIFACT_JOINS
@@ -146,12 +145,6 @@ fn only_the_fresh_owner_with_the_disabled_sink_defers_joins() {
         JoinShape::AntecedentLists
     );
 
-    let mut worker_base = Encoder::new_with_certificate(&snapshot, &dag, BaseRecording::default())
-        .unwrap_or_else(|_| unreachable!());
-    worker_base.encode(&control).unwrap();
-    assert_eq!(worker_base.solver.artifact_join_shape(), JoinShape::Pairs);
-    assert_eq!(fresh.submitted_clauses, worker_base.submitted_clauses);
-
     let mut checking =
         Encoder::new_with_certificate(&snapshot, &dag, CheckingCertificate::new(&snapshot))
             .ok()
@@ -159,10 +152,19 @@ fn only_the_fresh_owner_with_the_disabled_sink_defers_joins() {
     checking.encode(&control).unwrap();
     assert_eq!(checking.solver.artifact_join_shape(), JoinShape::Pairs);
 
-    let mut retained = RetainedEngine::new(DisabledCertificateSink);
-    assert_eq!(retained.solver.artifact_join_shape(), JoinShape::Pairs);
-    project_retained(&snapshot, &control, &mut retained).unwrap();
-    assert_eq!(retained.solver.artifact_join_shape(), JoinShape::Pairs);
+    #[cfg(feature = "two-worker")]
+    {
+        use super::super::worker_base::BaseRecording;
+        const {
+            assert!(!<BaseRecording as TransientCertificateSink>::DEFERS_ARTIFACT_JOINS);
+        }
+        let mut worker_base =
+            Encoder::new_with_certificate(&snapshot, &dag, BaseRecording::default())
+                .unwrap_or_else(|_| unreachable!());
+        worker_base.encode(&control).unwrap();
+        assert_eq!(worker_base.solver.artifact_join_shape(), JoinShape::Pairs);
+        assert_eq!(fresh.submitted_clauses, worker_base.submitted_clauses);
+    }
 }
 
 #[test]

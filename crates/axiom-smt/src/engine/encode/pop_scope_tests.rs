@@ -1,205 +1,14 @@
+//! What a check after a pop still accepts: solves of a snapshot whose scope the session popped, and
+//! certificate steps that name the popped scope's terms, assertions or assumptions.
+
+use super::tests::{append_prepared, prepared_script};
 use super::*;
-use crate::engine::encode::retained_continuation::{
-    search_append, search_pop, UnsealedAnswer, SEARCH_PHASES, SEARCH_PRIORITY,
+use crate::certify::{
+    CertificateBuilder, CertificateChecker, CertificateError, CertificateOutcome, CertificateSink,
+    CheckBinding,
 };
+use crate::query::CheckLimits;
 
-#[test]
-fn checked_pop_changes_assumptions_on_either_side() {
-    for prior in [false, true] {
-        let script = format!("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(push 1){}", if prior { "(check-sat-assuming (p p))" } else { "(check-sat)" });
-        let (mut session, first, control) = prepared_script(&script);
-        let dag = Dag::build(&first, &control).unwrap();
-        let owner = checked_append_owner(&first, &control, &dag);
-        let (second, _) = append_prepared(
-            &mut session,
-            if prior {
-                "(check-sat-assuming (p p))"
-            } else {
-                "(check-sat)"
-            },
-        );
-        let retired = match continue_checked(owner, fresh(&second, &control), &second, &control) {
-            Ok(r) => r,
-            Err(_) => panic!("assumption fixture retires"),
-        };
-        let (third, _) = append_prepared(
-            &mut session,
-            "(pop 1)(check-sat-assuming ((not p) (not p)))",
-        );
-        let result = match search_pop(retired, &third, &control, &mut EngineStats::default()) {
-            Ok(r) => r,
-            Err(_) => panic!("pop with changed ordered assumptions"),
-        };
-        let UnsealedAnswer::Sat(candidate) = result.answer else {
-            panic!("SAT")
-        };
-        let model = retained_driver_model(&third, *candidate);
-        let p = third.assumptions()[0].atom;
-        assert_eq!(model.value(p), Some(model.boolean(false)));
-        let (fresh, _) = solve_with_certificate(
-            &third,
-            &control,
-            &mut EngineStats::default(),
-            CheckingCertificate::<NoLrat>::with_level(&third, UnsatEvidenceLevel::Lemma),
-        );
-        let EngineAnswer::Sat(candidate) = fresh else {
-            panic!("fresh SAT")
-        };
-        let fresh_model = retained_driver_model(&third, candidate);
-        assert_eq!(fresh_model.value(p), Some(fresh_model.boolean(false)));
-    }
-}
-
-#[test]
-fn checked_pop_retires_scope_dependent_learning_and_changes_model() {
-    let script = format!("(set-logic QF_UF)(declare-const must Bool)(declare-const keep Bool)(declare-const p Bool)(declare-const q Bool)(declare-const u Bool)(declare-const v Bool)(declare-const x Bool)(declare-const y Bool)(declare-const r Bool)(declare-const s Bool)(declare-const t Bool)(declare-const escape Bool)(assert (or must keep))(assert (or keep (and (or must x) (or must (not x)))))(assert (or escape {POP_GATE_ONE}))(assert (or escape {POP_GATE_TWO}))(assert (or keep (and (or {POP_GATE_ONE} {POP_GATE_TWO} r s) t)))(check-sat)");
-    let (mut session, first, control) = prepared_script(&script);
-    let dag = Dag::build(&first, &control).unwrap();
-    let owner = checked_append_owner(&first, &control, &dag);
-    let (second, _) = append_prepared(&mut session, &format!("(push 1)(assert (or must x))(assert (or must (not x)))(assert (and (or {POP_GATE_ONE} {POP_GATE_TWO} r s) t))(check-sat)"));
-    let must = (0..dag.len() as u32).find_map(|id| {
-        let node = dag.node(id);
-        matches!(node.operator, Operator::Apply(decl) if first.declaration(decl).unwrap().name == "must").then_some(node.term)
-    }).unwrap();
-    let scoped = second.assertions()[first.assertions().len()].id;
-    let retired = match continue_checked(owner, fresh(&second, &control), &second, &control) {
-        Ok(r) => r,
-        Err(ContinuationRefusal::Reusable { reason, .. }) => panic!("preview {reason:?}"),
-        Err(ContinuationRefusal::Consumed(e)) => panic!("consumed {e:?}"),
-    };
-    let before = retired.owner().solver.stats().clone();
-    SEARCH_PHASES.with(|phases| *phases.borrow_mut() = vec![(TermRef::Original(must), false)]);
-    SEARCH_PRIORITY.with(|terms| *terms.borrow_mut() = vec![TermRef::Original(must)]);
-    let result = search_append(retired, &second, &control, &mut EngineStats::default()).unwrap();
-    SEARCH_PRIORITY.with(|terms| terms.borrow_mut().clear());
-    SEARCH_PHASES.with(|phases| phases.borrow_mut().clear());
-    let solver = &result.retired.owner().solver;
-    let graph = &solver.certificate.structural_capture;
-    eprintln!(
-        "discriminating pop before={before:?} inside={:?} normalization-count={}",
-        solver.stats(),
-        graph.normalizations().len()
-    );
-    assert!(solver.stats().learned_clauses > before.learned_clauses);
-    let (_, records, _) = solver
-        .current_occurrence_records(&second, &control)
-        .unwrap();
-    let dependent: Vec<_> = graph
-        .links()
-        .iter()
-        .filter(|link| {
-            matches!(
-                graph.introductions()[link.record],
-                IntroductionRecipe::TrustedLearned { .. }
-            ) && solver
-                .artifact_metadata(link.artifact)
-                .ok()
-                .is_some_and(|metadata| metadata.provenance().as_slice().contains(&scoped))
-        })
-        .map(|link| link.artifact)
-        .collect();
-    assert_eq!(
-        dependent.len(),
-        1,
-        "one native learned clause depends on both scoped constraints"
-    );
-    let metadata = solver.artifact_metadata(dependent[0]).unwrap();
-    assert!(metadata
-        .provenance()
-        .as_slice()
-        .contains(&second.assertions()[first.assertions().len() + 1].id));
-    eprintln!(
-        "scope-dependent learned artifact={:?} support={:?}",
-        dependent[0],
-        metadata.provenance().as_slice()
-    );
-    let scoped_events: Vec<_> = graph
-        .normalizations()
-        .iter()
-        .filter_map(|event| match event.outcome {
-            sat::certificate::RootNormalizationOutcome::Simplified(output)
-                if !event.reasons.is_empty()
-                    && [event.source_artifact, output].iter().any(|&artifact| {
-                        solver
-                            .artifact_metadata(artifact)
-                            .ok()
-                            .is_some_and(|metadata| {
-                                metadata
-                                    .provenance()
-                                    .as_slice()
-                                    .iter()
-                                    .any(|id| !first.assertions().iter().any(|a| a.id == *id))
-                            })
-                    }) =>
-            {
-                Some(output)
-            }
-            _ => None,
-        })
-        .collect();
-    assert!(
-        !scoped_events.is_empty(),
-        "a normalization source or reason belongs to the popped scope"
-    );
-    drop(records);
-    let UnsealedAnswer::Sat(candidate) = result.answer else {
-        panic!("inside SAT")
-    };
-    let model = retained_driver_model(&second, *candidate);
-    assert_eq!(model.value(must), Some(model.boolean(true)));
-    let (fresh, _) = solve_with_certificate(
-        &second,
-        &control,
-        &mut EngineStats::default(),
-        CheckingCertificate::<NoLrat>::with_level(&second, UnsatEvidenceLevel::Lemma),
-    );
-    let EngineAnswer::Sat(candidate) = fresh else {
-        panic!("fresh inside SAT")
-    };
-    let fresh_model = retained_driver_model(&second, candidate);
-    assert_eq!(fresh_model.value(must), Some(fresh_model.boolean(true)));
-    let (third, _) = append_prepared(&mut session, "(pop 1)(check-sat-assuming ((not must)))");
-    let result = match search_pop(
-        result.retired,
-        &third,
-        &control,
-        &mut EngineStats::default(),
-    ) {
-        Ok(r) => r,
-        Err(crate::engine::encode::retained_continuation::PopFailure::Search(e)) => {
-            panic!("third search {e:?}")
-        }
-        Err(_) => panic!("third continuation refuses"),
-    };
-    let (_, records, _) = result
-        .retired
-        .owner()
-        .solver
-        .current_occurrence_records(&third, &control)
-        .unwrap();
-    assert!(records
-        .iter()
-        .all(|(_, emission, _)| !dependent.contains(&emission.artifact())
-            && !scoped_events.contains(&emission.artifact())));
-    let UnsealedAnswer::Sat(candidate) = result.answer else {
-        panic!("outside SAT")
-    };
-    let model = retained_driver_model(&third, *candidate);
-    assert_eq!(model.value(must), Some(model.boolean(false)));
-    let (fresh, _) = solve_with_certificate(
-        &third,
-        &control,
-        &mut EngineStats::default(),
-        CheckingCertificate::<NoLrat>::with_level(&third, UnsatEvidenceLevel::Lemma),
-    );
-    let EngineAnswer::Sat(candidate) = fresh else {
-        panic!("fresh outside SAT")
-    };
-    let fresh_model = retained_driver_model(&third, candidate);
-    assert_eq!(fresh_model.value(must), Some(fresh_model.boolean(false)));
-}
-
-// A fresh solve of a snapshot whose scope was popped is refused: the answer is
 // Incomplete, and both ledger forms report the scope-context rejection class.
 #[test]
 fn popped_scope_fresh_solve_refused_with_scope_context_on_both_forms() {
@@ -302,4 +111,245 @@ fn popped_scope_fresh_solve_refused_at_admission_with_scope_context_on_both_form
         Some(crate::engine::artifact::ArtifactError::IncompatibleScopedContexts),
         "both ledger forms must report the scope-context rejection class"
     );
+}
+
+fn support_checker(snapshot: &QuerySnapshot) -> (CertificateBuilder, CertificateChecker<'_>) {
+    let builder = CertificateBuilder::new(snapshot).unwrap();
+    let checker = CertificateChecker::new(
+        snapshot,
+        builder.binding().clone(),
+        UnsatEvidenceLevel::Lemma,
+    )
+    .unwrap();
+    (builder, checker)
+}
+
+fn support_truth(
+    snapshot: &QuerySnapshot,
+    builder: &mut CertificateBuilder,
+    checker: &mut CertificateChecker<'_>,
+) -> TermRef {
+    let (truth, step) = builder.fresh_term(
+        snapshot.bool_sort(),
+        Operator::BoolConst(true),
+        Box::new([]),
+    );
+    assert!(matches!(
+        checker.submit(step),
+        CertificateOutcome::Accepted(_)
+    ));
+    let truth = TermRef::Fresh(truth);
+    for rule in [
+        CertificateRule::SatAtom {
+            variable: 0,
+            term: truth,
+        },
+        CertificateRule::SatDefinition {
+            variable: 0,
+            term: truth,
+            direction: DefinitionDirection::Both,
+            auxiliaries: Box::new([]),
+            clauses: Box::new([Box::new([SatLiteral {
+                variable: 0,
+                positive: true,
+            }])]),
+            scope: ScopeId::FULL,
+        },
+    ] {
+        assert!(matches!(
+            checker.submit(builder.step(rule)),
+            CertificateOutcome::Accepted(_)
+        ));
+    }
+    truth
+}
+
+#[test]
+fn a_popped_declaration_is_refused() {
+    let (mut session, first, _) =
+        prepared_script("(set-logic QF_UF)(push 1)(declare-const p Bool)(assert p)(check-sat)");
+    let old = first.term(first.assertions()[0].term).unwrap().operator;
+    let (second, _) = append_prepared(
+        &mut session,
+        "(pop 1)(push 1)(declare-const p Bool)(assert p)(check-sat)",
+    );
+    let current = second.term(second.assertions()[0].term).unwrap().operator;
+    assert_ne!(old, current);
+    let (mut builder, mut checker) = support_checker(&second);
+    let (_, step) = builder.fresh_term(second.bool_sort(), current, Box::new([]));
+    assert!(matches!(
+        checker.submit(step),
+        CertificateOutcome::Accepted(_)
+    ));
+    let (_, step) = builder.fresh_term(second.bool_sort(), old, Box::new([]));
+    assert_eq!(
+        checker.submit(step),
+        CertificateOutcome::Rejected(CertificateError::InvalidFreshTerm)
+    );
+}
+
+#[test]
+fn a_child_term_absent_after_the_pop_is_refused() {
+    let (mut session, first, _) = prepared_script(
+        "(set-logic QF_UF)(declare-const p Bool)(push 1)(assert (not p))(check-sat)",
+    );
+    let child = first.term(first.assertions()[0].term).unwrap().arguments[0];
+    let operator = first.term(child).unwrap().operator;
+    let (second, _) = append_prepared(&mut session, "(pop 1)(assert true)(check-sat)");
+    assert!(second.ir_term(first.ir_id(child).unwrap()).is_none());
+    let (mut builder, mut checker) = support_checker(&second);
+    let (_, step) = builder.fresh_term(second.bool_sort(), operator, Box::new([]));
+    assert!(matches!(
+        checker.submit(step),
+        CertificateOutcome::Accepted(_)
+    ));
+    let (_, step) = builder.fresh_term(
+        second.bool_sort(),
+        Operator::Not,
+        Box::new([TermRef::Original(child)]),
+    );
+    assert_eq!(
+        checker.submit(step),
+        CertificateOutcome::Rejected(CertificateError::UnknownTerm)
+    );
+}
+
+#[test]
+fn a_definition_of_a_bound_head_is_refused() {
+    let (_, snapshot, _) = prepared_script("(set-logic QF_UF)(assert true)(check-sat)");
+    let (mut builder, mut checker) = support_checker(&snapshot);
+    let truth = support_truth(&snapshot, &mut builder, &mut checker);
+    let (unbound, step) = builder.fresh_term(
+        snapshot.bool_sort(),
+        Operator::And,
+        Box::new([truth, truth]),
+    );
+    assert!(matches!(
+        checker.submit(step),
+        CertificateOutcome::Accepted(_)
+    ));
+    assert!(matches!(
+        checker.submit(builder.step(CertificateRule::SatDefaultEncoding {
+            term: TermRef::Fresh(unbound),
+            literal: SatLiteral {
+                variable: 0,
+                positive: true
+            },
+            direction: DefinitionDirection::Both,
+            auxiliaries: Box::new([]),
+            clauses: Box::new([]),
+            scope: ScopeId::FULL,
+        })),
+        CertificateOutcome::Accepted(_)
+    ));
+    let (head, step) = builder.fresh_term(
+        snapshot.bool_sort(),
+        Operator::And,
+        Box::new([truth, truth]),
+    );
+    assert!(matches!(
+        checker.submit(step),
+        CertificateOutcome::Accepted(_)
+    ));
+    let head = TermRef::Fresh(head);
+    assert!(matches!(
+        checker.submit(builder.step(CertificateRule::SatAtom {
+            variable: 1,
+            term: head
+        })),
+        CertificateOutcome::Accepted(_)
+    ));
+    let step = builder.step(CertificateRule::SatDefaultEncoding {
+        term: head,
+        literal: SatLiteral {
+            variable: 0,
+            positive: true,
+        },
+        direction: DefinitionDirection::Both,
+        auxiliaries: Box::new([]),
+        clauses: Box::new([]),
+        scope: ScopeId::FULL,
+    });
+    assert_eq!(
+        checker.submit(step),
+        CertificateOutcome::Rejected(CertificateError::InvalidDefinition)
+    );
+}
+
+#[test]
+fn a_definition_with_the_wrong_polarity_is_refused() {
+    let (_, snapshot, _) = prepared_script("(set-logic QF_UF)(assert true)(check-sat)");
+    let (mut builder, mut checker) = support_checker(&snapshot);
+    support_truth(&snapshot, &mut builder, &mut checker);
+    let (valid, step) = builder.fresh_term(
+        snapshot.bool_sort(),
+        Operator::BoolConst(false),
+        Box::new([]),
+    );
+    assert!(matches!(
+        checker.submit(step),
+        CertificateOutcome::Accepted(_)
+    ));
+    assert!(matches!(
+        checker.submit(builder.step(CertificateRule::SatDefaultEncoding {
+            term: TermRef::Fresh(valid),
+            literal: SatLiteral {
+                variable: 0,
+                positive: false
+            },
+            direction: DefinitionDirection::Both,
+            auxiliaries: Box::new([]),
+            clauses: Box::new([]),
+            scope: ScopeId::FULL,
+        })),
+        CertificateOutcome::Accepted(_)
+    ));
+    let (head, step) = builder.fresh_term(
+        snapshot.bool_sort(),
+        Operator::BoolConst(false),
+        Box::new([]),
+    );
+    assert!(matches!(
+        checker.submit(step),
+        CertificateOutcome::Accepted(_)
+    ));
+    let step = builder.step(CertificateRule::SatDefaultEncoding {
+        term: TermRef::Fresh(head),
+        literal: SatLiteral {
+            variable: 0,
+            positive: true,
+        },
+        direction: DefinitionDirection::Both,
+        auxiliaries: Box::new([]),
+        clauses: Box::new([]),
+        scope: ScopeId::FULL,
+    });
+    assert_eq!(
+        checker.submit(step),
+        CertificateOutcome::Rejected(CertificateError::InvalidDefinition)
+    );
+}
+
+#[test]
+fn a_popped_assertion_or_assumption_is_refused() {
+    let (mut session, first, _) = prepared_script(
+        "(set-logic QF_UF)(declare-const p Bool)(push 1)(assert p)(check-sat-assuming (p))",
+    );
+    let assertion = first.assertions()[0].id;
+    let old_assumption = CheckBinding::for_snapshot(&first).unwrap().assumptions()[0];
+    let (second, _) = append_prepared(&mut session, "(pop 1)(assert (not p))(check-sat)");
+    for (support, assumptions) in [
+        (Box::new([assertion]) as Box<[_]>, Box::new([]) as Box<[_]>),
+        (
+            Box::new([]) as Box<[_]>,
+            Box::new([old_assumption]) as Box<[_]>,
+        ),
+    ] {
+        let (mut builder, mut checker) = support_checker(&second);
+        let (_, step) = builder.guarded_scope(support, assumptions);
+        assert_eq!(
+            checker.submit(step),
+            CertificateOutcome::Rejected(CertificateError::InvalidGuard)
+        );
+    }
 }

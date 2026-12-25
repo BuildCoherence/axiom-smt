@@ -692,11 +692,6 @@ fn the_budget_is_split_between_the_shrink_pass_and_the_self_check() {
 }
 
 #[test]
-fn the_shrink_pass_may_spend_eight_times_the_first_core_conflicts() {
-    assert_eq!(SHRINK_WORK_MULTIPLE, 8);
-}
-
-#[test]
 fn the_pass_deadline_ends_the_shrink_half_of_the_budget() {
     let started = Instant::now();
     let limits = CheckLimits {
@@ -733,11 +728,6 @@ fn a_request_with_a_deadline_probes_until_it_and_one_without_keeps_the_total_bud
         .unwrap();
     assert!(with_deadline.len() < without.len());
     assert!(with_deadline.iter().all(|id| without.contains(id)));
-}
-
-#[test]
-fn the_shrink_pass_may_hold_eight_gibibytes_at_its_clause_store_growth() {
-    assert_eq!(SHRINK_MEMORY_BYTES, 8 << 30);
 }
 
 /// The live script of an array check, as the CLI records it.

@@ -17,6 +17,9 @@ FORBIDDEN_EVENTS = frozenset(("pull_request_target", "workflow_run"))
 FULL_CONDITION = "${{ needs.decision.outputs.mode == 'full' }}"
 HEAVY_JOBS = frozenset(("clippy", "archive", "test", "account"))
 WEEKLY_CRON = "27 4 * * 2"
+FAULT_LANE = "tools/publish/ci_checks.py faults"
+BV_PRODUCTS = {"plain": "test_bv_product.BvProductTests.test_default_product_executes_private_bv_path",
+               "certify": "test_bv_product.BvProductTests.test_certify_product_executes_checked_bv_path"}
 
 
 class RulesError(ValueError):
@@ -162,6 +165,12 @@ def check(path):
                 needed = dependencies(job.get("needs", []))
                 if job.get("if") != FULL_CONDITION or needed is None or "decision" not in needed:
                     errors.append(f"{name}: full jobs must depend on the decision and its exact full condition")
+            clippy = jobs["clippy"] if isinstance(jobs.get("clippy"), dict) else {}
+            if not contains(clippy.get("steps"), FAULT_LANE):
+                errors.append("clippy: the job must run the fault-injection lane")
+            rows = clippy.get("strategy", {}).get("matrix", {}).get("include", [])
+            if {row["feature"]: row["bv_test"] for row in rows if row.get("bv_test")} != BV_PRODUCTS:
+                errors.append("clippy: each BV product row must run its own product test")
             for name in ("checks", "python"):
                 job = jobs.get(name, {})
                 needed = dependencies(job.get("needs", [])) if isinstance(job, dict) else None

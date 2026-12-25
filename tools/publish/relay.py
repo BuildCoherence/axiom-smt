@@ -38,15 +38,23 @@ VERIFICATION_SCRIPT = 'tools/publish/verification.py'
 REPAIR_LOCAL_AGE = timedelta(hours=24)
 RELAY_BRANCH = re.compile(r'relay/(full-)?([0-9]+)')
 FULL_GATE_NAMES = frozenset((
-    'fetch', 'fmt', *(f'clippy-{index}' for index in range(1, 6)), 'nextest-tool-tests',
-    *(f'test-{index}' for index in range(1, 5)), 'release-default', 'release-certify',
+    'fetch', 'fmt', 'clippy-certify', 'clippy-all', 'nextest-tool-tests',
+    'test-certify', 'test-proofs-certify', 'fault-injection', 'release-default', 'release-certify',
     'prettier', 'rustfmt-tests', 'reviewed-sources', 'head-binaries', 'cross-logic',
     'instructions-default', 'instructions-certify', 'tree-inputs',
 ))
+# gate.py --full-matrix adds these rows while hosted CI is unavailable.
+MATRIX_GATE_NAMES = frozenset(('clippy-plain', 'clippy-proofs', 'clippy-proofs-certify', 'test-plain', 'test-proofs'))
 
 
 class Refusal(Exception):
     pass
+
+
+def complete_gates(names):
+    """Every required gate once, with no unknown gate beside it."""
+    return (len(names) == len(set(names))
+            and FULL_GATE_NAMES <= set(names) <= FULL_GATE_NAMES | MATRIX_GATE_NAMES)
 
 
 def load_rules(terms_file: Path | None) -> scan.Rules:
@@ -192,7 +200,7 @@ def gate_evidence(source: str, rules: scan.Rules, *, git: scan.Git | None = None
             raise ValueError()
         if proof_inputs is not None:
             names = [gate['name'] for gate in gates]
-            if len(names) != len(FULL_GATE_NAMES) or set(names) != FULL_GATE_NAMES:
+            if not complete_gates(names):
                 raise ValueError()
             if (git is None or tip is None or record.get('proof_inputs') != proof_inputs
                     or not ancestor(git, record['commit'], tip)
@@ -619,14 +627,14 @@ def local_note_evidence(git: scan.Git, tip: str, note: dict, decision: dict,
     if finished > clock:
         raise Refusal('local gate evidence is from the future')
     summaries = note.get('gates')
-    if (not isinstance(summaries, list) or len(summaries) != len(FULL_GATE_NAMES)
-            or any(not isinstance(summary, str) for summary in summaries)):
+    if not isinstance(summaries, list) or any(not isinstance(summary, str) for summary in summaries):
         raise Refusal('tiered note requires every full local gate')
     names = [summary.split(' OK', 1)[0] for summary in summaries]
-    if (set(names) != FULL_GATE_NAMES or any(
-            not (summary == name + ' OK' or summary.startswith(name + ' OK '))
-            or '\n' in summary or '\r' in summary or 'skipped:' in summary.casefold()
-            for name, summary in zip(names, summaries))):
+    if not complete_gates(names):
+        raise Refusal('tiered note requires every full local gate')
+    if any(not (summary == name + ' OK' or summary.startswith(name + ' OK '))
+           or '\n' in summary or '\r' in summary or 'skipped:' in summary.casefold()
+           for name, summary in zip(names, summaries)):
         raise Refusal('tiered note requires passing, unskipped full local gates')
     if decision['repair'] and (clock - finished > REPAIR_LOCAL_AGE
             or (blocking_failed_at is not None and finished < timestamp(blocking_failed_at))):

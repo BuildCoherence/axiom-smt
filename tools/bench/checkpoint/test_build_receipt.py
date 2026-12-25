@@ -1,6 +1,7 @@
 import copy
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import itertools
 import json
 import locations
 import os
@@ -19,7 +20,13 @@ TEST_TARGET = REPO / "target"
 TEST_TARGET.mkdir(parents=True, exist_ok=True)
 
 
+ALL_BUILDS = tuple(itertools.product(("cli", "native"), ("out", "in"), ("out", "in")))
+
+
 class BuildReceiptTests(unittest.TestCase):
+    # check_all_builds.py builds all eight combinations.
+    combinations = (("cli", "out", "out"), ("native", "out", "out"), ("native", "in", "in"))
+
     @classmethod
     def setUpClass(cls):
         missing = locations.missing_inputs(
@@ -71,15 +78,12 @@ class BuildReceiptTests(unittest.TestCase):
             path.write_text("STATUS = 'sat'\n")
         cls.binaries = {}
         cls.receipts = {}
-        for interface in ("cli", "native"):
-            for proofs in ("out", "in"):
-                for certify in ("out", "in"):
-                    key = (interface, proofs, certify)
-                    binary = cls.root / "outputs" / f"{interface}-{proofs}-{certify}"
-                    receipt = binary.with_suffix(".json")
-                    build_receipt.produce(cls.root, interface, proofs, certify, binary, receipt)
-                    cls.binaries[key] = binary
-                    cls.receipts[key] = receipt
+        for key in cls.combinations:
+            binary = cls.root / "outputs" / "-".join(key)
+            receipt = binary.with_suffix(".json")
+            build_receipt.produce(cls.root, *key, binary, receipt)
+            cls.binaries[key] = binary
+            cls.receipts[key] = receipt
 
     def record(self, key=("cli", "out", "out")):
         return locations.resolve_paths(json.loads(self.receipts[key].read_bytes()))
@@ -91,7 +95,20 @@ class BuildReceiptTests(unittest.TestCase):
         receipt.write_text(json.dumps(record))
         return receipt
 
-    def test_all_eight_builds_verify_from_fresh_checkout(self):
+    def test_each_of_the_eight_builds_requests_exactly_its_own_features(self):
+        tools = {"cargo": {"path": "cargo"}}
+        for interface, proofs, certify in ALL_BUILDS:
+            with self.subTest(interface=interface, proofs=proofs, certify=certify):
+                command = build_receipt.build_spec(interface, proofs, certify, tools, {})["command"]
+                features = {("out", "out"): None, ("in", "out"): "proofs", ("out", "in"): "certify",
+                            ("in", "in"): "certify,proofs"}[proofs, certify]
+                found = command[command.index("--features") + 1] if "--features" in command else None
+                self.assertEqual(found, features)
+                self.assertIn("--no-default-features", command)
+                self.assertEqual(command[command.index("--package") + 1],
+                                 "axiom-smt" if interface == "cli" else "axiom-native-consumer")
+
+    def test_builds_verify_from_fresh_checkout(self):
         for key in self.binaries:
             with self.subTest(key=key):
                 result = build_receipt.verify(self.root, self.binaries[key], self.receipts[key])
@@ -365,7 +382,7 @@ class BuildReceiptTests(unittest.TestCase):
             source.write_text(original)
             external.unlink()
 
-    def test_release_dep_info_rejects_regex_bypasses_in_all_eight_builds(self):
+    def test_release_dep_info_rejects_regex_bypasses(self):
         source = self.root / "crates/axiom-smt/src/lib.rs"
         original = source.read_text()
         external = self.root / "unhashed input.txt"
@@ -388,7 +405,7 @@ class BuildReceiptTests(unittest.TestCase):
                 for name, fixture in fixtures.items():
                     source.write_text(original + fixture)
                     build_receipt.source_inventory(self.root)
-                    for interface, proofs, certify in self.binaries:
+                    for interface, proofs, certify in (("cli", "out", "out"), ("native", "in", "in")):
                         with self.subTest(fixture=name, interface=interface, proofs=proofs, certify=certify):
                             binary = self.root / "outputs/rejected"
                             receipt = binary.with_suffix(".json")

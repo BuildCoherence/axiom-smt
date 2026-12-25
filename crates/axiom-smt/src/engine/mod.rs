@@ -51,6 +51,12 @@ pub mod lit;
     dead_code,
     reason = "Dormant exact simplex ahead of the arithmetic atom layer."
 )]
+#[deny(
+    clippy::as_conversions,
+    clippy::disallowed_types,
+    clippy::float_arithmetic,
+    reason = "The simplex kernel is exact: no casts and no floating point."
+)]
 pub(crate) mod lra;
 #[allow(
     dead_code,
@@ -63,9 +69,9 @@ pub(crate) mod normal;
     reason = "The univariate real-root kernel's first consumer is built in a later unit."
 )]
 pub(crate) mod num;
+pub(crate) mod owned;
 pub(crate) mod quantified;
 pub(crate) mod reconstruct;
-pub(crate) mod retained;
 pub mod sat;
 pub mod search_trace;
 #[allow(
@@ -75,6 +81,7 @@ pub mod search_trace;
 pub(crate) mod strings;
 pub(crate) mod symmetry;
 pub mod theory;
+#[cfg(feature = "two-worker")]
 pub(crate) mod worker;
 
 pub use lit::{LBool, Lit, Var};

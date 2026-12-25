@@ -17,6 +17,7 @@ fn tester_is_true_on_its_constructor() {
     assert!(run(&live(), &f.vocab(), &m, &[is_red]).is_ok());
 }
 
+/// Also catches the defect of a tester that is true on any constructor of the same datatype.
 #[test]
 fn tester_is_false_on_another_constructor() {
     let d = decl();

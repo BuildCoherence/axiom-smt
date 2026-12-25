@@ -100,10 +100,6 @@ fn guarded(metadata: ArtifactMeta, guard: Lit) -> ArtifactMeta {
     metadata.with_guards(PhysicalGuards::new(vec![guard]).unwrap())
 }
 
-fn never_stops() -> impl FnMut() -> Result<(), crate::check_control::StopReason> {
-    || Ok(())
-}
-
 #[test]
 fn a_join_is_one_record_whatever_the_order_and_repetition_of_its_antecedents() {
     let (mut session, ids) = assertions("join-record", 5);
@@ -532,10 +528,6 @@ fn each_reader_rejects_the_other_join_shape() {
     let (mut session, ids) = assertions("join-shape", 2);
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
     let mismatch = ArtifactError::JoinShapeMismatch;
-    let inspection = |error: ArtifactInspectionError| match error {
-        ArtifactInspectionError::Artifact(error) => error,
-        ArtifactInspectionError::Stopped(reason) => panic!("stopped: {reason:?}"),
-    };
     let mut lists = ArtifactRegistry::with_antecedent_lists();
     assert_eq!(lists.join_shape(), JoinShape::AntecedentLists);
     let leaves: Vec<_> = ids
@@ -550,61 +542,9 @@ fn each_reader_rejects_the_other_join_shape() {
     lists.conclude().unwrap();
 
     assert_eq!(
-        ArtifactRegistry::collect_support::<false>(
-            &lists.entries,
-            &lists.metadata,
-            joined,
-            |_, _| false
-        ),
+        ArtifactRegistry::collect_support(&lists.entries, &lists.metadata, joined, |_, _| false),
         Err(mismatch)
     );
-    assert_eq!(
-        ArtifactRegistry::collect_support::<true>(
-            &lists.entries,
-            &lists.metadata,
-            joined,
-            |_, _| false
-        ),
-        Err(mismatch)
-    );
-    assert_eq!(
-        ArtifactRegistry::persistent_support(&lists.entries, &lists.metadata, None, None, joined),
-        Err(mismatch)
-    );
-    assert_eq!(lists.ancestry_node(joined).err(), Some(mismatch));
-    assert_eq!(
-        lists
-            .selected_roots([joined], &mut never_stops())
-            .map_err(inspection),
-        Err(mismatch)
-    );
-    assert_eq!(
-        lists
-            .classify_retirement(&snapshot, [joined], &Default::default(), &mut never_stops())
-            .map(|_| ())
-            .map_err(inspection),
-        Err(mismatch)
-    );
-    assert_eq!(
-        lists
-            .inspect_roots(&snapshot, [joined], &mut never_stops())
-            .map_err(inspection),
-        Err(mismatch)
-    );
-    assert_eq!(
-        lists
-            .export_controlled(&snapshot, [joined], &mut never_stops())
-            .map(|_| ())
-            .map_err(inspection),
-        Err(mismatch)
-    );
-    assert_eq!(
-        lists
-            .prune_retired(&snapshot, [joined], &mut never_stops())
-            .map_err(inspection),
-        Err(mismatch)
-    );
-    assert_eq!(lists.detach(), Err(mismatch));
     // None of the rejections quarantined the ledger or changed what it holds.
     assert_eq!(lists.failure(), None);
     assert_eq!(lists.get(joined).provenance().as_slice(), ids.as_slice());

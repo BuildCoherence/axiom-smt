@@ -778,6 +778,7 @@ impl CheckControl {
 
     /// Returns what another thread of this check builds its control from. A test clock stays on
     /// its thread and has no origin.
+    #[cfg(any(test, feature = "two-worker"))]
     pub(crate) fn origin(&self) -> Option<StopOrigin> {
         match &self.clock {
             Clock::Real(start) => Some(StopOrigin {
@@ -793,6 +794,7 @@ impl CheckControl {
     /// Builds the calling thread's control of the origin's check. The control measures the
     /// check's timeout from the check's start and observes `cancellation` in place of the check's
     /// own token.
+    #[cfg(any(test, feature = "two-worker"))]
     pub(crate) fn with_origin(origin: &StopOrigin, cancellation: CancellationToken) -> Self {
         let mut control = Self::with_clock(
             &CheckLimits {
@@ -807,6 +809,7 @@ impl CheckControl {
 }
 
 /// One check's start, timeout, and memory signal, shared with the threads that work on the check.
+#[cfg(any(test, feature = "two-worker"))]
 pub(crate) struct StopOrigin {
     start: Instant,
     timeout: Option<Duration>,

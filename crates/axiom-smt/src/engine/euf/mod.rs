@@ -18,8 +18,6 @@ use std::convert::Infallible;
 use std::hash::Hasher;
 use std::mem;
 
-#[cfg(any(test, feature = "certify"))]
-use super::hash::FxHashSet;
 use super::hash::{FxHashMap, FxHasher};
 use super::lit::{Lit, Var};
 use super::theory::{
@@ -41,10 +39,6 @@ impl FuncId {
     /// Symbols from this value up are reserved for built-in nodes.
     pub const RESERVED: u32 = EQ_FUNC;
 }
-
-#[cfg(test)]
-pub(crate) type BoundCertificateRequests =
-    std::sync::Arc<std::sync::Mutex<Vec<(Vec<Lit>, Vec<Option<u32>>)>>>;
 
 const NONE: u32 = u32::MAX;
 const TRUE: u32 = 0;
@@ -344,8 +338,6 @@ pub struct Euf {
     conflict: Vec<Lit>,
     certificate_nodes: Vec<Option<crate::certify::QfUfNode>>,
     witness_scratch: std::cell::RefCell<witness::Scratch>,
-    #[cfg(test)]
-    bound_certificate_requests: Option<BoundCertificateRequests>,
     failed_merge: Option<Merge>,
     lemma: Vec<Lit>,
     explainer: Explainer,
@@ -389,8 +381,6 @@ impl Euf {
             conflict: Vec::new(),
             certificate_nodes: Vec::new(),
             witness_scratch: std::cell::RefCell::new(witness::Scratch::default()),
-            #[cfg(test)]
-            bound_certificate_requests: None,
             failed_merge: None,
             lemma: Vec::new(),
             explainer: Explainer::default(),
@@ -450,148 +440,6 @@ impl Euf {
     pub fn register_bool(&mut self, var: Var, node: NodeId) {
         assert!(node.0 < self.terms.len() as u32, "atom is not a node");
         self.attach_atom(var, node.0);
-    }
-
-    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
-    pub(crate) fn can_retire_atom(&self, variable: Var) -> bool {
-        self.atom_membership(variable)
-            && self.delivered_at.get(variable.index()) == Some(&NONE)
-            && !self
-                .delivered
-                .iter()
-                .any(|literal| literal.var() == variable)
-            && !self
-                .pending
-                .iter()
-                .any(|merge| matches!(merge.just, Just::Lit(literal) if literal.var() == variable))
-            && !self
-                .proof_parent
-                .iter()
-                .zip(&self.proof_just)
-                .any(|(&parent, &just)| {
-                    parent != NONE
-                        && matches!(just, Just::Lit(literal) if literal.var() == variable)
-                })
-    }
-
-    /// Answer `can_retire_atom` for every candidate after one scan of `delivered`, `pending` and
-    /// the proof forest: `named` holds the variables a delivered literal, a pending merge or a
-    /// live proof edge still names, so each candidate's answer is its `atom_membership`, its
-    /// `delivered_at` position and a named lookup.
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn can_retire_atoms(&self, variables: &[Var]) -> Vec<bool> {
-        let mut named = FxHashSet::default();
-        for &literal in &self.delivered {
-            named.insert(literal.var());
-        }
-        for merge in &self.pending {
-            if let Just::Lit(literal) = merge.just {
-                named.insert(literal.var());
-            }
-        }
-        for (&parent, &just) in self.proof_parent.iter().zip(&self.proof_just) {
-            if parent != NONE {
-                if let Just::Lit(literal) = just {
-                    named.insert(literal.var());
-                }
-            }
-        }
-        let answers: Vec<bool> = variables
-            .iter()
-            .map(|&variable| {
-                self.atom_membership(variable)
-                    && self.delivered_at.get(variable.index()) == Some(&NONE)
-                    && !named.contains(&variable)
-            })
-            .collect();
-        #[cfg(debug_assertions)]
-        for (variable, &answer) in variables.iter().zip(&answers) {
-            assert_eq!(
-                answer,
-                self.can_retire_atom(*variable),
-                "one-scan can_retire_atoms diverges from can_retire_atom",
-            );
-        }
-        answers
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    fn atom_membership(&self, variable: Var) -> bool {
-        let Some(&node) = self.var_node.get(variable.index()) else {
-            return false;
-        };
-        let Some(&head) = self.atom_head.get(node as usize) else {
-            return false;
-        };
-        let mut current = head;
-        while current != NONE {
-            if current == variable.0 {
-                return true;
-            }
-            let Some(&next) = self.var_next.get(current as usize) else {
-                return false;
-            };
-            current = next;
-        }
-        false
-    }
-
-    /// Retire every candidate that `can_retire_atoms` answered, all-or-nothing: if any candidate
-    /// is refused, return without changing anything; otherwise unlink each from its node's atom
-    /// list (bounded by that node's list) and prune `decided_atoms` once for the whole batch.
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn retire_atoms(&mut self, variables: &[Var]) -> bool {
-        let answers = self.can_retire_atoms(variables);
-        if answers.iter().any(|&retire| !retire) {
-            return false;
-        }
-        for &variable in variables {
-            let index = variable.index();
-            let node = self.var_node[index] as usize;
-            let mut previous = NONE;
-            let mut current = self.atom_head[node];
-            while current != NONE && current != variable.0 {
-                previous = current;
-                current = self.var_next[current as usize];
-            }
-            assert_eq!(current, variable.0);
-            if previous == NONE {
-                self.atom_head[node] = self.var_next[index];
-            } else {
-                self.var_next[previous as usize] = self.var_next[index];
-            }
-            self.var_node[index] = NONE;
-            self.var_next[index] = NONE;
-            self.propagated_at[index] = 0;
-        }
-        let retiring: FxHashSet<u32> = variables.iter().map(|&variable| variable.0).collect();
-        self.decided_atoms.retain(|&held| !retiring.contains(&held));
-        true
-    }
-
-    #[cfg(test)]
-    pub(crate) fn inject_atom_retirement_state_for_test(&mut self, variable: Var, field: u8) {
-        let node = self.var_node[variable.index()];
-        match field {
-            9 => {
-                self.delivered_at[variable.index()] = self.delivered.len() as u32;
-                self.delivered.push(variable.pos());
-            }
-            10 => self.pending.push(Merge {
-                a: node,
-                b: TRUE,
-                just: Just::Lit(variable.pos()),
-            }),
-            11 => {
-                self.proof_parent[node as usize] = TRUE;
-                self.proof_just[node as usize] = Just::Lit(variable.pos());
-            }
-            18 => self.delivered_at[variable.index()] = 0,
-            19 => self.delivered.push(variable.pos()),
-            20 => self.var_node[variable.index()] = NONE,
-            22 => self.atom_head[node as usize] = NONE,
-            _ => unreachable!(),
-        }
     }
 
     /// Current class representative; nodes with equal roots are equal under the current
@@ -1136,31 +984,10 @@ impl Euf {
         NodeId(self.var_node[var.index()])
     }
 
-    #[cfg(test)]
-    pub(crate) fn certificate_node_count_for_test(&self) -> usize {
-        self.certificate_nodes.iter().flatten().count()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn observe_bound_certificate_requests(&mut self) -> BoundCertificateRequests {
-        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        self.bound_certificate_requests = Some(requests.clone());
-        requests
-    }
-
-    pub(crate) fn clear_certificate_nodes(&mut self) {
-        self.certificate_nodes.clear();
-    }
-
     pub(crate) fn bind_certificate_node(&mut self, node: NodeId, term: crate::certify::QfUfNode) {
         self.explainer.relations.get_or_insert_with(Vec::new);
         self.certificate_nodes.resize(self.terms.len(), None);
         self.certificate_nodes[node.0 as usize] = Some(term);
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn certificate_node(&self, node: NodeId) -> Option<&crate::certify::QfUfNode> {
-        self.certificate_nodes.get(node.0 as usize)?.as_ref()
     }
 
     pub(crate) fn assert_lits_observed(
@@ -1177,15 +1004,6 @@ impl Theory for Euf {
     #[allow(private_interfaces)]
     fn certificate_payload(&self, clause: &[Lit]) -> Option<crate::certify::TheoryPayload> {
         Euf::certificate_payload(self, clause)
-    }
-
-    #[allow(private_interfaces)]
-    fn certificate_payload_bound(
-        &self,
-        clause: &[Lit],
-        positions: &[Option<u32>],
-    ) -> Option<crate::certify::TheoryPayload> {
-        Euf::certificate_payload_bound(self, clause, positions)
     }
 
     type IncompleteReason = Infallible;

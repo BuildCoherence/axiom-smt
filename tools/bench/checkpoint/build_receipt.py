@@ -124,7 +124,7 @@ def source_inventory(root: Path) -> list[dict]:
     } or native_manifest.get("dependencies") != {
         "axiom-smt": {"path": "../axiom-smt", "version": "=0.1.0"}
     } or root_manifest.get("features") != {
-        "default": [], "proofs": [], "certify": [], "test-panic-injection": []
+        "default": [], "proofs": [], "certify": [], "test-panic-injection": [], "two-worker": []
     } or native_manifest.get("features") != {
         "default": [], "proofs": ["axiom-smt/proofs"], "certify": ["axiom-smt/certify"]
     }:

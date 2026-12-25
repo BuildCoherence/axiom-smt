@@ -267,7 +267,8 @@ fn not_chain_free_is_a_typed_incomplete() {
 // --- the noodle refinement -------------------------------------------------
 
 /// Several noodles: `xy = "ab"` has three decompositions; one survives and the
-/// system is SAT.
+/// system is SAT. The unstopped search also shows that the last poll is not a
+/// spurious stop.
 #[test]
 fn several_noodles_give_a_sat() {
     let system = System {
@@ -392,18 +393,6 @@ fn a_stop_at_a_later_poll_is_stopped() {
         memberships: vec![],
     };
     stopped(&system, &stop_at(2));
-}
-
-/// With no stop the search reaches its final poll and answers: the last poll
-/// is not a spurious stop.
-#[test]
-fn no_stop_reaches_the_final_poll_and_answers() {
-    let system = System {
-        nvars: 2,
-        equations: vec![eq(0, vec![var(0), var(1)], vec![lit(&[97, 98])])],
-        memberships: vec![],
-    };
-    let _witness = sat(&system, &live());
 }
 
 /// The cancellation-token stop path is wired.

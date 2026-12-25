@@ -5,17 +5,11 @@
 #[cfg(test)]
 use crate::certify::TransientCertificateSink;
 use crate::certify::{TransientPayload, TransientSite};
-use certificate::{bind_clause, check_theory, check_transient, TransientStore};
+use certificate::{bind_clause, check_theory, check_transient};
 
 mod analyze;
 pub(crate) mod bve;
 pub(crate) mod certificate;
-#[allow(
-    dead_code,
-    reason = "Retained checked attachment hooks compile without a replay driver."
-)]
-pub(crate) mod transport;
-
 #[cfg(test)]
 mod certify_tests;
 mod clause;
@@ -28,7 +22,6 @@ mod decide;
 pub(crate) mod extension;
 mod propagate;
 mod reduce;
-pub(super) mod retained;
 mod theory_link;
 mod walk;
 
@@ -44,11 +37,9 @@ use super::lit::{LBool, Lit, Var};
 use super::search_trace;
 use super::theory::{Theory, TheoryRequests};
 use crate::engine::artifact::{
-    ArtifactError, ArtifactExport, ArtifactId, ArtifactInspectionError, ArtifactMeta,
-    ArtifactRegistry, CheckedArtifactLedger,
+    ArtifactError, ArtifactExport, ArtifactId, ArtifactMeta, ArtifactRegistry,
+    CheckedArtifactLedger,
 };
-#[cfg(any(test, feature = "certify"))]
-use crate::engine::hash::FxHashSet;
 use crate::query::QuerySnapshot;
 use clause::{Arena, CRef};
 use control::Decision;
@@ -260,7 +251,6 @@ pub struct Solver<T: Theory, C: ConsumptionSink = DisabledCertificateSink> {
 
     arena: Arena,
     artifacts: ArtifactRegistry,
-    retained: Option<Box<retained::RetainedContext>>,
     local_artifact: ArtifactId,
     assumption_artifact: ArtifactId,
     /// `watches[l]` holds the long clauses watching `l`, visited when `l` becomes false.
@@ -300,8 +290,6 @@ pub struct Solver<T: Theory, C: ConsumptionSink = DisabledCertificateSink> {
     reduce_buf: Vec<(u64, CRef)>,
 
     is_theory: Vec<bool>,
-    #[cfg(any(test, feature = "certify"))]
-    retired_variables: Vec<bool>,
     frozen: Vec<bool>,
     has_theory_vars: bool,
     theory_lits: Vec<Lit>,
@@ -380,7 +368,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             } else {
                 ArtifactRegistry::with_capacity(0)
             },
-            retained: None,
             local_artifact: ArtifactId::LOCAL,
             assumption_artifact: ArtifactId::LOCAL,
             watches: Vec::new(),
@@ -412,8 +399,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             reduce_buf: Vec::new(),
             is_theory: Vec::new(),
             frozen: Vec::new(),
-            #[cfg(any(test, feature = "certify"))]
-            retired_variables: Vec::new(),
             has_theory_vars: false,
             theory_lits: Vec::new(),
             pending_theory: Vec::new(),
@@ -456,9 +441,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     }
 
     pub fn new_var(&mut self) -> Var {
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         let v = self.levels.len() as u32;
         assert!(v < MAX_VARS, "too many variables");
         self.values.extend([LBool::Undef, LBool::Undef]);
@@ -470,8 +452,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         self.is_dirty.extend([false, false]);
         self.seen.push(0);
         self.is_theory.push(false);
-        #[cfg(any(test, feature = "certify"))]
-        self.retired_variables.push(false);
         self.frozen.push(false);
         self.level_stamp.push(0);
         self.phases.add_var(false);
@@ -493,9 +473,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         if self.is_theory[v] {
             return;
         }
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         self.is_theory[v] = true;
         self.freeze_var(var);
         self.has_theory_vars = true;
@@ -512,166 +489,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 !lit
             };
             self.pending_theory.push(lit);
-        }
-    }
-
-    #[allow(dead_code, reason = "Current readiness is fenced.")]
-    pub(crate) fn current_theory_variables(&self) -> impl Iterator<Item = Var> + '_ {
-        self.is_theory
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &marked)| marked.then_some(Var(index as u32)))
-    }
-
-    #[cfg(any(test, all(feature = "certify", debug_assertions)))]
-    pub(crate) fn can_retire_theory_variable(&self, variable: Var) -> bool {
-        let index = variable.index();
-        self.is_theory.get(index) == Some(&true)
-            && self.retired_variables.get(index) == Some(&false)
-            && self.value(variable.pos()) == LBool::Undef
-            && !self.trail.iter().any(|literal| literal.var() == variable)
-            && !self
-                .pending_theory
-                .iter()
-                .any(|literal| literal.var() == variable)
-            && !self
-                .theory_lits
-                .iter()
-                .any(|literal| literal.var() == variable)
-            && self
-                .theory_decision_hint
-                .is_none_or(|literal| literal.var() != variable)
-            && self
-                .theory_phase_hint
-                .is_none_or(|literal| literal.var() != variable)
-            && !self
-                .requests
-                .propagations
-                .iter()
-                .any(|literal| literal.var() == variable)
-            && !self
-                .requests
-                .conflict
-                .iter()
-                .any(|literal| literal.var() == variable)
-            && !self
-                .requests
-                .lemmas()
-                .flatten()
-                .any(|literal| literal.var() == variable)
-            && self
-                .requests
-                .decision_hint()
-                .is_none_or(|literal| literal.var() != variable)
-            && self
-                .requests
-                .phase_hint()
-                .is_none_or(|literal| literal.var() != variable)
-    }
-
-    /// Answer `can_retire_theory_variable` for every candidate after one scan of the trail, the
-    /// pending theory literals, the theory literals and the theory requests; the hint lookups stay
-    /// per candidate.
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn can_retire_theory_variables(&self, variables: &[Var]) -> Vec<bool> {
-        let mut named = FxHashSet::default();
-        for &literal in &self.trail {
-            named.insert(literal.var());
-        }
-        for &literal in &self.pending_theory {
-            named.insert(literal.var());
-        }
-        for &literal in &self.theory_lits {
-            named.insert(literal.var());
-        }
-        for &literal in &self.requests.propagations {
-            named.insert(literal.var());
-        }
-        for &literal in &self.requests.conflict {
-            named.insert(literal.var());
-        }
-        for literal in self.requests.lemmas().flatten() {
-            named.insert(literal.var());
-        }
-        let answers: Vec<bool> = variables
-            .iter()
-            .map(|&variable| {
-                let index = variable.index();
-                self.is_theory.get(index) == Some(&true)
-                    && self.retired_variables.get(index) == Some(&false)
-                    && self.value(variable.pos()) == LBool::Undef
-                    && !named.contains(&variable)
-                    && self
-                        .theory_decision_hint
-                        .is_none_or(|literal| literal.var() != variable)
-                    && self
-                        .theory_phase_hint
-                        .is_none_or(|literal| literal.var() != variable)
-                    && self
-                        .requests
-                        .decision_hint()
-                        .is_none_or(|literal| literal.var() != variable)
-                    && self
-                        .requests
-                        .phase_hint()
-                        .is_none_or(|literal| literal.var() != variable)
-            })
-            .collect();
-        #[cfg(debug_assertions)]
-        for (variable, &answer) in variables.iter().zip(&answers) {
-            assert_eq!(
-                answer,
-                self.can_retire_theory_variable(*variable),
-                "one-scan can_retire_theory_variables diverges from can_retire_theory_variable",
-            );
-        }
-        answers
-    }
-
-    /// Retire every candidate that `can_retire_theory_variables` answered, all-or-nothing: if any
-    /// candidate is refused, return without changing anything; otherwise retire all, recording one
-    /// storage mutation per variable under CAPTURE_ROOTS and recomputing `has_theory_vars` once
-    /// for the whole batch.
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn retire_theory_variables(&mut self, variables: &[Var]) -> bool {
-        let answers = self.can_retire_theory_variables(variables);
-        if answers.iter().any(|&retire| !retire) {
-            return false;
-        }
-        for &variable in variables {
-            if C::CAPTURE_ROOTS {
-                self.certificate.record_storage_mutation();
-            }
-            self.is_theory[variable.index()] = false;
-            self.retired_variables[variable.index()] = true;
-        }
-        self.has_theory_vars = self.is_theory.iter().any(|&marked| marked);
-        true
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn is_retired_variable(&self, variable: Var) -> bool {
-        self.retired_variables.get(variable.index()) == Some(&true)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn inject_atom_retirement_state_for_test(&mut self, variable: Var, field: u8) {
-        match field {
-            4 => {
-                self.values[variable.pos().index()] = LBool::True;
-                self.values[variable.neg().index()] = LBool::False;
-            }
-            5 => self.trail.push(variable.pos()),
-            6 => self.pending_theory.push(variable.pos()),
-            7 => self.theory_lits.push(variable.pos()),
-            8 => self.theory_decision_hint = Some(variable.pos()),
-            12 => self.theory_phase_hint = Some(variable.pos()),
-            13..=17 => self
-                .requests
-                .inject_atom_retirement_request_for_test(variable, field),
-            23 => self.is_theory[variable.index()] = false,
-            24 => self.retired_variables[variable.index()] = true,
-            _ => unreachable!(),
         }
     }
 
@@ -735,11 +552,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         snapshot: &QuerySnapshot,
         metadata: ArtifactMeta,
     ) -> Result<ArtifactId, ArtifactError> {
-        if self.retained.is_some() {
-            if let Err(error) = self.check_guarded_metadata(snapshot, &metadata) {
-                return Err(self.artifacts.quarantine(error));
-            }
-        } else if !metadata.guards().is_empty() {
+        if !metadata.guards().is_empty() {
             return Err(self
                 .artifacts
                 .quarantine(ArtifactError::InvalidPhysicalGuard));
@@ -758,9 +571,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     ) -> Result<(), ArtifactError> {
         self.local_artifact = self.artifacts.require_local_context(local)?;
         self.assumption_artifact = self.artifacts.require(assumption)?;
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_local_context(local);
-        }
         Ok(())
     }
 
@@ -779,9 +589,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         &mut self,
         snapshot: &QuerySnapshot,
     ) -> Result<(), ArtifactError> {
-        if let Err(error) = self.validate_retained_guards() {
-            return Err(self.artifacts.quarantine(error));
-        }
         if C::DEFERS_ARTIFACT_JOINS {
             self.conclude_ledger()?;
         }
@@ -804,71 +611,9 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         Ok(())
     }
 
-    pub(crate) fn detach_artifact_storage(&mut self) -> Result<(), ArtifactError> {
-        if C::CHECK_TRANSIENT || C::DEFERS_ARTIFACT_JOINS || self.extensions.is_some() {
-            return Err(ArtifactError::InvalidRetainedContext);
-        }
-        self.artifacts.detach()
-    }
-
     #[cfg(test)]
     pub(crate) fn artifact_join_shape(&self) -> crate::engine::artifact::JoinShape {
         self.artifacts.join_shape()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn export_checked_artifacts(
-        &mut self,
-        snapshot: &QuerySnapshot,
-        roots: impl IntoIterator<Item = ArtifactId>,
-    ) -> Result<ArtifactExport, ArtifactError> {
-        let result = (|| {
-            if self.extensions.is_some() {
-                return Err(ArtifactError::InvalidRetainedContext);
-            }
-            self.validate_retained_guards()?;
-            let mut active: Vec<_> = roots.into_iter().collect();
-            let census = self
-                .live_consumer_census(self.trail.len(), &mut || Ok(()))
-                .map_err(|error| match error {
-                    ArtifactInspectionError::Artifact(error) => error,
-                    ArtifactInspectionError::Stopped(_) => unreachable!(),
-                })?;
-            active.extend(census.roots);
-            self.artifacts.export(snapshot, active)
-        })();
-        result.map_err(|error| self.artifacts.quarantine(error))
-    }
-
-    pub(crate) fn export_checked_artifacts_controlled(
-        &mut self,
-        snapshot: &QuerySnapshot,
-        roots: impl IntoIterator<Item = ArtifactId>,
-        control: &crate::check_control::CheckControl,
-    ) -> Result<ArtifactExport, ArtifactInspectionError> {
-        let result = (|| {
-            control.poll()?;
-            if self.extensions.is_some() {
-                return Err(ArtifactError::InvalidRetainedContext.into());
-            }
-            self.validate_retained_guards_controlled::<false, ArtifactInspectionError, _>(
-                &mut || control.poll().map_err(ArtifactInspectionError::from),
-                None,
-            )?;
-            let mut active = Vec::new();
-            for root in roots {
-                control.poll()?;
-                active.push(root);
-            }
-            let census = self.live_consumer_census(self.trail.len(), &mut || control.poll())?;
-            active.extend(census.roots);
-            self.artifacts
-                .export_controlled(snapshot, active, &mut || control.poll())
-        })();
-        result.map_err(|error| match error {
-            ArtifactInspectionError::Artifact(error) => self.artifacts.quarantine(error).into(),
-            stopped => stopped,
-        })
     }
 
     pub(crate) fn into_certificate_and_disposal(
@@ -883,7 +628,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             std::mem::replace(&mut self.theory, replacement_theory),
             std::mem::take(&mut self.arena),
             std::mem::replace(&mut self.artifacts, ArtifactRegistry::with_capacity(0)),
-            self.retained.take(),
             std::mem::take(&mut self.watches),
             std::mem::take(&mut self.bins),
             std::mem::take(&mut self.requests),
@@ -933,7 +677,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         };
         let remains = (
             std::mem::replace(&mut self.artifacts, ArtifactRegistry::with_capacity(0)),
-            self.retained.take(),
             std::mem::take(&mut self.watches),
             std::mem::take(&mut self.bins),
             std::mem::take(&mut self.requests),
@@ -945,13 +688,12 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             .park_check_remains(remains);
     }
 
-    /// Whether the given parked remains hold exactly the six engine fields (including the binary watch
+    /// Whether the given parked remains hold exactly the five engine fields (including the binary watch
     /// lists), pinning that the binary lists are parked with the small fields and nothing else is.
     #[cfg(test)]
     pub(crate) fn park_holds_small_fields_only(remains: &dyn std::any::Any) -> bool {
         type ParkedFields = (
             ArtifactRegistry,
-            Option<Box<retained::RetainedContext>>,
             Vec<Vec<Watcher>>,
             Vec<BinaryEdges>,
             TheoryRequests,
@@ -959,7 +701,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         );
         type ParkedFieldsWithoutBins = (
             ArtifactRegistry,
-            Option<Box<retained::RetainedContext>>,
             Vec<Vec<Watcher>>,
             TheoryRequests,
             Option<Box<walk::Workspace>>,
@@ -980,8 +721,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         lits: &[Lit],
         artifact: ArtifactId,
     ) -> Result<bool, ArtifactError> {
-        #[cfg(test)]
-        observe::replay_mutation(false);
         self.artifacts.require(artifact)?;
         if C::ProofClauses::ENABLED && C::CHECK_TRANSIENT && self.certificate_pending.is_some() {
             return Ok(self.ok);
@@ -1087,9 +826,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// until the next `add_clause` or `solve`.
     pub fn solve(&mut self, assumptions: &[Lit], stop: &mut dyn FnMut() -> bool) -> SolveResult {
         self.backtrack(0);
-        if C::CAPTURE_ROOTS {
-            self.certificate.clear_transient_pending();
-        }
         if T::HAS_EXTENSIONS {
             if let Some(extension) = self.extensions.as_mut() {
                 extension.begin_solve(assumptions);
@@ -1122,9 +858,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         }
         for &a in assumptions {
             self.check_lit(a);
-            if self.retained.is_some() {
-                self.freeze_var(a.var());
-            }
         }
         self.assumptions.clear();
         self.assumptions.extend_from_slice(assumptions);
@@ -1167,9 +900,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         match result {
             SolveResult::Sat => self.model.extend_from_slice(&self.values),
             SolveResult::Unsat | SolveResult::Unknown => self.backtrack(0),
-        }
-        if C::CAPTURE_ROOTS {
-            self.certificate.promote_transient();
         }
         result
     }
@@ -1342,11 +1072,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                     if let Err(error) = self.check_failed_conflict() {
                         return SearchResult::Unknown(self.abort_consumption(error));
                     }
-                    if C::CAPTURE_ROOTS {
-                        let source = self.reasons[self.failed[0].var().index()].artifact();
-                        let raw = self.failed.iter().map(|lit| !*lit).collect();
-                        self.record_search_terminal(source, raw, true);
-                    }
                     if let Some(error) = self.artifacts.failure() {
                         return SearchResult::Unknown(SolveUnknown::Artifact(error));
                     }
@@ -1398,28 +1123,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         }
     }
 
-    fn record_search_terminal(
-        &mut self,
-        source: ArtifactId,
-        raw: Box<[Lit]>,
-        failed_assumption: bool,
-    ) {
-        if let Some(issuer) = self
-            .retained
-            .as_deref()
-            .and_then(retained::RetainedContext::consuming_issuer::<C>)
-        {
-            self.certificate
-                .record_search_terminal(certificate::SearchTerminal {
-                    issuer,
-                    source,
-                    raw,
-                    failed_assumption,
-                    assumptions: self.assumptions.clone().into(),
-                });
-        }
-    }
-
     /// Learns from a conflict whose literals are all false and whose highest level is `level`.
     /// Returns false when the formula is unsatisfiable.
     fn on_conflict(&mut self, conflict: Conflict, level: u32) -> Result<bool, C::Error> {
@@ -1437,13 +1140,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 );
             }
             self.check_conflict(conflict, TransientSite::TerminalConflict)?;
-            if C::CAPTURE_ROOTS {
-                let source = match conflict {
-                    Conflict::Clause(c, _) => self.arena.artifact(c),
-                    Conflict::Binary(_, _, artifact) | Conflict::Lits(artifact) => artifact,
-                };
-                self.record_search_terminal(source, self.conflict_clause(conflict).into(), false);
-            }
             self.ok = false;
             return Ok(false);
         }
@@ -1474,9 +1170,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         }
         self.backtrack(jump);
         self.assert_learnt(glue, artifact);
-        if C::CAPTURE_ROOTS {
-            self.link_learnt_clause(artifact)?;
-        }
         if !self.stable {
             self.fast_glue.update(f64::from(glue));
             self.slow_glue.update(f64::from(glue));
@@ -1485,8 +1178,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     }
 
     fn assert_learnt(&mut self, glue: u32, artifact: ArtifactId) {
-        #[cfg(test)]
-        observe::record(|| observe::Event::Learned(artifact, self.learnt.clone()));
         self.stats.learned_clauses += 1;
         let first = self.learnt[0];
         if self.learnt.len() == 1 {
@@ -1508,18 +1199,12 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         artifact: ArtifactId,
         proof: <C::ProofClauses as ClauseIds>::Id,
     ) {
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         if C::ProofClauses::ENABLED && C::CHECK_TRANSIENT {
             let id = self
                 .proof_clauses
                 .ensure(proof, || (vec![lit], kind, artifact));
             self.proof_clauses.unit(lit, id);
             bind_clause(&self.certificate, &mut self.proof_clauses, id, || vec![lit]);
-        }
-        if !artifact.is_local() || matches!(kind, clause::Kind::Learnt) {
-            self.record_retained_root(lit, artifact, &[lit]);
         }
         if !artifact.is_local() {
             self.units.push(UnitClause {
@@ -1532,8 +1217,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
     /// Stores a redundant clause of at least two literals, watched on its first two.
     fn add_learnt_clause(&mut self, clause: &[Lit], glue: u32, artifact: ArtifactId) -> Conflict {
-        #[cfg(test)]
-        observe::replay_mutation(false);
         self.store_clause(
             clause,
             clause::Kind::Learnt,
@@ -1559,17 +1242,9 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 Default::default()
             };
             self.add_binary_with_proof(a, b, artifact, proof);
-            let reason_artifact = if C::CAPTURE_ROOTS && self.certificate.has_replayed_clauses() {
-                self.storage_artifact(artifact)
-            } else {
-                artifact
-            };
-            return Conflict::Binary(a, b, reason_artifact);
+            return Conflict::Binary(a, b, artifact);
         }
         let stored_artifact = self.storage_artifact(artifact);
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         let c = self.arena.alloc(clause, kind, glue, stored_artifact);
         if C::ProofClauses::ENABLED && C::CHECK_TRANSIENT {
             let id = self
@@ -1615,9 +1290,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// Assigns `lit` true at the current decision level.
     #[inline]
     fn assign(&mut self, lit: Lit, reason: Reason) {
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         let level = self.decision_level();
         let reason = if matches!(reason.kind(), ReasonKind::Decision)
             && level > 0
@@ -1626,17 +1298,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 .get(level as usize - 1)
                 .is_some_and(|&assumption| assumption == lit)
         {
-            Reason::decision(
-                if self
-                    .retained
-                    .as_ref()
-                    .is_some_and(|context| context.assumptions.contains(&lit))
-                {
-                    self.local_artifact
-                } else {
-                    self.assumption_artifact
-                },
-            )
+            Reason::decision(self.assumption_artifact)
         } else {
             reason
         };
@@ -1671,9 +1333,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             return;
         }
         let start = self.trail_lim[level as usize];
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         if C::ProofClauses::ENABLED && C::CHECK_TRANSIENT {
             self.proof_clauses.backtrack(&self.trail[start..]);
         }
@@ -1755,9 +1414,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// antecedents' artifacts.
     #[inline(never)]
     fn unite_root_reasons(&mut self, assigned: usize) {
-        if C::CAPTURE_ROOTS && assigned < self.trail.len() {
-            self.certificate.record_storage_mutation();
-        }
         for index in assigned..self.trail.len() {
             let lit = self.trail[index];
             let reason = self.reasons[lit.var().index()];
@@ -1836,11 +1492,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 self.theory.explain(lit, &mut antecedents);
                 if let Err(error) = check_theory(
                     &mut self.certificate,
-                    || {
-                        self.retained
-                            .as_deref()
-                            .and_then(retained::RetainedContext::consuming_issuer::<C>)
-                    },
                     &self.theory,
                     TransientSite::RootExplanation,
                     std::iter::once(lit).chain(antecedents.iter().map(|&other| !other)),
@@ -1871,37 +1522,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         let artifact = self.close_accumulation(artifact, seed)?;
         if C::ProofClauses::ENABLED && C::CHECK_TRANSIENT && self.certificate.wants_rup() {
             self.check_root_rup(lit, reason, theory_source)?;
-        }
-        if self.retained.is_some() {
-            match reason.kind() {
-                ReasonKind::Binary(other) => {
-                    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                    self.record_retained_root_source(
-                        lit,
-                        artifact,
-                        &[lit, other],
-                        reason.artifact(),
-                    );
-                    #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-                    self.record_retained_root(lit, artifact, &[lit, other]);
-                }
-                ReasonKind::Clause(cref) => {
-                    let source = self.arena.lits(cref).to_vec();
-                    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                    self.record_retained_root_source(
-                        lit,
-                        artifact,
-                        &source,
-                        self.arena.artifact(cref),
-                    );
-                    #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-                    self.record_retained_root(lit, artifact, &source);
-                }
-                _ => {}
-            }
-        }
-        if C::CAPTURE_ROOTS && matches!(reason.kind(), ReasonKind::Theory) {
-            self.link_root_theory_unit(lit, artifact)?;
         }
         Ok(Reason::unit(artifact))
     }
@@ -1935,9 +1555,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     }
 
     fn add_binary(&mut self, a: Lit, b: Lit, artifact: ArtifactId) {
-        if C::CAPTURE_ROOTS {
-            self.certificate.record_storage_mutation();
-        }
         let artifact = self.storage_artifact(artifact);
         self.bins[a.index()].push(BinaryEdge { other: b, artifact });
         self.bins[b.index()].push(BinaryEdge { other: a, artifact });
@@ -1950,59 +1567,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         } else {
             artifact
         }
-    }
-
-    /// Links a stored transient clause to the accepted submissions that introduced it.
-    #[cold]
-    #[inline(never)]
-    fn capture_stored_transient(
-        &mut self,
-        clause: &[Lit],
-        stored: ArtifactId,
-    ) -> Result<(), C::Error> {
-        #[cfg(test)]
-        observe::replay_mutation(true);
-        self.certificate
-            .capture_transient_link(
-                TransientStore::Clause(clause.into()),
-                stored,
-                &self.artifacts,
-            )
-            .map_err(Into::into)
-    }
-
-    /// Links the learned clause just asserted; a learned unit keeps its registry id.
-    #[cold]
-    #[inline(never)]
-    fn link_learnt_clause(&mut self, artifact: ArtifactId) -> Result<(), C::Error> {
-        let stored = if self.learnt.len() == 1 {
-            artifact
-        } else {
-            self.storage_artifact(artifact)
-        };
-        let learnt = std::mem::take(&mut self.learnt);
-        let result = self.capture_stored_transient(&learnt, stored);
-        self.learnt = learnt;
-        result
-    }
-
-    /// Links a root unit justified by a theory explanation. The explanation buffer still
-    /// holds the unit's antecedents.
-    #[cold]
-    #[inline(never)]
-    fn link_root_theory_unit(&mut self, lit: Lit, artifact: ArtifactId) -> Result<(), C::Error> {
-        #[cfg(test)]
-        observe::replay_mutation(true);
-        let clause = std::iter::once(lit)
-            .chain(self.explain_buf.iter().map(|&other| !other))
-            .collect();
-        self.certificate
-            .capture_transient_link(
-                TransientStore::RootUnit { clause, unit: lit },
-                artifact,
-                &self.artifacts,
-            )
-            .map_err(Into::into)
     }
 
     fn watch_clause(&mut self, c: CRef) {
@@ -2035,15 +1599,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     ) -> Result<Option<ArtifactId>, ArtifactError> {
         let seed = artifact;
         let mut artifact = self.open_accumulation(seed);
-        self.preserve_guards(clause, seed)?;
-        let capture_source = if C::CAPTURE_ROOTS {
-            Some((seed, clause.clone()))
-        } else {
-            None
-        };
-        let mut capture_reasons = Vec::new();
         #[cfg(test)]
-        let original = (seed, clause.clone());
         for &lit in clause.iter() {
             self.check_lit(lit);
         }
@@ -2054,18 +1610,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         for i in 0..clause.len() {
             let lit = clause[i];
             if previous == Some(!lit) {
-                if let Some((source_artifact, source)) = capture_source {
-                    self.certificate.capture_normalization(
-                        certificate::RootNormalization {
-                            source_artifact,
-                            source: source.into_boxed_slice(),
-                            output: Box::new([]),
-                            outcome: certificate::RootNormalizationOutcome::Tautology,
-                            reasons: capture_reasons.into_boxed_slice(),
-                        },
-                        &self.artifacts,
-                    )?;
-                }
                 self.discard_accumulation(artifact);
                 return Ok(None);
             }
@@ -2073,33 +1617,10 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             let root = self.level(lit) == 0;
             match self.value(lit) {
                 LBool::True if root => {
-                    if let Some((source_artifact, source)) = capture_source {
-                        capture_reasons.push((!lit, self.reasons[lit.var().index()].artifact()));
-                        self.certificate.capture_normalization(
-                            certificate::RootNormalization {
-                                source_artifact,
-                                source: source.into_boxed_slice(),
-                                output: Box::new([]),
-                                outcome: certificate::RootNormalizationOutcome::Satisfied(lit),
-                                reasons: capture_reasons.into_boxed_slice(),
-                            },
-                            &self.artifacts,
-                        )?;
-                    }
                     self.discard_accumulation(artifact);
                     return Ok(None);
                 }
-                LBool::False
-                    if root
-                        && !(self.retained.is_some()
-                            && self
-                                .artifacts
-                                .guards(self.composed_artifact(&artifact))?
-                                .contains(&lit)) =>
-                {
-                    if C::CAPTURE_ROOTS {
-                        capture_reasons.push((lit, self.reasons[lit.var().index()].artifact()));
-                    }
+                LBool::False if root => {
                     self.record_artifact(
                         &mut artifact,
                         self.reasons[lit.var().index()].artifact(),
@@ -2113,23 +1634,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         }
         clause.truncate(j);
         let artifact = self.close_accumulation(artifact, seed)?;
-        self.preserve_guards(clause, artifact)?;
-        if let Some((source_artifact, source)) = capture_source {
-            self.certificate.capture_normalization(
-                certificate::RootNormalization {
-                    source_artifact,
-                    source: source.into_boxed_slice(),
-                    output: clause.clone().into_boxed_slice(),
-                    outcome: certificate::RootNormalizationOutcome::Simplified(artifact),
-                    reasons: capture_reasons.into_boxed_slice(),
-                },
-                &self.artifacts,
-            )?;
-        }
-        #[cfg(test)]
-        observe::record(|| {
-            observe::Event::Normalized(original.0, artifact, original.1, clause.clone())
-        });
         Ok(Some(artifact))
     }
 
@@ -2147,8 +1651,7 @@ impl<C: ConsumptionSink> Solver<super::theory::NoTheory, C> {
     pub(crate) fn focus_reduced_search(&mut self) {
         debug_assert!(!self.excluded_decisions.is_empty());
         debug_assert!(
-            self.retained.is_none()
-                && self.trail_lim.is_empty()
+            self.trail_lim.is_empty()
                 && self.assumptions.is_empty()
                 && self.model.is_empty()
                 && self.stats.decisions == 0
@@ -2174,8 +1677,7 @@ impl<C: ConsumptionSink> Solver<super::theory::NoTheory, C> {
         if variables.is_empty() {
             return Ok(true);
         }
-        if self.retained.is_some()
-            || !self.excluded_decisions.is_empty()
+        if !self.excluded_decisions.is_empty()
             || !self.trail_lim.is_empty()
             || !self.assumptions.is_empty()
             || !self.model.is_empty()
@@ -2262,7 +1764,6 @@ impl<C: ConsumptionSink> Solver<super::theory::NoTheory, C> {
 
 #[allow(private_bounds)]
 impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
-    #[allow(dead_code, reason = "The checked retained driver is fenced.")]
     pub(crate) fn with_artifacts_and_certificate<F, O>(&mut self, f: F) -> O
     where
         F: FnOnce(&ArtifactRegistry, &mut C) -> O,

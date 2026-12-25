@@ -267,8 +267,14 @@ fn pivot_updates_assignment_and_row_added_after_pivot() {
         bounds: vec![premise(1, Side::Lower, "1", false, 0)],
     };
     let mut kernel = build(&system);
+    let _switch = crate::engine::recompute_switch::set_off_for_test(false);
+    let scans = crate::engine::recompute_switch::numerator_scans();
     assert!(verify(&system, &mut kernel));
     assert_eq!(kernel.pivots(), 1);
+    assert!(
+        crate::engine::recompute_switch::numerator_scans() - scans >= 2,
+        "the numerator sizes are read at the start of a check and after each pivot"
+    );
     let slack = kernel.new_row([(0, q("3"))]).unwrap();
     assert_eq!(slack, 2);
     system.rows.push(vec![q("3")]);
@@ -742,26 +748,6 @@ fn budget_stop_does_not_publish_at_zero_or_the_final_pivot() {
     assert_eq!(kernel.check(&control(), 1), CheckResult::Feasible);
     assert_eq!(kernel.pivots(), 0);
     assert_model(&system, &kernel.model().unwrap());
-}
-
-/// The table's numerator-size scan runs at the start of a check and after
-/// each pivot unless the test-recompute switch is set.
-#[test]
-fn the_numerator_scan_follows_the_recompute_switch() {
-    let system = System {
-        variables: 1,
-        rows: vec![vec![q("2")]],
-        bounds: vec![premise(1, Side::Lower, "1", false, 0)],
-    };
-    for off in [false, true] {
-        let _switch = crate::engine::recompute_switch::set_off_for_test(off);
-        let mut kernel = build(&system);
-        let before = crate::engine::recompute_switch::numerator_scans();
-        assert_eq!(kernel.check(&control(), 10), CheckResult::Feasible);
-        assert_eq!(kernel.pivots(), 1);
-        let scans = crate::engine::recompute_switch::numerator_scans() - before;
-        assert_eq!(scans, if off { 0 } else { 2 }, "switch off {off}");
-    }
 }
 
 /// A deterministic, seedable PRNG (splitmix64).

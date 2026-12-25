@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -4241,39 +4241,251 @@ fn one_rejection_poisons_the_remaining_stream() {
     );
 }
 
-#[test]
-fn certify_sources_exclude_solver_semantics_modules() {
-    let directory = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").expect("run via cargo test"))
-        .join("src/certify");
-    let forbidden = [
-        ["engine", "::"].concat(),
-        ["model", "_eval"].concat(),
-        ["original", "_proof_check"].concat(),
-        ["proof", "_root"].concat(),
-        ["theory", "_check"].concat(),
-        ["encoding", "_check"].concat(),
-    ];
-    let mut checked = 0;
-    for entry in fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().and_then(|extension| extension.to_str()) != Some("rs") {
+/// Modules that decide queries or evaluate models. Certifier product code may name one only
+/// through a listed [`CROSSINGS`] entry.
+const SOLVER_MODULES: [&str; 7] = [
+    "engine",
+    "session",
+    "model_eval",
+    "original_proof_check",
+    "proof_root",
+    "theory_check",
+    "encoding_check",
+];
+
+/// Test-only files that the `tests.rs` suffix does not identify.
+const TEST_SUPPORT: [&str; 3] = [
+    "dt_eval_test_support.rs",
+    "quantified_eval/corpus_reader.rs",
+    "quantified_eval/reference_reader.rs",
+];
+
+/// Every place where certifier product code reaches solver code: file, symbol, and why it is there.
+const CROSSINGS: [(&str, &str, &str); 15] = [
+    (
+        "finite_domain_bv.rs",
+        "session::CheckedQuantifiedBvGround",
+        "Solves the lowered query; the certified receipt is matched to its capture.",
+    ),
+    (
+        "finite_domain_bv.rs",
+        "session::Session",
+        "Builds the private lowered query.",
+    ),
+    (
+        "fp/finite/abstraction.rs",
+        "session.check",
+        "Solves the bit-vector projection; UNSAT counts on the session's evidence level, SAT is judged.",
+    ),
+    (
+        "fp/finite/abstraction.rs",
+        "session::CheckStatus",
+        "The answer of that projection check.",
+    ),
+    (
+        "fp/finite/abstraction.rs",
+        "session::Session",
+        "Builds the bit-vector projection.",
+    ),
+    (
+        "fp/finite/abstraction/exact.rs",
+        "engine::fp::blast::Blast",
+        "Shares the engine's floating-point circuits; no run-time check repeats them.",
+    ),
+    (
+        "fp/finite/abstraction/exact.rs",
+        "engine::fp::blast::Id",
+        "A node of those shared circuits.",
+    ),
+    (
+        "quantified_eval/bit_vector.rs",
+        "engine::bv_query::MAX_BV_WIDTH",
+        "A width constant.",
+    ),
+    (
+        "quantified_eval/bit_vector/symbolic.rs",
+        "engine::quantified::bit_vector::refute",
+        "Refutes the negated model; the certified receipt is matched to its capture.",
+    ),
+    (
+        "quantified_eval/bit_vector/symbolic.rs",
+        "session::Session",
+        "Builds the private negated model query.",
+    ),
+    (
+        "quantified_eval/bit_vector/symbolic/closed_points.rs",
+        "session::CheckedQuantifiedBvGround",
+        "Refutes the negated instance; the certified receipt is matched to its capture.",
+    ),
+    (
+        "quantified_eval/bit_vector/symbolic/universals.rs",
+        "session::QuantifiedBvGroundOutcome",
+        "The answers of the ground decision below.",
+    ),
+    (
+        "quantified_eval/bit_vector/symbolic/universals.rs",
+        "session::decide_quantified_bv_ground",
+        "SAT only proposes candidates and points; UNSAT carries a certified receipt matched to its capture.",
+    ),
+    (
+        "quantified_lemma.rs",
+        "session::CheckedQuantifiedBvGround",
+        "Refutes the ground query of the stream's facts; the certified receipt is matched to its capture.",
+    ),
+    (
+        "quantified_lemma.rs",
+        "session::Session",
+        "Builds the private ground query.",
+    ),
+];
+
+/// The identifiers and punctuation of a source file, without comment lines and inline test modules.
+fn product_tokens(source: &str) -> Vec<String> {
+    let mut tokens: Vec<String> = Vec::new();
+    let mut test_only = false;
+    let mut lines = source.lines();
+    while let Some(line) = lines.next() {
+        if line.trim_start().starts_with("//") {
             continue;
         }
-        checked += 1;
-        let source = fs::read_to_string(&path).unwrap();
-        let compact = source
-            .chars()
-            .filter(|character| !character.is_whitespace())
-            .collect::<String>();
-        for name in &forbidden {
-            assert!(
-                !compact.contains(name),
-                "{} crosses the certifier boundary through {name}",
-                path.display()
-            );
+        if line.starts_with("#[cfg(test") || line.starts_with("#[cfg(all(test") {
+            test_only = true;
+        } else if !line.starts_with("#[") {
+            if test_only && line.contains("mod ") && line.ends_with('{') {
+                // rustfmt closes a top-level module at column zero.
+                lines.by_ref().find(|inner| *inner == "}");
+                test_only = false;
+                continue;
+            }
+            test_only = false;
+        }
+        let mut rest = line;
+        while let Some(first) = rest.chars().next() {
+            let word = rest
+                .find(|character: char| !character.is_alphanumeric() && character != '_')
+                .unwrap_or(rest.len());
+            let length = match word {
+                0 if rest.starts_with("::") => 2,
+                0 => first.len_utf8(),
+                word => word,
+            };
+            if !first.is_whitespace() {
+                tokens.push(rest[..length].to_owned());
+            }
+            rest = &rest[length..];
         }
     }
-    assert!(checked >= 5);
+    tokens
+}
+
+/// Adds the paths that start at `tokens[at]`, one per name of a `use` group and cut after the
+/// first type name, and returns the position after them.
+fn paths(tokens: &[String], mut at: usize, prefix: &str, found: &mut BTreeSet<String>) -> usize {
+    let token = |at: usize| tokens.get(at).map_or("", String::as_str);
+    if token(at) == "{" {
+        at += 1;
+        while !matches!(token(at), "}" | "") {
+            at = match token(at) {
+                "," => at + 1,
+                "as" => at + 2,
+                _ => paths(tokens, at, prefix, found),
+            };
+        }
+        return at + 1;
+    }
+    let path = format!("{prefix}{}", token(at));
+    if token(at + 1) == "::" && !token(at).starts_with(char::is_uppercase) {
+        return paths(tokens, at + 2, &format!("{path}::"), found);
+    }
+    found.insert(path);
+    at + 1
+}
+
+/// The solver symbols that certifier product code names, including solving calls on a session.
+fn solver_symbols(source: &str) -> BTreeSet<String> {
+    let tokens = product_tokens(source);
+    let mut found = BTreeSet::new();
+    for (at, token) in tokens.iter().enumerate() {
+        let next = |offset: usize| tokens.get(at + offset).map_or("", String::as_str);
+        if token == "session" && next(1) == "." && next(2).starts_with("check") {
+            found.insert(format!("session.{}", next(2)));
+        }
+        // `engine` and `session` are also ordinary variable names.
+        let is_path = matches!(next(1), "::" | "as") || !matches!(&**token, "engine" | "session");
+        if SOLVER_MODULES.contains(&&**token) && is_path {
+            paths(&tokens, at, "", &mut found);
+        }
+    }
+    // The assertion identity is plain data that certificates carry.
+    found.remove("session::AssertionId");
+    found
+}
+
+#[test]
+fn certify_sources_exclude_solver_semantics_modules() {
+    let root = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").expect("run via cargo test"))
+        .join("src/certify");
+    let mut directories = vec![root.clone()];
+    let mut found = BTreeSet::new();
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            let file = path.strip_prefix(&root).unwrap().to_str().unwrap();
+            if path.is_dir() {
+                directories.push(path);
+            } else if file.ends_with(".rs")
+                && !file.ends_with("tests.rs")
+                && !TEST_SUPPORT.contains(&file)
+            {
+                for symbol in solver_symbols(&fs::read_to_string(&path).unwrap()) {
+                    found.insert((file.to_owned(), symbol));
+                }
+            }
+        }
+    }
+    let listed: BTreeSet<_> = CROSSINGS
+        .iter()
+        .map(|(file, symbol, _)| ((*file).to_owned(), (*symbol).to_owned()))
+        .collect();
+    let unlisted: Vec<_> = found.difference(&listed).collect();
+    assert!(
+        unlisted.is_empty(),
+        "certifier code reaches the solver outside CROSSINGS: {unlisted:#?}"
+    );
+    let stale: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        stale.is_empty(),
+        "CROSSINGS entries without a crossing: {stale:#?}"
+    );
+}
+
+#[test]
+fn the_boundary_scan_reads_groups_calls_and_whole_names() {
+    let symbols = |source: &str| solver_symbols(source).into_iter().collect::<Vec<_>>();
+    assert_eq!(
+        symbols(
+            "use crate::{engine::{fp::blast::{Blast as B, Id}, dag}, session::{self, AssertionId}};"
+        ),
+        [
+            "engine::dag",
+            "engine::fp::blast::Blast",
+            "engine::fp::blast::Id",
+            "session::self"
+        ]
+    );
+    assert_eq!(
+        symbols("let status = projection\n    .session\n    .check(&[], limits);"),
+        ["session.check"]
+    );
+    assert_eq!(
+        symbols("crate::model_eval::evaluate(x)"),
+        ["model_eval::evaluate"]
+    );
+    assert!(symbols(
+        "// crate::engine::dag\nfn partial_model_evaluation(session: &mut S) { session.assert(a) }\n\
+         #[cfg(test)]\nmod tests {\n    use crate::session::Session;\n}\n"
+    )
+    .is_empty());
 }
 
 #[test]

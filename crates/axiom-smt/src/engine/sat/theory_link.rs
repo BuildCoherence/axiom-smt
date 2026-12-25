@@ -131,14 +131,8 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 }
             }
         }
-        let mut requests = std::mem::take(&mut self.requests);
+        let requests = std::mem::take(&mut self.requests);
         let step = self.apply(&requests);
-        let clear_consumed = self.retained.is_some();
-        #[cfg(test)]
-        let clear_consumed = clear_consumed || super::observe::is_attached();
-        if clear_consumed {
-            requests.clear();
-        }
         self.requests = requests;
         if self.artifacts.failure().is_some() {
             Step::Artifact
@@ -180,11 +174,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         if requests.has_conflict {
             check_theory(
                 &mut self.certificate,
-                || {
-                    self.retained
-                        .as_deref()
-                        .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                },
                 &self.theory,
                 TransientSite::RequestConflict,
                 requests.conflict.iter().map(|&lit| !lit),
@@ -219,11 +208,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                         self.theory.explain(lit, &mut self.explain_buf);
                         check_theory(
                             &mut self.certificate,
-                            || {
-                                self.retained.as_deref().and_then(
-                                    super::retained::RetainedContext::consuming_issuer::<C>,
-                                )
-                            },
                             &self.theory,
                             TransientSite::FalsePropagation,
                             std::iter::once(lit)
@@ -248,11 +232,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         for (lemma, kind) in requests.lemmas().zip(requests.lemma_kinds()) {
             check_theory(
                 &mut self.certificate,
-                || {
-                    self.retained
-                        .as_deref()
-                        .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                },
                 &self.theory,
                 TransientSite::CallbackLemma,
                 lemma.iter().copied(),
@@ -295,12 +274,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             let progress = self.with_theory_event(|solver| {
                 check_theory(
                     &mut solver.certificate,
-                    || {
-                        solver
-                            .retained
-                            .as_deref()
-                            .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                    },
                     &solver.theory,
                     TransientSite::RequestConflict,
                     requests.conflict.iter().map(|&lit| !lit),
@@ -338,11 +311,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                         let progress = self.with_theory_event(|solver| {
                             check_theory(
                                 &mut solver.certificate,
-                                || {
-                                    solver.retained.as_deref().and_then(
-                                        super::retained::RetainedContext::consuming_issuer::<C>,
-                                    )
-                                },
                                 &solver.theory,
                                 TransientSite::FalsePropagation,
                                 std::iter::once(lit).chain(
@@ -370,11 +338,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         for (lemma, kind) in requests.lemmas().zip(requests.lemma_kinds()) {
             check_theory(
                 &mut self.certificate,
-                || {
-                    self.retained
-                        .as_deref()
-                        .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-                },
                 &self.theory,
                 TransientSite::CallbackLemma,
                 lemma.iter().copied(),
@@ -423,22 +386,12 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// short and two of its literals are on the conflict level (Yices `cache_tclauses`).
     ///
     /// The caller has checked `conflict_lits`, in this order and with no theory change since, so
-    /// the clause is checked again only once its literals change: when selector guards are added
-    /// or duplicates removed.
+    /// the clause is checked again only once its literals change: when duplicates are removed.
     fn theory_conflict(&mut self) -> Result<bool, C::Error> {
         #[cfg(test)]
         super::observe::repeated_theory_check_skipped::<C>(&self.conflict_lits, false);
         self.stats.theory_conflicts += 1;
         let artifact = self.false_clause_artifact()?;
-        let checked = self.conflict_lits.len();
-        if self.retained.is_some() {
-            let mut guarded = std::mem::take(&mut self.conflict_lits);
-            let result = self.preserve_guards(&mut guarded, artifact);
-            self.conflict_lits = guarded;
-            result?;
-        }
-        // Guards are only appended, so an unchanged length means none was added.
-        let guarded = self.conflict_lits.len() != checked;
         let level = self
             .conflict_lits
             .iter()
@@ -449,8 +402,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             #[cfg(test)]
             super::observe::theory_branch(|branches| &mut branches.long_conflicts);
             let clause = std::mem::take(&mut self.conflict_lits);
-            let result =
-                self.recheck_theory_clause(TransientSite::TheoryConflict, &clause, guarded);
+            let result = self.recheck_theory_clause(TransientSite::TheoryConflict, &clause, false);
             self.conflict_lits = clause;
             result?;
             #[cfg(any(test, feature = "certify", feature = "proofs"))]
@@ -463,8 +415,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         let before = clause.len();
         clause.sort_unstable();
         clause.dedup();
-        // Each length is compared on its own, so a removed duplicate cannot hide an added guard.
-        let changed = guarded || clause.len() != before;
+        let changed = clause.len() != before;
         let mut top = clause
             .iter()
             .enumerate()
@@ -478,9 +429,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 clause.swap(1, b);
                 self.recheck_theory_clause(TransientSite::TheoryConflict, &clause, changed)?;
                 let glue = self.clause_quality_glue(&clause);
-                if C::CAPTURE_ROOTS {
-                    self.capture_stored_transient(&clause, self.storage_artifact(artifact))?;
-                }
                 self.add_learnt_clause(&clause, glue, artifact)
             }
             _ => {
@@ -505,8 +453,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         clause: &[Lit],
         changed: bool,
     ) -> Result<(), C::Error> {
-        #[cfg(test)]
-        let changed = changed || super::observe::keeps_repeated_checks();
         if !changed {
             #[cfg(test)]
             super::observe::repeated_theory_check_skipped::<C>(clause, true);
@@ -516,11 +462,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         super::observe::repeated_theory_check_kept();
         check_theory(
             &mut self.certificate,
-            || {
-                self.retained
-                    .as_deref()
-                    .and_then(super::retained::RetainedContext::consuming_issuer::<C>)
-            },
             &self.theory,
             site,
             clause.iter().copied(),
@@ -588,9 +529,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 };
                 self.record_unit(clause[0], kind, artifact, Default::default());
                 self.assign(clause[0], Reason::unit(artifact));
-                if C::CAPTURE_ROOTS {
-                    self.capture_stored_transient(&[clause[0]], artifact)?;
-                }
                 return Ok(Step::Progress);
             }
             _ => {}
@@ -615,9 +553,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             let glue = self.clause_quality_glue(clause);
             self.add_learnt_clause(clause, glue, artifact)
         };
-        if C::CAPTURE_ROOTS {
-            self.capture_stored_transient(clause, self.storage_artifact(artifact))?;
-        }
         let reason = conflict.reason();
         match (self.value(first), self.value(second)) {
             (LBool::False, _) => {
@@ -643,54 +578,9 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "two-worker"))]
 #[allow(private_bounds)]
 impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
-    pub(crate) fn transient_theory_decisions_for_test(
-        &mut self,
-        activation: &[Lit],
-        decisions: &[Lit],
-    ) -> (Vec<Lit>, ArtifactId) {
-        self.transient_assign_decisions_for_test(activation, decisions);
-        let learned = self.learnt.clone();
-        let artifact = self.reasons[learned[0].var().index()].artifact();
-        self.backtrack(0);
-        (learned, artifact)
-    }
-
-    fn transient_assign_decisions_for_test(&mut self, activation: &[Lit], decisions: &[Lit]) {
-        self.backtrack(0);
-        self.assumptions = activation.to_vec();
-        for &lit in activation.iter().chain(decisions) {
-            self.new_level();
-            if self.value(lit).is_undef() {
-                self.assign(lit, Reason::DECISION);
-            }
-            assert!(self.propagate().is_none());
-            if self.theory_pending() {
-                assert!(matches!(self.theory_assert(), Step::Idle | Step::Progress));
-            }
-        }
-    }
-
-    pub(crate) fn transient_explanation_for_test(
-        &mut self,
-        activation: &[Lit],
-        decision: Lit,
-        target: Lit,
-        cache: bool,
-    ) -> ArtifactId {
-        self.transient_assign_decisions_for_test(activation, &[decision]);
-        let reason = self.reasons[target.var().index()];
-        assert!(self.value(target).is_true() && reason.is_theory());
-        assert!(self.explain_var(target.var(), cache).is_ok());
-        reason.artifact()
-    }
-
-    pub(crate) fn transient_backtrack_for_test(&mut self) {
-        self.backtrack(0);
-    }
-
     pub(crate) fn transient_unit_artifact_for_test(&self, lit: Lit) -> Option<ArtifactId> {
         let reason = self.reasons[lit.var().index()];
         (self.value(lit).is_true() && matches!(reason.kind(), super::ReasonKind::Unit))

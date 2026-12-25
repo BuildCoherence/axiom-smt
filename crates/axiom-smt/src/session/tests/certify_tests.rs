@@ -1279,6 +1279,7 @@ fn checked_symmetry_accepts_a_clause_widened_by_a_skipped_restriction() {
     }
 }
 
+#[cfg(feature = "two-worker")]
 #[test]
 fn checked_workers_from_one_base_answer_through_session_finalizer() {
     use crate::certify::UnsatEvidenceLevel;
@@ -1378,6 +1379,6 @@ fn checked_workers_from_one_base_answer_through_session_finalizer() {
 }
 
 // Tests alone reach the two-worker check, so the test tree declares its entry.
-#[cfg(feature = "certify")]
+#[cfg(all(feature = "certify", feature = "two-worker"))]
 #[path = "two_worker_check.rs"]
 mod two_worker_check;

@@ -873,6 +873,18 @@ class TieredRelayTests(unittest.TestCase):
                 with self.assertRaisesRegex(relay.Refusal, 'gate'):
                     self.prepare()
 
+    def test_full_local_record_accepts_the_extra_matrix_rows_but_no_unknown_gate(self):
+        for names, accepted in ((relay.MATRIX_GATE_NAMES, True), (('unknown-gate',), False)):
+            extra = [{'name': name, 'passed': True, 'summary': name + ' OK tested'} for name in names]
+            self.record_path.write_text(json.dumps(dict(self.record, gates=self.record['gates'] + extra)))
+            with self.subTest(names=names):
+                if accepted:
+                    _, note = self.prepare()
+                    self.assertEqual(len(json.loads(note.read_text())['gates']), len(self.record['gates']) + len(extra))
+                else:
+                    with self.assertRaisesRegex(relay.Refusal, 'gate'):
+                        self.prepare()
+
     def test_repair_requires_new_full_local_checks_and_is_named_in_note(self):
         self.blocking = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
         for finished in ((datetime.now(timezone.utc) - timedelta(hours=25)).isoformat(),

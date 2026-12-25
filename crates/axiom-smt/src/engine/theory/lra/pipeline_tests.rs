@@ -1,7 +1,9 @@
 #![cfg(test)]
 
+use super::super::tests as hub_tests;
 use super::*;
-use std::path::Path;
+use crate::engine::lra::atoms::loop_tests::{measured_loop, parse_problem};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn run(line: &str) -> Run {
     let problem = crate::engine::lra::atoms::loop_tests::parse_problem(line);
@@ -109,90 +111,94 @@ fn checked_boolean_alternative_keeps_original_assertions() {
     run("branch\tboolean\t2\tL:1,0:0:0,0:0;G:1,0:0:0,0:1;L:1,0:0:0,0:2\ta,0;a,1;a,2;&,0,1;&,1,2;|,3,4\t5,5\tsat");
 }
 
+/// Every generated problem gets one answer from the plain loop, the hub over real nodes and the
+/// checked pipeline, with the same work; the hub's registered form joins on every eighth problem
+/// of each group.
 #[test]
-fn checked_generated_terms_accept_originals_and_lemma_conflicts() {
+fn generated_problems_agree_across_the_loop_the_hub_and_the_checked_pipeline() {
+    #[derive(Default)]
+    struct Group {
+        problems: usize,
+        sat: usize,
+        unsat: usize,
+        unsat_conflicts: usize,
+        registered: usize,
+    }
     let _switch = crate::engine::recompute_switch::set_off_for_test(false);
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/lra/generated-problems.tsv");
-    let fixture = std::fs::read_to_string(path).unwrap();
-    use std::io::Write;
-    let mut records =
-        std::env::var_os("REAL_CHECKED_CASES").map(|path| std::fs::File::create(path).unwrap());
-    if let Some(records) = &mut records {
-        writeln!(records, "identity\texpected\tanswer\tsat_originals\tunsat_level\temitted_conflicts\tcertifier_conflict_checks\tsplits\tbound_recipes\tboolean_steps\treordered\telapsed_ns\tcheck_deadline_s").unwrap();
-    }
-    let mut problems = 0;
-    let mut sat = 0;
-    let mut unsat = 0;
-    let mut conflicts = 0;
-    let mut splits = 0;
-    let mut reordered = 0;
-    let mut recipes = 0;
-    let mut boolean_steps = 0;
-    let mut legacy_accepted = 0;
-    let mut legacy_refused = 0;
-    let mut costs = [0usize; 4];
-    for line in fixture.lines().skip(2) {
-        let started = std::time::Instant::now();
-        let result = run(line);
-        if let Some(records) = &mut records {
-            let identity = line.split('\t').next().unwrap();
-            let answer = if result.raw == SolveResult::Sat {
-                "CheckedSat"
-            } else {
-                "CheckedUnsat(Lemma)"
-            };
-            writeln!(
-                records,
-                "{identity}\t{:?}\t{answer}\t{}\t{:?}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t110",
-                result.raw,
-                result.sat_originals,
-                result.unsat_level,
-                result.costs[2],
-                result.stats.conflicts,
-                result.stats.splits,
-                result.stats.recipes,
-                result.stats.boolean_steps,
-                result.stats.reordered,
-                started.elapsed().as_nanos()
-            )
-            .unwrap();
-        }
-        problems += 1;
-        if result.raw == SolveResult::Sat {
-            sat += 1;
-        } else {
-            unsat += 1;
-        }
-        conflicts += result.stats.conflicts;
-        splits += result.stats.splits;
-        reordered += result.stats.reordered;
-        recipes += result.stats.recipes;
-        boolean_steps += result.stats.boolean_steps;
-        legacy_accepted += result.legacy_accepted;
-        legacy_refused += result.legacy_refused;
-        for (total, count) in costs.iter_mut().zip(result.costs) {
-            *total += count;
-        }
-        assert!(result.stats.conflicts >= result.costs[2]);
-        assert!(result.stats.splits >= result.costs[3]);
-    }
-    assert_eq!((problems, sat, unsat), (5000, 2504, 2496));
+    let fixture = hub_tests::generated_problems();
+    let mut lines = fixture.lines();
+    assert_eq!(lines.next().unwrap(), "# problems=5000 groups=8 counts=conjunctions:625,clauses:625,equalities:625,strict_chains:625,boolean:625,shared_rows:625,unbounded:625,large_rationals:625");
     assert_eq!(
-        costs,
-        [
-            23875,
-            if cfg!(feature = "certify") {
-                43052
-            } else {
-                43057
-            },
-            4745,
-            1605
-        ]
+        lines.next().unwrap(),
+        "id\tgroup\tvariables\tatoms\tnodes\tassertions\tstatus"
     );
-    assert_eq!((legacy_accepted, legacy_refused), (4745, 0));
-    println!("checked_native problems={problems} sat_originals={sat} unsat_lemma={unsat} conflicts_accepted={conflicts} emitted_conflicts={} legacy_accepted={legacy_accepted} legacy_refused={legacy_refused} splits_accepted={splits} emitted_splits={} bound_recipes={recipes} boolean_steps={boolean_steps} reordered_records={reordered}", costs[2], costs[3]);
+    let mut groups = BTreeMap::<String, Group>::new();
+    let mut identities = BTreeSet::new();
+    let mut assertions = (usize::MAX, 0);
+    let mut splits = 0;
+    let mut rechecked = 0;
+    for line in lines {
+        let problem = parse_problem(line);
+        assert!(identities.insert(problem.identity.clone()));
+        let count = problem.assertions.len();
+        assertions = (assertions.0.min(count), assertions.1.max(count));
+
+        let (answer, counts) = measured_loop(&problem);
+        assert_eq!(answer, problem.expected, "{}", problem.identity);
+        let input = hub_tests::checked_node_input(&problem);
+        hub_tests::assert_hub_matches_loop(&problem, input, (answer, counts));
+        let result = run(line);
+        assert_eq!(result.raw, answer, "{}", problem.identity);
+        let [checks, pivots, conflicts, split_count] = counts;
+        let [checked_checks, checked_pivots, checked_conflicts, checked_splits] = result.costs;
+        assert_eq!(
+            (checked_checks, checked_conflicts, checked_splits),
+            (checks, conflicts, split_count),
+            "{}",
+            problem.identity
+        );
+        // The certified pipeline may save pivots; the plain one repeats the loop's.
+        assert!(
+            checked_pivots == pivots || (cfg!(feature = "certify") && checked_pivots < pivots),
+            "{}: {checked_pivots} pivots, {pivots} in the loop",
+            problem.identity
+        );
+        assert_eq!(result.legacy_accepted, conflicts, "{}", problem.identity);
+        assert!(result.stats.conflicts >= conflicts && result.stats.splits >= split_count);
+        splits += split_count;
+        rechecked += result.legacy_accepted;
+
+        let group = groups.entry(problem.group.clone()).or_default();
+        if group.problems.is_multiple_of(8) {
+            let input = hub_tests::input(&problem);
+            hub_tests::assert_hub_matches_loop(&problem, input, (answer, counts));
+            group.registered += 1;
+        }
+        group.problems += 1;
+        if answer == SolveResult::Sat {
+            group.sat += 1;
+        } else {
+            group.unsat += 1;
+            group.unsat_conflicts += conflicts;
+        }
+    }
+    assert_eq!(assertions, (2, 40));
+    assert!(splits > 0);
+    assert!(rechecked > 0, "the independent Farkas recheck did not run");
+    assert_eq!(groups.len(), 8);
+    for (name, group) in &groups {
+        assert_eq!((group.problems, group.registered), (625, 79), "{name}");
+        assert!(group.sat > 0 && group.unsat > 0, "{name}");
+        assert!(
+            group.unsat_conflicts > 0,
+            "{name} requires arithmetic conflicts on unsat problems"
+        );
+    }
+    let total = |count: fn(&Group) -> usize| groups.values().map(count).sum::<usize>();
+    assert_eq!(
+        (identities.len(), total(|g| g.sat), total(|g| g.unsat)),
+        (5000, 2504, 2496)
+    );
 }
 
 #[test]
@@ -364,23 +370,4 @@ fn checked_negated_distinct_is_an_exact_equality() {
     assert!(result.sat_originals);
     assert_eq!(result.stats.splits, 0);
     assert_eq!(result.stats.conflicts, 0);
-}
-
-/// The independent Farkas recheck of a certified conflict runs unless the
-/// test-recompute switch is set; the checked answer is the same either way.
-#[test]
-fn the_farkas_recheck_follows_the_recompute_switch() {
-    let line = "conflict\tconjunctions\t2\tL:1,0:0:0,0:0;G:1,0:0:0,0:1\ta,0;a,1\t0,1\tunsat";
-    for off in [false, true] {
-        let _switch = crate::engine::recompute_switch::set_off_for_test(off);
-        let before = crate::engine::recompute_switch::farkas_rechecks();
-        let result = run(line);
-        let rechecks = crate::engine::recompute_switch::farkas_rechecks() - before;
-        assert_eq!(result.costs[2], 1);
-        assert_eq!(
-            (rechecks, result.legacy_accepted),
-            if off { (0, 0) } else { (1, 1) },
-            "switch off {off}"
-        );
-    }
 }

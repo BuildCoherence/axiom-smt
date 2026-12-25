@@ -375,6 +375,8 @@ fn seeded_bound_trail_replay_matches_fresh_solving() {
     );
 }
 
+// The kernel has no feature-gated code, so the certified suites alone run this.
+#[cfg(feature = "certify")]
 #[test]
 fn dense_two_hundred_variable_system_reports_growth() {
     let mut random = Random(20261013);
@@ -416,99 +418,4 @@ fn dense_two_hundred_variable_system_reports_growth() {
         kernel.pivots(),
         kernel.largest_numerator_bits()
     );
-}
-
-fn code_tokens(source: &str) -> Vec<String> {
-    let bytes = source.as_bytes();
-    let mut tokens = Vec::new();
-    let mut position = 0;
-    while position < bytes.len() {
-        if bytes[position..].starts_with(b"//") {
-            while position < bytes.len() && bytes[position] != b'\n' {
-                position += 1;
-            }
-        } else if bytes[position..].starts_with(b"/*") {
-            position += 2;
-            let mut depth = 1;
-            while position < bytes.len() && depth > 0 {
-                if bytes[position..].starts_with(b"/*") {
-                    depth += 1;
-                    position += 2;
-                } else if bytes[position..].starts_with(b"*/") {
-                    depth -= 1;
-                    position += 2;
-                } else {
-                    position += 1;
-                }
-            }
-        } else if bytes[position] == b'\'' && bytes.get(position + 2) == Some(&b'\'') {
-            position += 3;
-        } else if bytes[position] == b'\''
-            && bytes.get(position + 1) == Some(&b'\\')
-            && bytes.get(position + 3) == Some(&b'\'')
-        {
-            position += 4;
-        } else if bytes[position] == b'"' {
-            position += 1;
-            while position < bytes.len() {
-                if bytes[position] == b'\\' {
-                    position += 2;
-                } else if bytes[position] == b'\'' && bytes.get(position + 2) == Some(&b'\'') {
-                    position += 3;
-                } else if bytes[position] == b'\''
-                    && bytes.get(position + 1) == Some(&b'\\')
-                    && bytes.get(position + 3) == Some(&b'\'')
-                {
-                    position += 4;
-                } else if bytes[position] == b'"' {
-                    position += 1;
-                    break;
-                } else {
-                    position += 1;
-                }
-            }
-        } else if bytes[position].is_ascii_alphanumeric() || bytes[position] == b'_' {
-            let start = position;
-            while position < bytes.len()
-                && (bytes[position].is_ascii_alphanumeric() || bytes[position] == b'_')
-            {
-                position += 1;
-            }
-            tokens.push(source[start..position].to_owned());
-        } else {
-            position += 1;
-        }
-    }
-    tokens
-}
-
-#[test]
-fn kernel_source_has_no_floating_point_or_casts() {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engine/lra");
-    let forbidden = ["as".to_owned(), ["f", "32"].concat(), ["f", "64"].concat()];
-    let mut files = 0;
-    for entry in std::fs::read_dir(directory).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|extension| extension == "rs") {
-            let source = std::fs::read_to_string(&path).unwrap();
-            let tokens = code_tokens(&source);
-            for token in &forbidden {
-                assert!(
-                    !tokens.contains(token),
-                    "{} contains {token}",
-                    path.display()
-                );
-            }
-            files += 1;
-        }
-    }
-    assert_eq!(files, 5);
-}
-
-#[test]
-fn source_scan_distinguishes_code_from_comments_and_literals() {
-    let tokens = code_tokens("let value: f32 = input as f64; // f32\n let text = \"as f64\"; /* outer /* f32 */ as */ let quote = b'\"'; let cast = x as u32;");
-    assert_eq!(tokens.iter().filter(|token| *token == "as").count(), 2);
-    assert_eq!(tokens.iter().filter(|token| *token == "f32").count(), 1);
-    assert_eq!(tokens.iter().filter(|token| *token == "f64").count(), 1);
 }

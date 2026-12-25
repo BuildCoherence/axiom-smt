@@ -85,33 +85,6 @@ benchmark tools, and user journeys.
   cross-mode consistency and an expected-value test over a predeclared error bound; a bounded pilot does not establish
   its complete evidence.
 
-### Checked Structural Recipe
-
-- **Type:** Value Type
-- **Definition:** A checked structural recipe is the owned evidence the structural capture stores for a retained
-  checking owner: the copied `QF_UF` introduction and metadata, the accepted raw clause's artifact and its owned
-  ancestry, the Transient Links, and the root-normalization record. It stays rederivable after the construction indexes
-  and the encoder are destroyed.
-
-### Capture Carrier
-
-- **Type:** Value Type
-- **Definition:** A Capture Carrier is the structural capture graph sealed under one check transaction with its sealed
-  record counts, held by the retained checking owner, and validated against the transaction of the next attaching check.
-
-### Transient Link
-
-- **Type:** Value Type
-- **Definition:** A transient link is the owned record the structural capture stores tying one stored transient clause
-  to the accepted submission that introduced it: the stored artifact's identity, the introduction record's index, and
-  the stored clause’s raw literals or root-unit target.
-
-### Structural Audit
-
-- **Type:** Action Type
-- **Definition:** The post-capture pass that reads the captured graph's records and links and rejects a forward,
-  out-of-range, wrong-kind, unowned, foreign, or pending defect.
-
 ### Worker Base
 
 - **Type:** Value Type

@@ -5,6 +5,8 @@ fail-fast = true
 retries = 0
 status-level = "slow"
 failure-output = "immediate-final"
+# A stuck test is stopped after 300 s; the slowest passing test took 64 s.
+slow-timeout = { period = "60s", terminate-after = 5 }
 
 [profile.gate.junit]
 path = "junit.xml"
@@ -17,18 +19,14 @@ test(=elaboration::real_syntax::int_lowering::tests::the_corpus_limits_refute_a_
 test(=elaboration::real_syntax::quantified::search::tests::symbolic_bounds_compose_inner_interval_bounds) |
 test(=engine::bitblast::division::table_tests::the_division_table_matches_the_circuits_on_every_row) |
 test(=engine::bv_compose::tests::bounded_bv_all_operands) |
-test(=engine::encode::tests::structural_capture_tests::retirement_continuation_tests::equality_continuation_tests::checked_append_equality_pass_observes_every_stop_without_search_retry) |
-test(=engine::encode::tests::structural_capture_tests::retirement_continuation_tests::failure_matrix_tests::continuation_link_and_normalization_family_every_poll_preserves_exact_stop) |
 test(=engine::fp::fma_tests::fp_fma_wordblast_exhaustive_small_format) |
 test(=engine::fp::fma_tests::fp_fma_wordblast_formats_boundaries_and_symbolic_modes) |
 test(=engine::strings::boolean::extended_tests::a_satisfiable_conversion_is_never_unsat) |
 test(=engine::strings::boolean::extended_tests::the_conversion_schemas_reach_the_standard_at_their_boundaries) |
-test(=engine::theory::lra::pipeline::tests::checked_generated_terms_accept_originals_and_lemma_conflicts) |
-test(=engine::theory::lra::tests::hub_real_node_generated_problems_match_loop_and_original_assertions) |
+test(=engine::theory::lra::pipeline::tests::generated_problems_agree_across_the_loop_the_hub_and_the_checked_pipeline) |
 test(=packaged_cli_depth_50000_pipeline_matrix) |
 test(=packaged_cli_depth_50000_proof_export) |
-test(=packaged_cli_depth_50000_track_matrix) |
-test(=script_route::ufla::refine::native::seed_tests::a_dense_graph_retries_discovery_before_checked_replay)
+test(=packaged_cli_depth_50000_track_matrix)
 '''
 priority = 100
 

@@ -1,38 +1,31 @@
 const THEORY_EVENT_SCRIPT: &str = "(set-logic QF_UF)(declare-sort U 0)(declare-fun f (Bool) U)(declare-const p Bool)(assert (distinct (f true) (f false) (f p)))(check-sat)";
 
+/// A Lemma-checking encoder whose certificate opens the theory-event witness cache, which no shipped
+/// check opens.
+fn theory_event_encoder<'a>(
+    snapshot: &'a QuerySnapshot,
+    control: &'a CheckControl,
+    dag: &'a Dag,
+) -> Encoder<'a, CheckingCertificate<'a>> {
+    let mut certificate = CheckingCertificate::with_level(snapshot, UnsatEvidenceLevel::Lemma);
+    certificate.control = Some(control);
+    certificate.theory_events = true;
+    Encoder::new_with_certificate(snapshot, dag, certificate)
+        .unwrap_or_else(|_| panic!("checked fixture"))
+}
+
 fn theory_event_with_search(
-    test: impl FnOnce(
-        &mut CheckingCertificate<'_>,
-        &CheckControl,
-        super::sat::retained::CheckedSelectorView,
-        crate::certify::TransientEvidence,
-    ),
+    test: impl FnOnce(&mut CheckingCertificate<'_>, &CheckControl, crate::certify::TransientEvidence),
 ) {
     let _recording = super::enable_history_recording();
     let (_session, snapshot, control) = prepared_script(THEORY_EVENT_SCRIPT);
     let dag = Dag::build(&snapshot, &control).unwrap();
-    let mut certificate = CheckingCertificate::with_level(&snapshot, UnsatEvidenceLevel::Lemma);
-    certificate.control = Some(&control);
-    let mut solver = Solver::new_with_certificate(TheoryHub::new_uf_only(), certificate);
-    let transaction = solver
-        .initialize_empty_retained_for_test(&snapshot)
-        .unwrap();
-    while solver.num_vars() < 17 {
-        let variable = solver.new_var();
-        solver.freeze_var(variable);
-    }
-    let view = solver
-        .checked_selector_view(&snapshot, &transaction)
-        .unwrap();
-    solver.certificate.bind_current_map(view.clone()).unwrap();
-    let mut encoder = Encoder::new_with_solver(&snapshot, &dag, solver)
-        .unwrap_or_else(|_| panic!("checked fixture"));
+    let mut encoder = theory_event_encoder(&snapshot, &control, &dag);
     encoder.encode(&control).unwrap();
-    encoder.try_symmetry_breaking().unwrap();
+    encoder.assert_symmetry_breaking();
     encoder.assert_implied_equalities().unwrap();
     encoder.bind_certificate_nodes();
-    let mut assumptions = encoder.solver.certificate.activation_prefix();
-    assumptions.extend(encoder.assumption_lits());
+    let assumptions = encoder.assumption_lits();
     let before = encoder.solver.certificate.checker.ordered_checks;
     assert_eq!(
         encoder.solver.solve(&assumptions, &mut || false),
@@ -80,7 +73,6 @@ fn theory_event_with_search(
     test(
         &mut encoder.solver.certificate,
         &control,
-        view,
         crate::certify::TransientEvidence {
             site,
             clause: clause.into_boxed_slice(),
@@ -108,7 +100,7 @@ fn theory_event_copy(
 fn theory_event_real_conflicts_validate_once_without_history() {
     let (_session, snapshot, control) = prepared_script(THEORY_EVENT_SCRIPT);
     let dag = Dag::build(&snapshot, &control).unwrap();
-    let encoder = checked_retained_producer(&snapshot, &control, &dag);
+    let encoder = theory_event_encoder(&snapshot, &control, &dag);
     let mut stats = EngineStats::default();
     let (answer, certificate) = solve_with_encoder(
         &snapshot,
@@ -131,7 +123,7 @@ fn theory_event_real_conflicts_validate_once_without_history() {
 
 #[test]
 fn theory_event_reordered_duplicate_forms_keep_submission_writes() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut derived = theory_event_copy(&evidence);
         derived.clause = derived
@@ -169,7 +161,7 @@ fn theory_event_reordered_duplicate_forms_keep_submission_writes() {
 
 #[test]
 fn theory_event_extra_non_guard_literal_is_validated_by_closure() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut derived = theory_event_copy(&evidence);
         let mut clause = derived.clause.into_vec();
@@ -204,7 +196,7 @@ fn theory_event_extra_non_guard_literal_is_validated_by_closure() {
 
 #[test]
 fn theory_event_end_of_event_requires_fresh_validation() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let derived = theory_event_copy(&evidence);
         let checks = certificate.checker.ordered_checks;
@@ -217,7 +209,7 @@ fn theory_event_end_of_event_requires_fresh_validation() {
 
 #[test]
 fn theory_event_non_theory_submission_ends_lifetime() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let derived = theory_event_copy(&evidence);
         let checks = certificate.checker.ordered_checks;
@@ -225,9 +217,7 @@ fn theory_event_non_theory_submission_ends_lifetime() {
         let step = certificate
             .builder
             .trusted_learned_clause(Box::new([]), ScopeId::FULL);
-        assert!(certificate
-            .submit_with_disposition(step, false, SubmissionDisposition::Committed)
-            .is_some());
+        assert!(certificate.submit_with_retention(step, false).is_some());
         assert!(!certificate.checker.theory_event_is_open());
         assert!(!certificate.checker.theory_event_has_witness());
         assert_eq!(certificate.check_transient(derived), Ok(()));
@@ -237,22 +227,8 @@ fn theory_event_non_theory_submission_ends_lifetime() {
 }
 
 #[test]
-fn theory_event_map_refresh_ends_lifetime() {
-    theory_event_with_search(|certificate, _, view, evidence| {
-        certificate.begin_theory_event();
-        let derived = theory_event_copy(&evidence);
-        let checks = certificate.checker.ordered_checks;
-        assert_eq!(certificate.check_transient(evidence), Ok(()));
-        certificate.refresh_current_map(view).unwrap();
-        assert!(!certificate.checker.theory_event_has_witness());
-        assert_eq!(certificate.check_transient(derived), Ok(()));
-        assert_eq!(certificate.checker.ordered_checks - checks, 2);
-    });
-}
-
-#[test]
 fn theory_event_rejected_first_witness_leaves_no_reuse() {
-    theory_event_with_search(|certificate, _, _, mut evidence| {
+    theory_event_with_search(|certificate, _, mut evidence| {
         certificate.begin_theory_event();
         let derived = theory_event_copy(&evidence);
         let crate::certify::TransientPayload::Theory(Some(
@@ -283,7 +259,7 @@ fn theory_event_rejected_first_witness_leaves_no_reuse() {
 
 #[test]
 fn theory_event_malformed_derived_witness_keeps_rejection() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut derived = theory_event_copy(&evidence);
         let crate::certify::TransientPayload::Theory(Some(
@@ -309,7 +285,7 @@ fn theory_event_malformed_derived_witness_keeps_rejection() {
 
 #[test]
 fn theory_event_stopped_derived_submission_closes_both_caches() {
-    theory_event_with_search(|certificate, control, _, evidence| {
+    theory_event_with_search(|certificate, control, evidence| {
         certificate.begin_theory_event();
         let derived = theory_event_copy(&evidence);
         assert_eq!(certificate.check_transient(evidence), Ok(()));
@@ -330,7 +306,7 @@ fn theory_event_stopped_derived_submission_closes_both_caches() {
 
 #[test]
 fn theory_event_changed_ordered_steps_are_validated_afresh() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut derived = theory_event_copy(&evidence);
         let crate::certify::TransientPayload::Theory(Some(
@@ -356,7 +332,7 @@ fn theory_event_changed_ordered_steps_are_validated_afresh() {
 
 #[test]
 fn theory_event_changed_node_association_is_validated_afresh() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut derived = theory_event_copy(&evidence);
         let crate::certify::TransientPayload::Theory(Some(
@@ -382,7 +358,7 @@ fn theory_event_changed_node_association_is_validated_afresh() {
 
 #[test]
 fn theory_event_duplicate_literal_without_node_is_rejected() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut derived = theory_event_copy(&evidence);
         let mut clause = derived.clause.into_vec();
@@ -402,7 +378,7 @@ fn theory_event_duplicate_literal_without_node_is_rejected() {
 
 #[test]
 fn theory_event_new_event_cannot_use_previous_witness() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let derived = theory_event_copy(&evidence);
         let checks = certificate.checker.ordered_checks;
@@ -417,7 +393,7 @@ fn theory_event_new_event_cannot_use_previous_witness() {
 
 #[test]
 fn theory_event_post_submission_poll_preserves_acceptance_and_stop() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let derived = theory_event_copy(&evidence);
         assert_eq!(certificate.check_transient(evidence), Ok(()));
@@ -469,7 +445,7 @@ fn theory_event_post_submission_poll_preserves_acceptance_and_stop() {
 
 #[test]
 fn theory_event_first_witness_is_retained_until_event_end() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let original = theory_event_copy(&evidence);
         let mut other = theory_event_copy(&evidence);
@@ -501,30 +477,8 @@ fn theory_event_first_witness_is_retained_until_event_end() {
 }
 
 #[test]
-fn theory_event_guarded_first_form_projects_before_witness_capture() {
-    theory_event_with_search(|certificate, _, _, mut evidence| {
-        certificate.begin_theory_event();
-        let original = theory_event_copy(&evidence);
-        let guards = certificate.activation_prefix();
-        assert!(!guards.is_empty());
-        let mut clause = evidence.clause.into_vec();
-        clause.extend(guards.into_iter().map(|lit| SatLiteral::from(!lit)));
-        evidence.clause = clause.into_boxed_slice();
-        let checks = certificate.checker.ordered_checks;
-        assert_eq!(certificate.check_transient(evidence), Ok(()));
-        assert!(certificate
-            .theory_event_payload(&original.clause)
-            .unwrap()
-            .is_some());
-        assert_eq!(certificate.check_transient(original), Ok(()));
-        assert_eq!(certificate.checker.ordered_checks - checks, 1);
-        certificate.end_theory_event();
-    });
-}
-
-#[test]
 fn theory_event_invalid_projection_does_not_provide_event_payload() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         assert_eq!(certificate.check_transient(evidence), Ok(()));
         let invalid = SatLiteral {
@@ -538,7 +492,7 @@ fn theory_event_invalid_projection_does_not_provide_event_payload() {
 
 #[test]
 fn theory_event_changed_atom_with_same_nodes_is_validated_afresh() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut derived = theory_event_copy(&evidence);
         assert_ne!(derived.clause[0].variable, derived.clause[1].variable);
@@ -557,30 +511,8 @@ fn theory_event_changed_atom_with_same_nodes_is_validated_afresh() {
 }
 
 #[test]
-fn theory_event_guarded_derived_form_uses_first_witness() {
-    theory_event_with_search(|certificate, _, _, evidence| {
-        certificate.begin_theory_event();
-        let mut derived = theory_event_copy(&evidence);
-        let guards = certificate.activation_prefix();
-        assert!(!guards.is_empty());
-        let mut clause = derived.clause.into_vec();
-        clause.extend(guards.into_iter().map(|lit| SatLiteral::from(!lit)));
-        derived.clause = clause.into_boxed_slice();
-        let checks = certificate.checker.ordered_checks;
-        assert_eq!(certificate.check_transient(evidence), Ok(()));
-        assert!(certificate
-            .theory_event_payload(&derived.clause)
-            .unwrap()
-            .is_some());
-        assert_eq!(certificate.check_transient(derived), Ok(()));
-        assert_eq!(certificate.checker.ordered_checks - checks, 1);
-        certificate.end_theory_event();
-    });
-}
-
-#[test]
 fn theory_event_checker_pre_poll_ends_event_without_acceptance() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         assert_eq!(certificate.check_transient(evidence), Ok(()));
         let step = certificate
@@ -608,7 +540,7 @@ fn theory_event_checker_pre_poll_ends_event_without_acceptance() {
 
 #[test]
 fn theory_event_checker_non_theory_submission_ends_event() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         assert_eq!(certificate.check_transient(evidence), Ok(()));
         let step = certificate
@@ -639,7 +571,7 @@ fn theory_event_checker_with_lrat_never_opens_event() {
 
 #[test]
 fn event_reuse_recomputes_each_submitted_witness() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let second = theory_event_copy(&evidence);
         let third = theory_event_copy(&evidence);
@@ -656,7 +588,7 @@ fn event_reuse_recomputes_each_submitted_witness() {
 
 #[test]
 fn event_opposite_polarity_reaches_original_closure() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut changed = theory_event_copy(&evidence);
         changed.clause[0].positive = !changed.clause[0].positive;
@@ -674,7 +606,7 @@ fn event_opposite_polarity_reaches_original_closure() {
 
 #[test]
 fn event_swapped_node_associations_reach_original_closure() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut changed = theory_event_copy(&evidence);
         let crate::certify::TransientPayload::Theory(Some(
@@ -777,7 +709,7 @@ fn event_certificate_clause(
 
 #[test]
 fn event_different_scope_reaches_original_closure() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         let (scope, step) = certificate
             .builder
             .guarded_scope(Box::new([]), Box::new([]));
@@ -802,28 +734,8 @@ fn event_different_scope_reaches_original_closure() {
 }
 
 #[test]
-fn event_variable_frontier_advance_invalidates_reuse() {
-    theory_event_with_search(|certificate, _, view, evidence| {
-        certificate.begin_theory_event();
-        let next = theory_event_copy(&evidence);
-        assert_eq!(certificate.check_transient(evidence), Ok(()));
-        let bound = certificate.sat_terms.len() as u32;
-        let variable = Var(next.clause[0].variable);
-        assert_eq!(
-            certificate.advance_if_issued(&view, bound, variable),
-            Some(Ok(()))
-        );
-        assert!(!certificate.checker.theory_event_has_witness());
-        assert!(!certificate.checker.theory_event_is_open());
-        let checks = certificate.checker.ordered_checks;
-        assert_eq!(certificate.check_transient(next), Ok(()));
-        assert_eq!(certificate.checker.ordered_checks - checks, 1);
-    });
-}
-
-#[test]
 fn event_introduction_invalidates_reuse() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let next = theory_event_copy(&evidence);
         assert_eq!(certificate.check_transient(evidence), Ok(()));
@@ -844,7 +756,7 @@ fn event_introduction_invalidates_reuse() {
 
 #[test]
 fn event_disposal_prevents_witness_reuse() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         let clause = event_certificate_clause(certificate, &evidence);
         let crate::certify::TransientPayload::Theory(Some(payload)) =
             theory_event_copy(&evidence).payload
@@ -870,28 +782,8 @@ fn event_disposal_prevents_witness_reuse() {
 }
 
 #[test]
-fn event_map_rebinding_attempt_invalidates_reuse() {
-    theory_event_with_search(|certificate, _, view, evidence| {
-        certificate.begin_theory_event();
-        let next = theory_event_copy(&evidence);
-        assert_eq!(certificate.check_transient(evidence), Ok(()));
-        assert_eq!(
-            certificate.bind_current_map(view),
-            Err(crate::certify::TransientCertificateFailure::rejected(
-                crate::certify::CertificateError::InvalidDefinition
-            ))
-        );
-        assert!(!certificate.checker.theory_event_has_witness());
-        assert!(!certificate.checker.theory_event_is_open());
-        let checks = certificate.checker.ordered_checks;
-        assert_eq!(certificate.check_transient(next), Ok(()));
-        assert_eq!(certificate.checker.ordered_checks - checks, 1);
-    });
-}
-
-#[test]
 fn event_checker_witness_observer_preserves_projection_and_lifetime() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         let invalid = SatLiteral {
             variable: u32::MAX,
             positive: true,
@@ -934,7 +826,7 @@ fn event_checker_witness_observer_preserves_projection_and_lifetime() {
 
 #[test]
 fn event_missing_payload_ends_witness_lifetime() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         let mut later = theory_event_copy(&evidence);
         assert_eq!(certificate.check_transient(evidence), Ok(()));
@@ -951,7 +843,7 @@ fn event_missing_payload_ends_witness_lifetime() {
 
 #[test]
 fn event_checker_begin_replaces_previous_witness() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         let clause = event_certificate_clause(certificate, &evidence);
         let crate::certify::TransientPayload::Theory(Some(payload)) =
             theory_event_copy(&evidence).payload
@@ -978,7 +870,7 @@ fn event_checker_begin_replaces_previous_witness() {
 #[test]
 fn event_retaining_checker_submission_clears_witness_on_stop() {
     for after_acceptance in [false, true] {
-        theory_event_with_search(|certificate, _, _, evidence| {
+        theory_event_with_search(|certificate, _, evidence| {
             let clause = event_certificate_clause(certificate, &evidence);
             let crate::certify::TransientPayload::Theory(Some(payload)) =
                 theory_event_copy(&evidence).payload
@@ -1019,7 +911,7 @@ fn event_retaining_checker_submission_clears_witness_on_stop() {
 
 #[test]
 fn event_checker_introduction_ends_witness_lifetime() {
-    theory_event_with_search(|certificate, _, _, evidence| {
+    theory_event_with_search(|certificate, _, evidence| {
         certificate.begin_theory_event();
         assert_eq!(certificate.check_transient(evidence), Ok(()));
         let (_, step) = certificate.builder.fresh_term(

@@ -580,8 +580,7 @@ fn a_clause_guarded_by_two_names_leaves_both_without_a_negation() {
     let artifact = encoder.solver.admit_artifact(&snapshot, joint).unwrap();
     let literal = encoder.new_var().pos();
     encoder.solver.certificate.recording = true;
-    SelectorSink::insert_emission(&mut encoder.solver, &snapshot, &[literal], artifact, true)
-        .unwrap();
+    SelectorSink::insert_emission(&mut encoder.solver, &snapshot, &[literal], artifact).unwrap();
     assert!(negations(&mut encoder).is_empty());
 }
 

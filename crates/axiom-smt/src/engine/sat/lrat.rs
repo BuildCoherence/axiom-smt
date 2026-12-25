@@ -155,7 +155,6 @@ pub(crate) trait ClauseIds: Default {
     fn delete_stored(&mut self, cref: CRef);
     fn compact(&mut self, old: &Arena);
     fn retire(&mut self);
-    fn reset_bindings(&mut self);
     fn backtrack(&mut self, unassigned: &[Lit]);
     fn cache_theory_reason(&mut self, lit: Lit, id: Self::Id);
 }
@@ -196,8 +195,6 @@ impl ClauseIds for NoLrat {
     fn compact(&mut self, _: &Arena) {}
     #[inline(always)]
     fn retire(&mut self) {}
-    #[inline(always)]
-    fn reset_bindings(&mut self) {}
     #[inline(always)]
     fn backtrack(&mut self, _: &[Lit]) {}
     #[inline(always)]
@@ -522,24 +519,6 @@ impl ClauseIds for ProofIds {
             .collect();
     }
 
-    fn reset_bindings(&mut self) {
-        for id in self.deleted.drain(..) {
-            self.clauses.release(id.index());
-        }
-        for (_, clause) in self.clauses.stored_mut_with_index() {
-            clause.accepted = None;
-        }
-        self.accepted.clear();
-        self.theory_reasons.clear();
-        self.values.clear();
-        self.pending.clear();
-        self.touched_values.clear();
-        self.visited.clear();
-        self.touched_visited.clear();
-        self.excluded.clear();
-        self.touched_excluded.clear();
-    }
-
     fn retire(&mut self) {
         let mut retired: Vec<_> = self
             .clauses
@@ -855,44 +834,6 @@ pub(super) mod tests {
                 CertificateOutcome::Rejected(CertificateError::RupHintDeleted)
             );
         });
-    }
-
-    #[test]
-    fn retained_proof_binding_reset_requires_current_receipts_and_keeps_ids() {
-        let mut policy = ProofIds::default();
-        let old = accepted_unit();
-        let id = policy
-            .insert(|| (vec![Lit(0)], Kind::Original, ArtifactId::LOCAL))
-            .unwrap();
-        policy.bind(Some(id), || Some(old));
-        policy.unit(Lit(0), Some(id));
-        policy.cache_theory_reason(Lit(0), Some(id));
-        policy.begin_traversal(4, &[Lit(2)]);
-        assert!(policy.visit(3));
-        assert_eq!(
-            policy.schedule(&[Lit(0)], &[id], 4).unwrap().as_ref(),
-            &[old]
-        );
-        policy.reset_bindings();
-        assert_eq!(policy.accepted_id(id), None);
-        assert_eq!(policy.theory_reason(Lit(0)), None);
-        assert!(policy.deletions().is_empty());
-        assert_eq!(
-            policy.schedule(&[Lit(0)], &[id], 4),
-            Err(crate::certify::CertificateError::RupHintMissing)
-        );
-        let current = accepted_unit();
-        assert_ne!(current, old);
-        policy.bind(Some(id), || Some(current));
-        assert_eq!(
-            policy.schedule(&[Lit(0)], &[id], 4).unwrap().as_ref(),
-            &[current]
-        );
-        assert_eq!(policy.roots.get(&Lit(0)), Some(&id));
-        let next = policy
-            .insert(|| (vec![Lit(2)], Kind::Original, ArtifactId::LOCAL))
-            .unwrap();
-        assert!(next > id);
     }
 
     #[test]
@@ -1274,26 +1215,6 @@ pub(super) mod tests {
         assert_eq!(policy.known_premise(&[Lit(0)]), None);
         policy.bind(Some(next), || Some(receipt(seed, 20)));
         assert_eq!(policy.known_premise(&[Lit(0)]), Some(next));
-    }
-
-    #[test]
-    fn binding_reset_drops_undelivered_deletions_and_their_receipts() {
-        let mut policy = ProofIds::default();
-        let seed = accepted_unit();
-        let dead = policy.insert(|| (vec![Lit(0)], Kind::Original, ArtifactId::LOCAL));
-        let live = policy.insert(|| (vec![Lit(2)], Kind::Original, ArtifactId::LOCAL));
-        policy.bind(dead, || Some(receipt(seed, 0)));
-        policy.bind(live, || Some(receipt(seed, 1)));
-        policy.delete(dead);
-        policy.reset_bindings();
-        assert!(policy.deletions().is_empty());
-        assert_eq!(retained_receipts(&policy), 0);
-        assert_eq!(retained_literals(&policy), 2);
-        assert_eq!(policy.by_clause.len(), 1);
-        assert!(policy.clauses[live.unwrap().index()].live);
-        assert!(!policy.clauses[dead.unwrap().index()].live);
-        policy.bind(live, || Some(receipt(seed, 0)));
-        assert_eq!(policy.known_premise(&[Lit(2)]), live);
     }
 
     #[test]

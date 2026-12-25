@@ -2110,10 +2110,9 @@ mod tests {
         let first = session.assert(p, None).unwrap();
         let second = session.assert(p, None).unwrap();
         let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let mut admit = |id| {
-            registry
+        let export = |id| {
+            let mut registry = ArtifactRegistry::with_capacity(0);
+            let leaf = registry
                 .admit(
                     ArtifactMeta::new(
                         PassDiscipline::Scoped,
@@ -2123,12 +2122,11 @@ mod tests {
                     .unwrap(),
                     &snapshot,
                 )
-                .unwrap()
+                .unwrap();
+            (leaf, registry.into_answer(&snapshot).unwrap())
         };
-        let left = admit(first);
-        let right = admit(second);
-        let old = registry.export(&snapshot, [left]).unwrap();
-        let new = registry.export(&snapshot, [right]).unwrap();
+        let (left, old) = export(first);
+        let (_, new) = export(second);
         let mut log = ReconstructionLog::identity(&snapshot);
         for _ in 0..snapshot.term_table().query_len() {
             log.project_identity(old.ids.answer_id(left).unwrap());
@@ -2146,10 +2144,23 @@ mod tests {
         use crate::engine::artifact::ArtifactRegistry;
         let mut session = Session::new();
         let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let old = registry.export(&snapshot, []).unwrap();
-        let new = registry.export(&snapshot, []).unwrap();
+        let export = || {
+            let mut registry = ArtifactRegistry::with_capacity(0);
+            registry
+                .admit(
+                    ArtifactMeta::new(
+                        PassDiscipline::Local,
+                        ProvenanceSet::for_local_scaffolding(&snapshot),
+                        ValidityContext::Local,
+                    )
+                    .unwrap(),
+                    &snapshot,
+                )
+                .unwrap();
+            registry.into_answer(&snapshot).unwrap()
+        };
+        let old = export();
+        let new = export();
         let log = ReconstructionLog::for_artifacts(&snapshot, old.ids.identity());
         let mut candidate = EngineCandidate::new(Vec::new(), log, new.ledger);
         assert!(matches!(

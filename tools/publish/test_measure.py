@@ -259,7 +259,7 @@ class ResourceMeasurementTests(unittest.TestCase):
                     "GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": "/tmp/event.json",
                     "GITHUB_OUTPUT": "/tmp/job-output", "GITHUB_STEP_SUMMARY": "/tmp/job-summary",
                     "CI_MODE": "reuse", "CI_REUSED_SHA": "b" * 40, "CI_SHELL": "ci-tools",
-                    "CI_FEATURE": "proofs-certify", "BV_PRODUCT_TEST": "test_bv_product.BvProductTests.test_proofs_certify_product_executes_checked_bv_path",
+                    "CI_FEATURE": "certify", "BV_PRODUCT_TEST": "test_bv_product.BvProductTests.test_certify_product_executes_checked_bv_path",
                     "AXIOM_BV_PRODUCT_OUT": "/tmp/bv-product",
                     "NEEDS_JSON": "{}", "NIX_REMOTE": "local", "TMPDIR": "/tmp"}
         code, record, checkpoint, received, calls = self.hosted_observation(expected=expected)

@@ -239,7 +239,6 @@ impl Vmtf {
         }
     }
 
-    #[cfg(not(any(test, feature = "certify")))]
     pub(super) fn next_unassigned(&mut self, values: &[LBool]) -> Option<u32> {
         let mut v = self.search;
         while v != NIL && !values[Var(v).pos().index()].is_undef() {
@@ -249,24 +248,6 @@ impl Vmtf {
             self.search = v;
         }
         (v != NIL).then_some(v)
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    pub(super) fn next_unassigned_live(
-        &mut self,
-        values: &[LBool],
-        retired: &[bool],
-    ) -> Option<u32> {
-        let mut variable = self.search;
-        while variable != NIL
-            && (retired[variable as usize] || !values[Var(variable).pos().index()].is_undef())
-        {
-            variable = self.prev[variable as usize];
-        }
-        if variable != NIL {
-            self.search = variable;
-        }
-        (variable != NIL).then_some(variable)
     }
 
     /// Restarts the scan at the most recently bumped variable.

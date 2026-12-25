@@ -137,23 +137,6 @@ pub trait Theory {
     fn certificate_payload(&self, _clause: &[Lit]) -> Option<crate::certify::TheoryPayload> {
         None
     }
-
-    #[allow(private_interfaces)]
-    fn certificate_payload_bound(
-        &self,
-        clause: &[Lit],
-        positions: &[Option<u32>],
-    ) -> Option<crate::certify::TheoryPayload> {
-        if clause.len() != positions.len()
-            || positions
-                .iter()
-                .enumerate()
-                .any(|(i, position)| *position != u32::try_from(i).ok())
-        {
-            return None;
-        }
-        self.certificate_payload(clause)
-    }
 }
 
 /// The theory of pure propositional logic.
@@ -194,21 +177,6 @@ pub struct TheoryRequests {
 }
 
 impl TheoryRequests {
-    #[cfg(test)]
-    pub(crate) fn inject_atom_retirement_request_for_test(&mut self, variable: Var, field: u8) {
-        match field {
-            13 => self.propagations.push(variable.pos()),
-            14 => self.conflict.push(variable.pos()),
-            15 => {
-                self.lemma_lits.push(variable.pos());
-                self.lemma_ends.push(self.lemma_lits.len());
-            }
-            16 => self.decision_hint = Some(variable.pos()),
-            17 => self.phase_hint = Some(variable.pos()),
-            _ => unreachable!(),
-        }
-    }
-
     pub fn clear(&mut self) {
         self.propagations.clear();
         self.conflict.clear();

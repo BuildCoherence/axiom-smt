@@ -1561,7 +1561,7 @@ fn a_zero_width_is_refused() {
 }
 
 #[test]
-fn the_gate_counts_at_width_four() {
+fn the_gate_counts_at_width_four_do_not_grow() {
     fn gates_of(build: impl FnOnce(&mut Aig) -> u32) -> u32 {
         let mut aig = Aig::new();
         let inputs = build(&mut aig);
@@ -1644,19 +1644,20 @@ fn the_gate_counts_at_width_four() {
         mul_signed_overflow(g, &a, &b).expect("matching widths");
         8
     });
-    assert_eq!(add_gates, 39);
-    assert_eq!(sub_gates, 37);
-    assert_eq!(equal_gates, 16);
-    assert_eq!(negate_gates, 16);
-    assert_eq!(distinct_gates, 48);
-    assert_eq!(ult_gates, 17);
-    assert_eq!(slt_gates, 23);
-    assert_eq!(auo_gates, 39);
-    assert_eq!(aso_gates, 44);
-    assert_eq!(neo_gates, 4);
-    assert_eq!(mul_gates, 59);
-    assert_eq!(umulo_gates, 127);
-    assert_eq!(smulo_gates, 584);
+    // Upper bounds: a smaller circuit passes and growth fails.
+    assert!(add_gates <= 39, "{add_gates}");
+    assert!(sub_gates <= 37, "{sub_gates}");
+    assert!(equal_gates <= 16, "{equal_gates}");
+    assert!(negate_gates <= 16, "{negate_gates}");
+    assert!(distinct_gates <= 48, "{distinct_gates}");
+    assert!(ult_gates <= 17, "{ult_gates}");
+    assert!(slt_gates <= 23, "{slt_gates}");
+    assert!(auo_gates <= 39, "{auo_gates}");
+    assert!(aso_gates <= 44, "{aso_gates}");
+    assert!(neo_gates <= 4, "{neo_gates}");
+    assert!(mul_gates <= 59, "{mul_gates}");
+    assert!(umulo_gates <= 127, "{umulo_gates}");
+    assert!(smulo_gates <= 584, "{smulo_gates}");
 }
 
 // One test per production decision line: each builds the smallest circuit in

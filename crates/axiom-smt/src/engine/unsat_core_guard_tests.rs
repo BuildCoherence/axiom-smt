@@ -180,10 +180,6 @@ fn encoding_failures_are_typed() {
         CoreAnswer::Unknown
     );
     assert_eq!(encode_failure(EncodeAbort::Projection), CoreAnswer::Unknown);
-    assert_eq!(
-        encode_failure(EncodeAbort::BooleanBinding),
-        CoreAnswer::Unknown
-    );
     for reason in [
         StopReason::Cancelled,
         StopReason::TimedOut,

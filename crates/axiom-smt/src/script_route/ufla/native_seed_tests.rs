@@ -330,31 +330,79 @@ fn opposite_signed_values_remain_two_distinct_palette_entries() {
     assert!(refute(&script, &control()).unwrap().is_none());
 }
 
-#[test]
-fn a_dense_graph_retries_discovery_before_checked_replay() {
+/// `terms` pairwise distinct terms over `values` values: any `values + 1` of them conflict.
+fn dense_graph(terms: usize, values: usize) -> Script {
     let mut source = String::from("(declare-fun f (Int) Int)");
-    for term in 0..350 {
+    for term in 0..terms {
         source.push_str("(assert (or");
-        for value in 0..10 {
+        for value in 0..values {
             source.push_str(&format!(" (= (f {term}) {value})"));
         }
         source.push_str("))");
     }
-    for left in 0..350 {
-        for right in left + 1..350 {
+    for left in 0..terms {
+        for right in left + 1..terms {
             source.push_str(&format!("(assert (distinct (f {left}) (f {right})))"));
         }
     }
-    let script = read_script(&source);
+    read_script(&source)
+}
+
+/// The seed is one conflicting clique, its domains and its edges, and the checked replay accepts it.
+fn assert_dense_seed(script: &Script, values: usize, positions: &[usize]) {
     let control = control();
-    assert!(seed::select_bounded(&script, &control, 1_000_000)
-        .unwrap()
-        .is_none());
-    let positions = seed::select(&script, &control).unwrap().unwrap();
-    assert_eq!(positions.len(), 66);
-    let receipt = NativeRefutation::check_seed(&script, &positions, &control)
+    assert_eq!(positions.len(), (values + 1) + (values + 1) * values / 2);
+    let receipt = NativeRefutation::check_seed(script, positions, &control)
         .unwrap()
         .unwrap();
     assert!(receipt.current(&control));
-    assert_eq!(receipt.support(), positions.as_slice());
+    assert_eq!(receipt.support(), positions);
+}
+
+#[test]
+fn a_dense_graph_retries_discovery_before_checked_replay() {
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    // Four values keep the pigeonhole replay short; ten take a minute at any number of terms.
+    let script = dense_graph(40, 4);
+    // Every unit of discovery work polls once, so the poll count tells which passes ran.
+    let polled = |select: &dyn Fn(&CheckControl) -> Option<Vec<usize>>| {
+        let polls = Rc::new(Cell::new(0_u64));
+        let clock = polls.clone();
+        let control = CheckControl::with_test_clock(
+            &CheckLimits {
+                timeout: Some(Duration::MAX),
+                cancellation: None,
+            },
+            move || {
+                clock.set(clock.get() + 1);
+                Duration::ZERO
+            },
+        );
+        (select(&control), polls.get())
+    };
+    let bounded = |work| polled(&|control| seed::select_bounded(&script, control, work).unwrap());
+    let mut work = 1;
+    while bounded(work * 2).0.is_none() {
+        work *= 2;
+    }
+    let (first, first_polls) = bounded(work);
+    let (second, second_polls) = bounded(work * 2);
+    assert!(first.is_none());
+    let (found, polls) = polled(&|control| seed::select_from(&script, control, work).unwrap());
+    assert_eq!(found, second);
+    assert_eq!(polls, first_polls + second_polls, "both passes ran");
+    assert_dense_seed(&script, 4, &found.unwrap());
+}
+
+#[test]
+#[ignore = "Weekly: a minute-long check of the default discovery budget and a ten-value replay."]
+fn weekly_the_default_budget_finds_a_seed_in_a_dense_350_term_graph() {
+    let script = dense_graph(350, 10);
+    assert!(seed::select_bounded(&script, &control(), 1_000_000)
+        .unwrap()
+        .is_none());
+    let positions = seed::select(&script, &control()).unwrap().unwrap();
+    assert_dense_seed(&script, 10, &positions);
 }

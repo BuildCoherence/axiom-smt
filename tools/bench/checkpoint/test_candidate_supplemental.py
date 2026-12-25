@@ -141,50 +141,31 @@ class CandidateSupplementalTests(unittest.TestCase):
                 candidate._outer_child({**row, "run_id": row["request"]["run_id"]},
                                        packet, job, expected)
 
-    def test_current_reviewed_source_closure_is_exact(self):
-        for relative, digest in candidate.REVIEWED_STATUS_SOURCES.items():
-            with self.subTest(relative=relative):
-                self.assertEqual(reference.digest(candidate.REPO / relative), digest)
-        record = {"interface": "cli", "proofs": "out", "certify": "out",
-                  "source": [{"path": path, "sha256": digest}
-                             for path, digest in candidate.REVIEWED_STATUS_SOURCES.items()]}
-        packet = {"builds": {"cli-out": {"binary": "/tmp/cli-out",
-                                         "receipt": "/tmp/cli-out.json",
-                                         "receipt_sha256": "a" * 64}}}
-        with mock.patch.object(candidate.build_receipt, "verify", return_value=record):
-            candidate._build(packet, "cli", "out", "a" * 64)
-            broken = copy.deepcopy(record)
-            broken["source"][0]["sha256"] = "0" * 64
-            with mock.patch.object(candidate.build_receipt, "verify", return_value=broken):
-                with self.assertRaisesRegex(ValueError, "reviewed definitive-status"):
-                    candidate._build(packet, "cli", "out", "a" * 64)
-
     def test_changed_reviewed_source_is_refused_even_with_reviewed_receipt(self):
-        record = {"interface": "cli", "proofs": "out", "certify": "out",
-                  "source": [{"path": path, "sha256": digest}
-                             for path, digest in candidate.REVIEWED_STATUS_SOURCES.items()]}
         packet = {"builds": {"cli-out": {"binary": "/tmp/cli-out",
                                          "receipt": "/tmp/cli-out.json",
                                          "receipt_sha256": "a" * 64}}}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for relative in candidate.REVIEWED_STATUS_SOURCES:
-                copied = root / relative
-                copied.parent.mkdir(parents=True, exist_ok=True)
-                copied.write_bytes((candidate.REPO / relative).read_bytes())
+            pins = {}
+            for relative in ("first.rs", "second.rs"):
+                (root / relative).write_text(relative)
+                pins[relative] = reference.digest(root / relative)
+            record = {"interface": "cli", "proofs": "out", "certify": "out",
+                      "source": [{"path": path, "sha256": digest} for path, digest in pins.items()]}
             with mock.patch.object(candidate, "REPO", root), \
+                    mock.patch.object(candidate, "REVIEWED_STATUS_SOURCES", pins), \
                     mock.patch.object(candidate.build_receipt, "verify", return_value=record):
                 candidate._build(packet, "cli", "out", "a" * 64)
-                for relative in candidate.REVIEWED_STATUS_SOURCES:
-                    with self.subTest(relative=relative):
-                        path = root / relative
-                        original = path.read_bytes()
-                        path.write_bytes(original + b"\n")
-                        try:
-                            with self.assertRaisesRegex(ValueError, "reviewed definitive-status"):
-                                candidate._build(packet, "cli", "out", "a" * 64)
-                        finally:
-                            path.write_bytes(original)
+                for relative in pins:
+                    with self.subTest(changed=relative):
+                        (root / relative).write_text("changed")
+                        with self.assertRaisesRegex(ValueError, "reviewed definitive-status"):
+                            candidate._build(packet, "cli", "out", "a" * 64)
+                        (root / relative).write_text(relative)
+                record["source"][0]["sha256"] = "0" * 64
+                with self.assertRaisesRegex(ValueError, "reviewed definitive-status"):
+                    candidate._build(packet, "cli", "out", "a" * 64)
 
     def test_unmatched_mode_never_reaches_build_or_child(self):
         packet = {"attestation_root": "/tmp/attestation", "attestation_inventory_sha256": "a" * 64}

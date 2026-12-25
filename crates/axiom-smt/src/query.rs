@@ -1214,7 +1214,7 @@ impl QuerySnapshot {
         capture.ids.get_at(index as usize)
     }
 
-    #[cfg(any(test, feature = "certify"))]
+    #[cfg(test)]
     pub(crate) fn ir_term(&self, id: IrId) -> Option<Term> {
         let capture = self.ir.as_ref()?;
         let index = capture.indices.find(&capture.ids, id)?;

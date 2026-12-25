@@ -53,11 +53,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             }
         }
         if let Some(lit) = self.theory_decision_hint.take() {
-            #[cfg(any(test, feature = "certify"))]
-            let eligible = !self.is_retired_variable(lit.var());
-            #[cfg(not(any(test, feature = "certify")))]
-            let eligible = true;
-            if eligible && self.value(lit) == LBool::Undef {
+            if self.value(lit) == LBool::Undef {
                 self.stats.decisions += 1;
                 if search_trace::recording() {
                     search_trace::decision(lit);
@@ -115,67 +111,16 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     fn next_decision_var(&mut self) -> Option<u32> {
         if self.use_scores() {
             while let Some(v) = self.scores.pop() {
-                #[cfg(any(test, feature = "certify"))]
-                if self.is_retired_variable(Var(v)) {
-                    continue;
-                }
                 if self.values[Var(v).pos().index()].is_undef() {
                     return Some(v);
                 }
             }
             None
         } else {
-            #[cfg(any(test, feature = "certify"))]
-            {
-                self.vmtf
-                    .next_unassigned_live(&self.values, &self.retired_variables)
-            }
-            #[cfg(not(any(test, feature = "certify")))]
             self.vmtf.next_unassigned(&self.values)
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn atom_retirement_branch_for_test(
-        &mut self,
-        variable: Var,
-        selection: u8,
-    ) -> Option<Var> {
-        self.backtrack(0);
-        self.assumptions.clear();
-        match selection {
-            0 | 1 => {
-                self.evsids = true;
-                self.scores.rebuild(std::iter::once(variable.0));
-                if selection == 0 {
-                    self.next_decision_var().map(Var)
-                } else {
-                    self.peek_decision_var().map(Var)
-                }
-            }
-            2 | 3 => {
-                self.evsids = false;
-                self.vmtf.bump(variable.0, true);
-                self.vmtf.reset_search();
-                if selection == 2 {
-                    self.next_decision_var().map(Var)
-                } else {
-                    self.peek_decision_var().map(Var)
-                }
-            }
-            4 => {
-                self.evsids = true;
-                self.scores.clear();
-                self.theory_decision_hint = Some(variable.pos());
-                match self.decide() {
-                    Decision::Assigned => self.trail.last().map(|literal| literal.var()),
-                    Decision::Complete => None,
-                    _ => panic!("retired hint must neither reject nor fail an assumption"),
-                }
-            }
-            _ => unreachable!(),
-        }
-    }
     pub(super) fn restart_due(&self) -> bool {
         if self.decision_level() as usize <= self.assumptions.len() {
             return false;
@@ -244,23 +189,12 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         if self.use_scores() {
             loop {
                 let v = self.scores.top()?;
-                #[cfg(any(test, feature = "certify"))]
-                if self.is_retired_variable(Var(v)) {
-                    self.scores.pop();
-                    continue;
-                }
                 if self.values[Var(v).pos().index()].is_undef() {
                     return Some(v);
                 }
                 self.scores.pop();
             }
         } else {
-            #[cfg(any(test, feature = "certify"))]
-            {
-                self.vmtf
-                    .next_unassigned_live(&self.values, &self.retired_variables)
-            }
-            #[cfg(not(any(test, feature = "certify")))]
             self.vmtf.next_unassigned(&self.values)
         }
     }

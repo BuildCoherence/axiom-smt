@@ -39,12 +39,9 @@ use super::hash::FxHashMap;
 use super::ir::{AtomId, AtomKind, IrId};
 use super::lit::{LBool, Lit, Var};
 use super::normal::{self, RewriteIdentity};
+use super::owned::{EncodedEquality, OwnedEngine};
 use super::reconstruct::{
     AnswerSlotId, BooleanDefinition, EngineCandidate, FreshIteDefinition, ReconstructionLog,
-};
-use super::retained::{
-    AssertionCoverage, EncodedEquality, EngineOwner, GateKind, GateRecipe, OwnedEngine,
-    ProjectionRecipe, RecipeCursor, RetainedEngine, StoredProjection,
 };
 use super::sat;
 use super::sat::{SolveResult, SolveUnknown, Solver, SolverStats};
@@ -96,80 +93,6 @@ pub(crate) struct EngineStats {
     pub(crate) euf: EufStats,
 }
 
-impl EngineStats {
-    fn checked_accumulate(&self, previous: &Self) -> Option<Self> {
-        Some(Self {
-            dag_time: self.dag_time.checked_add(previous.dag_time)?,
-            encode_time: self.encode_time.checked_add(previous.encode_time)?,
-            symmetry_time: self.symmetry_time.checked_add(previous.symmetry_time)?,
-            eq_learn_time: self.eq_learn_time.checked_add(previous.eq_learn_time)?,
-            search_time: self.search_time.checked_add(previous.search_time)?,
-            model_time: self.model_time.checked_add(previous.model_time)?,
-            clauses: self.clauses.checked_add(previous.clauses)?,
-            symmetry_clauses: self
-                .symmetry_clauses
-                .checked_add(previous.symmetry_clauses)?,
-            learned_equalities: self
-                .learned_equalities
-                .checked_add(previous.learned_equalities)?,
-            dag_nodes: self.dag_nodes,
-            vars: self.vars,
-            sat: SolverStats {
-                decisions: self.sat.decisions.checked_add(previous.sat.decisions)?,
-                propagations: self
-                    .sat
-                    .propagations
-                    .checked_add(previous.sat.propagations)?,
-                conflicts: self.sat.conflicts.checked_add(previous.sat.conflicts)?,
-                restarts: self.sat.restarts.checked_add(previous.sat.restarts)?,
-                learned_clauses: self
-                    .sat
-                    .learned_clauses
-                    .checked_add(previous.sat.learned_clauses)?,
-                theory_propagations: self
-                    .sat
-                    .theory_propagations
-                    .checked_add(previous.sat.theory_propagations)?,
-                theory_conflicts: self
-                    .sat
-                    .theory_conflicts
-                    .checked_add(previous.sat.theory_conflicts)?,
-                theory_lemmas: self
-                    .sat
-                    .theory_lemmas
-                    .checked_add(previous.sat.theory_lemmas)?,
-                reductions: self.sat.reductions.checked_add(previous.sat.reductions)?,
-                mode_switches: self
-                    .sat
-                    .mode_switches
-                    .checked_add(previous.sat.mode_switches)?,
-                rephases: self.sat.rephases.checked_add(previous.sat.rephases)?,
-                explanations: self
-                    .sat
-                    .explanations
-                    .checked_add(previous.sat.explanations)?,
-                minimized_literals: self
-                    .sat
-                    .minimized_literals
-                    .checked_add(previous.sat.minimized_literals)?,
-            },
-            euf: EufStats {
-                merges: self.euf.merges.checked_add(previous.euf.merges)?,
-                congruences: self.euf.congruences.checked_add(previous.euf.congruences)?,
-                propagations: self
-                    .euf
-                    .propagations
-                    .checked_add(previous.euf.propagations)?,
-                conflicts: self.euf.conflicts.checked_add(previous.euf.conflicts)?,
-                explanations: self
-                    .euf
-                    .explanations
-                    .checked_add(previous.euf.explanations)?,
-            },
-        })
-    }
-}
-
 pub(super) const POS: u8 = 1;
 pub(super) const NEG: u8 = 2;
 pub(super) const BOTH: u8 = POS | NEG;
@@ -193,56 +116,22 @@ struct DefaultDefinition<'a> {
 trait CertificateEmission: super::sat::certificate::ConsumptionSink + Sized {
     const ENABLED: bool;
     const RECORD_BASE: bool = false;
-    const RETAIN_CAPTURE: bool = false;
     const SEARCH: Search<Self> = Solver::solve;
     fn registered_atom(&mut self, _atom: AtomId, _kind: AtomKind, _lit: Lit) {}
-    fn activation_prefix(&self) -> Vec<Lit> {
-        Vec::new()
-    }
-    #[cfg(any(test, feature = "certify"))]
-    fn source_scoped_equalities(&self) -> bool {
-        false
-    }
     const GUARDS: bool = false;
-    fn prepare_variable<T: super::theory::Theory>(
-        _solver: &mut Solver<T, Self>,
-        _snapshot: &QuerySnapshot,
-        _variable: Var,
-    ) -> bool
-    where
-        Self: Sized,
-    {
-        true
-    }
-
-    fn admit_metadata<T: super::theory::Theory>(
-        solver: &mut Solver<T, Self>,
-        snapshot: &QuerySnapshot,
-        metadata: ArtifactMeta,
-    ) -> Result<ArtifactId, super::artifact::ArtifactError>
-    where
-        Self: Sized,
-    {
-        solver.admit_artifact(snapshot, metadata)
-    }
 
     fn insert_emission<T: super::theory::Theory>(
         solver: &mut Solver<T, Self>,
         _snapshot: &QuerySnapshot,
         literals: &[Lit],
         artifact: ArtifactId,
-        insert: bool,
     ) -> Result<bool, Self::Error>
     where
         Self: Sized,
     {
-        if insert {
-            solver
-                .add_clause_with_artifact(literals, artifact)
-                .map_err(Into::into)
-        } else {
-            Ok(true)
-        }
+        solver
+            .add_clause_with_artifact(literals, artifact)
+            .map_err(Into::into)
     }
 
     fn local_truth(
@@ -500,240 +389,52 @@ fn operator_bit(operator: Operator) -> u16 {
 macro_rules! checking_certificate_struct {
     ($($body:tt)*) => {
         #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        struct CheckingCertificate<'a, P: sat::certificate::ProofPolicy = sat::certificate::NoLrat, R: CapturePolicy = ()> { $($body)* }
+        struct CheckingCertificate<'a, P: sat::certificate::ProofPolicy = sat::certificate::NoLrat, S: LemmaStorage = ()> { $($body)* }
         #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        struct CheckingCertificate<'a, R: CapturePolicy = ()> { $($body)* }
+        struct CheckingCertificate<'a, S: LemmaStorage = ()> { $($body)* }
     };
 }
 
 macro_rules! checking_certificate_drop {
     ($($body:tt)*) => {
         #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        impl<P: sat::certificate::ProofPolicy, R: CapturePolicy> Drop for CheckingCertificate<'_, P, R> { $($body)* }
+        impl<P: sat::certificate::ProofPolicy, S: LemmaStorage> Drop for CheckingCertificate<'_, P, S> { $($body)* }
         #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        impl<R: CapturePolicy> Drop for CheckingCertificate<'_, R> { $($body)* }
+        impl<S: LemmaStorage> Drop for CheckingCertificate<'_, S> { $($body)* }
     };
 }
 
 macro_rules! checking_certificate_methods {
     ($($body:tt)*) => {
         #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        impl<'a, P: sat::certificate::ProofPolicy, R: CapturePolicy> CheckingCertificate<'a, P, R> { $($body)* }
+        impl<'a, P: sat::certificate::ProofPolicy, S: LemmaStorage> CheckingCertificate<'a, P, S> { $($body)* }
         #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        impl<'a, R: CapturePolicy> CheckingCertificate<'a, R> { $($body)* }
+        impl<'a, S: LemmaStorage> CheckingCertificate<'a, S> { $($body)* }
     };
 }
 
 macro_rules! checking_certificate_sink {
     ($($body:tt)*) => {
         #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        impl<P: sat::certificate::ProofPolicy, R: CapturePolicy> TransientCertificateSink for CheckingCertificate<'_, P, R> { $($body)* }
+        impl<P: sat::certificate::ProofPolicy, S: LemmaStorage> TransientCertificateSink for CheckingCertificate<'_, P, S> { $($body)* }
         #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        impl<R: CapturePolicy> TransientCertificateSink for CheckingCertificate<'_, R> { $($body)* }
+        impl<S: LemmaStorage> TransientCertificateSink for CheckingCertificate<'_, S> { $($body)* }
     };
 }
 
 macro_rules! checking_certificate_emission {
     ($($body:tt)*) => {
         #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        impl<P: sat::certificate::ProofPolicy, R: CapturePolicy> CertificateEmission for CheckingCertificate<'_, P, R> { $($body)* }
+        impl<P: sat::certificate::ProofPolicy, S: LemmaStorage> CertificateEmission for CheckingCertificate<'_, P, S> { $($body)* }
         #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        impl<R: CapturePolicy> CertificateEmission for CheckingCertificate<'_, R> { $($body)* }
+        impl<S: LemmaStorage> CertificateEmission for CheckingCertificate<'_, S> { $($body)* }
     };
 }
 
-macro_rules! checking_certificate_attachment {
-    ($($body:tt)*) => {
-        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        impl<P: sat::certificate::ProofPolicy, R: CapturePolicy> sat::certificate::AttachmentSink for CheckingCertificate<'_, P, R> { $($body)* }
-        #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        impl<R: CapturePolicy> super::sat::certificate::AttachmentSink for CheckingCertificate<'_, R> { $($body)* }
-    };
-}
-
-checking_certificate_attachment! {
-    fn revoke_retained_authority(&mut self) {
-        self.producer_rejection(());
-    }
-    #[cfg(any(test, feature = "certify"))]
-    fn select_retained_disposal(&mut self, deferred: bool) {
-        self.control = None;
-        if deferred {
-            self.defer_owned_disposal(None);
-        }
-    }
-    fn preflight_replay_policy(&self) -> Result<(), super::retained::ReplayIncompatibility> {
-        if self.evidence_level != UnsatEvidenceLevel::Lemma {
-            Err(super::retained::ReplayIncompatibility::UnsupportedPolicy)
-        } else {
-            Ok(())
-        }
-    }
-    fn check_retained_replay(
-        &mut self,
-        receipt: &replay_approval::ReplayReceipt,
-        view: &super::sat::retained::CheckedSelectorView,
-        raw: &[SatLiteral],
-        semantic: &[SatLiteral],
-    ) -> Result<(), Self::Error> {
-        self.check_replay_receipt(receipt, view, raw, semantic).map_err(Self::certificate_error)
-    }
-    fn audit_structural_capture(
-        &self,
-        snapshot: &crate::query::QuerySnapshot,
-        control: &crate::check_control::CheckControl,
-    ) -> Result<(), super::retained::RetainedPreparationError> {
-        self.structural_capture.audit_structure(snapshot, control)
-    }
-    fn replay_capture(&self) -> Option<&structural_capture::StructuralCapture> {
-        self.structural_capture.graph()
-    }
-    fn compatibility_sink_unused(&self) -> bool {
-        self.current_map.is_none()
-            && self.replay_stream.is_none()
-            && self.raw_pending.is_none()
-            && self.pending.is_empty()
-            && self.structural_capture.graph().is_none_or(|graph| {
-                graph.capture_binding().is_none()
-                    && graph.record_counts() == structural_capture::StructuralCapture::default().record_counts()
-            })
-    }
-    fn bind_retained_map(
-        &mut self,
-        view: super::sat::retained::CheckedSelectorView,
-    ) -> Result<(), Self::Error> {
-        let result = self.bind_current_map(view);
-        self.retained_sink_result(result).map_err(Self::certificate_error)
-    }
-    fn refresh_retained_map(
-        &mut self,
-        view: super::sat::retained::CheckedSelectorView,
-    ) -> Result<(), Self::Error> {
-        #[cfg(test)]
-        if retained_continuation::hit_fault(retained_continuation::Fault::RetirementMapRefresh) {
-            self.current_map = None;
-        }
-        let result = self.refresh_current_map(view);
-        self.retained_sink_result(result).map_err(Self::certificate_error)
-    }
-    fn schedule_retained_variable(&mut self, variable: Var) -> Result<u32, Self::Error> {
-        let result = self.schedule_current_variable(variable);
-        self.retained_sink_result(result).map_err(Self::certificate_error)
-    }
-    fn check_retained_raw(
-        &mut self,
-        view: &super::sat::retained::CheckedSelectorView,
-        raw: &[SatLiteral],
-        semantic: &[SatLiteral],
-    ) -> Result<(), Self::Error> {
-        if !self.current_map.as_ref().is_some_and(|map| map.matches_issuer(view)) {
-            self.failed.set(true);
-            return Err(Self::proof_error(crate::certify::CertificateError::InvalidDefinition));
-        }
-        self.check_raw_clause(raw, semantic).map_err(Self::certificate_error)
-    }
-    fn checked_replay_stamp(
-        &self,
-        view: &super::sat::retained::CheckedSelectorView,
-    ) -> Option<super::sat::retained::CheckedReplayStamp> {
-        let stamp = (|| {
-            if !self.ready_for_search()
-                || !self.replay_approval.settled()
-                || self.attachment_failure().is_some()
-                || self.stopped.is_some()
-                || !self.current_map.as_ref().is_some_and(|map| map.matches_issuer(view))
-            {
-                return None;
-            }
-            Some(super::sat::retained::CheckedReplayStamp {
-                stream: self.replay_stream.as_ref()?.clone(),
-                epoch: self.checker.emitted_step_count(),
-            })
-        })();
-        if stamp.is_none() {
-            self.failed.set(true);
-        }
-        stamp
-    }
-    fn attachment_latched_failure(&self) -> Option<Self::Failure> {
-        self.symmetry_failure().or_else(|| {
-            (self.stopped.is_none() && self.failed.get())
-                .then_some(crate::certify::TransientCertificateFailure::MISSING_PAYLOAD)
-        })
-    }
-    fn attachment_replay_failure(
-        &self,
-        failure: Self::Failure,
-    ) -> Option<super::retained::ReplayIncompatibility> {
-        if R::RETAIN && failure == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD {
-            self.structural_capture.failure()
-        } else {
-            None
-        }
-    }
-    fn attachment_failure(&self) -> Option<Self::Failure> {
-        self.attachment_latched_failure().or_else(|| {
-            (self.stopped.is_none() && (!self.pending.is_empty() || self.raw_pending.is_some()))
-                .then_some(crate::certify::TransientCertificateFailure::MISSING_PAYLOAD)
-        })
-    }
-    fn attachment_stop(&self) -> Option<StopReason> {
-        self.stopped
-    }
-    fn attachment_matches(&self, snapshot: &QuerySnapshot, control: &CheckControl) -> bool {
-        self.builder.binding().matches_snapshot(snapshot)
-            && self.control.is_some_and(|bound| std::ptr::eq(bound, control))
-            && self.checker.emitted_step_count() == 0
-    }
-    fn seal_structural_capture(
-        &mut self,
-        stamp: super::sat::retained::RetainedCheckId,
-    ) -> Option<structural_transfer::CaptureCarrier> {
-        self.structural_capture.clear_transient_pending();
-        #[cfg(test)]
-        if retained_continuation::hit_fault(retained_continuation::Fault::SealFailure) {
-            self.structural_capture.reject(super::retained::ReplayIncompatibility::InvalidRecipe);
-        }
-        self.structural_capture
-            .seal()
-            .map(|graph| {
-                let carrier = structural_transfer::CaptureCarrier::seal(graph, stamp);
-                #[cfg(test)]
-                let carrier = {
-                    let mut carrier = carrier;
-                    if let Some(probe) = retained_continuation::CARRIER_PROBE.with(|probe| probe.borrow_mut().take()) {
-                        carrier.observe_disposal_for_test(probe);
-                    }
-                    carrier
-                };
-                carrier
-            })
-    }
-}
-
-mod certificate_map;
-#[cfg(any(test, feature = "certify"))]
-#[allow(dead_code, reason = "The checked retained continuation is fenced.")]
-pub(in crate::engine) mod retained_continuation;
-#[cfg(test)]
-pub(super) use retained_continuation::{
-    hit_fault as continuation_fault, note_compatibility_retry_for_test,
-    observe_retirement_conflict_for_test, observe_retirement_issuer_failure_for_test,
-    Fault as ContinuationFault,
-};
-mod structural_audit;
-pub(super) mod structural_capture;
-pub(super) mod structural_transfer;
-use structural_capture::{CapturePolicy, CaptureStorage, SubmissionDisposition};
-#[cfg(test)]
-type RetainedCheckingCertificate<'a> =
-    CheckingCertificate<'a, sat::certificate::NoLrat, super::retained::RetainedTables>;
-use super::sat::certificate::{ConsumptionSink, DeferredJoinSink};
-use certificate_map::CurrentCertificateMap;
-
+mod lemma_storage;
+use super::sat::certificate::DeferredJoinSink;
+use lemma_storage::LemmaStorage;
 checking_certificate_struct! {
-    #[cfg(test)]
-    continuation_probe: Option<super::retained::PayloadDropProbe>,
     #[cfg(test)]
     record_history: HistorySwitch,
     #[cfg(test)]
@@ -744,11 +445,13 @@ checking_certificate_struct! {
     proof_policy: std::marker::PhantomData<P>,
     #[cfg(test)]
     snapshot: &'a QuerySnapshot,
-    capture_source: R::Source<'a>,
     builder: CertificateBuilder,
     checker: CertificateChecker<'a>,
 
-    structural_capture: R::Storage,
+    /// Whether the derived theory lemmas of one conflict may reuse its validated witness. No
+    /// shipped check sets it.
+    theory_events: bool,
+    lemmas: S,
     roots: Vec<AcceptedStepId>,
     evidence_level: UnsatEvidenceLevel,
     accepted_clauses: FxHashMap<Vec<Lit>, Vec<AcceptedClauseId>>,
@@ -757,11 +460,6 @@ checking_certificate_struct! {
     core_support: Option<core_support::CoreSupport>,
     equality_lits: FxHashMap<(TermRef, TermRef), Lit>,
     sat_terms: Vec<Option<(TermRef, bool)>>,
-    current_map: Option<CurrentCertificateMap>,
-    replay_stream: Option<std::sync::Arc<()>>,
-    raw_pending: Option<Vec<Lit>>, replay_approval: replay_approval::ReplayApproval,
-    #[cfg(test)]
-    raw_emissions: Vec<(SatClause, SatClause)>,
     scopes: FxHashMap<(Vec<crate::session::AssertionId>, bool), ScopeId>,
     pending: std::collections::VecDeque<(AcceptedClauseId, ClauseSource, PendingClause)>,
     #[cfg(test)]
@@ -836,18 +534,8 @@ impl PendingClause {
 
 checking_certificate_drop! {
     fn drop(&mut self) {
-        #[cfg(test)]
-        if let Some(probe) = &mut self.continuation_probe {
-            probe.failed = Some(self.failed.get());
-            probe.capture_failure = self.structural_capture.failure();
-            probe.mapped_atoms = self.current_map.as_ref().map_or(0, |map| map.accepted_count_for_test());
-            probe.checked_atoms = self.checker.sat_binding_count_for_test();
-            probe.steps = self.checker.emitted_step_count() as usize;
-            probe.introductions = self.structural_capture.graph().map_or(0, |graph| graph.introductions().len());
-        }
-
         if self.control.is_some_and(|control| control.poll().is_err()) {
-            self.defer_owned_disposal(None);
+            self.defer_owned_disposal();
         }
     }
 }
@@ -936,36 +624,18 @@ enum CertificatePrecedence {
 }
 
 checking_certificate_methods! {
-    fn defer_owned_disposal(&mut self, cause: Option<super::sat::transport::RetainedTransportError<crate::certify::TransientCertificateFailure>>) {
+    fn defer_owned_disposal(&mut self) {
         self.end_theory_event();
-        #[cfg(test)]
-        if let Some(probe) = &mut self.continuation_probe {
-            probe.failed = Some(self.failed.get());
-            probe.capture_failure = self.structural_capture.failure();
-            probe.mapped_atoms = self.current_map.as_ref().map_or(0, |map| map.accepted_count_for_test());
-            probe.checked_atoms = self.checker.sat_binding_count_for_test();
-            probe.steps = self.checker.emitted_step_count() as usize;
-            probe.introductions = self.structural_capture.graph().map_or(0, |graph| graph.introductions().len());
-            probe.cause = cause.map(|error| format!("{error:?}"));
-        }
         crate::check_control::defer_drop((
-            cause,
             self.checker.take_disposal(),
-            #[cfg(test)]
-            self.continuation_probe.take(),
-            std::mem::take(&mut self.structural_capture),
+            std::mem::take(&mut self.lemmas),
             std::mem::take(&mut self.roots),
             std::mem::take(&mut self.equality_lits),
             std::mem::take(&mut self.sat_terms),
-            std::mem::take(&mut self.current_map),
-            std::mem::take(&mut self.raw_pending),
-            std::mem::take(&mut self.replay_approval),
             std::mem::take(&mut self.scopes),
             std::mem::take(&mut self.pending),
             #[cfg(test)]
             std::mem::take(&mut self.consumed),
-            #[cfg(test)]
-            std::mem::take(&mut self.raw_emissions),
             #[cfg(test)]
             std::mem::take(&mut self.definition_trace),
             std::mem::take(&mut self.accepted_clauses),
@@ -992,8 +662,6 @@ checking_certificate_methods! {
             #[cfg(any(test, feature = "certify", feature = "proofs"))]
             proof_policy: std::marker::PhantomData,
             #[cfg(test)]
-            continuation_probe: None,
-            #[cfg(test)]
             record_history: HistorySwitch::at_construction(),
             #[cfg(test)]
             census: CertificateCensus::default(),
@@ -1005,11 +673,11 @@ checking_certificate_methods! {
                 .collect(),
             #[cfg(test)]
             snapshot,
-            capture_source: R::source(snapshot),
             builder,
             checker,
 
-            structural_capture: R::Storage::default(),
+            theory_events: false,
+            lemmas: S::default(),
             roots: Vec::new(),
             evidence_level,
             accepted_clauses: FxHashMap::default(),
@@ -1018,11 +686,6 @@ checking_certificate_methods! {
             core_support: None,
             equality_lits: FxHashMap::default(),
             sat_terms: Vec::new(),
-            current_map: None,
-            replay_stream: None,
-            raw_pending: None, replay_approval: replay_approval::ReplayApproval::default(),
-            #[cfg(test)]
-            raw_emissions: Vec::new(),
             scopes: FxHashMap::default(),
             pending: std::collections::VecDeque::new(),
             #[cfg(test)]
@@ -1176,12 +839,6 @@ checking_certificate_methods! {
         if let Some(support) = &mut self.core_support {
             support.metadata(handle, metadata);
         }
-        if R::RETAIN {
-            if let Err(reason) = self.structural_capture.record_metadata(handle, metadata) {
-                self.structural_capture.reject(reason);
-                return self.producer_rejection(None);
-            }
-        }
         Some(handle)
     }
     fn submit_metadata(
@@ -1201,21 +858,12 @@ checking_certificate_methods! {
         let handle = self.submit_clauses(step, source)?;
         self.capture_metadata(handle, metadata)
     }
-    #[cfg(any(test, feature = "certify"))]
     fn submit_with_retention(
         &mut self,
         mut step: crate::certify::CertificateStep,
         retain: bool,
     ) -> Option<AcceptedStepId> {
         self.submit_ref_with_retention(&mut step, retain)
-    }
-    fn submit_with_disposition(
-        &mut self,
-        mut step: crate::certify::CertificateStep,
-        retain: bool,
-        disposition: SubmissionDisposition,
-    ) -> Option<AcceptedStepId> {
-        self.submit_ref_with_disposition(&mut step, retain, disposition)
     }
     fn submit_ref(&mut self, step: &mut crate::certify::CertificateStep) -> Option<AcceptedStepId> {
         self.submit_ref_with_retention(step, true)
@@ -1224,14 +872,6 @@ checking_certificate_methods! {
         &mut self,
         step: &mut crate::certify::CertificateStep,
         retain: bool,
-    ) -> Option<AcceptedStepId> {
-        self.submit_ref_with_disposition(step, retain, SubmissionDisposition::Committed)
-    }
-    fn submit_ref_with_disposition(
-        &mut self,
-        step: &mut crate::certify::CertificateStep,
-        retain: bool,
-        disposition: SubmissionDisposition,
     ) -> Option<AcceptedStepId> {
         if !matches!(step.rule, CertificateRule::TheoryLemma { .. }) {
             self.end_theory_event();
@@ -1294,44 +934,11 @@ checking_certificate_methods! {
         #[allow(clippy::disallowed_methods, reason = "R B134")]
         #[cfg(any(test, not(feature = "certify")))]
         let start = self.profile_checks.then(Instant::now);
-        let introduction = if R::RETAIN {
-            Some(R::prepare(&self.structural_capture, &self.capture_source, &step.rule))
-        } else { None };
-        let proposal = if let Some(map) = &mut self.current_map {
-            if !self.replay_stream.as_ref().is_some_and(|stream| std::sync::Arc::ptr_eq(map.stream(), stream)) {
-                self.failed.set(true);
-                self.failure = Some(CertificateOutcome::Rejected(crate::certify::CertificateError::InvalidDefinition));
-                return None;
-            }
-            match map.propose_atom(&step.rule) {
-                Ok(proposal) => proposal,
-                Err(error) => {
-                    self.failed.set(true);
-                    self.failure = Some(CertificateOutcome::Rejected(error));
-                    return None;
-                }
-            }
-        } else { None };
-        let mut translated;
-        let checked_step = if let Some(map) = &self.current_map {
-            translated = step.clone();
-            let projection = if let Some(proposal) = &proposal {
-                proposal.translate(&mut translated.rule)
-            } else {
-                map.rule(&mut translated.rule)
-            };
-            if let Err(error) = projection {
-                self.failed.set(true);
-                self.failure = Some(CertificateOutcome::Rejected(error));
-                return None;
-            }
-            &translated
-        } else { &*step };
         let outcome = match (self.control, retain) {
-            (Some(control), true) => self.checker.submit_ref_with_control(checked_step, control),
-            (None, true) => Ok(self.checker.submit_ref(checked_step)),
-            (Some(control), false) => self.checker.submit_consumed_ref_with_control(checked_step, control),
-            (None, false) => Ok(self.checker.submit_consumed_ref(checked_step)),
+            (Some(control), true) => self.checker.submit_ref_with_control(step, control),
+            (None, true) => Ok(self.checker.submit_ref(step)),
+            (Some(control), false) => self.checker.submit_consumed_ref_with_control(step, control),
+            (None, false) => Ok(self.checker.submit_consumed_ref(step)),
         };
         #[allow(clippy::disallowed_methods, reason = "R B135")]
         #[cfg(any(test, not(feature = "certify")))]
@@ -1343,35 +950,6 @@ checking_certificate_methods! {
                 if let Some(support) = &mut self.core_support {
                     support.record(handle, &step.rule);
                 }
-                if R::RETAIN {
-                    #[cfg(test)]
-                    if self.record_history.is_on() { self.record_history.arm(); self.structural_capture.enable_observation(); }
-                    match introduction {
-                        Some(Ok(Some(recipe))) => self.structural_capture.record(
-                            &step.rule,
-                            handle,
-                            recipe,
-                            self.builder.binding(),
-                            disposition,
-                        ),
-                        Some(Err(reason)) => {
-                            self.structural_capture.reject(reason);
-                            super::sat::certificate::AttachmentSink::revoke_retained_authority(self);
-                            return None;
-                        }
-                        Some(Ok(None)) | None => {}
-                    }
-                }
-                if let Some(proposal) = proposal {
-                    if R::RETAIN && self.structural_capture.failure().is_some() {
-                        self.producer_rejection(());
-                        return None;
-                    }
-                    self.current_map.as_mut().expect("Atom proposal has a bound map").commit_atom(proposal, handle);
-                }
-                if R::RETAIN && self.current_map.is_some() {
-                    self.replay_approval.record_encoding(&step.rule, handle);
-                }
                 Some(handle)
             }
             Ok(outcome @ (CertificateOutcome::Incomplete(_) | CertificateOutcome::Rejected(_))) => {
@@ -1382,7 +960,6 @@ checking_certificate_methods! {
             Err(reason) => {
                 self.failed.set(true);
                 self.stopped = Some(reason);
-                self.structural_capture.clear_transient_pending();
                 None
             }
         }
@@ -1487,74 +1064,8 @@ checking_certificate_methods! {
         self.scopes.insert(key, scope);
         Some(scope)
     }
-    fn retained_sink_result<T>(&mut self, result: Result<T, crate::certify::TransientCertificateFailure>) -> Result<T, crate::certify::TransientCertificateFailure> {
-        if result.is_err() {
-            self.end_theory_event();
-            self.failed.set(true);
-        }
-        result
-    }
-    #[allow(dead_code, reason = "Consumed by retained certificate replay.")]
-    fn bind_current_map(&mut self, view: super::sat::retained::CheckedSelectorView) -> Result<(), crate::certify::TransientCertificateFailure> {
-        self.end_theory_event();
-        if self.current_map.is_some() || self.checker.emitted_step_count() != 0
-            || !view.matches_binding(self.builder.binding()) || self.wants_rup()
-        {
-            return Err(crate::certify::TransientCertificateFailure::rejected(crate::certify::CertificateError::InvalidDefinition));
-        }
-        let map = CurrentCertificateMap::new(view);
-        self.replay_stream = Some(map.stream().clone());
-        self.current_map = Some(map);
-        Ok(())
-    }
-    #[allow(dead_code, reason = "Consumed by retained certificate replay.")]
-    fn refresh_current_map(&mut self, view: super::sat::retained::CheckedSelectorView) -> Result<(), crate::certify::TransientCertificateFailure> {
-        self.end_theory_event();
-        self.current_map.as_mut().ok_or(crate::certify::TransientCertificateFailure::MISSING_PAYLOAD)?
-            .refresh(view).map_err(crate::certify::TransientCertificateFailure::rejected)
-    }
-    /// Advances the bound map to the live variable frontier when it was issued by `view`
-    /// and the variable survives the bound check; `None` when the map needs a refresh.
-    fn advance_if_issued(
-        &mut self,
-        view: &super::sat::retained::CheckedSelectorView,
-        bound: u32,
-        variable: Var,
-    ) -> Option<Result<(), crate::certify::TransientCertificateFailure>> {
-        self.end_theory_event();
-        let map = self.current_map.as_mut()?;
-        if !map.matches_issuer(view) {
-            return None;
-        }
-        map.advance_bound(bound);
-        Some(map.check_bounds(variable).map_err(crate::certify::TransientCertificateFailure::rejected))
-    }
-    #[allow(dead_code, reason = "Consumed by retained certificate replay.")]
-    fn schedule_current_variable(&mut self, physical: Var) -> Result<u32, crate::certify::TransientCertificateFailure> {
-        let result = (|| {
-            if self.failed.get() {
-                return Err(crate::certify::TransientCertificateFailure::rejected(crate::certify::CertificateError::InvalidDefinition));
-            }
-            self.current_map.as_ref().ok_or(crate::certify::TransientCertificateFailure::MISSING_PAYLOAD)?
-                .accepted_variable(physical, self.replay_stream.as_ref().ok_or(crate::certify::TransientCertificateFailure::MISSING_PAYLOAD)?).map_err(crate::certify::TransientCertificateFailure::rejected)
-        })();
-        self.retained_sink_result(result)
-    }
-    /// Projects `literal` through a bound map, refusing a map whose stream differs from this sink's replay stream.
-    #[inline(never)]
-    fn project_bound_literal(
-        &self,
-        map: &CurrentCertificateMap,
-        literal: SatLiteral,
-    ) -> Result<Option<SatLiteral>, crate::certify::TransientCertificateFailure> {
-        if !self.replay_stream.as_ref().is_some_and(|stream| std::sync::Arc::ptr_eq(map.stream(), stream)) {
-            return Err(crate::certify::TransientCertificateFailure::rejected(crate::certify::CertificateError::InvalidDefinition));
-        }
-        map.project(literal).map_err(crate::certify::TransientCertificateFailure::rejected)
-    }
     fn sat_term_slot(&mut self, variable: u32) -> Option<&mut Option<(TermRef, bool)>> {
-        let checked = self.project_literal(Var(variable).pos().into()).ok().flatten();
-        if checked.is_none_or(|lit| lit.variable >= self.checker.emitted_step_count()) {
+        if variable >= self.checker.emitted_step_count() {
             self.failed.set(true);
             self.failure = Some(CertificateOutcome::Rejected(
                 crate::certify::CertificateError::InvalidDefinition,
@@ -1591,59 +1102,6 @@ checking_certificate_sink! {
     #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
     const PLACED_PROPAGATION: bool = true;
     theory_event_hooks!();
-    fn has_clause_projection(&self) -> bool { self.current_map.is_some() }
-    fn check_projection_issuer(
-        &self,
-        issuer: Option<&crate::certify::RetainedCertificateIssuer>,
-    ) -> Result<(), Self::Failure> {
-        if let Some(map) = &self.current_map {
-            if !issuer.is_some_and(|issuer| {
-                map.transaction().matches_consuming_issuer(issuer)
-            }) {
-                self.failed.set(true);
-                return Err(crate::certify::TransientCertificateFailure::rejected(
-                    crate::certify::CertificateError::InvalidDefinition,
-                ));
-            }
-        }
-        Ok(())
-    }
-    fn project_literal(&self, literal: SatLiteral) -> Result<Option<SatLiteral>, Self::Failure> {
-        let result = match &self.current_map {
-            Some(map) => self.project_bound_literal(map, literal),
-            None => Ok(Some(literal)),
-        };
-        if result.is_err() {
-            self.failed.set(true);
-        }
-        result
-    }
-    fn check_raw_clause(&mut self, raw: &[SatLiteral], semantic: &[SatLiteral]) -> Result<(), Self::Failure> {
-        if self.current_map.is_none() { return Ok(()); }
-        if self.failed.get() {
-            return Err(self.symmetry_failure().unwrap_or(crate::certify::TransientCertificateFailure::MISSING_PAYLOAD));
-        }
-        let result = (|| {
-            let projected = raw.iter().filter_map(|lit| match self.project_literal(*lit) {
-                Ok(Some(_)) => Some(Ok(*lit)), Ok(None) => None, Err(error) => Some(Err(error)),
-            }).collect::<Result<Vec<_>, _>>()?;
-            let expected = self.raw_pending.as_ref().ok_or(crate::certify::TransientCertificateFailure::MISSING_PAYLOAD)?;
-            if projected != semantic || !expected.iter().copied().map(SatLiteral::from).eq(semantic.iter().copied()) {
-                return Err(crate::certify::TransientCertificateFailure::rejected(crate::certify::CertificateError::InvalidDefinition));
-            }
-            self.raw_pending.take();
-            #[cfg(test)]
-            if self.record_history.is_on() { self.raw_emissions.push((raw.into(), semantic.into())); }
-            Ok(())
-        })();
-        if let Err(error) = result {
-            self.failed.set(true);
-            if error.is_rejected() {
-                self.failure = Some(CertificateOutcome::Rejected(crate::certify::CertificateError::InvalidDefinition));
-            }
-        }
-        result
-    }
     fn check_transient(
         &mut self,
         evidence: crate::certify::TransientEvidence,
@@ -1652,19 +1110,6 @@ checking_certificate_sink! {
             #[cfg(any(test, all(feature = "certify", feature = "test-panic-injection")))]
             let mut evidence = evidence;
             use crate::certify::{AtomRef, Literal, TransientCertificateFailure, TransientPayload};
-
-
-
-
-
-
-
-
-
-
-
-
-
 
             self.last_transient_site = Some(evidence.site);
             #[cfg(test)]
@@ -1687,7 +1132,6 @@ checking_certificate_sink! {
                     let error = crate::certify::CertificateError::InvalidTheoryLemma;
                     self.failed.set(true);
                     self.failure = Some(CertificateOutcome::Rejected(error));
-                    self.structural_capture.clear_transient_pending();
                     return Err(TransientCertificateFailure::rejected(error));
                 }
                 TransientMode::Reject(_) => return Ok(()),
@@ -1769,13 +1213,7 @@ checking_certificate_sink! {
             let clause = evidence
                 .clause
                 .iter()
-                .filter_map(|lit| match self.project_literal(*lit) {
-                    Ok(Some(_)) => Some(Ok(lit)),
-                    Ok(None) => None,
-                    Err(error) => Some(Err(error)),
-                })
                 .map(|lit| {
-                    let lit = lit?;
                     let &(_term, _positive) = self
                         .sat_terms
                         .get(lit.variable as usize)
@@ -1864,13 +1302,8 @@ checking_certificate_sink! {
                     .expect("selected checked entry binds control")
                     .exhaust(crate::check_control::ResourceKind::Steps);
             }
-            let disposition = if R::RETAIN && !self.wants_rup() {
-                SubmissionDisposition::Search(evidence.clause.iter()
-                    .map(|lit| Var(lit.variable).lit(!lit.positive)).collect())
-            } else { SubmissionDisposition::Committed };
-            if <R::Storage as CaptureStorage>::SHARES_LEMMAS { self.structural_capture.offer_theory_lemma(&evidence.clause[..], &step.rule); } // A borrow of the box itself changes this function's code for every storage.
-            let Some(handle) = self.submit_with_disposition(step, self.wants_rup(), disposition) else {
-                self.structural_capture.clear_transient_pending();
+            if S::SHARES_LEMMAS { self.lemmas.offer_theory_lemma(&evidence.clause[..], &step.rule); } // A borrow of the box itself changes this function's code for every storage.
+            let Some(handle) = self.submit_with_retention(step, self.wants_rup()) else {
                 return Err(match self.failure {
                     Some(CertificateOutcome::Rejected(error)) => {
                         TransientCertificateFailure::rejected(error)
@@ -1881,7 +1314,7 @@ checking_certificate_sink! {
                     _ => TransientCertificateFailure::MISSING_PAYLOAD,
                 });
             };
-            if <R::Storage as CaptureStorage>::SHARES_LEMMAS { self.structural_capture.accept_theory_lemma(); }
+            if S::SHARES_LEMMAS { self.lemmas.accept_theory_lemma(); }
             if self.wants_rup() {
                 let clause: Vec<_> = evidence
                     .clause
@@ -1895,7 +1328,11 @@ checking_certificate_sink! {
             }
             Ok(())
         })();
-        self.retained_sink_result(result)
+        if result.is_err() {
+            self.end_theory_event();
+            self.failed.set(true);
+        }
+        result
     }
 
     fn wants_rup(&self) -> bool {
@@ -1918,132 +1355,14 @@ checking_certificate_sink! {
 
 checking_certificate_emission! {
     const ENABLED: bool = true;
-    const RETAIN_CAPTURE: bool = R::RETAIN;
-    const RECORD_BASE: bool = <R::Storage as CaptureStorage>::SHARES_LEMMAS;
-    fn registered_atom(&mut self, atom: AtomId, _kind: AtomKind, lit: Lit) { self.structural_capture.registered_atom(atom, lit) }
-    #[cfg(any(test, feature = "certify"))]
-    fn source_scoped_equalities(&self) -> bool {
-        self.current_map.is_some()
-    }
+    const RECORD_BASE: bool = S::SHARES_LEMMAS;
+    fn registered_atom(&mut self, atom: AtomId, _kind: AtomKind, lit: Lit) { self.lemmas.registered_atom(atom, lit) }
     #[cfg(test)]
     fn emitted_step_count(&self) -> Option<u32> {
         Some(self.checker.emitted_step_count())
     }
-    fn activation_prefix(&self) -> Vec<Lit> {
-        self.current_map.as_ref().map_or_else(Vec::new, |map| map.activation().to_vec())
-    }
-    fn prepare_variable<T: super::theory::Theory>(
-        solver: &mut Solver<T, Self>,
-        snapshot: &QuerySnapshot,
-        variable: Var,
-    ) -> bool {
-        if solver.certificate.current_map.is_none() {
-            return true;
-        }
-        let transaction = solver
-            .certificate
-            .current_map
-            .as_ref()
-            .expect("checked map bound")
-            .transaction()
-            .clone();
-        let result = (|| {
-            let held = solver
-                .checked_selector_view_held(snapshot, &transaction)
-                .map_err(|_| {
-                    crate::certify::TransientCertificateFailure::rejected(
-                        crate::certify::CertificateError::InvalidDefinition,
-                    )
-                })?;
-            if solver
-                .certificate
-                .advance_if_issued(&held, solver.num_vars(), variable)
-                .is_some()
-            {
-                return Ok(());
-            }
-            let view: super::sat::retained::CheckedSelectorView = (*held).clone();
-            solver.certificate.refresh_current_map(view)?;
-            solver
-                .certificate
-                .current_map
-                .as_ref()
-                .expect("refreshed bound map")
-                .check_bounds(variable)
-                .map_err(crate::certify::TransientCertificateFailure::rejected)?;
-            Ok::<_, crate::certify::TransientCertificateFailure>(())
-        })();
-        if let Err(error) = result {
-            solver.certificate.failed.set(true);
-            if error.is_rejected() {
-                solver.certificate.failure = Some(CertificateOutcome::Rejected(crate::certify::CertificateError::InvalidDefinition));
-            }
-            return false;
-        }
-        true
-    }
-    #[cfg(any(test, feature = "certify", feature = "proofs"))] const SEARCH: Search<Self> = if <R::Storage as CaptureStorage>::SHARES_LEMMAS { <R::Storage as CaptureStorage>::search::<P, R> } else { Solver::solve };
-    fn admit_metadata<T: super::theory::Theory>(
-        solver: &mut Solver<T, Self>,
-        snapshot: &QuerySnapshot,
-        metadata: ArtifactMeta,
-    ) -> Result<ArtifactId, super::artifact::ArtifactError> {
-        if solver.certificate.current_map.is_some() {
-            solver.admit_guarded_artifact(snapshot, metadata)
-        } else {
-            solver.admit_artifact(snapshot, metadata)
-        }
-    }
-
-    fn insert_emission<T: super::theory::Theory>(
-        solver: &mut Solver<T, Self>,
-        snapshot: &QuerySnapshot,
-        literals: &[Lit],
-        artifact: ArtifactId,
-        insert: bool,
-    ) -> Result<bool, Self::Error> {
-        let Some(map) = &solver.certificate.current_map else {
-            return if insert { solver.add_clause_with_artifact(literals, artifact).map_err(Into::into) }
-                else { Ok(true) };
-        };
-        let transaction = map.transaction().clone();
-        let result = (|| {
-            let mut raw = literals.to_vec();
-            raw.extend_from_slice(solver.artifact_metadata(artifact)?.guards());
-            #[cfg(any(test, feature = "certify", feature = "proofs"))]
-            {
-                if insert {
-                    solver.admit_checked_raw_emission(snapshot, &transaction, &raw, artifact)
-                } else {
-                    let emission =
-                        solver.bind_checked_raw_emission(snapshot, &transaction, &raw, artifact)?;
-                    solver
-                        .approve_checked_raw_emission(snapshot, &transaction, &emission)
-                        .map(|()| true)
-                }
-            }
-            #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-            {
-                let emission =
-                    solver.bind_checked_raw_emission(snapshot, &transaction, &raw, artifact)?;
-                if insert {
-                    solver.add_checked_raw_emission(snapshot, &transaction, emission)
-                } else {
-                    solver
-                        .approve_checked_raw_emission(snapshot, &transaction, &emission)
-                        .map(|()| true)
-                }
-            }
-        })();
-        if R::RETAIN {
-            solver.certificate.replay_approval.finish_native_clause(insert && result.is_ok());
-        }
-        if result.is_err() {
-            solver.certificate.failed.set(true);
-        }
-        result
-    }
-
+    #[cfg(any(test, feature = "certify", feature = "proofs"))]
+    const SEARCH: Search<Self> = if S::SHARES_LEMMAS { S::search::<P> } else { Solver::solve };
     fn local_truth(&mut self, snapshot: &QuerySnapshot, lit: Lit, metadata: &ArtifactMeta) -> bool {
         let Some(scope) = self.scope(snapshot, metadata) else {
             return false;
@@ -2566,7 +1885,6 @@ checking_certificate_emission! {
         source: ClauseSource,
         _artifact: ArtifactId,
     ) -> bool {
-        self.structural_capture.clear_transient_pending();
         if self.failed.get() || !source.checked() {
             self.failed.set(true);
             return false;
@@ -2578,19 +1896,6 @@ checking_certificate_emission! {
         if expected_source != source || !expected.matches(clause) {
             self.failed.set(true);
             return false;
-        }
-        if R::RETAIN {
-            if let Err(reason) = self.structural_capture.record_clause(handle, source, _artifact) {
-                self.structural_capture.reject(reason);
-                return self.producer_rejection(false);
-            }
-        }
-        if self.current_map.is_some() {
-            if self.raw_pending.is_some() { self.failed.set(true); return false; }
-            self.raw_pending = Some(clause.to_vec());
-            if R::RETAIN {
-                self.replay_approval.pending_native_clause(handle);
-            }
         }
         if self.wants_rup() {
             self.remember_clause(clause, handle);
@@ -2619,7 +1924,7 @@ checking_certificate_emission! {
     }
 
     fn ready_for_search(&self) -> bool {
-        !self.failed.get() && self.pending.is_empty() && self.raw_pending.is_none()
+        !self.failed.get() && self.pending.is_empty()
     }
 
     fn failed(&self) -> bool {
@@ -2678,7 +1983,7 @@ checking_certificate_emission! {
         }
         accepted
     }
-    const MEMBER_ORDER: fn(&Self) -> symmetry::MemberOrder = |sink| sink.structural_capture.member_order();
+    const MEMBER_ORDER: fn(&Self) -> symmetry::MemberOrder = |sink| sink.lemmas.member_order();
     fn symmetry_available(
         &self,
         snapshot: &QuerySnapshot,
@@ -2883,9 +2188,6 @@ checking_certificate_emission! {
             };
             conflict
         };
-        // The empty TrustedLearned premise of the Final record committed through the submit; append
-        // the surviving search-time stores now, before the Final record resolves its premise.
-        self.structural_capture.promote_transient();
         let final_step = self.builder.step(CertificateRule::FinalConflict {
             premise: conflict,
             requested: self.evidence_level,
@@ -3120,17 +2422,9 @@ impl CandidateLedger {
                     PassDiscipline::Local | PassDiscipline::SingleQuery
                 ),
                 ClauseSource::OriginalAssertion => discipline == PassDiscipline::Scoped,
-                #[cfg(not(any(test, feature = "certify")))]
                 ClauseSource::Symmetry | ClauseSource::EqualityLearning => {
                     discipline == PassDiscipline::SingleQuery
                 }
-                #[cfg(any(test, feature = "certify"))]
-                ClauseSource::Symmetry => discipline == PassDiscipline::SingleQuery,
-                #[cfg(any(test, feature = "certify"))]
-                ClauseSource::EqualityLearning => matches!(
-                    discipline,
-                    PassDiscipline::SingleQuery | PassDiscipline::Scoped
-                ),
             };
             if !valid {
                 return Err(super::artifact::ArtifactError::DisciplineContextMismatch);
@@ -3201,10 +2495,10 @@ impl<'s> AtomProjection<'s> {
     }
 }
 
-struct Encoder<'d, C: CertificateEmission = DeferredJoinSink, O: EngineOwner<C> = OwnedEngine<C>> {
+struct Encoder<'d, C: CertificateEmission = DeferredJoinSink> {
     dag: &'d Dag,
     projection: AtomProjection<'d>,
-    engine: O,
+    engine: OwnedEngine<C>,
     polarity: Vec<u8>,
     lits: Vec<Lit>,
     nodes: Vec<u32>,
@@ -3227,20 +2521,18 @@ struct Encoder<'d, C: CertificateEmission = DeferredJoinSink, O: EngineOwner<C> 
     capturing_definition: bool,
     definition_clauses: Vec<Vec<Lit>>,
     definition_auxiliaries: Vec<(Lit, TermRef)>,
-    recipe_start: O::RecipeCursor<'d>,
-    marker: std::marker::PhantomData<C>,
     #[cfg(test)]
     submitted_clauses: Vec<Vec<Lit>>,
 }
 
-impl<C: CertificateEmission, O: EngineOwner<C>> std::ops::Deref for Encoder<'_, C, O> {
-    type Target = RetainedEngine<C, O::EqualityTerm, O::Retention>;
+impl<C: CertificateEmission> std::ops::Deref for Encoder<'_, C> {
+    type Target = OwnedEngine<C>;
     fn deref(&self) -> &Self::Target {
         &self.engine
     }
 }
 
-impl<C: CertificateEmission, O: EngineOwner<C>> std::ops::DerefMut for Encoder<'_, C, O> {
+impl<C: CertificateEmission> std::ops::DerefMut for Encoder<'_, C> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.engine
     }
@@ -3251,16 +2543,6 @@ enum EncodeAbort {
     Stopped(StopReason),
     Certificate,
     Projection,
-    BooleanBinding,
-}
-
-impl From<super::artifact::ArtifactInspectionError> for EncodeAbort {
-    fn from(error: super::artifact::ArtifactInspectionError) -> Self {
-        match error {
-            super::artifact::ArtifactInspectionError::Artifact(_) => Self::Projection,
-            super::artifact::ArtifactInspectionError::Stopped(reason) => Self::Stopped(reason),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -3288,9 +2570,6 @@ impl<'d, C: CertificateEmission> Encoder<'d, C> {
     ) -> Result<Self, C> {
         solver.reserve_artifacts(dag.assertions.len() + 4);
         let true_lit = solver.new_var().pos();
-        if !C::prepare_variable(&mut solver, snapshot, true_lit.var()) {
-            return Err(solver.certificate);
-        }
         let local_metadata = ArtifactMeta::new(
             PassDiscipline::Local,
             ProvenanceSet::for_local_scaffolding(snapshot),
@@ -3314,29 +2593,34 @@ impl<'d, C: CertificateEmission> Encoder<'d, C> {
             clauses: Vec::with_capacity(dag.assertions.len() + 2),
             admitted: Vec::new(),
         };
-        let local_artifact = C::admit_metadata(&mut solver, snapshot, local_metadata)
+        let local_artifact = solver
+            .admit_artifact(snapshot, local_metadata)
             .expect("local encoding metadata is valid for this query");
-        let assumption_artifact = C::admit_metadata(&mut solver, snapshot, assumption_metadata)
+        let assumption_artifact = solver
+            .admit_artifact(snapshot, assumption_metadata)
             .expect("assumption metadata is valid for this query");
         let assertion_artifacts = dag
             .assertions
             .iter()
             .enumerate()
             .map(|(index, _)| {
-                C::admit_metadata(
-                    &mut solver,
-                    snapshot,
-                    ArtifactMeta::new(
-                        PassDiscipline::Scoped,
-                        dag.assertion_provenance(index).clone(),
-                        ValidityContext::Scoped(
-                            ScopeToken::for_assertion(snapshot, snapshot.assertions()[index].id)
+                solver
+                    .admit_artifact(
+                        snapshot,
+                        ArtifactMeta::new(
+                            PassDiscipline::Scoped,
+                            dag.assertion_provenance(index).clone(),
+                            ValidityContext::Scoped(
+                                ScopeToken::for_assertion(
+                                    snapshot,
+                                    snapshot.assertions()[index].id,
+                                )
                                 .expect("captured assertions have owning scopes"),
-                        ),
+                            ),
+                        )
+                        .expect("assertion encoding has exact scoped validity"),
                     )
-                    .expect("assertion encoding has exact scoped validity"),
-                )
-                .expect("assertion metadata is valid for this query")
+                    .expect("assertion metadata is valid for this query")
             })
             .collect();
         solver
@@ -3345,7 +2629,7 @@ impl<'d, C: CertificateEmission> Encoder<'d, C> {
         let mut encoder = Self::scratch(
             snapshot,
             dag,
-            OwnedEngine(RetainedEngine::from_solver(solver, true_lit)),
+            OwnedEngine::from_solver(solver, true_lit),
             local_artifact,
             assumption_artifact,
             assertion_artifacts,
@@ -3368,333 +2652,11 @@ impl<'d, C: CertificateEmission> Encoder<'d, C> {
     }
 }
 
-impl<'d> Encoder<'d, DisabledCertificateSink, &'d mut RetainedEngine> {
-    #[allow(dead_code)]
-    fn view(
-        snapshot: &'d QuerySnapshot,
-        dag: &'d Dag,
-        engine: &'d mut RetainedEngine,
-    ) -> Result<Self, &'d mut RetainedEngine> {
-        if !engine.bind_identity(snapshot) {
-            return Err(engine);
-        }
-        let metadata = ArtifactMeta::new(
-            PassDiscipline::Local,
-            ProvenanceSet::for_local_scaffolding(snapshot),
-            ValidityContext::Local,
-        )
-        .expect("local view metadata has local validity");
-        let Ok(local_artifact) = engine.solver.admit_encoding_artifact(snapshot, metadata) else {
-            return Err(engine);
-        };
-        let assumption_metadata = ArtifactMeta::new(
-            PassDiscipline::SingleQuery,
-            ProvenanceSet::for_local_scaffolding(snapshot),
-            ValidityContext::SingleQuery(dag.single_query_key()),
-        )
-        .expect("current assumption context");
-        let Ok(assumption_artifact) = engine
-            .solver
-            .admit_encoding_artifact(snapshot, assumption_metadata)
-        else {
-            return Err(engine);
-        };
-        let mut assertion_artifacts = Vec::with_capacity(dag.assertions.len());
-        for (index, assertion) in snapshot.assertions().iter().enumerate() {
-            let Ok(scope) = ScopeToken::for_assertion(snapshot, assertion.id) else {
-                return Err(engine);
-            };
-            let metadata = ArtifactMeta::new(
-                PassDiscipline::Scoped,
-                dag.assertion_provenance(index).clone(),
-                ValidityContext::Scoped(scope),
-            )
-            .expect("captured assertion context");
-            let Ok(artifact) = engine.solver.admit_encoding_artifact(snapshot, metadata) else {
-                return Err(engine);
-            };
-            assertion_artifacts.push(artifact);
-        }
-        if engine
-            .solver
-            .set_artifact_context(local_artifact, assumption_artifact)
-            .is_err()
-        {
-            return Err(engine);
-        }
-        for recipe in engine.recipes.values_mut() {
-            recipe.coverage = None;
-            recipe.coverage_recipe = None;
-            recipe.current_directions = 0;
-        }
-        let mut view = Self::scratch(
-            snapshot,
-            dag,
-            engine,
-            local_artifact,
-            assumption_artifact,
-            assertion_artifacts,
-            CandidateLedger {
-                clauses: Vec::new(),
-                admitted: Vec::new(),
-            },
-        );
-        if !view.engine.initialized {
-            let truth = view.engine.true_lit;
-            view.engine.solver.freeze_var(truth.var());
-            view.add_clause_slice(&[truth], ClauseSource::Encoding, local_artifact);
-            view.engine.initialized = true;
-        }
-        Ok(view)
-    }
-    #[allow(dead_code)]
-    fn encode_delta(&mut self, control: &'d CheckControl) -> Result<(), EncodeAbort> {
-        self.recipe_start.control = Some(control);
-        self.compute_polarity();
-        self.compute_assumption_dependencies();
-        self.encode_projection(control)?;
-        for index in 0..self.dag.assertions.len() {
-            control.poll().map_err(EncodeAbort::Stopped)?;
-            let assertion = self.projection.snapshot.assertions()[index].id;
-            let term = self.dag.ir_id(self.dag.assertions[index]);
-            let scope = ScopeToken::for_assertion(self.projection.snapshot, assertion)
-                .map_err(|_| EncodeAbort::Projection)?;
-            let artifact = self.assertion_artifacts[index];
-            if let Some(previous) = self.engine.occurrences.get(&assertion) {
-                if previous.term != term
-                    || previous.scope != scope
-                    || previous.artifact != artifact
-                    || previous.clauses != previous.recipe
-                {
-                    return Err(EncodeAbort::Projection);
-                }
-                let metadata = self
-                    .engine
-                    .solver
-                    .artifact_metadata(previous.artifact)
-                    .map_err(|_| EncodeAbort::Projection)?;
-                if metadata.provenance().as_slice() != [assertion]
-                    || metadata.validity() != &ValidityContext::Scoped(scope.clone())
-                {
-                    return Err(EncodeAbort::Projection);
-                }
-                let clauses = previous.clauses.clone();
-                for clause in clauses.iter() {
-                    if self
-                        .engine
-                        .solver
-                        .encoding_clause_coverage(
-                            self.projection.snapshot,
-                            clause,
-                            artifact,
-                            control,
-                        )?
-                        .is_none()
-                    {
-                        control.poll().map_err(EncodeAbort::Stopped)?;
-                        self.add_clause_slice(clause, ClauseSource::OriginalAssertion, artifact);
-                    }
-                }
-            } else {
-                self.engine.occurrence_clauses = Some(Vec::new());
-                self.assert_fact(self.dag.assertions[index], artifact);
-            }
-            control.poll().map_err(EncodeAbort::Stopped)?;
-            let clauses = self
-                .engine
-                .occurrence_clauses
-                .take()
-                .map(Vec::into_boxed_slice)
-                .unwrap_or_else(|| self.engine.occurrences[&assertion].clauses.clone());
-            if self.root_unsat {
-                return Err(EncodeAbort::Projection);
-            }
-            let mut roots = vec![artifact];
-            for clause in clauses.iter() {
-                let proof = self
-                    .engine
-                    .solver
-                    .encoding_clause_coverage(self.projection.snapshot, clause, artifact, control)?
-                    .ok_or(EncodeAbort::Projection)?;
-                roots.extend(proof);
-            }
-            let coverage = self.engine.solver.compose_encoding_roots(
-                self.projection.snapshot,
-                &roots,
-                control,
-            )?;
-            control.poll().map_err(EncodeAbort::Stopped)?;
-            self.engine.occurrences.insert(
-                assertion,
-                AssertionCoverage {
-                    term,
-                    scope,
-                    artifact,
-                    recipe: clauses.clone(),
-                    clauses,
-                    coverage,
-                    coverage_recipe: coverage,
-                },
-            );
-            self.candidate
-                .record_artifact(ClauseSource::OriginalAssertion, artifact);
-        }
-        control.poll().map_err(EncodeAbort::Stopped)?;
-        Ok(())
-    }
-
-    fn validate_occurrence_roots(&self) -> Result<(), super::artifact::ArtifactError> {
-        if self.assertion_artifacts.len() != self.projection.snapshot.assertions().len() {
-            return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-        }
-        for (index, assertion) in self.projection.snapshot.assertions().iter().enumerate() {
-            let artifact = self.assertion_artifacts[index];
-            let metadata = self.engine.solver.artifact_metadata(artifact)?;
-            let scope = ScopeToken::for_assertion(self.projection.snapshot, assertion.id)?;
-            if metadata.provenance().as_slice() != [assertion.id]
-                || metadata.validity() != &ValidityContext::Scoped(scope.clone())
-            {
-                return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-            }
-            let occurrence = self
-                .engine
-                .occurrences
-                .get(&assertion.id)
-                .ok_or(super::artifact::ArtifactError::InvalidRetainedContext)?;
-            if occurrence.artifact != artifact
-                || occurrence.coverage != occurrence.coverage_recipe
-                || occurrence.scope != scope
-                || occurrence.clauses != occurrence.recipe
-                || occurrence.term != self.dag.ir_id(self.dag.assertions[index])
-            {
-                return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_exported_roots(
-        &self,
-        exported: &super::artifact::ArtifactExport,
-    ) -> Result<(), super::artifact::ArtifactError> {
-        for &root in &self.assertion_artifacts {
-            let id = exported.ids.answer_id(root)?;
-            if exported.ledger.try_get(id)? != &self.engine.solver.artifact_metadata(root)? {
-                return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-            }
-        }
-        for assertion in self.projection.snapshot.assertions() {
-            let root = self
-                .engine
-                .occurrences
-                .get(&assertion.id)
-                .ok_or(super::artifact::ArtifactError::InvalidRetainedContext)?
-                .coverage;
-            exported.ids.answer_id(root)?;
-        }
-        for id in 0..self.dag.len() as u32 {
-            exported.ids.answer_id(self.reconstruction_artifact(id)?)?;
-        }
-        for clause in &self.candidate.clauses {
-            exported.ids.answer_id(clause.artifact)?;
-        }
-        Ok(())
-    }
-
-    #[allow(dead_code)]
-    fn into_candidate(
-        self,
-        snapshot: &QuerySnapshot,
-        values: Vec<u32>,
-    ) -> Result<EngineCandidate, super::artifact::ArtifactError> {
-        self.into_candidate_controlled(snapshot, values, &CheckControl::new(&Default::default()))
-            .map_err(|error| match error {
-                super::artifact::ArtifactInspectionError::Artifact(error) => error,
-                super::artifact::ArtifactInspectionError::Stopped(_) => unreachable!(),
-            })
-    }
-
-    fn current_export(
-        &mut self,
-        snapshot: &QuerySnapshot,
-        control: &CheckControl,
-    ) -> Result<super::artifact::ArtifactExport, super::artifact::ArtifactInspectionError> {
-        #[cfg(test)]
-        let _attribution = sat::observe::AttributionSpan::new("closure_export");
-        control.poll()?;
-        self.validate_occurrence_roots()?;
-        self.candidate.validate_for(&self.engine.solver)?;
-        let mut roots = self.assertion_artifacts.clone();
-        for clause in &self.candidate.clauses {
-            control.poll()?;
-            roots.push(clause.artifact);
-        }
-        for assertion in self.projection.snapshot.assertions() {
-            control.poll()?;
-            roots.push(self.engine.occurrences[&assertion.id].coverage);
-        }
-        for id in 0..self.dag.len() as u32 {
-            control.poll()?;
-            roots.push(self.reconstruction_artifact(id)?);
-        }
-        let exported = self
-            .engine
-            .solver
-            .export_checked_artifacts_controlled(snapshot, roots, control)?;
-        self.validate_exported_roots(&exported)?;
-        control.poll()?;
-        Ok(exported)
-    }
-
-    fn into_candidate_controlled(
-        mut self,
-        snapshot: &QuerySnapshot,
-        values: Vec<u32>,
-        control: &CheckControl,
-    ) -> Result<EngineCandidate, super::artifact::ArtifactInspectionError> {
-        #[cfg(test)]
-        let _attribution = sat::observe::AttributionSpan::new("answer_export_and_reconstruction");
-        let exported = self.current_export(snapshot, control)?;
-        let reconstruction = self.reconstruction_log_controlled(&exported.ids, &mut || {
-            control
-                .poll()
-                .map_err(super::artifact::ArtifactInspectionError::from)
-        })?;
-        control.poll()?;
-        Ok(EngineCandidate::new(
-            values,
-            reconstruction,
-            exported.ledger,
-        ))
-    }
-
-    #[allow(dead_code)]
-    fn into_artifacts(
-        self,
-        snapshot: &QuerySnapshot,
-    ) -> Result<CheckedArtifactLedger, super::artifact::ArtifactError> {
-        self.into_artifacts_controlled(snapshot, &CheckControl::new(&Default::default()))
-            .map_err(|error| match error {
-                super::artifact::ArtifactInspectionError::Artifact(error) => error,
-                super::artifact::ArtifactInspectionError::Stopped(_) => unreachable!(),
-            })
-    }
-
-    fn into_artifacts_controlled(
-        mut self,
-        snapshot: &QuerySnapshot,
-        control: &CheckControl,
-    ) -> Result<CheckedArtifactLedger, super::artifact::ArtifactInspectionError> {
-        self.current_export(snapshot, control)
-            .map(|exported| exported.ledger)
-    }
-}
-
-impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
+impl<'d, C: CertificateEmission> Encoder<'d, C> {
     fn scratch(
         snapshot: &'d QuerySnapshot,
         dag: &'d Dag,
-        engine: O,
+        engine: OwnedEngine<C>,
         local_artifact: ArtifactId,
         assumption_artifact: ArtifactId,
         assertion_artifacts: Vec<ArtifactId>,
@@ -3722,8 +2684,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             operands: Vec::new(),
             children: Vec::new(),
             clause: Vec::new(),
-            recipe_start: O::RecipeCursor::default(),
-            marker: std::marker::PhantomData,
             #[cfg(any(test, feature = "certify"))]
             capture_ground: false,
             capturing_definition: false,
@@ -3736,12 +2696,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
 
     fn new_var(&mut self) -> Var {
         let var = self.engine.solver.new_var();
-        if !C::prepare_variable(&mut self.engine.solver, self.projection.snapshot, var) {
-            self.engine.solver.certificate.reject();
-        }
-        if O::RETAIN {
-            self.engine.solver.freeze_var(var);
-        }
         if self.engine.theory_atom.len() <= var.index() {
             self.engine.theory_atom.resize(var.index() + 1, false);
         }
@@ -3749,9 +2703,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
     }
 
     fn add_clause_slice(&mut self, lits: &[Lit], source: ClauseSource, artifact: ArtifactId) {
-        if O::RETAIN && self.recipe_start.poll().is_err() {
-            return;
-        }
         if C::ENABLED && self.capturing_definition && source == ClauseSource::Encoding {
             self.definition_clauses.push(lits.to_vec());
             return;
@@ -3774,36 +2725,17 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             self.engine.solver.certificate.reject();
             return;
         }
-        if self.root_unsat && !self.engine.solver.certificate.has_clause_projection() {
+        if self.root_unsat {
             return;
         }
-        if O::RETAIN
-            && matches!(
-                source,
-                ClauseSource::Symmetry | ClauseSource::EqualityLearning
-            )
-        {
+        if C::ENABLED {
+            self.candidate.record_clause(source, artifact);
+        } else {
             self.candidate.record_artifact(source, artifact);
-        }
-        if !O::RETAIN {
-            if C::ENABLED {
-                self.candidate.record_clause(source, artifact);
-            } else {
-                self.candidate.record_artifact(source, artifact);
-            }
-        }
-        if O::RETAIN {
-            if let Some(clauses) = self.engine.occurrence_clauses.as_mut() {
-                clauses.push(lits.into());
-            }
         }
         #[cfg(test)]
         self.submitted_clauses.push(lits.to_vec());
         self.clauses += 1;
-        #[cfg(test)]
-        if O::RETAIN {
-            RETAINED_EMITTED.with(|emitted| emitted.set(emitted.get() + 1));
-        }
         if !C::ENABLED && !C::GUARDS {
             if !self
                 .engine
@@ -3820,7 +2752,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             self.projection.snapshot,
             lits,
             artifact,
-            !self.root_unsat,
         ) {
             Ok(true) => {}
             Ok(false) => self.root_unsat = true,
@@ -3838,15 +2769,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
     }
 
     fn func(&mut self, declaration: Declaration) -> FuncId {
-        if O::RETAIN {
-            if let Some(&func) = self.engine.functions.get(&declaration) {
-                return func;
-            }
-            let func = FuncId(self.engine.next_func);
-            self.engine.next_func += 1;
-            self.engine.functions.insert(declaration, func);
-            return func;
-        }
         let slot = declaration.index();
         if slot >= self.engine.funcs.len() {
             self.engine.funcs.resize(slot + 1, FuncId(u32::MAX));
@@ -3872,15 +2794,7 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
         if C::ENABLED {
             return self.certified_equality(a, b, left, right);
         }
-        let (left_ir, right_ir) = (
-            O::equality_term(self.dag, left),
-            O::equality_term(self.dag, right),
-        );
-        let terms = if left_ir < right_ir {
-            (left_ir, right_ir)
-        } else {
-            (right_ir, left_ir)
-        };
+        let terms = (left.min(right), left.max(right));
         let key = if a < b { (a, b) } else { (b, a) };
         let cached = self.engine.equalities.get(&key).copied();
         if let Some(binding) = cached {
@@ -4037,15 +2951,7 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                 .registered_atom(atom, kind, lit);
         }
         self.engine.solver.set_theory_var(var);
-        let (left_ir, right_ir) = (
-            O::equality_term(self.dag, left),
-            O::equality_term(self.dag, right),
-        );
-        let terms = if left_ir < right_ir {
-            (left_ir, right_ir)
-        } else {
-            (right_ir, left_ir)
-        };
+        let terms = (left.min(right), left.max(right));
         self.engine
             .equalities
             .insert(key, EncodedEquality { lit, terms });
@@ -4075,17 +2981,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                 ClauseSource::OriginalAssertion,
                 artifact,
             ) {
-                return Err(EncodeAbort::Certificate);
-            }
-            if let Err(error) = C::insert_emission(
-                &mut self.engine.solver,
-                self.projection.snapshot,
-                &clause,
-                artifact,
-                false,
-            ) {
-                self.engine.solver.latch_encoding_error(error);
-                self.engine.solver.certificate.reject();
                 return Err(EncodeAbort::Certificate);
             }
         } else {
@@ -4349,339 +3244,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
         true
     }
 
-    fn restore_projection(&mut self, id: u32) -> Result<bool, EncodeAbort> {
-        let Some(stored) = self.engine.projections.get(&self.dag.ir_id(id)).copied() else {
-            return Ok(false);
-        };
-        let node = self.dag.node(id);
-        validate_retained_projection(
-            &self.engine,
-            self.dag.ir_id(id),
-            node.operator,
-            node.sort,
-            stored,
-        )?;
-        if self.dag.boolean(id) && matches!(node.operator, Operator::Apply(_)) {
-            let (atom, kind) = self.projection.boolean_atom(self.dag.ir_id(id));
-            self.engine
-                .solver
-                .theory_mut()
-                .claim_atom(atom, kind, stored.lit, PluginId::EUF)
-                .map_err(|_| EncodeAbort::Projection)?;
-        }
-        self.lits[id as usize] = stored.lit;
-        self.set_node(id, stored.node);
-        self.set_proxy(id, stored.proxy);
-        self.set_bool_node(id, stored.boolean_node);
-        self.fresh_ites[id as usize] = stored.fresh_ite;
-        Ok(true)
-    }
-
-    fn store_projection(&mut self, id: u32) {
-        let key = self.dag.ir_id(id);
-        let node = self.dag.node(id);
-        let previous = self.engine.projections.get(&key).copied();
-        let gates = previous.map(|stored| stored.gates).unwrap_or_else(|| {
-            if self.dag.boolean(id) {
-                (self.recipe_start.as_ref()[0], self.engine.gates.len())
-            } else {
-                (0, 0)
-            }
-        });
-        let directions =
-            previous.map_or(0, |stored| stored.directions) | self.polarity[id as usize];
-        let projection_node = self.node_cell(id);
-        let projection_proxy = self.proxy_cell(id);
-        let projection_bool_node = self.bool_node_cell(id);
-        self.engine.projections.insert(
-            key,
-            StoredProjection {
-                operator: node.operator,
-                sort: node.sort,
-                lit: self.lits[id as usize],
-                node: projection_node,
-                proxy: projection_proxy,
-                boolean_node: projection_bool_node,
-                fresh_ite: self.fresh_ites[id as usize],
-                directions,
-                gates,
-            },
-        );
-        let identity = self.engine.projections[&key];
-        if let Some(recipe) = self.engine.recipes.get_mut(&key) {
-            recipe.identity = identity;
-        } else {
-            let node = self.dag.node(id);
-            let args = if matches!(node.operator, Operator::And | Operator::Or) {
-                self.dag.leaves(id)
-            } else {
-                self.dag.args(id)
-            };
-            let prerequisites: Box<[(IrId, u8)]> = args
-                .iter()
-                .enumerate()
-                .map(|(index, &arg)| {
-                    let demand = match node.operator {
-                        Operator::Not => NEG,
-                        Operator::Implies if index + 1 != args.len() => NEG,
-                        Operator::Xor
-                        | Operator::Equal
-                        | Operator::Distinct
-                        | Operator::Apply(_) => BOTH,
-                        Operator::Ite if index == 0 || !self.dag.boolean(id) => BOTH,
-                        _ => POS,
-                    };
-                    (self.dag.ir_id(arg), demand)
-                })
-                .collect();
-            let fixed_gate = self.engine.fixed.get(&key).copied();
-            self.engine.recipes.insert(
-                key,
-                ProjectionRecipe {
-                    fixed_gate,
-                    identity,
-                    prerequisite_recipe: prerequisites.clone(),
-                    prerequisites,
-                    coverage: None,
-                    coverage_recipe: None,
-                    current_directions: 0,
-                },
-            );
-        }
-    }
-
-    fn remember_gate(&mut self, output: Lit, kind: GateKind, operands: &[Lit], directions: u8) {
-        self.engine.solver.freeze_var(output.var());
-        self.engine.gates.push(GateRecipe {
-            output,
-            kind,
-            operands: operands.into(),
-            directions,
-            clauses: GateRecipe::clauses(kind, output, operands).expect("gate recipe arity"),
-            coverage: [None; 2],
-        });
-    }
-
-    fn remember_fixed_gate(&mut self, key: IrId, output: Lit, kind: GateKind, operands: &[Lit]) {
-        let index = self.engine.gates.len();
-        self.remember_gate(output, kind, operands, BOTH);
-        self.engine.fixed.insert(key, index);
-        if let Some(recipe) = self.engine.recipes.get_mut(&key) {
-            recipe.fixed_gate = Some(index);
-        }
-    }
-
-    fn ensure_gate(
-        &mut self,
-        index: usize,
-        requested: u8,
-        artifact: ArtifactId,
-        control: &CheckControl,
-    ) -> Result<ArtifactId, EncodeAbort> {
-        control.poll().map_err(EncodeAbort::Stopped)?;
-        let gate = self
-            .engine
-            .gates
-            .get(index)
-            .ok_or(EncodeAbort::Projection)?;
-        let clauses = validated_retained_gate(gate)?;
-        let requested = if matches!(
-            gate.kind,
-            GateKind::Xor | GateKind::Proxy | GateKind::TermIte
-        ) {
-            BOTH
-        } else {
-            requested
-        };
-        let mut roots = vec![artifact];
-        let mut missing = false;
-        for (direction, group) in clauses.iter().enumerate() {
-            if requested & (1 << direction) == 0 {
-                continue;
-            }
-            for clause in group.iter() {
-                match self.engine.solver.encoding_clause_coverage(
-                    self.projection.snapshot,
-                    clause,
-                    artifact,
-                    control,
-                )? {
-                    Some(proof) => roots.extend(proof),
-                    None => missing = true,
-                }
-            }
-        }
-        if missing {
-            for (direction, group) in clauses.iter().enumerate() {
-                if requested & (1 << direction) == 0 {
-                    continue;
-                }
-                for clause in group.iter() {
-                    control.poll().map_err(EncodeAbort::Stopped)?;
-                    if !matches!(self.engine.gates[index].kind, GateKind::Xor)
-                        && self
-                            .engine
-                            .solver
-                            .encoding_clause_coverage(
-                                self.projection.snapshot,
-                                clause,
-                                artifact,
-                                control,
-                            )?
-                            .is_some()
-                    {
-                        continue;
-                    }
-                    self.add_clause_slice(clause, ClauseSource::Encoding, artifact);
-                    control.poll().map_err(EncodeAbort::Stopped)?;
-                    if self.root_unsat {
-                        return Err(EncodeAbort::Projection);
-                    }
-                }
-            }
-        }
-        let mut coverage = [None; 2];
-        for (direction, group) in clauses.iter().enumerate() {
-            if requested & (1 << direction) == 0 {
-                continue;
-            }
-            let mut group_roots = vec![artifact];
-            for clause in group.iter() {
-                let proof = self
-                    .engine
-                    .solver
-                    .encoding_clause_coverage(self.projection.snapshot, clause, artifact, control)?
-                    .ok_or(EncodeAbort::Projection)?;
-                group_roots.extend(proof);
-            }
-            let root = self.engine.solver.compose_encoding_roots(
-                self.projection.snapshot,
-                &group_roots,
-                control,
-            )?;
-            roots.push(root);
-            coverage[direction] = Some(root);
-        }
-        let root =
-            self.engine
-                .solver
-                .compose_encoding_roots(self.projection.snapshot, &roots, control)?;
-        control.poll().map_err(EncodeAbort::Stopped)?;
-        let gate = &mut self.engine.gates[index];
-        gate.directions |= requested;
-        for (direction, root) in coverage.into_iter().enumerate() {
-            if let Some(root) = root {
-                gate.coverage[direction] = Some(root);
-            }
-        }
-        Ok(root)
-    }
-
-    fn ensure_projection(
-        &mut self,
-        key: IrId,
-        requested: u8,
-        artifact: ArtifactId,
-        control: &CheckControl,
-    ) -> Result<ArtifactId, EncodeAbort> {
-        control.poll().map_err(EncodeAbort::Stopped)?;
-        let recipe = self
-            .engine
-            .recipes
-            .get(&key)
-            .ok_or(EncodeAbort::Projection)?;
-        let stored = recipe.identity;
-        if self.engine.projections.get(&key) != Some(&stored) {
-            return Err(EncodeAbort::Projection);
-        }
-        if recipe.prerequisites != recipe.prerequisite_recipe {
-            return Err(EncodeAbort::Projection);
-        }
-        if requested & !recipe.current_directions == 0 {
-            if let Some(root) = recipe.coverage {
-                let root = self.engine.solver.compose_encoding_roots(
-                    self.projection.snapshot,
-                    &[root, artifact],
-                    control,
-                )?;
-                let recipe = self.engine.recipes.get_mut(&key).unwrap();
-                recipe.coverage = Some(root);
-                recipe.coverage_recipe = Some(root);
-                return Ok(root);
-            }
-        }
-        let prerequisites = recipe.prerequisites.clone();
-        let mut roots = vec![artifact];
-        for &(child, direction) in prerequisites.iter() {
-            if key.offset_from(child).is_none_or(|distance| distance == 0) {
-                return Err(EncodeAbort::Projection);
-            }
-            let Some(identity) = self.engine.projections.get(&child) else {
-                return Err(EncodeAbort::Projection);
-            };
-            let demand = if identity.lit == NO_LIT {
-                0
-            } else {
-                match direction {
-                    POS => requested,
-                    NEG => flip(requested),
-                    BOTH => BOTH,
-                    _ => return Err(EncodeAbort::Projection),
-                }
-            };
-            roots.push(self.ensure_projection(child, demand, artifact, control)?);
-        }
-        for index in stored.gates.0..stored.gates.1 {
-            let output = self
-                .engine
-                .gates
-                .get(index)
-                .ok_or(EncodeAbort::Projection)?
-                .output;
-            let demand = if output == stored.lit {
-                requested
-            } else if !output == stored.lit {
-                flip(requested)
-            } else {
-                BOTH
-            };
-            roots.push(self.ensure_gate(index, demand, artifact, control)?);
-        }
-        if let Some(&index) = self.engine.fixed.get(&key) {
-            roots.push(self.ensure_gate(index, BOTH, artifact, control)?);
-        }
-        let root =
-            self.engine
-                .solver
-                .compose_encoding_roots(self.projection.snapshot, &roots, control)?;
-        control.poll().map_err(EncodeAbort::Stopped)?;
-        let recipe = self.engine.recipes.get_mut(&key).unwrap();
-        recipe.coverage = Some(root);
-        recipe.coverage_recipe = Some(root);
-        recipe.current_directions |= requested;
-        recipe.identity.directions |= requested;
-        let identity = recipe.identity;
-        self.engine.projections.insert(key, identity);
-        Ok(root)
-    }
-
-    fn reconstruction_artifact(
-        &self,
-        id: u32,
-    ) -> Result<ArtifactId, super::artifact::ArtifactError> {
-        if O::RETAIN {
-            if let Some(recipe) = self.engine.recipes.get(&self.dag.ir_id(id)) {
-                if recipe.coverage != recipe.coverage_recipe {
-                    return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-                }
-                return recipe
-                    .coverage
-                    .ok_or(super::artifact::ArtifactError::InvalidRetainedContext);
-            }
-        }
-        Ok(self.definition_artifact(id))
-    }
-
     fn encode_projection(&mut self, control: &CheckControl) -> Result<(), EncodeAbort> {
         let dag = self.dag;
         for id in 0..dag.len() as u32 {
@@ -4689,47 +3251,18 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                 control.poll().map_err(EncodeAbort::Stopped)?;
             }
             if !dag.boolean(id) {
-                let enode = if O::RETAIN && self.restore_projection(id)? {
-                    self.node_cell(id)
-                } else {
-                    self.encode_term(id)?
-                };
+                let enode = self.encode_term(id);
                 if C::ENABLED && self.engine.solver.certificate.failed() {
                     return Err(EncodeAbort::Certificate);
                 }
                 self.set_node(id, enode);
-                if O::RETAIN {
-                    self.store_projection(id);
-                }
-            } else if self.polarity[id as usize] != 0
-                && (!dag.flattened(id)
-                    || (O::RETAIN && self.engine.projections.contains_key(&dag.ir_id(id))))
-            {
+            } else if self.polarity[id as usize] != 0 && !dag.flattened(id) {
                 let lit = self.encode_formula(id)?;
                 self.lits[id as usize] = lit;
-                if O::RETAIN {
-                    self.store_projection(id);
-                }
                 if C::ENABLED && self.engine.solver.certificate.failed() {
                     return Err(EncodeAbort::Certificate);
                 }
             }
-        }
-        if O::RETAIN {
-            self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
-            for id in 0..dag.len() as u32 {
-                if self.engine.projections.contains_key(&dag.ir_id(id)) {
-                    let artifact = self.definition_artifact(id);
-                    self.ensure_projection(
-                        dag.ir_id(id),
-                        self.polarity[id as usize],
-                        artifact,
-                        control,
-                    )?;
-                    self.store_projection(id);
-                }
-            }
-            control.poll().map_err(EncodeAbort::Stopped)?;
         }
         Ok(())
     }
@@ -4739,19 +3272,14 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
     /// die with the check and must be kept out of unsat cores once those exist. Returns the
     /// number of clauses.
     fn assert_symmetry_breaking(&mut self) -> usize {
-        self.try_symmetry_breaking()
-            .expect("fresh symmetry metadata is valid")
-    }
-
-    fn try_symmetry_breaking(&mut self) -> Result<usize, EncodeAbort> {
         #[cfg(test)]
         if tests::SKIP_SYMMETRY_BREAKING.with(std::cell::Cell::get) {
-            return Ok(0);
+            return 0;
         }
         if C::ENABLED {
-            return Ok(self.assert_checked_symmetry_breaking());
+            return self.assert_checked_symmetry_breaking();
         }
-        Ok(0)
+        0
     }
 
     fn assert_checked_symmetry_breaking(&mut self) -> usize {
@@ -4786,8 +3314,10 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                 self.certificate_rejection();
                 return index;
             }
-            let Ok(artifact) =
-                C::admit_metadata(&mut self.engine.solver, self.projection.snapshot, metadata)
+            let Ok(artifact) = self
+                .engine
+                .solver
+                .admit_artifact(self.projection.snapshot, metadata)
             else {
                 self.certificate_rejection();
                 return index;
@@ -4807,20 +3337,10 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
         if tests::SKIP_EQUALITY_LEARNING.with(std::cell::Cell::get) {
             return Ok(0);
         }
-        #[cfg(any(test, feature = "certify"))]
-        if O::RETAIN || self.engine.solver.certificate.source_scoped_equalities() {
-            self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
-            let learned = eq_learn::implied_equalities(self.dag);
-            return self.emit_implied_equalities(learned);
-        }
-        self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
         let learned = eq_learn::implied_equalities(self.dag);
         let count = learned.len();
         for equality in learned {
-            self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
             let ((a, b), metadata) = equality.into_parts();
-            #[cfg(test)]
-            let original = metadata.clone();
             let certified_lit = if C::ENABLED {
                 self.equality(self.node_cell(a), self.node_cell(b), a, b)
             } else {
@@ -4839,150 +3359,21 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             {
                 return Err(EncodeAbort::Certificate);
             }
-            let artifact = if O::RETAIN {
-                self.engine
-                    .solver
-                    .admit_guarded_artifact(self.projection.snapshot, metadata)
-                    .map_err(|_| EncodeAbort::Projection)?
-            } else {
-                C::admit_metadata(&mut self.engine.solver, self.projection.snapshot, metadata)
-                    .map_err(|_| EncodeAbort::Projection)?
-            };
+            let artifact = self
+                .engine
+                .solver
+                .admit_artifact(self.projection.snapshot, metadata)
+                .map_err(|_| EncodeAbort::Projection)?;
             let lit = if C::ENABLED {
                 certified_lit
             } else {
                 self.equality(self.node_cell(a), self.node_cell(b), a, b)
             };
-            #[cfg(test)]
-            if O::RETAIN {
-                RETAINED_PASS_EMISSIONS.with(|emitted| {
-                    emitted.borrow_mut().push(PassEmission {
-                        source: ClauseSource::EqualityLearning,
-                        original,
-                        artifact,
-                        semantic: vec![lit],
-                    })
-                });
-            }
             self.add_clause_slice(&[lit], ClauseSource::EqualityLearning, artifact);
             if C::ENABLED && self.engine.solver.certificate.failed() {
                 return Err(EncodeAbort::Certificate);
             }
         }
-        self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
-        Ok(count)
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    #[cfg_attr(test, inline(never))]
-    fn assert_implied_equalities_from(&mut self, first: usize) -> Result<usize, EncodeAbort> {
-        let mut count = 0;
-        for index in first..self.dag.assertions.len() {
-            self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
-            let learned = eq_learn::implied_equalities_for_assertion(self.dag, index);
-            count += self.emit_implied_equalities(learned)?;
-        }
-        Ok(count)
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    fn emit_implied_equalities(
-        &mut self,
-        learned: Vec<super::artifact::Derived<(u32, u32)>>,
-    ) -> Result<usize, EncodeAbort> {
-        let count = learned.len();
-        for equality in learned {
-            self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
-            let ((a, b), metadata) = equality.into_parts();
-            #[cfg(test)]
-            let metadata = if tests::MULTIPLE_EQUALITY_SOURCES.with(|fault| fault.replace(false)) {
-                let other = self
-                    .dag
-                    .assertions
-                    .iter()
-                    .enumerate()
-                    .find_map(|(index, _)| {
-                        let support = self.dag.assertion_provenance(index);
-                        (support != metadata.provenance()).then_some(support)
-                    })
-                    .expect("another live assertion source");
-                ArtifactMeta::new(
-                    metadata.discipline(),
-                    metadata.provenance().union(other).unwrap(),
-                    metadata.validity().clone(),
-                )
-                .unwrap()
-            } else {
-                metadata
-            };
-            #[cfg(test)]
-            let original = metadata.clone();
-            let metadata = if O::RETAIN || self.engine.solver.certificate.source_scoped_equalities()
-            {
-                let [source] = metadata.provenance().as_slice() else {
-                    return Err(EncodeAbort::Projection);
-                };
-                let scope = ScopeToken::for_assertion(self.projection.snapshot, *source)
-                    .map_err(|_| EncodeAbort::Projection)?;
-                ArtifactMeta::new(
-                    PassDiscipline::Scoped,
-                    metadata.provenance().clone(),
-                    ValidityContext::Scoped(scope),
-                )
-                .map_err(|_| EncodeAbort::Projection)?
-            } else {
-                metadata
-            };
-            let certified_lit = if C::ENABLED {
-                self.equality(self.node_cell(a), self.node_cell(b), a, b)
-            } else {
-                NO_LIT
-            };
-            if C::ENABLED
-                && (self.engine.solver.certificate.failed()
-                    || !self.engine.solver.certificate.implied_equality(
-                        self.projection.snapshot,
-                        self.dag,
-                        a,
-                        b,
-                        certified_lit,
-                        &metadata,
-                    ))
-            {
-                return Err(EncodeAbort::Certificate);
-            }
-            let artifact = if O::RETAIN || self.engine.solver.certificate.source_scoped_equalities()
-            {
-                self.engine
-                    .solver
-                    .admit_guarded_producer_artifact(self.projection.snapshot, metadata)
-                    .map_err(|_| EncodeAbort::Projection)?
-            } else {
-                C::admit_metadata(&mut self.engine.solver, self.projection.snapshot, metadata)
-                    .map_err(|_| EncodeAbort::Projection)?
-            };
-            let lit = if C::ENABLED {
-                certified_lit
-            } else {
-                self.equality(self.node_cell(a), self.node_cell(b), a, b)
-            };
-            #[cfg(test)]
-            if O::RETAIN || self.engine.solver.certificate.source_scoped_equalities() {
-                RETAINED_PASS_EMISSIONS.with(|emitted| {
-                    emitted.borrow_mut().push(PassEmission {
-                        source: ClauseSource::EqualityLearning,
-                        original,
-                        artifact,
-                        semantic: vec![lit],
-                    })
-                });
-            }
-            self.add_clause_slice(&[lit], ClauseSource::EqualityLearning, artifact);
-            if C::ENABLED && self.engine.solver.certificate.failed() {
-                return Err(EncodeAbort::Certificate);
-            }
-        }
-        self.recipe_start.poll().map_err(EncodeAbort::Stopped)?;
         Ok(count)
     }
 
@@ -5024,19 +3415,19 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
         lit
     }
 
-    fn arg_node(&mut self, id: u32) -> Result<NodeId, EncodeAbort> {
+    fn arg_node(&mut self, id: u32) -> NodeId {
         if self.dag.boolean(id) {
             self.proxy(id)
         } else {
-            Ok(self.node_cell(id))
+            self.node_cell(id)
         }
     }
 
     /// An e-graph node equal to `true` exactly when the Boolean term `id` holds.
-    fn proxy(&mut self, id: u32) -> Result<NodeId, EncodeAbort> {
+    fn proxy(&mut self, id: u32) -> NodeId {
         let cached = self.proxy_cell(id);
         if cached != NO_NODE {
-            return Ok(cached);
+            return cached;
         }
         let term = self.dag.ir_id(id);
         let sort = self.dag.node(id).sort;
@@ -5077,11 +3468,7 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                     ENodeRole::Shared,
                     node,
                 );
-                if C::RETAIN_CAPTURE || O::RETAIN {
-                    binding.map_err(|_| EncodeAbort::BooleanBinding)?
-                } else {
-                    binding.expect("captured Boolean proxy has one Hub binding")
-                }
+                binding.expect("captured Boolean proxy has one Hub binding")
             } else {
                 let proxy = self.fresh_constant(term, sort);
                 let var = if !lit.is_negated() && !self.engine.theory_atom[lit.var().index()] {
@@ -5097,7 +3484,7 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                             .atom(TermRef::Original(self.dag.node(id).term), var.pos())
                         {
                             self.certificate_rejection();
-                            return Ok(proxy);
+                            return proxy;
                         }
                         let mut clauses = vec![vec![var.neg(), lit], vec![var.pos(), !lit]];
                         let metadata = self
@@ -5114,15 +3501,12 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                             &metadata,
                         ) {
                             self.certificate_rejection();
-                            return Ok(proxy);
+                            return proxy;
                         }
                         for clause in clauses {
                             self.add_clause_slice(&clause, ClauseSource::ProxyDefinition, artifact);
                         }
                     } else {
-                        if O::RETAIN {
-                            self.remember_fixed_gate(term, var.pos(), GateKind::Proxy, &[lit]);
-                        }
                         self.add_clause_slice(&[var.neg(), lit], ClauseSource::Encoding, artifact);
                         self.add_clause_slice(&[var.pos(), !lit], ClauseSource::Encoding, artifact);
                     }
@@ -5136,11 +3520,7 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                     var.pos(),
                     proxy,
                 );
-                if C::RETAIN_CAPTURE || O::RETAIN {
-                    registration.map_err(|_| EncodeAbort::BooleanBinding)?;
-                } else {
-                    registration.expect("captured Boolean atom has one Hub binding");
-                }
+                registration.expect("captured Boolean atom has one Hub binding");
                 if C::RECORD_BASE {
                     self.engine
                         .solver
@@ -5152,13 +3532,10 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             }
         };
         self.set_proxy(id, node);
-        if O::RETAIN {
-            self.store_projection(id);
-        }
-        Ok(node)
+        node
     }
 
-    fn encode_term(&mut self, id: u32) -> Result<NodeId, EncodeAbort> {
+    fn encode_term(&mut self, id: u32) -> NodeId {
         let dag = self.dag;
         let node = dag.node(id);
         let args = dag.args(id);
@@ -5170,10 +3547,10 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                 let then = self.node_cell(args[1]);
                 let otherwise = self.node_cell(args[2]);
                 if condition == self.engine.true_lit || then == otherwise {
-                    return Ok(self.bind_shared(id, then));
+                    return self.bind_shared(id, then);
                 }
                 if condition == !self.engine.true_lit {
-                    return Ok(self.bind_shared(id, otherwise));
+                    return self.bind_shared(id, otherwise);
                 }
                 let fresh = self.fresh_constant(dag.ir_id(id), node.sort);
                 self.fresh_ites[id as usize] = true;
@@ -5193,25 +3570,16 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                         &metadata,
                     ) {
                         self.certificate_rejection();
-                        return Ok(fresh);
+                        return fresh;
                     }
                     for clause in clauses {
                         self.add_clause_slice(&clause, ClauseSource::TermIteDefinition, artifact);
                     }
                 } else {
-                    if O::RETAIN {
-                        let truth = self.engine.true_lit;
-                        self.remember_fixed_gate(
-                            dag.ir_id(id),
-                            truth,
-                            GateKind::TermIte,
-                            &[condition, then_eq, else_eq],
-                        );
-                    }
                     self.add_clause_slice(&[!condition, then_eq], ClauseSource::Encoding, artifact);
                     self.add_clause_slice(&[condition, else_eq], ClauseSource::Encoding, artifact);
                 }
-                Ok(fresh)
+                fresh
             }
             operator => unreachable!("{operator:?} has Boolean sort"),
         }
@@ -5256,13 +3624,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
     }
 
     fn encode_formula(&mut self, id: u32) -> Result<Lit, EncodeAbort> {
-        if O::RETAIN && self.restore_projection(id)? && self.lits[id as usize] != NO_LIT {
-            let stored = self.engine.projections[&self.dag.ir_id(id)];
-            return Ok(stored.lit);
-        }
-        if O::RETAIN {
-            self.recipe_start.as_mut()[0] = self.engine.gates.len();
-        }
         let dag = self.dag;
         let node = dag.node(id);
         let args = dag.args(id);
@@ -5343,19 +3704,9 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             }
             Operator::Apply(declaration) => {
                 if args.is_empty() {
-                    // Replay can omit an atom without surviving clauses while
-                    // the retained Hub still owns its frozen literal.
-                    let bound = if C::ENABLED {
-                        let (atom, _) = self.projection.boolean_atom(dag.ir_id(id));
-                        self.engine.solver.theory().atom_lit(atom)
-                    } else {
-                        None
-                    };
-                    let lit = bound.unwrap_or_else(|| {
-                        let var = self.new_var();
-                        self.engine.solver.freeze_var(var);
-                        var.pos()
-                    });
+                    let var = self.new_var();
+                    self.engine.solver.freeze_var(var);
+                    let lit = var.pos();
                     if C::ENABLED
                         && !self
                             .engine
@@ -5382,7 +3733,7 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
                     }
                     return Ok(lit);
                 }
-                let app = self.app(id, declaration, args)?;
+                let app = self.app(id, declaration, args);
                 self.set_bool_node(id, app);
                 let slot = app.0 as usize;
                 if slot >= self.engine.bool_atoms.len() {
@@ -5485,17 +3836,12 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
     }
 
     /// The application of `declaration` to the e-graph nodes of `args`.
-    fn app(
-        &mut self,
-        id: u32,
-        declaration: Declaration,
-        args: &[u32],
-    ) -> Result<NodeId, EncodeAbort> {
+    fn app(&mut self, id: u32, declaration: Declaration, args: &[u32]) -> NodeId {
         let func = self.func(declaration);
         let mut children = std::mem::take(&mut self.children);
         children.clear();
         for &child in args {
-            let child = self.arg_node(child)?;
+            let child = self.arg_node(child);
             children.push(child);
         }
         #[cfg(test)]
@@ -5515,7 +3861,7 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             )
             .expect("captured UF term has one Hub binding");
         self.children = children;
-        Ok(app)
+        app
     }
 
     /// Adds the literals of `id`'s [`Dag::leaves`] to `operands`, negated when `negate`.
@@ -5596,9 +3942,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             _ => {}
         }
         let t = self.new_var().pos();
-        if O::RETAIN {
-            self.remember_gate(t, GateKind::And, operands, polarity);
-        }
         if C::ENABLED {
             self.record_gate(t, Operator::And, operands);
         }
@@ -5636,9 +3979,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             return a;
         }
         let t = self.new_var().pos();
-        if O::RETAIN {
-            self.remember_gate(t, GateKind::Xor, &[a, b], BOTH);
-        }
         if C::ENABLED {
             self.record_gate(t, Operator::Xor, &[a, b]);
         }
@@ -5664,9 +4004,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             return otherwise;
         }
         let t = self.new_var().pos();
-        if O::RETAIN {
-            self.remember_gate(t, GateKind::Ite, &[condition, then, otherwise], polarity);
-        }
         if C::ENABLED {
             self.record_gate(t, Operator::Ite, &[condition, then, otherwise]);
         }
@@ -5865,35 +4202,14 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
     }
 
     fn ground_values(&self) -> Vec<u32> {
-        let mut values = Vec::new();
-        self.fill_ground_values(&mut values, &mut || Ok::<(), std::convert::Infallible>(()))
-            .unwrap_or_else(|never| match never {});
-        values
-    }
-
-    fn ground_values_controlled<E>(
-        &self,
-        poll: &mut impl FnMut() -> Result<(), E>,
-    ) -> Result<Vec<u32>, E> {
-        let mut values = Vec::new();
-        self.fill_ground_values(&mut values, poll)?;
-        Ok(values)
-    }
-
-    fn fill_ground_values<E>(
-        &self,
-        values: &mut Vec<u32>,
-        poll: &mut impl FnMut() -> Result<(), E>,
-    ) -> Result<(), E> {
+        let mut values = Vec::with_capacity(self.dag.len());
         let dag = self.dag;
         let hub = self.engine.solver.theory();
         let mut truth = vec![false; dag.len()];
         let mut roots = vec![NO_NODE; dag.len()];
         let mut ordinals: FxHashMap<NodeId, u32> = FxHashMap::default();
-        *values = Vec::with_capacity(dag.len());
         let mut classes = Vec::new();
         for id in 0..dag.len() as u32 {
-            poll()?;
             let node = dag.node(id);
             let args = dag.args(id);
             if !dag.boolean(id) {
@@ -5950,38 +4266,19 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             truth[id as usize] = holds;
             values.push(u32::from(holds));
         }
-        poll()?;
-        Ok(())
+        values
     }
 
     fn reconstruction_log(
         &self,
         ids: &ArtifactIdMap,
     ) -> Result<ReconstructionLog, super::artifact::ArtifactError> {
-        self.reconstruction_log_controlled(
-            ids,
-            &mut || Ok::<(), super::artifact::ArtifactError>(()),
-        )
-    }
-
-    fn reconstruction_log_controlled<E: From<super::artifact::ArtifactError>>(
-        &self,
-        ids: &ArtifactIdMap,
-        poll: &mut impl FnMut() -> Result<(), E>,
-    ) -> Result<ReconstructionLog, E> {
-        #[cfg(test)]
-        let _attribution = sat::observe::AttributionSpan::new("reconstruction_log");
         let mut log = ReconstructionLog::for_artifacts(self.projection.snapshot, ids.identity());
         let mut boolean_definitions = Vec::new();
         let mut fresh_ites = Vec::new();
         for id in 0..self.dag.len() as u32 {
-            poll()?;
             let slot = AnswerSlotId::from_index(id as usize);
-            let artifact = if O::RETAIN {
-                ids.answer_id(self.reconstruction_artifact(id)?)?
-            } else {
-                ids.answer_id(self.definition_artifact(id))?
-            };
+            let artifact = ids.answer_id(self.definition_artifact(id))?;
             log.project_identity(artifact);
             if self.dag.boolean(id)
                 && (self.lits[id as usize] != NO_LIT || self.proxy_cell(id) != NO_NODE)
@@ -5999,7 +4296,6 @@ impl<'d, C: CertificateEmission, O: EngineOwner<C>> Encoder<'d, C, O> {
             }
         }
         log.push_definitions(self.projection.snapshot, boolean_definitions, fresh_ites);
-        poll()?;
         Ok(log)
     }
 }
@@ -6059,12 +4355,11 @@ impl<C: CertificateEmission> Encoder<'_, C> {
         snapshot: &QuerySnapshot,
         values: Vec<u32>,
     ) -> (Result<EngineCandidate, super::artifact::ArtifactError>, C) {
-        if let Err(error) = self.candidate.validate_for(&self.engine.0.solver) {
-            return (Err(error), self.engine.0.solver.certificate);
+        if let Err(error) = self.candidate.validate_for(&self.engine.solver) {
+            return (Err(error), self.engine.solver.certificate);
         }
         let candidate = self
             .engine
-            .0
             .solver
             .take_checked_artifacts(snapshot)
             .and_then(|exported| {
@@ -6073,8 +4368,8 @@ impl<C: CertificateEmission> Encoder<'_, C> {
                         EngineCandidate::new(values, reconstruction, exported.ledger)
                     })
             });
-        self.engine.0.solver.park_check_remains(snapshot);
-        (candidate, self.engine.0.solver.certificate)
+        self.engine.solver.park_check_remains(snapshot);
+        (candidate, self.engine.solver.certificate)
     }
 
     fn into_artifacts(
@@ -6084,10 +4379,10 @@ impl<C: CertificateEmission> Encoder<'_, C> {
         Result<CheckedArtifactLedger, super::artifact::ArtifactError>,
         C,
     ) {
-        if let Err(error) = self.candidate.validate_for(&self.engine.0.solver) {
-            return (Err(error), self.engine.0.solver.certificate);
+        if let Err(error) = self.candidate.validate_for(&self.engine.solver) {
+            return (Err(error), self.engine.solver.certificate);
         }
-        self.engine.0.solver.into_checked_artifacts(snapshot)
+        self.engine.solver.into_checked_artifacts(snapshot)
     }
 
     #[inline(always)]
@@ -6097,7 +4392,7 @@ impl<C: CertificateEmission> Encoder<'_, C> {
         control: &CheckControl,
     ) -> (EngineAnswer<C::Failure>, C) {
         let answer = if C::CHECK_TRANSIENT {
-            match self.engine.0.solver.unknown_reason() {
+            match self.engine.solver.unknown_reason() {
                 Some(SolveUnknown::Certificate(error)) => EngineAnswer::CertificateFailure(error),
                 Some(SolveUnknown::Artifact(error)) => EngineAnswer::Rejected(error),
                 _ => answer,
@@ -6108,160 +4403,28 @@ impl<C: CertificateEmission> Encoder<'_, C> {
         if C::ENABLED && control.poll().is_err() {
             let (certificate, solver) = self
                 .engine
-                .0
                 .solver
                 .into_certificate_and_disposal(TheoryHub::new_uf_only());
             let certificate = certificate.into_consumer();
-            let disposal = (solver, self.engine.0.equalities, self.candidate);
+            let disposal = (solver, self.engine.equalities, self.candidate);
             #[cfg(test)]
             let disposal = (disposal, self.submitted_clauses);
             crate::check_control::defer_drop(disposal);
             (answer, certificate)
         } else {
-            (answer, self.engine.0.solver.certificate)
+            (answer, self.engine.solver.certificate)
         }
     }
 }
 
-#[derive(Default)]
-struct BaseRecording {
-    clauses: Vec<super::worker::base::BaseClause<ArtifactId>>,
-    atoms: Vec<super::worker::base::BaseAtom>,
-}
-
-impl TransientCertificateSink for BaseRecording {
-    type Failure = std::convert::Infallible;
-    const CHECK_TRANSIENT: bool = false;
-
-    fn check_transient(
-        &mut self,
-        _evidence: crate::certify::TransientEvidence,
-    ) -> Result<(), Self::Failure> {
-        Ok(())
-    }
-}
-
-impl CertificateEmission for BaseRecording {
-    const ENABLED: bool = false;
-    const RECORD_BASE: bool = true;
-
-    fn before_clause(
-        &mut self,
-        clause: &[Lit],
-        source: ClauseSource,
-        artifact: ArtifactId,
-    ) -> bool {
-        debug_assert_ne!(source, ClauseSource::Symmetry);
-        self.clauses.push(super::worker::base::BaseClause {
-            literals: clause
-                .iter()
-                .copied()
-                .map(super::worker::base::BaseLit::from_encoder)
-                .collect(),
-            artifact,
-        });
-        true
-    }
-
-    fn registered_atom(&mut self, atom: AtomId, kind: AtomKind, lit: Lit) {
-        self.atoms.push(super::worker::base::BaseAtom {
-            atom,
-            kind,
-            literal: super::worker::base::BaseLit::from_encoder(lit),
-        });
-    }
-}
-
-#[allow(dead_code)]
-pub(crate) fn build_worker_base(
-    snapshot: std::sync::Arc<QuerySnapshot>,
-    control: &CheckControl,
-) -> Result<std::sync::Arc<super::worker::base::WorkerBase>, super::worker::base::BaseError> {
-    use super::worker::base::{
-        BaseError, BaseLit, BaseTerm, BaseVariable, FrozenEncoding, WorkerBase,
-    };
-    let dag = Dag::build(&snapshot, control).map_err(BaseError::Stopped)?;
-    let mut encoder = Encoder::new_with_certificate(&snapshot, &dag, BaseRecording::default())
-        .unwrap_or_else(|_| unreachable!("the base recorder cannot reject"));
-    let abort = |reason| match reason {
-        EncodeAbort::Stopped(reason) => BaseError::Stopped(reason),
-        EncodeAbort::Certificate | EncodeAbort::Projection | EncodeAbort::BooleanBinding => {
-            unreachable!("the fresh base recorder cannot reject")
-        }
-    };
-    encoder.encode(control).map_err(abort)?;
-    encoder.assert_implied_equalities().map_err(abort)?;
-    control.poll().map_err(BaseError::Stopped)?;
-    encoder
-        .candidate
-        .validate_for(&encoder.solver)
-        .map_err(BaseError::Artifact)?;
-    let terms = (0..dag.len() as u32)
-        .map(|id| BaseTerm {
-            id: dag.ir_id(id),
-            operator: dag.node(id).operator,
-            sort: dag.node(id).sort,
-            arguments: dag.args(id).iter().map(|&child| dag.ir_id(child)).collect(),
-            literal: (encoder.lits[id as usize] != NO_LIT)
-                .then(|| BaseLit::from_encoder(encoder.lits[id as usize])),
-            shared: encoder.node_cell(id) != NO_NODE
-                || encoder.proxy_cell(id) != NO_NODE
-                || encoder.bool_node_cell(id) != NO_NODE,
-        })
-        .collect();
-    let variables = (0..encoder.solver.num_vars())
-        .map(|index| {
-            if index == encoder.true_lit.var().0 {
-                BaseVariable::Constant
-            } else {
-                BaseVariable::Definition
-            }
-        })
-        .collect();
-    let assumptions = encoder
-        .assumption_lits()
-        .into_iter()
-        .map(BaseLit::from_encoder)
-        .collect();
-    encoder
-        .candidate
-        .validate_for(&encoder.solver)
-        .map_err(BaseError::Artifact)?;
-    let exported = encoder
-        .solver
-        .take_checked_artifacts(&snapshot)
-        .map_err(BaseError::Artifact)?;
-    let reconstruction = encoder
-        .reconstruction_log(&exported.ids)
-        .map_err(BaseError::Artifact)?;
-    let ids = exported.ids;
-    let artifacts = exported.ledger;
-    let recording = encoder.engine.0.solver.certificate;
-    WorkerBase::freeze(
-        snapshot,
-        dag,
-        FrozenEncoding {
-            terms,
-            variables,
-            assumptions,
-            clauses: recording
-                .clauses
-                .into_iter()
-                .map(|clause| {
-                    ids.answer_id(clause.artifact)
-                        .map(|artifact| super::worker::base::BaseClause {
-                            literals: clause.literals,
-                            artifact,
-                        })
-                })
-                .collect::<Result<_, _>>()
-                .map_err(BaseError::Artifact)?,
-            atoms: recording.atoms,
-            artifacts,
-            reconstruction,
-        },
-    )
-}
+#[cfg(feature = "two-worker")]
+mod worker_base;
+#[cfg(feature = "two-worker")]
+#[cfg_attr(
+    not(test),
+    allow(unused_imports, reason = "Only tests start the second worker.")
+)]
+pub(crate) use worker_base::build_worker_base;
 
 /// The time since `mark`, which moves to now.
 fn lap(mark: &mut Instant) -> Duration {
@@ -6273,611 +4436,9 @@ fn lap(mark: &mut Instant) -> Duration {
     elapsed
 }
 
-fn validated_retained_gate(gate: &GateRecipe) -> Result<super::retained::GateClauses, EncodeAbort> {
-    let clauses = GateRecipe::clauses(gate.kind, gate.output, &gate.operands)
-        .ok_or(EncodeAbort::Projection)?;
-    if clauses != gate.clauses {
-        return Err(EncodeAbort::Projection);
-    }
-    Ok(clauses)
-}
-
-fn validate_retained_gate_literals<
-    T: super::theory::Theory,
-    C: super::sat::certificate::ConsumptionSink,
->(
-    gate: &GateRecipe,
-    solver: &Solver<T, C>,
-) -> Result<(), EncodeAbort> {
-    for &lit in std::iter::once(&gate.output).chain(gate.operands.iter()) {
-        if lit.var().0 >= solver.num_vars() || !solver.is_frozen(lit.var()) {
-            return Err(EncodeAbort::Projection);
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn validate_retained_projections<
-    C: super::sat::certificate::ConsumptionSink,
-    I,
-    R: super::retained::RetentionStorage,
->(
-    snapshot: &QuerySnapshot,
-    control: &CheckControl,
-    owner: &RetainedEngine<C, I, R>,
-) -> Result<(), super::retained::RetainedPreparationError> {
-    #[cfg(test)]
-    let _attribution = sat::observe::AttributionSpan::new("projection_validation");
-    use super::retained::{RetainedAbort, RetainedPreparationError, ReuseRejection};
-    if C::CHECK_TRANSIENT {
-        owner.audit_checked_recipe_graph(snapshot, control)?;
-    }
-    let invalid = RetainedPreparationError::Rejected(if C::CHECK_TRANSIENT {
-        ReuseRejection::CheckedReplay(super::retained::ReplayIncompatibility::InvalidRecipe)
-    } else {
-        ReuseRejection::InvalidRoot
-    });
-    for gate in &owner.gates {
-        control
-            .poll()
-            .map_err(|reason| RetainedPreparationError::Aborted(RetainedAbort::Stopped(reason)))?;
-        validated_retained_gate(gate).map_err(|_| invalid)?;
-        validate_retained_gate_literals(gate, &owner.solver).map_err(|_| invalid)?;
-    }
-    for (&key, &index) in &owner.fixed {
-        control
-            .poll()
-            .map_err(|reason| RetainedPreparationError::Aborted(RetainedAbort::Stopped(reason)))?;
-        if owner.gates.get(index).is_none()
-            || owner
-                .recipes
-                .get(&key)
-                .is_none_or(|recipe| recipe.fixed_gate != Some(index))
-        {
-            return Err(invalid);
-        }
-    }
-    let arena = snapshot.ir_arena().ok_or(invalid)?.read().unwrap();
-    for (&key, &stored) in &owner.projections {
-        control
-            .poll()
-            .map_err(|reason| RetainedPreparationError::Aborted(RetainedAbort::Stopped(reason)))?;
-        let node = arena.view(key).map_err(|_| invalid)?;
-        let super::ir::IrKind::Ground(operator) = node.kind else {
-            return Err(invalid);
-        };
-        validate_retained_projection(owner, key, operator, node.sort, stored)
-            .map_err(|_| invalid)?;
-        if matches!(operator, Operator::Apply(_)) && stored.lit != NO_LIT {
-            let atom = arena.atom_id(AtomKind::Boolean(key)).ok_or(invalid)?;
-            if owner.solver.theory().atom_lit(atom) != Some(stored.lit) {
-                return Err(invalid);
-            }
-        }
-    }
-    Ok(())
-}
-
-fn validate_retained_projection<
-    C: super::sat::certificate::ConsumptionSink,
-    I,
-    R: super::retained::RetentionStorage,
->(
-    owner: &RetainedEngine<C, I, R>,
-    key: IrId,
-    operator: Operator,
-    sort: crate::term::Sort,
-    stored: StoredProjection,
-) -> Result<(), EncodeAbort> {
-    if owner.recipes.get(&key).is_none_or(|recipe| {
-        recipe.identity != stored || recipe.fixed_gate != owner.fixed.get(&key).copied()
-    }) {
-        return Err(EncodeAbort::Projection);
-    }
-    if stored.lit != NO_LIT
-        && (stored.lit.var().0 >= owner.solver.num_vars()
-            || !owner.solver.is_frozen(stored.lit.var()))
-    {
-        return Err(EncodeAbort::Projection);
-    }
-    for gate in owner
-        .gates
-        .get(stored.gates.0..stored.gates.1)
-        .ok_or(EncodeAbort::Projection)?
-    {
-        validate_retained_gate_literals(gate, &owner.solver)?;
-    }
-    if stored.operator != operator || stored.sort != sort {
-        return Err(EncodeAbort::Projection);
-    }
-    let role = if matches!(operator, Operator::Apply(_)) {
-        ENodeRole::Uf
-    } else {
-        ENodeRole::Shared
-    };
-    for (binding, role) in [
-        (stored.node, role),
-        (stored.boolean_node, ENodeRole::Uf),
-        (
-            stored.proxy,
-            if stored.boolean_node != NO_NODE {
-                ENodeRole::Uf
-            } else {
-                ENodeRole::Shared
-            },
-        ),
-    ] {
-        if binding != NO_NODE
-            && owner
-                .solver
-                .theory()
-                .validate_term_binding(key, sort, role, binding)
-                .is_err()
-        {
-            return Err(EncodeAbort::Projection);
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[derive(Clone, Debug)]
-struct PassEmission {
-    source: ClauseSource,
-    original: ArtifactMeta,
-    artifact: ArtifactId,
-    semantic: Vec<Lit>,
-}
-
-#[cfg(test)]
-type RetainedStatsHook = Box<dyn FnOnce(&mut EngineStats)>;
-#[cfg(test)]
-type RetainedOwnerHook = Box<dyn FnOnce(&mut RetainedEngine)>;
-#[cfg(test)]
-type RetainedSearchHook = Box<dyn FnOnce(&mut RetainedEngine, &[Lit])>;
-
 #[cfg(test)]
 std::thread_local! {
-    static RETAINED_PASS_EMISSIONS: std::cell::RefCell<Vec<PassEmission>> = const { std::cell::RefCell::new(Vec::new()) };
-    static BEFORE_RETAINED_SEARCH: std::cell::RefCell<Option<RetainedSearchHook>> = const { std::cell::RefCell::new(None) };
-    static AFTER_RETAINED_PREPARE: std::cell::RefCell<Option<RetainedOwnerHook>> = const { std::cell::RefCell::new(None) };
-    static RETAINED_PASSES: std::cell::RefCell<Vec<(ClauseSource, ArtifactMeta)>> = const { std::cell::RefCell::new(Vec::new()) };
-    static RETAINED_ASSUMPTIONS: std::cell::RefCell<Vec<Lit>> = const { std::cell::RefCell::new(Vec::new()) };
-    static RETAINED_EMITTED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-    static RETAINED_ATTEMPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static BEFORE_RETAINED_COLD: std::cell::RefCell<Option<RetainedStatsHook>> = const { std::cell::RefCell::new(None) };
-    static BEFORE_RETAINED_PREPARE: std::cell::RefCell<Option<RetainedOwnerHook>> = const { std::cell::RefCell::new(None) };
-    static RETAINED_COLD_OWNER: std::cell::RefCell<Option<RetainedOwnerHook>> = const { std::cell::RefCell::new(None) };
-    static BEFORE_RETAINED_RETURN: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
     static ENGINE_SEARCH_SLOT_EMPTY: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-#[allow(dead_code)]
-pub(crate) struct RetainedCheckResult {
-    pub(crate) answer: EngineAnswer,
-    pub(super) tentative_owner: Option<RetainedEngine>,
-    pub(crate) preparation_error: Option<super::retained::RetainedPreparationError>,
-    pub(super) elapsed: Duration,
-    accounting_failed: bool,
-}
-
-#[allow(dead_code)]
-#[allow(clippy::disallowed_methods, reason = "R B142")]
-pub(super) fn solve_retained_with_fallback(
-    snapshot: &QuerySnapshot,
-    control: &CheckControl,
-    stats: &mut EngineStats,
-    owner: Option<RetainedEngine>,
-) -> RetainedCheckResult {
-    #[cfg(test)]
-    let _attribution = sat::observe::AttributionSpan::new("fallback_inclusive");
-    #[allow(clippy::disallowed_methods, reason = "R B138")]
-    let start = Instant::now();
-    *stats = EngineStats::default();
-    let mut retried = false;
-    let mut preparation_error = None;
-    if let Some(owner) = owner {
-        let mut result = solve_retained(snapshot, control, stats, owner);
-        #[allow(clippy::disallowed_methods, reason = "R B139")]
-        if !matches!(
-            result.preparation_error,
-            Some(super::retained::RetainedPreparationError::Rejected(_))
-        ) {
-            result.elapsed = start.elapsed();
-            return result;
-        }
-        preparation_error = result.preparation_error;
-        retried = true;
-    }
-    #[cfg(test)]
-    BEFORE_RETAINED_COLD.with(|hook| {
-        if let Some(hook) = hook.borrow_mut().take() {
-            hook(stats);
-        }
-    });
-    let first_stats = retried.then(|| stats.clone());
-    #[allow(clippy::disallowed_methods, reason = "R B140")]
-    if let Err(reason) = control.poll() {
-        return RetainedCheckResult {
-            answer: EngineAnswer::Stopped(reason),
-            tentative_owner: None,
-            preparation_error,
-            accounting_failed: false,
-            elapsed: start.elapsed(),
-        };
-    }
-    #[cfg(test)]
-    let allocation = sat::observe::AttributionSpan::new("cold_owner_allocation");
-    #[allow(unused_mut)]
-    let mut owner = RetainedEngine::new(DisabledCertificateSink);
-    #[cfg(test)]
-    drop(allocation);
-    #[cfg(test)]
-    RETAINED_COLD_OWNER.with(|hook| {
-        if let Some(hook) = hook.borrow_mut().take() {
-            hook(&mut owner);
-        }
-    });
-    let startup = EngineStats {
-        sat: owner.solver.stats().clone(),
-        euf: owner.solver.theory().stats().clone(),
-        ..EngineStats::default()
-    };
-    let mut result = solve_retained(snapshot, control, stats, owner);
-    let total = (!result.accounting_failed)
-        .then(|| stats.checked_accumulate(&startup))
-        .flatten()
-        .and_then(|current| match &first_stats {
-            Some(first) => current.checked_accumulate(first),
-            None => Some(current),
-        });
-    #[allow(clippy::disallowed_methods, reason = "R B141")]
-    match total {
-        Some(total) => *stats = total,
-        None => {
-            *stats = EngineStats::default();
-            drop(result);
-            return RetainedCheckResult {
-                answer: EngineAnswer::Incomplete,
-                tentative_owner: None,
-                preparation_error: None,
-                accounting_failed: true,
-                elapsed: start.elapsed(),
-            };
-        }
-    }
-    if result.preparation_error.is_none()
-        && matches!(result.answer, EngineAnswer::Sat(_) | EngineAnswer::Unsat(_))
-    {
-        result.preparation_error = preparation_error;
-    }
-    result.elapsed = start.elapsed();
-    result
-}
-
-#[allow(dead_code)]
-#[allow(clippy::disallowed_methods, reason = "R B144")]
-pub(super) fn solve_retained(
-    snapshot: &QuerySnapshot,
-    control: &CheckControl,
-    stats: &mut EngineStats,
-    mut owner: RetainedEngine,
-) -> RetainedCheckResult {
-    #[cfg(test)]
-    let _attribution = sat::observe::AttributionSpan::new("retained_attempt");
-    *stats = EngineStats::default();
-    #[allow(clippy::disallowed_methods, reason = "R B143")]
-    let start = Instant::now();
-    let mut mark = start;
-    #[cfg(test)]
-    {
-        RETAINED_ATTEMPTS.with(|attempts| attempts.set(attempts.get() + 1));
-        RETAINED_EMITTED.with(|emitted| emitted.set(0));
-        RETAINED_PASS_EMISSIONS.with(|emitted| emitted.borrow_mut().clear());
-    }
-    #[allow(unused_mut)]
-    let mut baseline = super::retained::RetainedCounters::capture(&owner);
-    #[cfg(test)]
-    baseline.inject_fault();
-    #[cfg(test)]
-    BEFORE_RETAINED_PREPARE.with(|hook| {
-        if let Some(hook) = hook.borrow_mut().take() {
-            hook(&mut owner);
-        }
-    });
-    let mut attempt = || {
-        let preparation_failure = |error| {
-            let answer = match error {
-                super::retained::RetainedPreparationError::Aborted(
-                    super::retained::RetainedAbort::Stopped(reason),
-                ) => EngineAnswer::Stopped(reason),
-                _ => EngineAnswer::Incomplete,
-            };
-            (answer, Some(error))
-        };
-        let transaction = match owner.solver.begin_retained_check(snapshot, control) {
-            Ok(transaction) => transaction,
-            Err(error) => {
-                stats.encode_time = lap(&mut mark);
-                return preparation_failure(error);
-            }
-        };
-        stats.encode_time = lap(&mut mark);
-        let dag = match Dag::build(snapshot, control) {
-            Ok(dag) => dag,
-            Err(reason) => {
-                stats.dag_time = lap(&mut mark);
-                return (EngineAnswer::Stopped(reason), None);
-            }
-        };
-        stats.dag_time = lap(&mut mark);
-        stats.dag_nodes = dag.len() as u64;
-        let prepared = validate_retained_projections(snapshot, control, &owner)
-            .map_err(super::sat::transport::RetainedTransportError::from)
-            .and_then(|()| owner.prepare_transaction(snapshot, &transaction, control));
-        let activation = match prepared {
-            Ok(activation) => activation,
-            Err(super::sat::transport::RetainedTransportError::Preparation(error)) => {
-                stats.encode_time += lap(&mut mark);
-                return preparation_failure(error);
-            }
-            Err(super::sat::transport::RetainedTransportError::Certificate(error)) => {
-                match error {}
-            }
-        };
-        #[cfg(test)]
-        AFTER_RETAINED_PREPARE.with(|hook| {
-            if let Some(hook) = hook.borrow_mut().take() {
-                hook(&mut owner);
-            }
-        });
-        match solve_retained_with_dag(
-            snapshot, control, stats, &mut owner, &dag, activation, &mut mark,
-        ) {
-            Ok(answer) => (answer, None),
-            Err(EncodeAbort::Stopped(reason)) => (EngineAnswer::Stopped(reason), None),
-            Err(
-                EncodeAbort::Certificate | EncodeAbort::Projection | EncodeAbort::BooleanBinding,
-            ) => (EngineAnswer::Incomplete, None),
-        }
-    };
-    let (mut answer, mut preparation_error) = attempt();
-    #[cfg(test)]
-    if sat::observe::attribution_enabled() {
-        let _census = sat::observe::AttributionSpan::new("observation_census");
-        owner.solver.observe_sizes_for_test();
-        use sat::observe::attribution_population;
-        let clause_bytes = |clauses: &[Box<[Lit]>]| {
-            std::mem::size_of_val(clauses)
-                + clauses
-                    .iter()
-                    .map(|clause| clause.len() * std::mem::size_of::<Lit>())
-                    .sum::<usize>()
-        };
-        attribution_population(
-            "projection_recipes",
-            owner.recipes.len(),
-            owner.recipes.len() * std::mem::size_of::<super::retained::ProjectionRecipe>()
-                + owner
-                    .recipes
-                    .values()
-                    .map(|recipe| {
-                        (recipe.prerequisites.len() + recipe.prerequisite_recipe.len())
-                            * std::mem::size_of::<(IrId, u8)>()
-                    })
-                    .sum::<usize>(),
-        );
-        attribution_population(
-            "gate_recipes",
-            owner.gates.len(),
-            owner.gates.len() * std::mem::size_of::<super::retained::GateRecipe>()
-                + owner
-                    .gates
-                    .iter()
-                    .map(|gate| {
-                        gate.operands.len() * std::mem::size_of::<Lit>()
-                            + gate
-                                .clauses
-                                .iter()
-                                .map(|clauses| clause_bytes(clauses))
-                                .sum::<usize>()
-                    })
-                    .sum::<usize>(),
-        );
-        attribution_population(
-            "occurrence_recipes",
-            owner.occurrences.len(),
-            owner.occurrences.len() * std::mem::size_of::<super::retained::AssertionCoverage>()
-                + owner
-                    .occurrences
-                    .values()
-                    .map(|occurrence| {
-                        clause_bytes(&occurrence.clauses) + clause_bytes(&occurrence.recipe)
-                    })
-                    .sum::<usize>(),
-        );
-    }
-    let accounting_failed = baseline.record(&owner, stats).is_none();
-    if accounting_failed {
-        *stats = EngineStats::default();
-        answer = EngineAnswer::Incomplete;
-        preparation_error = None;
-    }
-    let tentative_owner = if matches!(answer, EngineAnswer::Sat(_) | EngineAnswer::Unsat(_)) {
-        #[cfg(test)]
-        BEFORE_RETAINED_RETURN.with(|hook| {
-            if let Some(hook) = hook.borrow_mut().take() {
-                hook();
-            }
-        });
-        match control.poll() {
-            Ok(()) => Some(owner),
-            Err(reason) => {
-                answer = EngineAnswer::Stopped(reason);
-                drop(owner);
-                None
-            }
-        }
-    } else {
-        #[cfg(test)]
-        let _disposal = sat::observe::AttributionSpan::new("cold_owner_disposal");
-        drop(owner);
-        None
-    };
-    RetainedCheckResult {
-        answer,
-        tentative_owner,
-        preparation_error,
-        accounting_failed,
-        elapsed: start.elapsed(),
-    }
-}
-
-fn solve_retained_with_dag(
-    snapshot: &QuerySnapshot,
-    control: &CheckControl,
-    stats: &mut EngineStats,
-    owner: &mut RetainedEngine,
-    dag: &Dag,
-    mut activation: Vec<Lit>,
-    mark: &mut Instant,
-) -> Result<EngineAnswer, EncodeAbort> {
-    #[cfg(any(test, feature = "certify"))]
-    let old_assertion_count = snapshot
-        .assertions()
-        .iter()
-        .take_while(|assertion| owner.occurrences.contains_key(&assertion.id))
-        .count();
-    let view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(snapshot, dag, owner);
-    let mut encoder = match view {
-        Ok(encoder) => encoder,
-        Err(_) => {
-            stats.encode_time += lap(mark);
-            return Err(EncodeAbort::Projection);
-        }
-    };
-    #[cfg(test)]
-    let delta = sat::observe::AttributionSpan::new("delta_admission");
-    let encoding = encoder.encode_delta(control);
-    #[cfg(test)]
-    drop(delta);
-    stats.encode_time += lap(mark);
-    stats.clauses = encoder.clauses;
-    encoding?;
-    let before_symmetry = encoder.clauses;
-    let symmetry = encoder.try_symmetry_breaking();
-    stats.symmetry_time = lap(mark);
-    stats.clauses = encoder.clauses;
-    stats.symmetry_clauses = symmetry
-        .as_ref()
-        .map_or(encoder.clauses - before_symmetry, |&count| count as u64);
-    symmetry?;
-    let before_equalities = encoder.clauses;
-    #[cfg(not(any(test, feature = "certify")))]
-    let equalities = encoder.assert_implied_equalities();
-    #[cfg(any(test, feature = "certify"))]
-    let equalities = if old_assertion_count == 0 {
-        encoder.assert_implied_equalities()
-    } else {
-        encoder.assert_implied_equalities_from(old_assertion_count)
-    };
-    stats.eq_learn_time = lap(mark);
-    stats.clauses = encoder.clauses;
-    stats.learned_equalities = equalities
-        .as_ref()
-        .map_or(encoder.clauses - before_equalities, |&count| count as u64);
-    equalities?;
-    #[cfg(test)]
-    RETAINED_PASSES.with(|observed| {
-        *observed.borrow_mut() = encoder
-            .candidate
-            .clauses
-            .iter()
-            .filter(|clause| {
-                matches!(
-                    clause.source,
-                    ClauseSource::Symmetry | ClauseSource::EqualityLearning
-                )
-            })
-            .map(|clause| {
-                (
-                    clause.source,
-                    encoder.candidate.metadata(&encoder.solver, clause).unwrap(),
-                )
-            })
-            .collect()
-    });
-    stats.clauses = encoder.clauses;
-    encoder
-        .solver
-        .validate_artifact_admission(snapshot)
-        .map_err(|_| EncodeAbort::Projection)?;
-    encoder
-        .candidate
-        .validate_for(&encoder.solver)
-        .map_err(|_| EncodeAbort::Projection)?;
-    control.poll().map_err(EncodeAbort::Stopped)?;
-    activation.extend(encoder.assumption_lits());
-    #[cfg(test)]
-    RETAINED_ASSUMPTIONS.with(|observed| *observed.borrow_mut() = activation.clone());
-    #[cfg(test)]
-    BEFORE_RETAINED_SEARCH.with(|hook| {
-        if let Some(hook) = hook.borrow_mut().take() {
-            hook(encoder.engine, &activation);
-        }
-    });
-    let mut stopped = None;
-    let result = if encoder.root_unsat {
-        SolveResult::Unsat
-    } else {
-        encoder
-            .solver
-            .solve(&activation, &mut || match control.poll() {
-                Ok(()) => false,
-                Err(reason) => {
-                    stopped = Some(reason);
-                    true
-                }
-            })
-    };
-    stats.search_time = lap(mark);
-    encoder
-        .solver
-        .validate_artifact_admission(snapshot)
-        .map_err(|_| EncodeAbort::Projection)?;
-    let extraction = |result| match result {
-        Ok(answer) => Ok(answer),
-        Err(super::artifact::ArtifactInspectionError::Stopped(reason)) => {
-            Err(EncodeAbort::Stopped(reason))
-        }
-        Err(super::artifact::ArtifactInspectionError::Artifact(error)) => {
-            Ok(EngineAnswer::Rejected(error))
-        }
-    };
-    match result {
-        SolveResult::Sat => {
-            let values = encoder.ground_values_controlled(&mut || control.poll());
-            stats.model_time = lap(mark);
-            let values = values.map_err(EncodeAbort::Stopped)?;
-            extraction(
-                encoder
-                    .into_candidate_controlled(snapshot, values, control)
-                    .map(EngineAnswer::Sat),
-            )
-        }
-        SolveResult::Unsat => extraction(
-            encoder
-                .into_artifacts_controlled(snapshot, control)
-                .map(EngineAnswer::Unsat),
-        ),
-        SolveResult::Unknown => Ok(match encoder.solver.unknown_reason() {
-            Some(SolveUnknown::Stopped) => {
-                EngineAnswer::Stopped(stopped.expect("control stopped search"))
-            }
-            Some(SolveUnknown::Certificate(error)) => match error {},
-            _ => EngineAnswer::Incomplete,
-        }),
-    }
 }
 
 /// Decides the query with the CDCL(T) engine, recording pass times and sizes in `stats`.
@@ -7043,7 +4604,7 @@ fn solve_with_capture<C: CertificateEmission>(
     result
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "two-worker"))]
 fn solve_with_dag<C: CertificateEmission>(
     snapshot: &QuerySnapshot,
     control: &CheckControl,
@@ -7052,7 +4613,16 @@ fn solve_with_dag<C: CertificateEmission>(
     dag: &Dag,
     mark: &mut Instant,
 ) -> (EngineAnswer<C::Failure>, C) {
-    solve_with_dag_capture(snapshot, control, stats, certificate, dag, mark, false)
+    solve_with_dag_capture(
+        snapshot,
+        control,
+        stats,
+        certificate,
+        dag,
+        mark,
+        #[cfg(any(test, feature = "certify"))]
+        false,
+    )
 }
 
 fn solve_with_dag_capture<C: CertificateEmission>(
@@ -7101,7 +4671,7 @@ fn solve_with_encoder<C: CertificateEmission>(
     if let Err(reason) = encoder.encode(control) {
         let answer = match reason {
             EncodeAbort::Stopped(reason) => EngineAnswer::Stopped(reason),
-            EncodeAbort::Certificate | EncodeAbort::Projection | EncodeAbort::BooleanBinding => {
+            EncodeAbort::Certificate | EncodeAbort::Projection => {
                 stats.encode_time = lap(mark);
                 encoder.record_sizes(stats);
                 EngineAnswer::Incomplete
@@ -7154,8 +4724,7 @@ fn solve_with_encoder<C: CertificateEmission>(
         );
     }
     encoder.bind_certificate_nodes();
-    let mut assumptions = encoder.engine.solver.certificate.activation_prefix();
-    assumptions.extend(encoder.assumption_lits());
+    let assumptions = encoder.assumption_lits();
     let mut stopped = None;
     #[cfg(test)]
     let search_start = encoder.solver.certificate.emitted_step_count();
@@ -7392,6 +4961,13 @@ pub(crate) fn solve_with_missing_transient_payload(
 }
 
 #[cfg(test)]
+mod constant_assertion_tests;
+#[cfg(test)]
+mod pop_scope_tests;
+#[cfg(test)]
+mod symmetry_occurrence_tests;
+
+#[cfg(test)]
 mod count_guard_tests;
 
 #[cfg(test)]
@@ -7399,97 +4975,10 @@ mod witness_tests;
 
 #[cfg(test)]
 mod tests {
-    mod symmetry_continuation_tests {
-        include!("encode/symmetry_continuation_tests.rs");
-    }
-    mod retirement_owner_tests {
-        include!("encode/retirement_owner_tests.rs");
-    }
-    mod retained_consumed_tests {
-        include!("encode/retained_consumed_tests.rs");
-    }
-    mod structural_capture_tests {
-        include!("encode/structural_capture_tests.rs");
-    }
-    mod structural_transfer_tests {
-        include!("encode/structural_transfer_tests.rs");
-    }
-    mod structural_witness_tests {
-        include!("encode/structural_witness_tests.rs");
-    }
-    mod structural_link_tests {
-        include!("encode/structural_link_tests.rs");
-    }
-    mod structural_roots_tests {
-        include!("encode/structural_roots_tests.rs");
-    }
-    mod structural_link_controlled_tests {
-        include!("encode/structural_link_controlled_tests.rs");
-    }
-    mod structural_link_lemma_tests {
-        include!("encode/structural_link_lemma_tests.rs");
-    }
-    mod structural_link_pending_tests {
-        include!("encode/structural_link_pending_tests.rs");
-    }
-    mod structural_link_partition_tests {
-        include!("encode/structural_link_partition_tests.rs");
-    }
-    mod structural_audit_tests {
-        include!("encode/structural_audit_tests.rs");
-    }
-    mod structural_revision_tests {
-        include!("encode/structural_revision_tests.rs");
-    }
-    mod retirement_producer_tests {
-        include!("encode/retirement_producer_tests.rs");
-    }
-    mod atom_identity_tests {
-        include!("encode/atom_identity_tests.rs");
-    }
-    mod initial_normalization_tests {
-        include!("encode/initial_normalization_tests.rs");
-    }
-    include!("encode/retained_producer_tests.rs");
     include!("encode/theory_event_tests.rs");
-    include!("encode/retained_constant_assertion_tests.rs");
-    mod refuted_scope_tests {
-        include!("encode/refuted_scope_tests.rs");
-    }
-    include!("encode/retained_graph_tests.rs");
-    mod retained_prepare_graph_tests {
-        include!("encode/retained_prepare_graph_tests.rs");
-    }
-
-    mod retained_approval_revocation_tests {
-        include!("encode/retained_approval_revocation_tests.rs");
-    }
-
-    mod retained_borrowed_revocation_tests {
-        include!("encode/retained_borrowed_revocation_tests.rs");
-    }
-    include!("encode/retained_receipt_tests.rs");
-    mod retained_bound_witness_tests {
-        include!("encode/retained_bound_witness_tests.rs");
-    }
-    include!("encode/retained_adversaries.rs");
-    include!("encode/retained_fallback_tests.rs");
-    include!("encode/retained_transition_tests.rs");
-    include!("encode/retained_root_transition_tests.rs");
-    include!("encode/retained_barrier_tests.rs");
-    include!("encode/retained_metadata_tests.rs");
-    include!("encode/retained_unsat_reuse_tests.rs");
-    include!("encode/local_id_tests.rs");
-    mod retirement_error_tests {
-        include!("encode/retirement_error_tests.rs");
-    }
-    mod retained_combined_fixture_tests {
-        include!("encode/retained_combined_fixture_tests.rs");
-    }
     std::thread_local! {
         pub(super) static SKIP_EQUALITY_LEARNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         pub(super) static SKIP_SYMMETRY_BREAKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        pub(super) static MULTIPLE_EQUALITY_SOURCES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     }
     use super::*;
     use crate::command::{execute, CommandOutcomeKind, CommandRequest};
@@ -7513,8 +5002,11 @@ mod tests {
         panic!("script has no check command");
     }
 
-    fn append_prepared(session: &mut Session, script: &str) -> (QuerySnapshot, CheckControl) {
-        let mut reader = SExprReader::new("retained.smt2");
+    pub(super) fn append_prepared(
+        session: &mut Session,
+        script: &str,
+    ) -> (QuerySnapshot, CheckControl) {
+        let mut reader = SExprReader::new("append.smt2");
         reader.feed(script.as_bytes()).unwrap();
         reader.finish();
         while let ReadOutcome::Item(form) = reader.next_form().unwrap() {
@@ -7524,1983 +5016,6 @@ mod tests {
             }
         }
         panic!("script has no check command");
-    }
-
-    fn project_retained(
-        snapshot: &QuerySnapshot,
-        control: &CheckControl,
-        owner: &mut RetainedEngine,
-    ) -> Result<Vec<Vec<Lit>>, EncodeAbort> {
-        let dag = Dag::build(snapshot, control).map_err(EncodeAbort::Stopped)?;
-        let mut view =
-            Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(snapshot, &dag, owner)
-                .map_err(|_| EncodeAbort::Projection)?;
-        view.compute_polarity();
-        view.encode_projection(control)?;
-        assert!(view.candidate.clauses.is_empty());
-        assert!(view.candidate.admitted.is_empty());
-        Ok(std::mem::take(&mut view.submitted_clauses))
-    }
-
-    fn retained_term(
-        snapshot: &QuerySnapshot,
-        owner: &RetainedEngine,
-        operator: Operator,
-    ) -> StoredProjection {
-        let dag = Dag::build(snapshot, &CheckControl::new(&CheckLimits::default())).unwrap();
-        let id = (0..dag.len() as u32)
-            .find(|&id| {
-                dag.node(id).operator == operator && owner.projections.contains_key(&dag.ir_id(id))
-            })
-            .unwrap();
-        owner.projections[&dag.ir_id(id)]
-    }
-
-    fn retained_literal(
-        dag: &Dag,
-        snapshot: &QuerySnapshot,
-        owner: &RetainedEngine,
-        name: &str,
-    ) -> Lit {
-        let id = (0..dag.len() as u32)
-            .find(|&id| {
-                matches!(dag.node(id).operator,
-            Operator::Apply(decl) if snapshot.declaration(decl).unwrap().name == name)
-            })
-            .unwrap();
-        owner.projections[&dag.ir_id(id)].lit
-    }
-
-    fn retained_prepare(
-        owner: &mut RetainedEngine,
-        snapshot: &QuerySnapshot,
-        control: &CheckControl,
-    ) -> Vec<Lit> {
-        let transaction = owner
-            .solver
-            .begin_retained_check(snapshot, control)
-            .unwrap();
-        owner
-            .prepare_transaction(snapshot, &transaction, control)
-            .unwrap()
-    }
-
-    fn retained_driver_model(
-        snapshot: &QuerySnapshot,
-        mut candidate: EngineCandidate,
-    ) -> crate::model::FiniteModel {
-        let reconstruction = sat::observe::AttributionSpan::new("answer_reconstruction");
-        candidate.reconstruct(snapshot).unwrap();
-        drop(reconstruction);
-        let (values, artifacts) = candidate.into_parts();
-        artifacts.validate_for(snapshot).unwrap();
-        let control = CheckControl::new(&CheckLimits::default());
-        let completed = crate::model::complete_term_values(snapshot, &values, &control).unwrap();
-        let certified =
-            match crate::certify::qf_uf::check_qf_uf(snapshot, completed, &control).unwrap() {
-                crate::certify::qf_uf::Certification::Certified(candidate) => candidate,
-                _ => panic!("retained model is incomplete"),
-            };
-        let model =
-            crate::model::FiniteModel::from_certified(snapshot.clone(), certified, &control)
-                .unwrap();
-        crate::model_eval::validate_original_roots_controlled(&model, &control).unwrap();
-        model
-    }
-
-    fn retained_driver_compare(
-        snapshot: &QuerySnapshot,
-        control: &CheckControl,
-        owner: RetainedEngine,
-    ) -> (RetainedEngine, Option<EngineCandidate>, EngineStats) {
-        let mut stats = EngineStats::default();
-        let result = solve_retained(snapshot, control, &mut stats, owner);
-        assert!(
-            result.preparation_error.is_none(),
-            "{:?}",
-            result.preparation_error
-        );
-        let mut fresh_stats = EngineStats::default();
-        let fresh_start = Instant::now();
-        let fresh =
-            sat::observe::without_observation(|| solve(snapshot, control, &mut fresh_stats));
-        let fresh_elapsed = fresh_start.elapsed();
-        if std::env::var_os("RETAINED_MEASUREMENTS").is_some() {
-            eprintln!(
-                "retained_measurement scope={} assertions={} assumptions={} identity={:?} retained_elapsed_us={} fresh_elapsed_us={} retained={stats:?} fresh={fresh_stats:?}",
-                snapshot.scope().depth,
-                snapshot.assertions().len(),
-                snapshot.assumptions().len(),
-                result.tentative_owner.as_ref().unwrap().solver.retained_identity_for_test(),
-                result.elapsed.as_micros(),
-                fresh_elapsed.as_micros(),
-            );
-        }
-        let candidate = match (result.answer, fresh) {
-            (EngineAnswer::Sat(candidate), EngineAnswer::Sat(fresh)) => {
-                sat::observe::without_observation(|| retained_driver_model(snapshot, fresh));
-                Some(candidate)
-            }
-            (EngineAnswer::Unsat(artifacts), EngineAnswer::Unsat(fresh)) => {
-                artifacts.validate_for(snapshot).unwrap();
-                fresh.validate_for(snapshot).unwrap();
-                None
-            }
-            _ => panic!("retained answer differs from fresh"),
-        };
-        (
-            result.tentative_owner.expect("conclusive owner"),
-            candidate,
-            stats,
-        )
-    }
-
-    #[test]
-    fn retained_driver_unexplained_intrinsic_root_disposes_and_rebuilds() {
-        let (mut session,first,control)=prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let drops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let (mut owner, old, _) =
-            retained_driver_compare(&first, &control, retained_driver_probed_owner(&drops));
-        let dag = Dag::build(&first, &control).unwrap();
-        let p = retained_literal(&dag, &first, &owner, "p");
-        assert!(owner.solver.add_clause(&[p]));
-        let (next, control) = append_prepared(&mut session, "(check-sat-assuming ((not p)))");
-        let fresh = solve(&next, &control, &mut EngineStats::default());
-        assert!(matches!(fresh, EngineAnswer::Sat(_)));
-        let result = solve_retained(&next, &control, &mut EngineStats::default(), owner);
-        retained_driver_model(&first, old.unwrap());
-        assert!(
-            result.tentative_owner.is_none(),
-            "unsupported semantic intrinsic root must reject/dispose before later check"
-        );
-        assert!(matches!(
-            result.preparation_error,
-            Some(super::super::retained::RetainedPreparationError::Rejected(
-                super::super::retained::ReuseRejection::InvalidRoot
-            ))
-        ));
-        assert!(matches!(result.answer, EngineAnswer::Incomplete));
-        crate::check_control::finish_disposal();
-        assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 1);
-        let (rebuilt, answer, _) = retained_driver_compare(
-            &next,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        retained_driver_model(&next, answer.unwrap());
-        let (_owner, answer, _) = retained_driver_compare(&next, &control, rebuilt);
-        retained_driver_model(&next, answer.unwrap());
-    }
-
-    #[test]
-    fn retained_driver_original_root_ancestry_disposes_and_rebuilds() {
-        for graft in [false, true] {
-            let (mut session, first, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert q)(push 1)(assert p)(check-sat)");
-            let drops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let (mut owner, old, _) =
-                retained_driver_compare(&first, &control, retained_driver_probed_owner(&drops));
-            let dag = Dag::build(&first, &control).unwrap();
-            let p = retained_literal(&dag, &first, &owner, "p");
-            let mut admit = |assertion| {
-                owner
-                    .solver
-                    .admit_artifact(
-                        &first,
-                        ArtifactMeta::new(
-                            PassDiscipline::Local,
-                            ProvenanceSet::for_snapshot([assertion], &first).unwrap(),
-                            ValidityContext::Local,
-                        )
-                        .unwrap(),
-                    )
-                    .unwrap()
-            };
-            let source = admit(first.assertions()[1].id);
-            let replacement = admit(first.assertions()[0].id);
-            assert!(owner.solver.add_clause_with_artifact(&[p], source).unwrap());
-            if graft {
-                owner
-                    .solver
-                    .replace_retained_leaf_ancestry_for_test(source, replacement);
-            }
-            let (next, control) =
-                append_prepared(&mut session, "(pop 1)(check-sat-assuming ((not p)))");
-            let EngineAnswer::Sat(fresh) = solve(&next, &control, &mut EngineStats::default())
-            else {
-                panic!("fresh q,!p must be SAT")
-            };
-            retained_driver_model(&next, fresh);
-            let result = solve_retained(&next, &control, &mut EngineStats::default(), owner);
-            let expected = if graft {
-                super::super::retained::ReuseRejection::InvalidRoot
-            } else {
-                super::super::retained::ReuseRejection::UnsupportedRoot
-            };
-            assert!(matches!(result.preparation_error,
-                Some(super::super::retained::RetainedPreparationError::Rejected(ref error)) if *error == expected));
-            assert!(result.tentative_owner.is_none());
-            assert!(matches!(result.answer, EngineAnswer::Incomplete));
-            crate::check_control::finish_disposal();
-            assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 1);
-            retained_driver_model(&first, old.unwrap());
-            let (rebuilt, candidate, _) = retained_driver_compare(
-                &next,
-                &control,
-                RetainedEngine::new(DisabledCertificateSink),
-            );
-            retained_driver_model(&next, candidate.unwrap());
-            let (_, candidate, _) = retained_driver_compare(&next, &control, rebuilt);
-            retained_driver_model(&next, candidate.unwrap());
-        }
-    }
-
-    #[test]
-    fn retained_driver_unchanged_append_opposite_direction_and_old_answers() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(declare-const s Bool)(assert (or r (and p q)))(assert true)(check-sat)");
-        let (owner, first_answer, first_stats) = retained_driver_compare(
-            &first,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        let gate = retained_term(&first, &owner, Operator::And);
-        let lifetime = owner.solver.stats().propagations;
-        let (owner, unchanged, unchanged_stats) = retained_driver_compare(&first, &control, owner);
-        assert_eq!(unchanged_stats.clauses, 0);
-        assert_eq!(
-            unchanged_stats.sat.propagations,
-            owner
-                .solver
-                .stats()
-                .propagations
-                .checked_sub(lifetime)
-                .unwrap()
-        );
-        assert!(first_stats.sat.propagations > 0);
-        let (second, second_control) = append_prepared(
-            &mut session,
-            "(assert true)(assert (or s (not (and p q))))(check-sat)",
-        );
-        let (owner, appended, stats) = retained_driver_compare(&second, &second_control, owner);
-        let expanded = retained_term(&second, &owner, Operator::And);
-        assert_eq!(gate.lit, expanded.lit);
-        assert_eq!(expanded.directions, BOTH);
-        assert_eq!(owner.occurrences.len(), 4);
-        assert!(stats.clauses > 0);
-        drop(owner);
-        for (snapshot, candidate) in [
-            (&first, first_answer),
-            (&first, unchanged),
-            (&second, appended),
-        ] {
-            retained_driver_model(snapshot, candidate.unwrap());
-        }
-    }
-
-    #[test]
-    fn retained_driver_sat_assumption_unsat_sat_preserves_ordered_duplicates() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert p)(assert (or p q))(check-sat)");
-        let (owner, old, _) = retained_driver_compare(
-            &first,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        let (second, control) = append_prepared(&mut session, "(check-sat-assuming ((not p) q q))");
-        let dag = Dag::build(&second, &control).unwrap();
-        assert_eq!(dag.assumptions.len(), 3);
-        let (owner, unsat, _) = retained_driver_compare(&second, &control, owner);
-        assert!(unsat.is_none());
-        let p = retained_literal(&dag, &second, &owner, "p");
-        let q = retained_literal(&dag, &second, &owner, "q");
-        RETAINED_ASSUMPTIONS.with(|observed| {
-            let observed = observed.borrow();
-            assert_eq!(observed.len(), second.scope().depth + 2 + 3);
-            assert_eq!(&observed[observed.len() - 3..], &[!p, q, q]);
-        });
-        let (third, control) = append_prepared(&mut session, "(check-sat-assuming (p q q))");
-        let (owner, sat, _) = retained_driver_compare(&third, &control, owner);
-        drop(owner);
-        retained_driver_model(&first, old.unwrap());
-        retained_driver_model(&third, sat.unwrap());
-    }
-
-    #[test]
-    fn retained_driver_real_passes_export_metadata_and_purge_expiry() {
-        for (script, has_equalities) in [
-            ("(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(declare-const c U)(declare-const d U)(assert (or (= a b) (= a c) (= a d)))(check-sat)", false),
-            ("(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(declare-const p Bool)(assert (and p (= a b)))(check-sat)", true),
-        ] {
-            let (mut session, first, control) = prepared_script(script);
-            let (owner, candidate, stats) = retained_driver_compare(&first, &control, RetainedEngine::new(DisabledCertificateSink));
-            assert_eq!(stats.symmetry_clauses, 0);
-            assert_eq!(stats.learned_equalities > 0, has_equalities);
-            let dag = Dag::build(&first, &control).unwrap();
-            RETAINED_PASSES.with(|observed| {
-                let observed = observed.borrow();
-                assert_eq!(observed.is_empty(), !has_equalities);
-                assert!(!observed.iter().any(|(source, _)| *source == ClauseSource::Symmetry));
-                if stats.learned_equalities > 0 { assert!(observed.iter().any(|(source, _)| *source == ClauseSource::EqualityLearning)); }
-                for (source, metadata) in observed.iter() {
-                    assert!(!metadata.provenance().as_slice().is_empty());
-                    match source {
-                        ClauseSource::Symmetry => {
-                            assert_eq!(metadata.discipline(), PassDiscipline::SingleQuery);
-                            assert_eq!(metadata.validity(), &ValidityContext::SingleQuery(dag.single_query_key()));
-                            RETAINED_ASSUMPTIONS.with(|activation| {
-                                for &lit in &activation.borrow()[..first.scope().depth + 2] {
-                                    assert!(metadata.guards().contains(&!lit));
-                                }
-                            });
-                        }
-                        ClauseSource::EqualityLearning => {
-                            let [source] = metadata.provenance().as_slice() else { panic!("single assertion source"); };
-                            assert_eq!(metadata.discipline(), PassDiscipline::Scoped);
-                            assert_eq!(metadata.validity(), &ValidityContext::Scoped(ScopeToken::for_assertion(&first, *source).unwrap()));
-                            assert_eq!(metadata.guards().len(), 1);
-                        }
-                        _ => panic!("preprocessing source"),
-                    }
-                }
-            });
-            retained_driver_model(&first, candidate.unwrap());
-            let (next, control) = append_prepared(&mut session, "(check-sat)");
-            let saved = RETAINED_PASSES.with(|observed| observed.borrow().clone());
-            let (owner, candidate, _) = retained_driver_compare(&next, &control, owner);
-            for (source, metadata) in saved {
-                metadata.validate_for(&first).unwrap();
-                if source == ClauseSource::Symmetry {
-                    assert_eq!(metadata.validate_for(&next), Err(super::super::artifact::ArtifactError::IncompatibleSingleQueryContexts));
-                } else {
-                    metadata.validate_for(&next).unwrap();
-                }
-            }
-            retained_driver_model(&next, candidate.unwrap());
-            drop(owner);
-        }
-    }
-
-    #[test]
-    fn retained_driver_replays_lost_recipes_and_rejects_corrupt_occurrence() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-fun g (Bool) Bool)(assert (g (and p q)))(assert true)(check-sat)");
-        let (mut owner, candidate, _) = retained_driver_compare(
-            &first,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        retained_driver_model(&first, candidate.unwrap());
-        let gate = retained_term(&first, &owner, Operator::And);
-        owner
-            .solver
-            .remove_encoding_clauses_for_test(Some(gate.lit.var()));
-        let (owner, candidate, stats) = retained_driver_compare(&first, &control, owner);
-        assert!(stats.clauses > 0);
-        assert_eq!(gate.lit, retained_term(&first, &owner, Operator::And).lit);
-        retained_driver_model(&first, candidate.unwrap());
-        let (next, control) = append_prepared(&mut session, "(assert true)(check-sat)");
-        let mut owner = owner;
-        let id = next.assertions()[0].id;
-        owner.occurrences.get_mut(&id).unwrap().term =
-            owner.occurrences[&next.assertions()[1].id].term;
-        let result = solve_retained(&next, &control, &mut EngineStats::default(), owner);
-        assert!(matches!(result.answer, EngineAnswer::Incomplete));
-        assert!(result.tentative_owner.is_none());
-    }
-
-    fn retained_driver_probed_owner(
-        drops: &std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    ) -> RetainedEngine {
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        owner.disposal_probe = Some(super::super::retained::DisposalProbe(drops.clone()));
-        owner
-    }
-
-    #[test]
-    fn retained_driver_scoped_unsat_pop_then_sat_reuses_owner() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(assert p)(push 2)(assert (not p))(check-sat)",
-        );
-        let (owner, candidate, _) = retained_driver_compare(
-            &first,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        assert!(candidate.is_none());
-        let truth = owner.true_lit;
-        let (next, control) = append_prepared(&mut session, "(pop 2)(check-sat)");
-        let (owner, candidate, _) = retained_driver_compare(&next, &control, owner);
-        assert_eq!(owner.true_lit, truth);
-        assert_eq!(owner.occurrences.len(), 1);
-        retained_driver_model(&next, candidate.unwrap());
-        let (sibling, control) = append_prepared(&mut session, "(push 1)(assert p)(check-sat)");
-        let (owner, candidate, _) = retained_driver_compare(&sibling, &control, owner);
-        assert_eq!(owner.true_lit, truth);
-        retained_driver_model(&sibling, candidate.unwrap());
-    }
-
-    #[test]
-    fn retained_driver_transformed_frozen_projection_disposes_owner() {
-        use std::sync::{
-            atomic::{AtomicUsize, Ordering},
-            Arc,
-        };
-        for corruption in 0..3 {
-            let (mut session, first, control) = prepared_script(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-fun g (Bool) Bool)(assert (g (and p q)))(check-sat)");
-            let drops = Arc::new(AtomicUsize::new(0));
-            let (mut owner, old, _) =
-                retained_driver_compare(&first, &control, retained_driver_probed_owner(&drops));
-            let dag = Dag::build(&first, &control).unwrap();
-            let gate = (0..dag.len() as u32)
-                .find(|&id| dag.node(id).operator == Operator::And)
-                .unwrap();
-            let key = dag.ir_id(gate);
-            let replacement = retained_literal(&dag, &first, &owner, "p");
-            assert!(owner.solver.is_frozen(replacement.var()));
-            match corruption {
-                0 => owner.projections.get_mut(&key).unwrap().lit = replacement,
-                1 => {
-                    owner.projections.get_mut(&key).unwrap().lit =
-                        Lit((owner.solver.num_vars() + 1) * 2)
-                }
-                _ => {
-                    let var = owner.projections[&key].lit.var();
-                    owner.solver.corrupt_frozen_variable_for_test(var);
-                }
-            }
-            let (next, control) = append_prepared(&mut session, "(check-sat)");
-            let result = solve_retained(&next, &control, &mut EngineStats::default(), owner);
-            assert!(matches!(result.answer, EngineAnswer::Incomplete));
-            assert!(result.tentative_owner.is_none());
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
-            retained_driver_model(&first, old.unwrap());
-            let fresh = solve(&next, &control, &mut EngineStats::default());
-            let EngineAnswer::Sat(candidate) = fresh else {
-                panic!("fresh recovery failed");
-            };
-            retained_driver_model(&next, candidate);
-        }
-    }
-
-    #[test]
-    fn retained_projection_restoration_rejects_unfrozen_output_and_operand() {
-        for operand in [false, true] {
-            let (_, snapshot, control) = prepared_script(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-fun g (Bool) Bool)(assert (g (and p q)))(check-sat)");
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            retained_prepare(&mut owner, &snapshot, &control);
-            project_retained(&snapshot, &control, &mut owner).unwrap();
-            let dag = Dag::build(&snapshot, &control).unwrap();
-            let gate = (0..dag.len() as u32)
-                .find(|&id| dag.node(id).operator == Operator::And)
-                .unwrap();
-            let stored = owner.projections[&dag.ir_id(gate)];
-            let lit = if operand {
-                owner.gates[stored.gates.0].operands[0]
-            } else {
-                stored.lit
-            };
-            owner.solver.corrupt_frozen_variable_for_test(lit.var());
-            let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                &snapshot, &dag, &mut owner,
-            )
-            .ok()
-            .unwrap();
-            assert!(matches!(
-                view.restore_projection(gate),
-                Err(EncodeAbort::Projection)
-            ));
-        }
-    }
-
-    #[test]
-    fn retained_driver_purge_stop_and_unwind_drop_owner() {
-        use std::sync::{
-            atomic::{AtomicUsize, Ordering},
-            Arc,
-        };
-        let run = |stop_at, panic_at| {
-            let (mut session, first, control) = prepared_script(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(push 1)(assert (or p q))(check-sat)");
-            let (mut owner, old, _) = retained_driver_compare(
-                &first,
-                &control,
-                RetainedEngine::new(DisabledCertificateSink),
-            );
-            let drops = Arc::new(AtomicUsize::new(0));
-            owner.disposal_probe = Some(super::super::retained::DisposalProbe(drops.clone()));
-            let (next, _) = append_prepared(&mut session, "(pop 1)(check-sat-assuming (p))");
-            let polls = std::rc::Rc::new(std::cell::Cell::new(0));
-            let control = CheckControl::with_test_clock(
-                &CheckLimits {
-                    timeout: Some(Duration::from_secs(1)),
-                    ..CheckLimits::default()
-                },
-                {
-                    let polls = polls.clone();
-                    move || {
-                        let n = polls.get() + 1;
-                        polls.set(n);
-                        assert_ne!(n, panic_at, "injected purge unwind");
-                        if n >= stop_at {
-                            Duration::from_secs(1)
-                        } else {
-                            Duration::ZERO
-                        }
-                    }
-                },
-            );
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                solve_retained(&next, &control, &mut EngineStats::default(), owner)
-            }));
-            match result {
-                Ok(result) if stop_at == usize::MAX => {
-                    assert!(matches!(result.answer, EngineAnswer::Sat(_)));
-                    assert!(result.tentative_owner.is_some());
-                    drop(result.tentative_owner);
-                }
-                Ok(result) => {
-                    assert!(matches!(
-                        result.answer,
-                        EngineAnswer::Stopped(crate::check_control::StopReason::TimedOut)
-                    ));
-                    assert!(result.tentative_owner.is_none());
-                }
-                Err(_) => assert_ne!(panic_at, usize::MAX),
-            }
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
-            retained_driver_model(&first, old.unwrap());
-            polls.get()
-        };
-        let polls = run(usize::MAX, usize::MAX);
-        for stop in 1..=polls {
-            run(stop, usize::MAX);
-        }
-        for panic in [1, polls / 2, polls - 1, polls] {
-            run(usize::MAX, panic);
-        }
-    }
-
-    #[test]
-    fn retained_checked_owner_authenticates_arena_and_projection_before_move() {
-        use super::super::retained::{RetainedPreparationError, ReuseRejection};
-        use super::super::sat::transport::RetainedTransportError;
-        for fault in 0..3 {
-            let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let drops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let (mut owner, _, _) =
-                retained_driver_compare(&snapshot, &control, retained_driver_probed_owner(&drops));
-            let expected = match fault {
-                0 => {
-                    owner.identity_for_test(&snapshot, true, &snapshot);
-                    ReuseRejection::InvalidTransaction
-                }
-                1 => {
-                    let (_other, alien, _) =
-                        prepared_script("(set-logic QF_UF)(assert true)(check-sat)");
-                    owner.identity_for_test(&snapshot, false, &alien);
-                    ReuseRejection::InvalidTransaction
-                }
-                2 => {
-                    owner.projections.values_mut().next().unwrap().lit = Lit(u32::MAX);
-                    ReuseRejection::InvalidRoot
-                }
-                _ => unreachable!(),
-            };
-            assert!(
-                matches!(owner.detach_for_check(&snapshot, &control), Err(RetainedTransportError::Preparation(RetainedPreparationError::Rejected(reason))) if reason == expected)
-            );
-            assert_eq!(drops.load(std::sync::atomic::Ordering::SeqCst), 1);
-        }
-    }
-
-    #[test]
-    fn retained_checked_identity_survives_retirement() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (owner, old, _) = retained_driver_compare(
-            &snapshot,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        let true_lit = owner.true_lit;
-        let functions = owner.funcs.as_ptr();
-        let gates = owner.gates.as_ptr();
-        let (detached, old_sink) = owner.detach_for_check(&snapshot, &control).unwrap();
-        let _ = old_sink;
-        let attached = detached
-            .attach(DisabledCertificateSink, &snapshot, &control)
-            .unwrap();
-        let purged = attached.purge(&snapshot, &control).unwrap();
-        let (owner, activation) = purged.finish_disabled(&snapshot, &control).unwrap();
-        assert_eq!(owner.true_lit, true_lit);
-        assert_eq!(owner.funcs.as_ptr(), functions);
-        assert_eq!(owner.gates.as_ptr(), gates);
-        assert!(!activation.is_empty());
-        retained_driver_model(&snapshot, old.unwrap());
-        let (_owner, current, _) = retained_driver_compare(&snapshot, &control, owner);
-        retained_driver_model(&snapshot, current.unwrap());
-    }
-
-    #[test]
-    fn retained_checked_real_sink_preserves_pending_failure_and_prior_stop() {
-        use super::super::retained::{RetainedAbort, RetainedPreparationError};
-        use super::super::sat::transport::RetainedTransportError;
-        let (_session, snapshot, control) =
-            prepared_script("(set-logic QF_UF)(assert true)(check-sat)");
-        let cancellation = crate::query::CancellationToken::new();
-        let old_control = CheckControl::new(&crate::query::CheckLimits {
-            cancellation: Some(cancellation.clone()),
-            ..crate::query::CheckLimits::default()
-        });
-        for stopped in [false, true] {
-            let mut sink = CheckingCertificate::new(&snapshot);
-            sink.control = Some(&old_control);
-            let metadata = ArtifactMeta::new(
-                PassDiscipline::Local,
-                ProvenanceSet::for_local_scaffolding(&snapshot),
-                ValidityContext::Local,
-            )
-            .unwrap();
-            assert!(sink.local_truth(&snapshot, Var(0).pos(), &metadata));
-            assert!(!sink.pending.is_empty());
-            if stopped {
-                cancellation.cancel();
-                let step = sink.builder.step(CertificateRule::OriginalRoot {
-                    occurrence: InputOccurrence::Assertion(snapshot.assertions()[0].id),
-                    term: TermRef::Original(snapshot.assertions()[0].term),
-                });
-                assert!(sink.submit(step).is_none());
-                assert_eq!(sink.stopped, Some(StopReason::Cancelled));
-            }
-            let mut solver = Solver::new_with_certificate(TheoryHub::new_uf_only(), sink);
-            let true_lit = solver.new_var().pos();
-            let owner = RetainedEngine::<CheckingCertificate<'_>>::from_solver(solver, true_lit);
-            let result = owner.detach_for_check(&snapshot, &control);
-            if stopped {
-                assert!(matches!(
-                    result,
-                    Err(RetainedTransportError::Preparation(
-                        RetainedPreparationError::Aborted(RetainedAbort::Stopped(
-                            StopReason::Cancelled
-                        ))
-                    ))
-                ));
-            } else {
-                assert!(
-                    matches!(result, Err(RetainedTransportError::Certificate(error)) if error == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD)
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn retained_checked_real_sink_attachment_requires_fresh_bound_stream() {
-        use super::super::retained::{RetainedAbort, RetainedPreparationError};
-        use super::super::sat::transport::RetainedTransportError;
-        let (_session, snapshot, control) =
-            prepared_script("(set-logic QF_UF)(assert true)(check-sat)");
-        let make_owner = || {
-            let mut sink = CheckingCertificate::new(&snapshot);
-            sink.control = Some(&control);
-            let mut solver = Solver::new_with_certificate(TheoryHub::new_uf_only(), sink);
-            let true_lit = solver.new_var().pos();
-            RetainedEngine::<CheckingCertificate<'_>>::from_solver(solver, true_lit)
-        };
-        for used in [false, true] {
-            let (detached, old) = make_owner().detach_for_check(&snapshot, &control).unwrap();
-            drop(old);
-            let mut sink = CheckingCertificate::new(&snapshot);
-            sink.control = Some(&control);
-            if used {
-                let step = sink.builder.step(CertificateRule::OriginalRoot {
-                    occurrence: InputOccurrence::Assertion(snapshot.assertions()[0].id),
-                    term: TermRef::Original(snapshot.assertions()[0].term),
-                });
-                assert!(sink.submit(step).is_some());
-            }
-            let result = detached.attach(sink, &snapshot, &control);
-            if used {
-                assert!(matches!(
-                    result,
-                    Err(RetainedTransportError::Preparation(
-                        RetainedPreparationError::Aborted(RetainedAbort::FailedOwner)
-                    ))
-                ));
-            } else {
-                let purged = result.unwrap().purge(&snapshot, &control).unwrap();
-                assert!(matches!(
-                    purged.finish_disabled(&snapshot, &control),
-                    Err(RetainedTransportError::Preparation(
-                        RetainedPreparationError::Aborted(RetainedAbort::FailedOwner)
-                    ))
-                ));
-            }
-        }
-    }
-
-    #[test]
-    fn retained_driver_every_stop_and_unwind_disposes_owner() {
-        use std::cell::Cell;
-        use std::rc::Rc;
-        use std::sync::{
-            atomic::{AtomicUsize, Ordering},
-            Arc,
-        };
-        let (_session, snapshot, _) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-fun g (Bool) Bool)(assert (g (and p q)))(assert p)(check-sat)");
-        let run = |stop_at, panic_at| {
-            let drops = Arc::new(AtomicUsize::new(0));
-            let calls = Rc::new(Cell::new(0));
-            let control = CheckControl::with_test_clock(
-                &CheckLimits {
-                    timeout: Some(Duration::from_secs(1)),
-                    ..CheckLimits::default()
-                },
-                {
-                    let calls = calls.clone();
-                    move || {
-                        let n = calls.get() + 1;
-                        calls.set(n);
-                        assert_ne!(n, panic_at, "injected retained unwind");
-                        if n >= stop_at {
-                            Duration::from_secs(1)
-                        } else {
-                            Duration::ZERO
-                        }
-                    }
-                },
-            );
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                solve_retained(
-                    &snapshot,
-                    &control,
-                    &mut EngineStats::default(),
-                    retained_driver_probed_owner(&drops),
-                )
-            }));
-            match result {
-                Ok(result) if stop_at == usize::MAX => {
-                    assert!(matches!(result.answer, EngineAnswer::Sat(_)));
-                    assert!(result.tentative_owner.is_some());
-                    assert_eq!(drops.load(Ordering::SeqCst), 0);
-                    drop(result);
-                }
-                Ok(result) => {
-                    assert!(matches!(
-                        result.answer,
-                        EngineAnswer::Stopped(crate::check_control::StopReason::TimedOut)
-                    ));
-                    assert!(result.tentative_owner.is_none());
-                }
-                Err(_) => assert_ne!(panic_at, usize::MAX),
-            }
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
-            calls.get()
-        };
-        let polls = run(usize::MAX, usize::MAX);
-        for stop in 1..=polls {
-            run(stop, usize::MAX);
-        }
-        for panic in [1, polls / 2, polls - 1, polls] {
-            run(usize::MAX, panic);
-        }
-    }
-
-    #[test]
-    fn retained_driver_final_stop_and_unwind_reject_tentative_owner() {
-        use std::sync::{
-            atomic::{AtomicUsize, Ordering},
-            Arc,
-        };
-        let (_session, snapshot, _) = prepared_script("(set-logic QF_UF)(assert true)(check-sat)");
-        for unwind in [false, true] {
-            let token = crate::query::CancellationToken::new();
-            let control = CheckControl::new(&CheckLimits {
-                cancellation: Some(token.clone()),
-                ..CheckLimits::default()
-            });
-            let drops = Arc::new(AtomicUsize::new(0));
-            BEFORE_RETAINED_RETURN.with(|hook| {
-                *hook.borrow_mut() = Some(Box::new(move || {
-                    assert!(!unwind, "injected terminal unwind");
-                    token.cancel();
-                }))
-            });
-            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                solve_retained(
-                    &snapshot,
-                    &control,
-                    &mut EngineStats::default(),
-                    retained_driver_probed_owner(&drops),
-                )
-            }));
-            if unwind {
-                assert!(result.is_err());
-            } else {
-                let result = result.unwrap_or_else(|_| panic!("unexpected unwind"));
-                assert!(matches!(
-                    result.answer,
-                    EngineAnswer::Stopped(crate::check_control::StopReason::Cancelled)
-                ));
-                assert!(result.tentative_owner.is_none());
-            }
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
-        }
-    }
-
-    #[test]
-    fn retained_driver_duplicate_and_clause_free_occurrence_closure() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(assert p)(assert p)(assert true)(assert true)(check-sat)");
-        let (owner, first_answer, _) = retained_driver_compare(
-            &first,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        assert_eq!(owner.occurrences.len(), 4);
-        assert_eq!(
-            owner
-                .occurrences
-                .values()
-                .filter(|entry| entry.clauses.is_empty())
-                .count(),
-            2
-        );
-        let (next, control) = append_prepared(&mut session, "(assert true)(check-sat)");
-        let (owner, next_answer, stats) = retained_driver_compare(&next, &control, owner);
-        assert_eq!(stats.clauses, 0);
-        assert_eq!(owner.occurrences.len(), 5);
-        drop(owner);
-        retained_driver_model(&first, first_answer.unwrap());
-        retained_driver_model(&next, next_answer.unwrap());
-    }
-
-    #[test]
-    fn retained_driver_activation_prefix_enforces_scopes() {
-        let (_session, snapshot, control) =
-            prepared_script("(set-logic QF_UF)(push 1)(assert false)(check-sat)");
-        let (owner, candidate, _) = retained_driver_compare(
-            &snapshot,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        assert!(candidate.is_none());
-        drop(owner);
-    }
-
-    #[test]
-    fn retained_driver_preflight_corruption_and_scope_expiry_dispose_owner() {
-        use std::sync::{
-            atomic::{AtomicUsize, Ordering},
-            Arc,
-        };
-        for corruption in 0..13 {
-            let script = if corruption == 12 {
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(push 1)(assert (or p q))(check-sat)"
-            } else {
-                "(set-logic QF_UF)(declare-const p Bool)(push 1)(assert p)(check-sat)"
-            };
-            let (mut session, first, control) = prepared_script(script);
-            let drops = Arc::new(AtomicUsize::new(0));
-            let (mut owner, candidate, _) =
-                retained_driver_compare(&first, &control, retained_driver_probed_owner(&drops));
-            retained_driver_model(&first, candidate.unwrap());
-            let (next, control) = if corruption == 11 {
-                append_prepared(&mut session, "(pop 1)(check-sat)")
-            } else {
-                append_prepared(&mut session, "(check-sat)")
-            };
-            if corruption < 9 {
-                owner.solver.corrupt_retained_binding_for_test(corruption);
-            } else if corruption < 11 {
-                owner
-                    .solver
-                    .corrupt_retained_driver_queue_for_test(corruption == 10);
-            } else if corruption == 12 {
-                owner.solver.corrupt_retained_driver_storage_for_test();
-            }
-            let result = solve_retained(&next, &control, &mut EngineStats::default(), owner);
-            if corruption == 11 {
-                let EngineAnswer::Sat(candidate) = result.answer else {
-                    panic!("ordinary pop failed");
-                };
-                retained_driver_model(&next, candidate);
-                assert!(result.tentative_owner.is_some());
-                drop(result.tentative_owner);
-                assert_eq!(drops.load(Ordering::SeqCst), 1);
-                continue;
-            }
-            assert!(matches!(result.answer, EngineAnswer::Incomplete));
-            assert!(matches!(
-                result.preparation_error,
-                Some(super::super::retained::RetainedPreparationError::Rejected(
-                    _
-                ))
-            ));
-            assert!(result.tentative_owner.is_none());
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
-        }
-    }
-
-    #[test]
-    fn retained_driver_observed_boolean_and_fixed_recipe_models() {
-        for formula in [
-            "(and p q)",
-            "(or p q)",
-            "(=> p q r)",
-            "(ite p q r)",
-            "(not p)",
-            "(= p q r)",
-            "(distinct p q)",
-            "(distinct p q r)",
-            "(xor p q r)",
-        ] {
-            for valuation in 0..8 {
-                let bits = [valuation & 1 != 0, valuation & 2 != 0, valuation & 4 != 0];
-                let facts = ["p", "q", "r"]
-                    .into_iter()
-                    .zip(bits)
-                    .map(|(name, bit)| {
-                        if bit {
-                            format!("(assert {name})")
-                        } else {
-                            format!("(assert (not {name}))")
-                        }
-                    })
-                    .collect::<String>();
-                let (mut session, first, control) = prepared_script(&format!(
-                    "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(declare-fun g (Bool) Bool)(assert (g {formula})){facts}(check-sat)"));
-                let (owner, candidate, _) = retained_driver_compare(
-                    &first,
-                    &control,
-                    RetainedEngine::new(DisabledCertificateSink),
-                );
-                retained_driver_model(&first, candidate.unwrap());
-                let (next, control) = append_prepared(&mut session, "(assert true)(check-sat)");
-                let (owner, candidate, _) = retained_driver_compare(&next, &control, owner);
-                drop(owner);
-                retained_driver_model(&next, candidate.unwrap());
-            }
-        }
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(declare-const p Bool)(declare-fun f (Bool) U)(assert (= (f (not p)) (ite p a b)))(check-sat)");
-        let (owner, old, _) = retained_driver_compare(
-            &first,
-            &control,
-            RetainedEngine::new(DisabledCertificateSink),
-        );
-        let ite = retained_term(&first, &owner, Operator::Ite);
-        let proxy = retained_term(&first, &owner, Operator::Not);
-        let (next, control) = append_prepared(&mut session, "(assert true)(check-sat)");
-        let (owner, next_answer, _) = retained_driver_compare(&next, &control, owner);
-        assert_eq!(ite.node, retained_term(&next, &owner, Operator::Ite).node);
-        assert_eq!(
-            proxy.proxy,
-            retained_term(&next, &owner, Operator::Not).proxy
-        );
-        drop(owner);
-        retained_driver_model(&first, old.unwrap());
-        retained_driver_model(&next, next_answer.unwrap());
-    }
-
-    #[test]
-    fn retained_driver_every_counter_underflow_disposes_owner() {
-        use std::sync::{
-            atomic::{AtomicUsize, Ordering},
-            Arc,
-        };
-        let (_session, snapshot, control) =
-            prepared_script("(set-logic QF_UF)(assert true)(check-sat)");
-        for field in 0..18 {
-            let drops = Arc::new(AtomicUsize::new(0));
-            super::super::retained::COUNTER_FAULT.with(|fault| fault.set(Some(field)));
-            let result = solve_retained(
-                &snapshot,
-                &control,
-                &mut EngineStats::default(),
-                retained_driver_probed_owner(&drops),
-            );
-            super::super::retained::COUNTER_FAULT.with(|fault| fault.set(None));
-            assert!(matches!(result.answer, EngineAnswer::Incomplete));
-            assert!(result.tentative_owner.is_none());
-            assert_eq!(drops.load(Ordering::SeqCst), 1);
-        }
-    }
-
-    #[test]
-    fn retained_exhaustive_boolean_recipe_valuations() {
-        for (formula, operator) in [
-            ("(and p q r)", Operator::And),
-            ("(or p q r)", Operator::Or),
-            ("(=> p q r)", Operator::Implies),
-            ("(ite p q r)", Operator::Ite),
-            ("(not p)", Operator::Not),
-            ("(= p q r)", Operator::Equal),
-            ("(distinct p q)", Operator::Distinct),
-            ("(distinct p q r)", Operator::Distinct),
-            ("(xor p q r)", Operator::Xor),
-        ] {
-            let (_session, snapshot, control) = prepared_script(&format!(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(declare-fun g (Bool) Bool)(declare-fun h (Bool Bool Bool) Bool)(assert (g {formula}))(assert (h p q r))(check-sat)"));
-            let dag = Dag::build(&snapshot, &control).unwrap();
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            let active = retained_prepare(&mut owner, &snapshot, &control);
-            let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                &snapshot, &dag, &mut owner,
-            )
-            .ok()
-            .unwrap();
-            view.compute_polarity();
-            view.encode_projection(&control).unwrap();
-            let application = (0..dag.len() as u32)
-                .find(|&id| {
-                    matches!(dag.node(id).operator,
-                Operator::Apply(decl) if snapshot.declaration(decl).unwrap().name == "g")
-                })
-                .unwrap();
-            let output = view.lit(dag.args(application)[0]);
-            let atoms =
-                ["p", "q", "r"].map(|name| retained_literal(&dag, &snapshot, view.engine, name));
-            for valuation in 0usize..8 {
-                let [p, q, r] = [0, 1, 2].map(|bit| valuation & (1 << bit) != 0);
-                let expected = match operator {
-                    Operator::And => p && q && r,
-                    Operator::Or => p || q || r,
-                    Operator::Implies => !(p && q) || r,
-                    Operator::Ite => {
-                        if p {
-                            q
-                        } else {
-                            r
-                        }
-                    }
-                    Operator::Not => !p,
-                    Operator::Equal => p == q && q == r,
-                    Operator::Distinct => formula == "(distinct p q)" && p != q,
-                    Operator::Xor => p ^ q ^ r,
-                    _ => unreachable!(),
-                };
-                let mut assumptions = active.clone();
-                assumptions.extend(atoms.into_iter().zip([p, q, r]).map(|(lit, value)| {
-                    if value {
-                        lit
-                    } else {
-                        !lit
-                    }
-                }));
-                assumptions.push(if expected { output } else { !output });
-                assert_eq!(
-                    view.solver.solve(&assumptions, &mut || false),
-                    SolveResult::Sat,
-                    "{formula} {valuation}"
-                );
-                *assumptions.last_mut().unwrap() = if expected { !output } else { output };
-                assert_eq!(
-                    view.solver.solve(&assumptions, &mut || false),
-                    SolveResult::Unsat,
-                    "{formula} {valuation}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn retained_direction_bits_cannot_replace_lost_clauses() {
-        for formula in [
-            "(and p q)",
-            "(or p q)",
-            "(=> p q)",
-            "(ite p q r)",
-            "(= p q r)",
-            "(xor p q r)",
-        ] {
-            let (_session, snapshot, control) = prepared_script(&format!(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(declare-fun g (Bool) Bool)(assert (g {formula}))(check-sat)"));
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            project_retained(&snapshot, &control, &mut owner).unwrap();
-            let identities = owner.projections.clone();
-            let outputs: Vec<_> = owner.gates.iter().map(|gate| gate.output).collect();
-            assert!(!outputs.is_empty());
-            owner.solver.remove_encoding_clauses_for_test(None);
-            for gate in &mut owner.gates {
-                gate.directions = BOTH;
-                gate.coverage = [None; 2];
-            }
-            let replay = project_retained(&snapshot, &control, &mut owner).unwrap();
-            assert!(!replay.is_empty(), "{formula}");
-            assert_eq!(owner.projections, identities);
-            assert_eq!(
-                owner
-                    .gates
-                    .iter()
-                    .map(|gate| gate.output)
-                    .collect::<Vec<_>>(),
-                outputs
-            );
-            if formula == "(xor p q r)" {
-                assert_eq!(replay.len(), 8);
-            }
-            assert!(project_retained(&snapshot, &control, &mut owner)
-                .unwrap()
-                .is_empty());
-        }
-    }
-
-    #[test]
-    fn retained_expired_xor_recipe_replays_all_four_clauses() {
-        let (_session, snapshot, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (xor p q))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        retained_prepare(&mut owner, &snapshot, &control);
-        let dag = Dag::build(&snapshot, &control).unwrap();
-        let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-            &snapshot, &dag, &mut owner,
-        )
-        .ok()
-        .unwrap();
-        view.compute_polarity();
-        view.assumption_dependent.fill(true);
-        view.encode_projection(&control).unwrap();
-        let old_artifact = view.assumption_artifact;
-        let output = view.engine.gates[0].output;
-        assert_eq!(view.submitted_clauses.len(), 5);
-        drop(view);
-        owner.solver.remove_encoding_clauses_for_test(None);
-        retained_prepare(&mut owner, &snapshot, &control);
-        let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-            &snapshot, &dag, &mut owner,
-        )
-        .ok()
-        .unwrap();
-        assert_ne!(view.assumption_artifact, old_artifact);
-        view.compute_polarity();
-        view.assumption_dependent.fill(true);
-        view.encode_projection(&control).unwrap();
-        assert_eq!(view.submitted_clauses.len(), 4);
-        assert_eq!(view.engine.gates[0].output, output);
-        assert!(view.engine.gates[0].coverage.iter().all(Option::is_some));
-        let metadata = view
-            .solver
-            .artifact_metadata(view.engine.gates[0].coverage[0].unwrap())
-            .unwrap();
-        assert_eq!(
-            metadata.guards(),
-            view.solver
-                .artifact_metadata(view.assumption_artifact)
-                .unwrap()
-                .guards()
-        );
-    }
-
-    #[test]
-    fn retained_flattening_prerequisites_recover_before_use() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(declare-const s Bool)(declare-fun g (Bool) Bool)(assert (g (and p (or q r))))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&first, &control, &mut owner).unwrap();
-        let old = retained_term(&first, &owner, Operator::And);
-        let child = retained_term(&first, &owner, Operator::Or);
-        owner
-            .solver
-            .remove_encoding_clauses_for_test(Some(child.lit.var()));
-        let (next, control) = append_prepared(
-            &mut session,
-            "(assert (g (or q r)))(assert (g (and (and p (or q r)) s)))(check-sat)",
-        );
-        let replay = project_retained(&next, &control, &mut owner).unwrap();
-        assert!(replay
-            .iter()
-            .any(|clause| clause.iter().any(|lit| lit.var() == child.lit.var())));
-        assert_eq!(retained_term(&next, &owner, Operator::Or).lit, child.lit);
-        assert!(owner
-            .projections
-            .values()
-            .any(|projection| projection.lit == old.lit));
-        let dag = Dag::build(&next, &control).unwrap();
-        let atoms = ["p", "q", "r"].map(|name| retained_literal(&dag, &next, &owner, name));
-        for valuation in 0usize..8 {
-            let [p, q, r] = [0, 1, 2].map(|bit| valuation & (1 << bit) != 0);
-            let mut assumptions: Vec<_> = atoms
-                .into_iter()
-                .zip([p, q, r])
-                .map(|(lit, value)| if value { lit } else { !lit })
-                .collect();
-            assumptions.push(if p && (q || r) { !old.lit } else { old.lit });
-            assert_eq!(
-                owner.solver.solve(&assumptions, &mut || false),
-                SolveResult::Unsat
-            );
-        }
-    }
-
-    #[test]
-    fn retained_fixed_proxy_and_term_ite_replay_exact_identities() {
-        let (_session, snapshot, control) = prepared_script(
-            "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(declare-const p Bool)(declare-fun f (Bool) U)(assert (= (f (not p)) (ite p a b)))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&snapshot, &control, &mut owner).unwrap();
-        assert_eq!(owner.fixed.len(), 2);
-        let identities = owner.projections.clone();
-        let fixed: Vec<_> = owner
-            .fixed
-            .values()
-            .map(|&index| {
-                (
-                    index,
-                    owner.gates[index].output,
-                    owner.gates[index].operands.clone(),
-                )
-            })
-            .collect();
-        owner.solver.remove_encoding_clauses_for_test(None);
-        let replay = project_retained(&snapshot, &control, &mut owner).unwrap();
-        assert_eq!(replay.len(), 4);
-        assert_eq!(owner.projections, identities);
-        for (index, output, operands) in fixed {
-            assert_eq!(
-                (owner.gates[index].output, &owner.gates[index].operands),
-                (output, &operands)
-            );
-            let clauses = owner.gates[index].clauses.clone();
-            for group in clauses.iter() {
-                for clause in group.iter() {
-                    let assumptions: Vec<_> = clause.iter().map(|&lit| !lit).collect();
-                    assert_eq!(
-                        owner.solver.solve(&assumptions, &mut || false),
-                        SolveResult::Unsat
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn retained_duplicate_and_zero_clause_occurrences_export_exact_support() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(assert p)(assert p)(assert true)(assert true)(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        let active = retained_prepare(&mut owner, &first, &control);
-        let dag = Dag::build(&first, &control).unwrap();
-        let mut view =
-            Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(&first, &dag, &mut owner)
-                .ok()
-                .unwrap();
-        view.encode_delta(&control).unwrap();
-        assert_eq!(view.engine.occurrences.len(), 4);
-        assert_eq!(
-            view.engine
-                .occurrences
-                .values()
-                .filter(|entry| entry.clauses.is_empty())
-                .count(),
-            2
-        );
-        assert_eq!(view.candidate.clauses.len(), 4);
-        assert_eq!(view.solver.solve(&active, &mut || false), SolveResult::Sat);
-        let nominal_roots: Vec<_> = view
-            .assertion_artifacts
-            .iter()
-            .copied()
-            .chain((0..view.dag.len() as u32).map(|id| view.reconstruction_artifact(id).unwrap()))
-            .collect();
-        let incomplete = view
-            .solver
-            .export_checked_artifacts(&first, nominal_roots)
-            .unwrap();
-        assert!(view.validate_exported_roots(&incomplete).is_err());
-        let roots = view.assertion_artifacts.clone();
-        let exported = view
-            .solver
-            .export_checked_artifacts(&first, roots.clone())
-            .unwrap();
-        for (root, assertion) in roots.into_iter().zip(first.assertions()) {
-            let id = exported.ids.answer_id(root).unwrap();
-            assert_eq!(
-                exported.ledger.try_get(id).unwrap().provenance().as_slice(),
-                [assertion.id]
-            );
-        }
-        let values = view.ground_values();
-        let mut answer = view.into_candidate(&first, values).unwrap();
-        let (next, control) = append_prepared(&mut session, "(assert true)(check-sat)");
-        retained_prepare(&mut owner, &next, &control);
-        let dag = Dag::build(&next, &control).unwrap();
-        let mut view =
-            Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(&next, &dag, &mut owner)
-                .ok()
-                .unwrap();
-        view.encode_delta(&control).unwrap();
-        assert!(view.submitted_clauses.is_empty());
-        assert_eq!(view.engine.occurrences.len(), 5);
-        view.into_artifacts(&next)
-            .unwrap()
-            .validate_for(&next)
-            .unwrap();
-        drop(owner);
-        answer.reconstruct(&first).unwrap();
-    }
-
-    #[test]
-    fn retained_and_occurrence_corruption_reject() {
-        for corruption in 0..10 {
-            let (_session, snapshot, control) = prepared_script(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-fun g (Bool) Bool)(assert (g (and p q)))(push 1)(assert true)(check-sat)");
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            retained_prepare(&mut owner, &snapshot, &control);
-            let dag = Dag::build(&snapshot, &control).unwrap();
-            let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                &snapshot, &dag, &mut owner,
-            )
-            .ok()
-            .unwrap();
-            view.encode_delta(&control).unwrap();
-            let key = view
-                .engine
-                .projections
-                .iter()
-                .find(|(_, p)| p.operator == Operator::And)
-                .map(|(&key, _)| key)
-                .unwrap();
-            let gate = view.engine.projections[&key].gates.0;
-            match corruption {
-                0 => view.engine.gates[gate].operands[0] = !view.engine.gates[gate].operands[0],
-                1 => view.engine.gates[gate].output = !view.engine.gates[gate].output,
-                2 => view.engine.projections.get_mut(&key).unwrap().gates = (gate, gate + 50),
-                3 => {
-                    view.engine
-                        .occurrences
-                        .get_mut(&snapshot.assertions()[0].id)
-                        .unwrap()
-                        .term = key
-                }
-                4 => {
-                    view.engine
-                        .occurrences
-                        .get_mut(&snapshot.assertions()[0].id)
-                        .unwrap()
-                        .artifact = view.local_artifact
-                }
-                5 => view.engine.recipes.get_mut(&key).unwrap().prerequisites = Box::new([]),
-                6 => view.engine.recipes.get_mut(&key).unwrap().prerequisites[0].1 = NEG,
-                7 => view.engine.recipes.get_mut(&key).unwrap().prerequisites[0].0 = key,
-                8 => {
-                    let root = view.dag.assertions[0];
-                    let variable = view.lit(root).var();
-                    view.engine
-                        .solver
-                        .remove_encoding_clauses_for_test(Some(variable));
-                    view.engine
-                        .occurrences
-                        .get_mut(&snapshot.assertions()[0].id)
-                        .unwrap()
-                        .clauses = Box::new([]);
-                }
-                9 => {
-                    view.engine
-                        .occurrences
-                        .get_mut(&snapshot.assertions()[0].id)
-                        .unwrap()
-                        .scope = ScopeToken::for_snapshot(&snapshot);
-                    assert!(view.validate_occurrence_roots().is_err());
-                }
-                _ => unreachable!(),
-            }
-            drop(view);
-            let mut next = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                &snapshot, &dag, &mut owner,
-            )
-            .ok()
-            .unwrap();
-            assert!(
-                matches!(next.encode_delta(&control), Err(EncodeAbort::Projection)),
-                "{corruption}"
-            );
-        }
-    }
-
-    #[test]
-    fn retained_missing_coverage_and_exported_roots_reject() {
-        for corruption in 0..5 {
-            let (_session, snapshot, control) = prepared_script(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-fun g (Bool) Bool)(assert (g (not p)))(assert true)(check-sat)");
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            retained_prepare(&mut owner, &snapshot, &control);
-            let dag = Dag::build(&snapshot, &control).unwrap();
-            let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                &snapshot, &dag, &mut owner,
-            )
-            .ok()
-            .unwrap();
-            view.encode_delta(&control).unwrap();
-            match corruption {
-                0 => {
-                    view.assertion_artifacts.pop();
-                    assert!(view.into_artifacts(&snapshot).is_err());
-                }
-                1 => {
-                    for recipe in view.engine.recipes.values_mut() {
-                        recipe.coverage = None;
-                        recipe.coverage_recipe = None;
-                    }
-                    assert!(view.into_artifacts(&snapshot).is_err());
-                }
-                2 => {
-                    let exported = view.solver.export_checked_artifacts(&snapshot, []).unwrap();
-                    assert!(view.validate_exported_roots(&exported).is_err());
-                }
-                3 => {
-                    let source = view.assertion_artifacts[0];
-                    for recipe in view.engine.recipes.values_mut() {
-                        recipe.coverage = Some(source);
-                    }
-                    assert!(view.into_artifacts(&snapshot).is_err());
-                }
-                4 => {
-                    let local = view.local_artifact;
-                    for occurrence in view.engine.occurrences.values_mut() {
-                        occurrence.coverage = local;
-                    }
-                    assert!(view.into_artifacts(&snapshot).is_err());
-                }
-                _ => unreachable!(),
-            }
-        }
-    }
-
-    #[test]
-    fn retained_partial_emission_stop_never_publishes_coverage() {
-        use std::cell::Cell;
-        use std::rc::Rc;
-        let mut stopped_after_clause = false;
-        for threshold in 1usize..200 {
-            let (_session, snapshot, _) = prepared_script(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(declare-fun g (Bool) Bool)(assert (g (xor p q r)))(check-sat)");
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            let normal = CheckControl::new(&CheckLimits::default());
-            retained_prepare(&mut owner, &snapshot, &normal);
-            let count = Rc::new(Cell::new(0));
-            let ticks = Rc::clone(&count);
-            let control = CheckControl::with_test_clock(
-                &CheckLimits {
-                    timeout: Some(Duration::from_secs(1)),
-                    ..CheckLimits::default()
-                },
-                move || {
-                    ticks.set(ticks.get() + 1);
-                    if ticks.get() >= threshold {
-                        Duration::from_secs(2)
-                    } else {
-                        Duration::ZERO
-                    }
-                },
-            );
-            let dag = Dag::build(&snapshot, &normal).unwrap();
-            let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                &snapshot, &dag, &mut owner,
-            )
-            .ok()
-            .unwrap();
-            let result = view.encode_delta(&control);
-            if matches!(result, Err(EncodeAbort::Stopped(StopReason::TimedOut)))
-                && view.submitted_clauses.len() > 1
-                && view.submitted_clauses.len() < 9
-            {
-                assert!(view
-                    .engine
-                    .gates
-                    .iter()
-                    .all(|gate| gate.coverage == [None; 2]));
-                assert!(view.engine.occurrences.is_empty());
-                stopped_after_clause = true;
-                drop(view);
-                drop(owner);
-                break;
-            }
-        }
-        assert!(stopped_after_clause);
-    }
-
-    #[test]
-    fn retained_answer_export_survives_next_view_and_owner_drop() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(assert (or p (not p)))(check-sat)",
-        );
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        let first_dag = Dag::build(&first, &control).unwrap();
-        let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-            &first, &first_dag, &mut owner,
-        )
-        .ok()
-        .unwrap();
-        view.compute_polarity();
-        view.encode_delta(&control).unwrap();
-        assert_eq!(view.solver.solve(&[], &mut || false), SolveResult::Sat);
-        let values = view.ground_values();
-        let mut candidate = view.into_candidate(&first, values.clone()).unwrap();
-        let variables = owner.solver.num_vars();
-        let bindings: Vec<_> = owner
-            .projections
-            .iter()
-            .map(|(&id, stored)| (id, stored.lit, stored.node))
-            .collect();
-        let (second, second_control) =
-            append_prepared(&mut session, "(assert (or p (not p)))(check-sat)");
-        let second_dag = Dag::build(&second, &second_control).unwrap();
-        let mut next = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-            &second,
-            &second_dag,
-            &mut owner,
-        )
-        .ok()
-        .unwrap();
-        next.compute_polarity();
-        next.encode_delta(&second_control).unwrap();
-        let artifacts = next.into_artifacts(&second).unwrap();
-        artifacts.validate_for(&second).unwrap();
-        assert_eq!(owner.solver.num_vars(), variables);
-        for (id, lit, node) in bindings {
-            let stored = &owner.projections[&id];
-            assert_eq!((stored.lit, stored.node), (lit, node));
-        }
-        drop(owner);
-        candidate.reconstruct(&first).unwrap();
-        assert_eq!(candidate.into_parts().0, values);
-    }
-
-    #[test]
-    fn retained_views_expand_gate_directions_on_the_same_literal() {
-        for operator in [Operator::And, Operator::Or, Operator::Ite] {
-            let formula = match operator {
-                Operator::And => "(and p q)",
-                Operator::Or => "(or p q)",
-                Operator::Ite => "(ite c p q)",
-                _ => unreachable!(),
-            };
-            let (mut session, snapshot, control) = prepared_script(&format!(
-                "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const c Bool)(declare-const r Bool)(assert (ite c {formula} r))(check-sat)"));
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            let owner_address = &owner as *const _;
-            project_retained(&snapshot, &control, &mut owner).unwrap();
-            let stored = retained_term(&snapshot, &owner, operator);
-            assert_eq!(stored.directions, POS);
-            let variables = owner.solver.num_vars();
-            let outputs: Vec<_> = owner.gates.iter().map(|gate| gate.output).collect();
-            let (next, control) = append_prepared(
-                &mut session,
-                &format!("(assert (not (ite c {formula} r)))(check-sat)"),
-            );
-            let delta = project_retained(&next, &control, &mut owner).unwrap();
-            assert_eq!(owner_address, &owner as *const _);
-            assert_eq!(owner.solver.num_vars(), variables);
-            assert_eq!(
-                owner
-                    .gates
-                    .iter()
-                    .map(|gate| gate.output)
-                    .collect::<Vec<_>>(),
-                outputs
-            );
-            assert_eq!(delta.len(), if operator == Operator::And { 3 } else { 4 });
-            assert_eq!(
-                owner
-                    .projections
-                    .values()
-                    .find(|entry| entry.lit == stored.lit)
-                    .unwrap()
-                    .directions,
-                BOTH
-            );
-            assert!(project_retained(&next, &control, &mut owner)
-                .unwrap()
-                .is_empty());
-            let dag = Dag::build(&next, &control).unwrap();
-            let literal = |name: &str| {
-                let id = (0..dag.len() as u32)
-                    .find(|&id| match dag.node(id).operator {
-                        Operator::Apply(decl) => next.declaration(decl).unwrap().name == name,
-                        _ => false,
-                    })
-                    .unwrap();
-                owner.projections[&dag.ir_id(id)].lit
-            };
-            let (p, q, c) = (
-                literal("p"),
-                literal("q"),
-                if operator == Operator::Ite {
-                    Some(literal("c"))
-                } else {
-                    None
-                },
-            );
-            for p_value in [false, true] {
-                for q_value in [false, true] {
-                    for c_value in [false, true] {
-                        let value = match operator {
-                            Operator::And => p_value && q_value,
-                            Operator::Or => p_value || q_value,
-                            Operator::Ite => {
-                                if c_value {
-                                    p_value
-                                } else {
-                                    q_value
-                                }
-                            }
-                            _ => unreachable!(),
-                        };
-                        let mut assumptions = vec![
-                            if p_value { p } else { !p },
-                            if q_value { q } else { !q },
-                            if value { !stored.lit } else { stored.lit },
-                        ];
-                        if let Some(c) = c {
-                            assumptions.push(if c_value { c } else { !c });
-                        }
-                        assert_eq!(
-                            owner.solver.solve(&assumptions, &mut || false),
-                            SolveResult::Unsat
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn retained_recipes_preserve_flattened_operands_after_new_uses() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(declare-const s Bool)(declare-const r Bool)(declare-const z Bool)(assert (or r (and p (and q s))))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&first, &control, &mut owner).unwrap();
-        let old = retained_term(&first, &owner, Operator::And);
-        let variables = owner.solver.num_vars();
-        let outputs: Vec<_> = owner.gates[old.gates.0..old.gates.1]
-            .iter()
-            .map(|gate| (gate.output, gate.operands.clone()))
-            .collect();
-        assert_eq!(outputs.last().unwrap().1.len(), 3);
-        let (next, control) = append_prepared(
-            &mut session,
-            "(assert (or r (not (and p (and q s)))))(assert (xor (and q s) z))(check-sat)",
-        );
-        project_retained(&next, &control, &mut owner).unwrap();
-        assert_eq!(
-            owner.gates[old.gates.0..old.gates.1]
-                .iter()
-                .map(|gate| (gate.output, gate.operands.clone()))
-                .collect::<Vec<_>>(),
-            outputs
-        );
-        assert_eq!(
-            owner
-                .projections
-                .values()
-                .find(|entry| entry.lit == old.lit)
-                .unwrap()
-                .directions,
-            BOTH
-        );
-        assert_eq!(owner.solver.num_vars(), variables + 3);
-    }
-
-    #[test]
-    fn retained_auxiliaries_upgrade_for_boolean_uf_arguments() {
-        let (mut session, first, control) = prepared_script(
-            "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-fun f (Bool) U)(declare-fun g (Bool) Bool)(declare-const p Bool)(declare-const q Bool)(declare-const s Bool)(declare-const r Bool)(assert (or r (= p q s)))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&first, &control, &mut owner).unwrap();
-        let old = retained_term(&first, &owner, Operator::And);
-        assert_eq!(owner.gates.len(), 3);
-        let outputs: Vec<_> = owner.gates.iter().map(|gate| gate.output).collect();
-        let (next, control) = append_prepared(
-            &mut session,
-            "(assert (= (f (= p q s)) a))(assert (g (= p q s)))(check-sat)",
-        );
-        project_retained(&next, &control, &mut owner).unwrap();
-        let upgraded = owner
-            .projections
-            .values()
-            .find(|entry| entry.lit == old.lit)
-            .unwrap();
-        assert_eq!(upgraded.directions, BOTH);
-        assert_ne!(upgraded.proxy, NO_NODE);
-        assert_eq!(
-            owner
-                .gates
-                .iter()
-                .map(|gate| gate.output)
-                .collect::<Vec<_>>(),
-            outputs
-        );
-        let variables = owner.solver.num_vars();
-        let nodes = owner.solver.theory().num_nodes();
-        assert!(project_retained(&next, &control, &mut owner)
-            .unwrap()
-            .is_empty());
-        assert_eq!(owner.solver.num_vars(), variables);
-        assert_eq!(owner.solver.theory().num_nodes(), nodes);
-    }
-
-    #[test]
-    fn retained_term_ite_and_signed_proxy_reuse_atoms_and_nodes() {
-        let (_session, snapshot, control) = prepared_script(
-            "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(declare-const p Bool)(declare-fun f (Bool) U)(assert (= (f (not p)) (ite p a b)))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&snapshot, &control, &mut owner).unwrap();
-        let term_ite = retained_term(&snapshot, &owner, Operator::Ite);
-        assert!(term_ite.fresh_ite);
-        let proxy = retained_term(&snapshot, &owner, Operator::Not);
-        assert_ne!(proxy.proxy, NO_NODE);
-        let atoms: Vec<_> = owner.solver.theory().atom_bindings().collect();
-        let variables = owner.solver.num_vars();
-        let nodes = owner.solver.theory().num_nodes();
-        let equality_terms: Vec<_> = owner.equalities.values().map(|entry| entry.terms).collect();
-        assert!(project_retained(&snapshot, &control, &mut owner)
-            .unwrap()
-            .is_empty());
-        assert_eq!(owner.solver.num_vars(), variables);
-        assert_eq!(owner.solver.theory().num_nodes(), nodes);
-        assert_eq!(
-            owner.solver.theory().atom_bindings().collect::<Vec<_>>(),
-            atoms
-        );
-        assert_eq!(
-            owner
-                .equalities
-                .values()
-                .map(|entry| entry.terms)
-                .collect::<Vec<_>>(),
-            equality_terms
-        );
-        assert_eq!(
-            retained_term(&snapshot, &owner, Operator::Ite).node,
-            term_ite.node
-        );
-        assert_eq!(
-            retained_term(&snapshot, &owner, Operator::Not).proxy,
-            proxy.proxy
-        );
-    }
-
-    #[test]
-    fn retained_restored_binding_rejects_swapped_enode() {
-        let (_session, snapshot, control) = prepared_script(
-            "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(assert (= a b))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&snapshot, &control, &mut owner).unwrap();
-        let entries: Vec<_> = owner
-            .projections
-            .iter()
-            .filter(|(_, stored)| stored.node != NO_NODE)
-            .map(|(key, stored)| (*key, *stored))
-            .collect();
-        assert!(entries.len() >= 2);
-        assert_ne!(entries[0].1.node, entries[1].1.node);
-        owner.projections.get_mut(&entries[0].0).unwrap().node = entries[1].1.node;
-        assert!(matches!(
-            project_retained(&snapshot, &control, &mut owner),
-            Err(EncodeAbort::Projection)
-        ));
-    }
-
-    #[test]
-    fn retained_restored_atom_rejects_swapped_boolean_literal() {
-        for (nullary, script) in [
-            (true, "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)"),
-            (false, "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-fun p (U) Bool)(declare-fun q (U) Bool)(assert (or (p a) (q a)))(check-sat)"),
-        ] {
-            let (_session, snapshot, control) = prepared_script(script);
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            project_retained(&snapshot, &control, &mut owner).unwrap();
-            let dag = Dag::build(&snapshot, &control).unwrap();
-            let key = |name: &str| {
-                let id = (0..dag.len() as u32)
-                    .find(|&id| match dag.node(id).operator {
-                        Operator::Apply(decl) => snapshot.declaration(decl).unwrap().name == name,
-                        _ => false,
-                    })
-                    .unwrap();
-                dag.ir_id(id)
-            };
-            let (p_key, q_key) = (key("p"), key("q"));
-            let (p_stored, q_stored) = (owner.projections[&p_key], owner.projections[&q_key]);
-            if nullary {
-                assert_eq!(p_stored.node, NO_NODE);
-                assert_eq!(p_stored.proxy, NO_NODE);
-                assert_eq!(p_stored.boolean_node, NO_NODE);
-            } else {
-                assert_ne!(p_stored.boolean_node, NO_NODE);
-            }
-            assert_ne!(p_stored.lit, q_stored.lit);
-            let atom = AtomProjection::new(&snapshot).boolean_atom(p_key).0;
-            let variables = owner.solver.num_vars();
-            let nodes = owner.solver.theory().num_nodes();
-            for conflicting in [q_stored.lit, !p_stored.lit] {
-                owner.projections.get_mut(&p_key).unwrap().lit = conflicting;
-                assert!(matches!(
-                    project_retained(&snapshot, &control, &mut owner),
-                    Err(EncodeAbort::Projection)
-                ));
-                assert_eq!(owner.solver.theory().atom_lit(atom), Some(p_stored.lit));
-                assert_eq!(owner.solver.num_vars(), variables);
-                assert_eq!(owner.solver.theory().num_nodes(), nodes);
-            }
-            owner.projections.insert(p_key, p_stored);
-            assert!(project_retained(&snapshot, &control, &mut owner).unwrap().is_empty());
-        }
-    }
-
-    #[test]
-    fn retained_projection_rejects_identity_sort_role_and_arena_conflicts() {
-        let (mut session, snapshot, control) = prepared_script(
-            "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(assert (= a b))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&snapshot, &control, &mut owner).unwrap();
-        let key = *owner
-            .projections
-            .iter()
-            .find(|(_, entry)| entry.node != NO_NODE)
-            .unwrap()
-            .0;
-        let original = owner.projections[&key];
-        owner.projections.get_mut(&key).unwrap().operator = Operator::Not;
-        assert!(matches!(
-            project_retained(&snapshot, &control, &mut owner),
-            Err(EncodeAbort::Projection)
-        ));
-        owner.projections.insert(key, original);
-        owner.projections.get_mut(&key).unwrap().sort = session.bool_sort();
-        assert!(matches!(
-            project_retained(&snapshot, &control, &mut owner),
-            Err(EncodeAbort::Projection)
-        ));
-        owner.projections.insert(key, original);
-        assert!(owner
-            .solver
-            .theory()
-            .validate_term_binding(key, original.sort, ENodeRole::Shared, original.node)
-            .is_err());
-        let variables = owner.solver.num_vars();
-        let (_other, alien, alien_control) =
-            prepared_script("(set-logic QF_UF)(declare-const p Bool)(assert p)(check-sat)");
-        assert!(matches!(
-            project_retained(&alien, &alien_control, &mut owner),
-            Err(EncodeAbort::Projection)
-        ));
-        session.reset().unwrap();
-        let (reset, reset_control) = append_prepared(
-            &mut session,
-            "(set-logic QF_UF)(declare-const p Bool)(assert p)(check-sat)",
-        );
-        assert!(matches!(
-            project_retained(&reset, &reset_control, &mut owner),
-            Err(EncodeAbort::Projection)
-        ));
-        assert_eq!(owner.solver.num_vars(), variables);
-    }
-
-    #[test]
-    fn retained_pop_redeclare_keeps_distinct_incarnations() {
-        let (mut session, first, control) = prepared_script(
-            "(set-option :global-declarations false)(set-logic QF_UF)(declare-sort U 0)(declare-const base U)(push 1)(declare-const a U)(assert (= a base))(check-sat)");
-        let mut owner = RetainedEngine::new(DisabledCertificateSink);
-        project_retained(&first, &control, &mut owner).unwrap();
-        let old_decl = first
-            .live_declarations()
-            .find(|(_, declaration)| declaration.name == "a")
-            .unwrap()
-            .0;
-        let old_term = session.apply(old_decl, &[]).unwrap();
-        let old_ir = first.ir_id(old_term).unwrap();
-        let old_node = owner.projections[&old_ir].node;
-        let old_func = owner.functions[&old_decl];
-        let (next, control) = append_prepared(
-            &mut session,
-            "(pop 1)(declare-const a U)(assert (= a base))(check-sat)",
-        );
-        let new_decl = next
-            .live_declarations()
-            .find(|(_, declaration)| declaration.name == "a")
-            .unwrap()
-            .0;
-        let new_term = session.apply(new_decl, &[]).unwrap();
-        assert_ne!(old_term, new_term);
-        let new_ir = next.ir_id(new_term).unwrap();
-        assert_ne!(old_ir, new_ir);
-        project_retained(&next, &control, &mut owner).unwrap();
-        assert_ne!(old_node, owner.projections[&new_ir].node);
-        assert_ne!(old_func, owner.functions[&new_decl]);
-        assert_eq!(owner.projections[&old_ir].node, old_node);
-    }
-
-    #[test]
-    fn retained_compatible_projection_hits_do_not_allocate() {
-        for &(name, script, _) in cases::CASES {
-            let (_session, snapshot, control) = prepared_script(&format!("{script}(check-sat)"));
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            project_retained(&snapshot, &control, &mut owner).unwrap();
-            let variables = owner.solver.num_vars();
-            let nodes = owner.solver.theory().num_nodes();
-            let functions = owner.next_func;
-            let gates = owner.gates.len();
-            assert!(
-                project_retained(&snapshot, &control, &mut owner)
-                    .unwrap()
-                    .is_empty(),
-                "{name}"
-            );
-            assert_eq!(owner.solver.num_vars(), variables, "{name}");
-            assert_eq!(owner.solver.theory().num_nodes(), nodes, "{name}");
-            assert_eq!(owner.next_func, functions, "{name}");
-            assert_eq!(owner.gates.len(), gates, "{name}");
-        }
-    }
-
-    #[test]
-    fn worker_base_recorder_preserves_raw_clause_stream_and_hub_bindings() {
-        for &(_, script, _) in cases::CASES {
-            let input = format!("{script}(check-sat)");
-            let (_session, snapshot, control) = prepared_script(&input);
-            let dag = Dag::build(&snapshot, &control).unwrap();
-            let mut ordinary = Encoder::new(&snapshot, &dag);
-            ordinary.encode(&control).unwrap();
-            ordinary.assert_implied_equalities().unwrap();
-            let mut recording =
-                Encoder::new_with_certificate(&snapshot, &dag, BaseRecording::default())
-                    .unwrap_or_else(|_| unreachable!());
-            recording.encode(&control).unwrap();
-            recording.assert_implied_equalities().unwrap();
-            assert_eq!(ordinary.submitted_clauses, recording.submitted_clauses);
-            let recorded: Vec<Vec<_>> = recording
-                .solver
-                .certificate
-                .clauses
-                .iter()
-                .map(|clause| {
-                    clause
-                        .literals
-                        .iter()
-                        .map(|literal| Var(literal.variable.index() as u32).lit(literal.negative))
-                        .collect()
-                })
-                .collect();
-            assert_eq!(recorded, ordinary.submitted_clauses);
-            for (atom, literal) in recording.solver.theory().atom_bindings() {
-                assert!(recording.solver.certificate.atoms.iter().any(|binding| {
-                    binding.atom == atom
-                        && binding.literal
-                            == super::super::worker::base::BaseLit::from_encoder(literal)
-                }));
-            }
-            for binding in &recording.solver.certificate.atoms {
-                assert_eq!(
-                    recording.solver.theory().atom_lit(binding.atom),
-                    Some(
-                        Var(binding.literal.variable.index() as u32).lit(binding.literal.negative)
-                    )
-                );
-            }
-        }
     }
 
     #[test]
@@ -9567,12 +5082,6 @@ mod tests {
 
     pub(super) mod cases;
     mod deferred_joins;
-    mod retirement_evidence_tests {
-        include!("encode/retirement_evidence_tests.rs");
-    }
-    mod retirement_health_tests {
-        include!("encode/retirement_health_tests.rs");
-    }
 
     pub(super) fn answer_status<F>(answer: EngineAnswer<F>) -> &'static str {
         match answer {
@@ -11785,1453 +7294,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn original_assertion_scope_guards_keep_base_clause_after_child_pop() {
-        let (mut session, snapshot, control) = prepared_script(
-            "(set-logic QF_UF)
-             (declare-const p Bool)(declare-const q Bool)
-             (assert p)(push 1)(assert q)(check-sat)",
-        );
-        let dag = Dag::build(&snapshot, &control).unwrap();
-        let encoder = Encoder::new(&snapshot, &dag);
-        let metadata = encoder
-            .assertion_artifacts
-            .iter()
-            .map(|&id| encoder.solver.artifact_metadata(id).unwrap())
-            .collect::<Vec<_>>();
-        let mut solver = Solver::new(crate::engine::theory::NoTheory);
-        let active = solver.prepare_retained_check(&snapshot).unwrap().to_vec();
-        let base = solver.new_var();
-        let child = solver.new_var();
-        for (meta, var) in metadata.into_iter().zip([base, child]) {
-            let artifact = solver.admit_guarded_artifact(&snapshot, meta).unwrap();
-            solver
-                .add_clause_with_artifact(&[var.pos()], artifact)
-                .unwrap();
-        }
-        let mut assumptions = active.clone();
-        assumptions.push(child.neg());
-        assert_eq!(
-            solver.solve(&assumptions, &mut || false),
-            SolveResult::Unsat
-        );
-        session.pop(1).unwrap();
-        let next = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let next_active = solver.prepare_retained_check(&next).unwrap().to_vec();
-        let mut assumptions = next_active.clone();
-        assumptions.push(base.neg());
-        assert_eq!(
-            solver.solve(&assumptions, &mut || false),
-            SolveResult::Unsat
-        );
-        let mut assumptions = next_active;
-        assumptions.push(child.neg());
-        assert_eq!(solver.solve(&assumptions, &mut || false), SolveResult::Sat);
-        assert_eq!(solver.model_value(!active[1]), LBool::True);
-    }
-
-    fn retained_bridge_fixture(
-        snapshot: &QuerySnapshot,
-        control: &CheckControl,
-    ) -> (
-        Solver<crate::engine::theory::NoTheory>,
-        super::super::sat::retained::RetainedCheckId,
-        ArtifactId,
-    ) {
-        let mut solver = Solver::new(crate::engine::theory::NoTheory);
-        let token = solver.begin_retained_check(snapshot, control).unwrap();
-        solver
-            .prepare_retained_transaction(snapshot, &token, control)
-            .unwrap();
-        while solver.num_vars() < 19 {
-            let var = solver.new_var();
-            solver.freeze_var(var);
-        }
-        let metadata = ArtifactMeta::new(
-            PassDiscipline::SingleQuery,
-            ProvenanceSet::for_snapshot([snapshot.assertions()[0].id], snapshot).unwrap(),
-            ValidityContext::SingleQuery(
-                super::super::artifact::SingleQueryKey::for_snapshot(snapshot).unwrap(),
-            ),
-        )
-        .unwrap();
-        let artifact = solver.admit_encoding_artifact(snapshot, metadata).unwrap();
-        (solver, token, artifact)
-    }
-
-    fn retained_checked_attachment_fixture<'a>(
-        snapshot: &'a QuerySnapshot,
-        control: &'a CheckControl,
-    ) -> (
-        sat::transport::AttachedRetainedSolver<
-            'a,
-            crate::engine::theory::NoTheory,
-            CheckingCertificate<'a>,
-        >,
-        ArtifactId,
-    ) {
-        let mut sink = CheckingCertificate::new(snapshot);
-        sink.control = Some(control);
-        let p = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[0];
-        let q = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[1];
-        assert!(sink.atom(
-            TermRef::Original(snapshot.assertions()[0].term),
-            Var(0).pos()
-        ));
-        assert!(sink.atom(TermRef::Original(p), Var(1).pos()));
-        assert!(sink.atom(TermRef::Original(q), Var(2).pos()));
-        let mut solver = Solver::new_with_certificate(crate::engine::theory::NoTheory, sink);
-        for _ in 0..3 {
-            let var = solver.new_var();
-            solver.freeze_var(var);
-        }
-        let artifact = solver
-            .admit_artifact(
-                snapshot,
-                ArtifactMeta::new(
-                    PassDiscipline::Local,
-                    ProvenanceSet::for_local_scaffolding(snapshot),
-                    ValidityContext::Local,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        let body = [Var(0).neg(), Var(1).pos(), Var(2).pos()];
-        retained_checked_definition(&mut solver.certificate, snapshot, &body, artifact);
-        solver.add_clause_with_artifact(&body, artifact).unwrap();
-        let (detached, old) = solver
-            .detach_retained_for_check(snapshot, control, &[artifact])
-            .unwrap();
-        assert!(old.ready_for_search());
-        let mut next = CheckingCertificate::new(snapshot);
-        next.control = Some(control);
-        (detached.attach(next, snapshot, control).unwrap(), artifact)
-    }
-
-    fn retained_checked_definition(
-        sink: &mut CheckingCertificate<'_>,
-        snapshot: &QuerySnapshot,
-        body: &[Lit],
-        artifact: ArtifactId,
-    ) {
-        let metadata = ArtifactMeta::new(
-            PassDiscipline::Local,
-            ProvenanceSet::for_local_scaffolding(snapshot),
-            ValidityContext::Local,
-        )
-        .unwrap();
-        let scope = sink.scope(snapshot, &metadata).unwrap();
-        let step = sink.builder.step(CertificateRule::SatDefinition {
-            term: TermRef::Original(snapshot.assertions()[0].term),
-            variable: 0,
-            direction: DefinitionDirection::Forward,
-            auxiliaries: Box::new([]),
-            clauses: Box::new([sat_clause(body)]),
-            scope,
-        });
-        assert!(sink
-            .submit_clauses(step, ClauseSource::BooleanDefinition)
-            .is_some());
-        assert!(sink.before_clause(body, ClauseSource::BooleanDefinition, artifact));
-    }
-
-    #[test]
-    fn retained_checked_consumed_attachment_aborts_invalid_identity() {
-        for foreign_control in [false, true] {
-            let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (_other_session, other_snapshot, other_control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (mut purged, artifact) = retirement_barrier_fixture(&snapshot, &control);
-            let completion = {
-                let mut census = purged.checked_occurrences(&snapshot).unwrap();
-                accept_retirement_occurrences(&mut census, &snapshot, artifact);
-                census.seal_retirement().unwrap()
-            };
-            let (solver, _) = purged
-                .retire_after_replay(&snapshot, &control, completion)
-                .unwrap();
-            let (detached, old) = solver
-                .detach_retained_for_check(&snapshot, &control, &[artifact])
-                .unwrap();
-            drop(old);
-            let mut next = CheckingCertificate::new(&snapshot);
-            next.control = Some(&control);
-            let result = if foreign_control {
-                detached.attach_checked(next, &snapshot, &other_control)
-            } else {
-                detached.attach_checked(next, &other_snapshot, &control)
-            };
-            assert!(matches!(
-                result,
-                Err(sat::transport::CheckedExecutionError::FailedOwner)
-            ));
-        }
-    }
-
-    #[test]
-    fn retained_checked_consumed_purge_aborts_invalid_identity() {
-        use super::super::retained::{RetainedAbort, RetainedPreparationError};
-        for foreign_control in [false, true] {
-            let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (_other_session, other_snapshot, other_control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-            let result = if foreign_control {
-                attached.purge(&snapshot, &other_control, |_| Ok(vec![artifact]))
-            } else {
-                attached.purge(&other_snapshot, &control, |_| Ok(vec![artifact]))
-            };
-            assert!(matches!(
-                result,
-                Err(sat::transport::RetainedTransportError::Preparation(
-                    RetainedPreparationError::Aborted(RetainedAbort::FailedOwner)
-                ))
-            ));
-        }
-    }
-
-    #[test]
-    fn retained_checked_consumed_purge_entry_aborts_invalid_identity() {
-        for foreign_control in [false, true] {
-            let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (_other_session, other_snapshot, other_control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-            let result = if foreign_control {
-                attached.purge_checked(&snapshot, &other_control, |_| Ok(vec![artifact]))
-            } else {
-                attached.purge_checked(&other_snapshot, &control, |_| Ok(vec![artifact]))
-            };
-            assert!(matches!(
-                result,
-                Err(sat::transport::CheckedExecutionError::FailedOwner)
-            ));
-        }
-    }
-
-    #[test]
-    fn retained_checked_consumed_approval_aborts_invalid_occurrence() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut purged, _) = retirement_barrier_fixture(&snapshot, &control);
-        let mut census = purged.checked_occurrences(&snapshot).unwrap();
-        assert_eq!(census.len(), 1);
-        let invalid = census.invalid_occurrence_for_test();
-        assert!(matches!(
-            census.approve_checked(invalid),
-            Err(sat::transport::CheckedExecutionError::Artifact(
-                super::super::artifact::ArtifactError::InvalidRetainedContext
-            ))
-        ));
-        let occurrence = census.occurrence(0).unwrap();
-        assert!(matches!(
-            census.approve_checked(occurrence),
-            Err(sat::transport::CheckedExecutionError::Certificate(error))
-                if error == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD
-        ));
-    }
-
-    #[test]
-    fn retained_checked_consumed_attachment_entry_accepts_fresh_stream() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut purged, artifact) = retirement_barrier_fixture(&snapshot, &control);
-        let completion = {
-            let mut census = purged.checked_occurrences(&snapshot).unwrap();
-            accept_retirement_occurrences(&mut census, &snapshot, artifact);
-            census.seal_retirement().unwrap()
-        };
-        let (solver, _) = purged
-            .retire_after_replay(&snapshot, &control, completion)
-            .unwrap();
-        let (detached, old) = solver
-            .detach_retained_for_check(&snapshot, &control, &[artifact])
-            .unwrap();
-        drop(old);
-        let mut next = CheckingCertificate::new(&snapshot);
-        next.control = Some(&control);
-        assert!(detached.attach_checked(next, &snapshot, &control).is_ok());
-    }
-
-    #[test]
-    fn retained_checked_consumed_purge_entry_accepts_survivors() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        assert!(attached
-            .purge_checked(&snapshot, &control, |_| Ok(vec![artifact]))
-            .is_ok());
-    }
-
-    #[test]
-    fn retained_checked_consumed_purge_census_aborts_artifact_after_mutation() {
-        use super::super::retained::{RetainedAbort, RetainedPreparationError};
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        attached.corrupt_survivor_census_for_test();
-        let retained = std::cell::Cell::new(false);
-        let result = attached.purge(&snapshot, &control, |_| {
-            retained.set(true);
-            Ok(vec![artifact])
-        });
-        assert!(retained.get());
-        assert!(matches!(
-            result,
-            Err(sat::transport::RetainedTransportError::Preparation(
-                RetainedPreparationError::Aborted(RetainedAbort::Artifact(
-                    super::super::artifact::ArtifactError::InvalidRetainedContext
-                ))
-            ))
-        ));
-    }
-
-    #[test]
-    fn retained_checked_consumed_approval_entry_consumes_receipt_without_reinsertion() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut purged, artifact) = retirement_barrier_fixture(&snapshot, &control);
-        let before = purged.replay_storage_for_test();
-        {
-            let mut census = purged.checked_occurrences(&snapshot).unwrap();
-            assert_eq!(census.len(), 1);
-            let occurrence = census.occurrence(0).unwrap();
-            let body = census.emission(&occurrence).unwrap().semantic().to_vec();
-            retained_checked_definition(census.certificate(), &snapshot, &body, artifact);
-            assert!(!census.certificate().ready_for_search());
-            census.approve_checked(occurrence).unwrap();
-            assert!(census.certificate().ready_for_search());
-        }
-        assert_eq!(purged.replay_storage_for_test(), before);
-    }
-
-    #[test]
-    fn retained_checked_consumed_entries_preserve_veto_before_stop() {
-        for stage in 0..3 {
-            let (_session, snapshot, _) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let cancellation = crate::query::CancellationToken::new();
-            let control = CheckControl::new(&crate::query::CheckLimits {
-                cancellation: Some(cancellation.clone()),
-                ..crate::query::CheckLimits::default()
-            });
-            let rejection =
-                CertificateOutcome::Rejected(crate::certify::CertificateError::InvalidDefinition);
-            let result = match stage {
-                0 => {
-                    let (mut purged, artifact) = retirement_barrier_fixture(&snapshot, &control);
-                    let completion = {
-                        let mut census = purged.checked_occurrences(&snapshot).unwrap();
-                        accept_retirement_occurrences(&mut census, &snapshot, artifact);
-                        census.seal_retirement().unwrap()
-                    };
-                    let (solver, _) = purged
-                        .retire_after_replay(&snapshot, &control, completion)
-                        .unwrap();
-                    let (detached, old) = solver
-                        .detach_retained_for_check(&snapshot, &control, &[artifact])
-                        .unwrap();
-                    drop(old);
-                    let mut next = CheckingCertificate::new(&snapshot);
-                    next.control = Some(&control);
-                    next.failure = Some(rejection);
-                    cancellation.cancel();
-                    detached
-                        .attach_checked(next, &snapshot, &control)
-                        .map(|_| ())
-                }
-                1 => {
-                    let (mut attached, artifact) =
-                        retained_checked_attachment_fixture(&snapshot, &control);
-                    attached.certificate().failure = Some(rejection);
-                    cancellation.cancel();
-                    attached
-                        .purge_checked(&snapshot, &control, |_| Ok(vec![artifact]))
-                        .map(|_| ())
-                }
-                2 => {
-                    let (mut purged, _) = retirement_barrier_fixture(&snapshot, &control);
-                    let mut census = purged.checked_occurrences(&snapshot).unwrap();
-                    census.certificate().failure = Some(rejection);
-                    cancellation.cancel();
-                    let occurrence = census.occurrence(0).unwrap();
-                    census.approve_checked(occurrence)
-                }
-                _ => unreachable!(),
-            };
-            assert!(
-                matches!(
-                    result,
-                    Err(sat::transport::CheckedExecutionError::Certificate(error))
-                        if error == crate::certify::TransientCertificateFailure::rejected(
-                            crate::certify::CertificateError::InvalidDefinition
-                        )
-                ),
-                "stage={stage}"
-            );
-        }
-    }
-
-    #[test]
-    fn review_c1b1_attached_insertion_propagates_unreplayed_survivor() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(assert (not p))(check-sat)");
-        let (mut attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        attached.bind_certificate_map(&snapshot).unwrap();
-        let root = snapshot.assertions()[0].term;
-        let p = snapshot.term(root).unwrap().arguments[0];
-        let q = snapshot.term(root).unwrap().arguments[1];
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(root), Var(0).pos()));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(p), Var(1).pos()));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(q), Var(2).pos()));
-        assert!(attached.certificate().alias(
-            TermRef::Original(snapshot.assertions()[1].term),
-            Var(1).neg()
-        ));
-        let before = attached.checked_occurrences(&snapshot).unwrap().len();
-        assert_eq!(before, 1);
-        let original_storage = attached.replay_storage_for_test();
-        let mut rejected = false;
-        for (assertion, body) in [(0, vec![Var(0).pos()]), (1, vec![Var(1).neg()])] {
-            let emission = attached
-                .bind_checked_raw_emission(&snapshot, &body, artifact)
-                .unwrap();
-            let step = attached
-                .certificate()
-                .builder
-                .step(CertificateRule::SatRoot {
-                    occurrence: InputOccurrence::Assertion(snapshot.assertions()[assertion].id),
-                    clause: sat_clause(&body),
-                });
-            assert!(
-                attached
-                    .certificate()
-                    .submit_clauses(step, ClauseSource::OriginalAssertion)
-                    .is_some(),
-                "root={assertion} failure={:?}",
-                attached.certificate().failure
-            );
-            assert!(attached.certificate().before_clause(
-                &body,
-                ClauseSource::OriginalAssertion,
-                artifact
-            ));
-            let receipt = attached.certificate().raw_pending.clone();
-            let result = attached.add_checked_raw_emission(&snapshot, emission);
-            if let Err(error) = result {
-                assert_eq!(
-                    error,
-                    sat::transport::RetainedTransportError::Preparation(
-                        super::super::retained::RetainedPreparationError::Aborted(
-                            super::super::retained::RetainedAbort::FailedOwner,
-                        ),
-                    )
-                );
-                assert_eq!(attached.certificate().raw_pending, receipt);
-                assert!(attached.certificate().failed.get());
-                rejected = true;
-                break;
-            }
-            assert!(attached.certificate().ready_for_search());
-        }
-        assert!(matches!(
-            attached.checked_occurrences(&snapshot),
-            Err(sat::transport::CheckedExecutionError::Certificate(error))
-                if error == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD
-        ));
-        assert!(rejected, "pre-readiness mutation accepted");
-        assert_eq!(attached.replay_storage_for_test(), original_storage);
-    }
-    #[test]
-    fn review_c1b1_purged_insertion_propagates_unreplayed_survivor() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(assert (not p))(check-sat)");
-        let (mut attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        attached.bind_certificate_map(&snapshot).unwrap();
-        let root = snapshot.assertions()[0].term;
-        let p = snapshot.term(root).unwrap().arguments[0];
-        let q = snapshot.term(root).unwrap().arguments[1];
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(root), Var(0).pos()));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(p), Var(1).pos()));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(q), Var(2).pos()));
-        assert!(attached.certificate().alias(
-            TermRef::Original(snapshot.assertions()[1].term),
-            Var(1).neg()
-        ));
-        let mut attached = attached
-            .purge(&snapshot, &control, |_| Ok(vec![artifact]))
-            .unwrap();
-        let before = attached.checked_occurrences(&snapshot).unwrap().len();
-        assert_eq!(before, 1);
-        let original_storage = attached.replay_storage_for_test();
-        let mut rejected = false;
-        for (assertion, body) in [(0, vec![Var(0).pos()]), (1, vec![Var(1).neg()])] {
-            let emission = attached
-                .bind_checked_raw_emission(&snapshot, &body, artifact)
-                .unwrap();
-            let step = attached
-                .certificate()
-                .builder
-                .step(CertificateRule::SatRoot {
-                    occurrence: InputOccurrence::Assertion(snapshot.assertions()[assertion].id),
-                    clause: sat_clause(&body),
-                });
-            assert!(
-                attached
-                    .certificate()
-                    .submit_clauses(step, ClauseSource::OriginalAssertion)
-                    .is_some(),
-                "root={assertion} failure={:?}",
-                attached.certificate().failure
-            );
-            assert!(attached.certificate().before_clause(
-                &body,
-                ClauseSource::OriginalAssertion,
-                artifact
-            ));
-            let receipt = attached.certificate().raw_pending.clone();
-            let result = attached.add_checked_raw_emission(&snapshot, emission);
-            if let Err(error) = result {
-                assert_eq!(
-                    error,
-                    sat::transport::RetainedTransportError::Preparation(
-                        super::super::retained::RetainedPreparationError::Aborted(
-                            super::super::retained::RetainedAbort::FailedOwner,
-                        ),
-                    )
-                );
-                assert_eq!(attached.certificate().raw_pending, receipt);
-                assert!(attached.certificate().failed.get());
-                rejected = true;
-                break;
-            }
-            assert!(attached.certificate().ready_for_search());
-        }
-        assert!(matches!(
-            attached.checked_occurrences(&snapshot),
-            Err(sat::transport::CheckedExecutionError::Certificate(error))
-                if error == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD
-        ));
-        assert!(rejected, "pre-readiness mutation accepted");
-        assert_eq!(attached.replay_storage_for_test(), original_storage);
-    }
-    #[test]
-    fn review_c1b1_attached_insertion_ignores_cancelled_bound_control() {
-        retained_checked_insertion_stop_preserves_receipt(false, false);
-        retained_checked_insertion_stop_preserves_receipt(false, true);
-    }
-
-    #[test]
-    fn retained_checked_purged_insertion_stop_preserves_receipt() {
-        retained_checked_insertion_stop_preserves_receipt(true, false);
-        retained_checked_insertion_stop_preserves_receipt(true, true);
-    }
-
-    fn retained_checked_insertion_stop_preserves_receipt(purged: bool, rejected: bool) {
-        let (_session, snapshot, _) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(assert (not p))(check-sat)");
-        let cancellation = crate::query::CancellationToken::new();
-        let control = CheckControl::new(&crate::query::CheckLimits {
-            cancellation: Some(cancellation.clone()),
-            ..crate::query::CheckLimits::default()
-        });
-        let (mut attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        attached.bind_certificate_map(&snapshot).unwrap();
-        let root = snapshot.assertions()[0].term;
-        let p = snapshot.term(root).unwrap().arguments[0];
-        let q = snapshot.term(root).unwrap().arguments[1];
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(root), Var(0).pos()));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(p), Var(1).pos()));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(q), Var(2).pos()));
-        macro_rules! stopped_insertion {
-            ($state:ident) => {{
-                let original_storage = $state.replay_storage_for_test();
-                let body = [Var(0).pos()];
-                let emission = $state
-                    .bind_checked_raw_emission(&snapshot, &body, artifact)
-                    .unwrap();
-                let step = $state.certificate().builder.step(CertificateRule::SatRoot {
-                    occurrence: InputOccurrence::Assertion(snapshot.assertions()[0].id),
-                    clause: sat_clause(&body),
-                });
-                assert!($state
-                    .certificate()
-                    .submit_clauses(step, ClauseSource::OriginalAssertion)
-                    .is_some());
-                assert!($state.certificate().before_clause(
-                    &body,
-                    ClauseSource::OriginalAssertion,
-                    artifact
-                ));
-                let receipt = $state.certificate().raw_pending.clone();
-                if rejected {
-                    $state.certificate().failure = Some(CertificateOutcome::Rejected(
-                        crate::certify::CertificateError::InvalidDefinition,
-                    ));
-                }
-                cancellation.cancel();
-                let reason = control.poll().unwrap_err();
-                let result = $state.add_checked_raw_emission(&snapshot, emission);
-                let expected = if rejected {
-                    sat::transport::RetainedTransportError::Certificate(
-                        crate::certify::TransientCertificateFailure::rejected(
-                            crate::certify::CertificateError::InvalidDefinition,
-                        ),
-                    )
-                } else {
-                    sat::transport::RetainedTransportError::Preparation(
-                        super::super::retained::RetainedPreparationError::Aborted(
-                            super::super::retained::RetainedAbort::Stopped(reason),
-                        ),
-                    )
-                };
-                assert_eq!(result, Err(expected));
-                assert_eq!($state.certificate().raw_pending, receipt);
-                assert!($state.certificate().failed.get());
-                assert_eq!($state.replay_storage_for_test(), original_storage);
-            }};
-        }
-        if purged {
-            let mut purged = attached
-                .purge(&snapshot, &control, |_| Ok(vec![artifact]))
-                .unwrap();
-            stopped_insertion!(purged);
-        } else {
-            stopped_insertion!(attached);
-        }
-    }
-
-    #[test]
-    fn retained_checked_attachment_exposes_replay_before_readiness() {
-        use sat::retained::CheckedOccurrenceSource;
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        attached.bind_certificate_map(&snapshot).unwrap();
-        let view = attached.checked_selector_view(&snapshot).unwrap();
-        let mut purged = attached
-            .purge(&snapshot, &control, |_| Ok(vec![artifact]))
-            .unwrap();
-        assert!(purged
-            .checked_selector_view(&snapshot)
-            .unwrap()
-            .same_check(&view));
-        purged.refresh_certificate_map(&snapshot).unwrap();
-        let p = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[0];
-        let q = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[1];
-        assert!(purged.certificate().atom(
-            TermRef::Original(snapshot.assertions()[0].term),
-            Var(0).pos()
-        ));
-        assert!(purged
-            .certificate()
-            .atom(TermRef::Original(p), Var(1).pos()));
-        assert!(purged
-            .certificate()
-            .atom(TermRef::Original(q), Var(2).pos()));
-        assert_eq!(purged.schedule_certificate_variable(Var(0)).unwrap(), 0);
-        assert_eq!(purged.schedule_certificate_variable(Var(1)).unwrap(), 1);
-        assert_eq!(purged.schedule_certificate_variable(Var(2)).unwrap(), 2);
-        let completion = {
-            let mut census = purged.checked_occurrences(&snapshot).unwrap();
-            assert_eq!(census.len(), 1);
-            for i in 0..census.len() {
-                let occurrence = census.occurrence(i).unwrap();
-                assert!(matches!(
-                    census.source(&occurrence).unwrap(),
-                    CheckedOccurrenceSource::Long { .. }
-                ));
-                let emission = census.emission(&occurrence).unwrap();
-                assert_eq!(emission.artifact(), artifact);
-                let body = emission.semantic().to_vec();
-                retained_checked_definition(census.certificate(), &snapshot, &body, artifact);
-                assert!(!census.certificate().ready_for_search());
-                census.approve(occurrence).unwrap();
-                assert!(census.certificate().ready_for_search());
-            }
-            census.seal_retirement().unwrap()
-        };
-        let (solver, activation) = purged
-            .retire_after_replay(&snapshot, &control, completion)
-            .unwrap();
-        assert!(!activation.is_empty());
-        assert!(solver.certificate.ready_for_search());
-    }
-
-    fn retirement_barrier_fixture<'a>(
-        snapshot: &'a QuerySnapshot,
-        control: &'a CheckControl,
-    ) -> (
-        sat::transport::PurgedRetainedSolver<
-            'a,
-            crate::engine::theory::NoTheory,
-            CheckingCertificate<'a>,
-        >,
-        ArtifactId,
-    ) {
-        let (mut attached, artifact) = retained_checked_attachment_fixture(snapshot, control);
-        attached.bind_certificate_map(snapshot).unwrap();
-        let root = snapshot.assertions()[0].term;
-        let args = &snapshot.term(root).unwrap().arguments;
-        for (var, term) in [root, args[0], args[1]].into_iter().enumerate() {
-            assert!(attached
-                .certificate()
-                .atom(TermRef::Original(term), Var(var as u32).pos()));
-        }
-        (
-            attached
-                .purge(snapshot, control, |_| Ok(vec![artifact]))
-                .unwrap(),
-            artifact,
-        )
-    }
-
-    fn accept_retirement_occurrences(
-        census: &mut sat::retained::CheckedOccurrenceSnapshot<'_, CheckingCertificate<'_>>,
-        snapshot: &QuerySnapshot,
-        artifact: ArtifactId,
-    ) {
-        for i in 0..census.len() {
-            let occurrence = census.occurrence(i).unwrap();
-            let body = census.emission(&occurrence).unwrap().semantic().to_vec();
-            if !body.is_empty() {
-                retained_checked_definition(census.certificate(), snapshot, &body, artifact);
-            }
-            census.approve(occurrence).unwrap();
-        }
-    }
-
-    #[test]
-    fn retained_retirement_barrier_rejects_unqueued_omission() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut purged, _) = retirement_barrier_fixture(&snapshot, &control);
-        assert!(purged.certificate().ready_for_search());
-        let census = purged.checked_occurrences(&snapshot).unwrap();
-        assert_eq!(census.len(), 1);
-        assert!(matches!(
-            census.seal_retirement(),
-            Err(sat::transport::CheckedExecutionError::FailedOwner)
-        ));
-        assert!(matches!(
-            purged.checked_occurrences(&snapshot),
-            Err(sat::transport::CheckedExecutionError::Certificate(error))
-                if error == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD
-        ));
-    }
-
-    #[test]
-    fn retained_retirement_barrier_rejects_storage_revision_body_and_checker_epoch() {
-        for change in 0..4 {
-            let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (mut purged, artifact) = retirement_barrier_fixture(&snapshot, &control);
-            let completion = {
-                let mut census = purged.checked_occurrences(&snapshot).unwrap();
-                accept_retirement_occurrences(&mut census, &snapshot, artifact);
-                census.seal_retirement().unwrap()
-            };
-            match change {
-                0 => {
-                    let replacement = purged.checked_occurrences(&snapshot).unwrap();
-                    drop(replacement);
-                }
-                1 => purged.change_replay_body_for_test(),
-                2 => {
-                    assert!(purged
-                        .certificate()
-                        .fresh_boolean(
-                            &snapshot,
-                            FreshBoolean {
-                                operator: Operator::BoolConst(true),
-                                arguments: Box::new([]),
-                            }
-                        )
-                        .is_some());
-                }
-                3 => purged.append_replay_clause_for_test(artifact),
-                _ => unreachable!(),
-            }
-            assert!(
-                matches!(
-                    purged.retire_after_replay(&snapshot, &control, completion),
-                    Err(sat::transport::CheckedExecutionError::FailedOwner)
-                ),
-                "change={change}"
-            );
-        }
-    }
-
-    #[test]
-    fn retained_retirement_barrier_rejects_foreign_transaction_and_control() {
-        for foreign_control in [false, true] {
-            let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let (mut a, artifact) = retirement_barrier_fixture(&snapshot, &control);
-            let completion = {
-                let mut census = a.checked_occurrences(&snapshot).unwrap();
-                accept_retirement_occurrences(&mut census, &snapshot, artifact);
-                census.seal_retirement().unwrap()
-            };
-            if foreign_control {
-                let other = CheckControl::new(&crate::query::CheckLimits::default());
-                assert!(matches!(
-                    a.retire_after_replay(&snapshot, &other, completion),
-                    Err(sat::transport::CheckedExecutionError::FailedOwner)
-                ));
-            } else {
-                let (b, _) = retirement_barrier_fixture(&snapshot, &control);
-                assert!(matches!(
-                    b.retire_after_replay(&snapshot, &control, completion),
-                    Err(sat::transport::CheckedExecutionError::FailedOwner)
-                ));
-            }
-        }
-    }
-
-    #[test]
-    fn retained_retirement_barrier_rejects_census_retry() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (_other_session, other, _) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut purged, _) = retirement_barrier_fixture(&snapshot, &control);
-        assert!(matches!(
-            purged.checked_occurrences(&other),
-            Err(sat::transport::CheckedExecutionError::Artifact(_)
-                | sat::transport::CheckedExecutionError::FailedOwner)
-        ));
-        assert!(matches!(
-            purged.checked_occurrences(&snapshot),
-            Err(sat::transport::CheckedExecutionError::Certificate(error))
-                if error == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD
-        ));
-    }
-
-    #[test]
-    fn retained_retirement_barrier_rejects_replaced_checker_stream() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut purged, artifact) = retirement_barrier_fixture(&snapshot, &control);
-        let completion = {
-            let mut census = purged.checked_occurrences(&snapshot).unwrap();
-            accept_retirement_occurrences(&mut census, &snapshot, artifact);
-            census.seal_retirement().unwrap()
-        };
-        let view = purged.checked_selector_view(&snapshot).unwrap();
-        let mut replacement = CheckingCertificate::new(&snapshot);
-        replacement.control = Some(&control);
-        replacement.bind_current_map(view).unwrap();
-        let root = snapshot.assertions()[0].term;
-        let args = &snapshot.term(root).unwrap().arguments;
-        for (var, term) in [root, args[0], args[1]].into_iter().enumerate() {
-            assert!(replacement.atom(TermRef::Original(term), Var(var as u32).pos()));
-        }
-        let body = [Var(0).neg(), Var(1).pos(), Var(2).pos()];
-        retained_checked_definition(&mut replacement, &snapshot, &body, artifact);
-        replacement
-            .check_raw_clause(&sat_clause(&body), &sat_clause(&body))
-            .unwrap();
-        assert!(replacement.ready_for_search());
-        assert_eq!(
-            replacement.checker.emitted_step_count(),
-            purged.certificate().checker.emitted_step_count()
-        );
-        *purged.certificate() = replacement;
-        assert!(matches!(
-            purged.retire_after_replay(&snapshot, &control, completion),
-            Err(sat::transport::CheckedExecutionError::FailedOwner)
-        ));
-    }
-
-    #[test]
-    fn retained_retirement_barrier_preserves_veto_before_stop() {
-        for veto in [false, true] {
-            let (_session, snapshot, _) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-            let cancellation = crate::query::CancellationToken::new();
-            let control = CheckControl::new(&crate::query::CheckLimits {
-                cancellation: Some(cancellation.clone()),
-                ..Default::default()
-            });
-            let (mut purged, artifact) = retirement_barrier_fixture(&snapshot, &control);
-            let completion = {
-                let mut census = purged.checked_occurrences(&snapshot).unwrap();
-                accept_retirement_occurrences(&mut census, &snapshot, artifact);
-                census.seal_retirement().unwrap()
-            };
-            if veto {
-                purged.certificate().failure = Some(CertificateOutcome::Rejected(
-                    crate::certify::CertificateError::InvalidDefinition,
-                ));
-            }
-            cancellation.cancel();
-            let result = purged.retire_after_replay(&snapshot, &control, completion);
-            if veto {
-                assert!(
-                    matches!(result, Err(sat::transport::CheckedExecutionError::Certificate(error)) if error == crate::certify::TransientCertificateFailure::rejected(crate::certify::CertificateError::InvalidDefinition))
-                );
-            } else {
-                assert!(matches!(
-                    result,
-                    Err(sat::transport::CheckedExecutionError::Stopped(_))
-                ));
-            }
-        }
-    }
-
-    #[test]
-    fn retained_retirement_barrier_replays_without_reinsertion_then_retires_old_query() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut first, artifact) = retirement_barrier_fixture(&snapshot, &control);
-        let completion = {
-            let mut census = first.checked_occurrences(&snapshot).unwrap();
-            accept_retirement_occurrences(&mut census, &snapshot, artifact);
-            census.seal_retirement().unwrap()
-        };
-        let (solver, previous) = first
-            .retire_after_replay(&snapshot, &control, completion)
-            .unwrap();
-        let retired_query = previous.last().unwrap().var();
-        let (detached, old) = solver
-            .detach_retained_for_check(&snapshot, &control, &[artifact])
-            .unwrap();
-        assert!(old.ready_for_search());
-        drop(old);
-        let mut next = CheckingCertificate::new(&snapshot);
-        next.control = Some(&control);
-        let mut attached = detached.attach(next, &snapshot, &control).unwrap();
-        attached.bind_certificate_map(&snapshot).unwrap();
-        let root = snapshot.assertions()[0].term;
-        let args = &snapshot.term(root).unwrap().arguments;
-        for (var, term) in [root, args[0], args[1]].into_iter().enumerate() {
-            assert!(attached
-                .certificate()
-                .atom(TermRef::Original(term), Var(var as u32).pos()));
-        }
-        let mut purged = attached
-            .purge(&snapshot, &control, |_| Ok(vec![artifact]))
-            .unwrap();
-        let before = purged.replay_storage_for_test();
-        let completion = {
-            let mut census = purged.checked_occurrences(&snapshot).unwrap();
-            accept_retirement_occurrences(&mut census, &snapshot, artifact);
-            census.seal_retirement().unwrap()
-        };
-        assert_eq!(purged.replay_storage_for_test(), before);
-        let (solver, current) = purged
-            .retire_after_replay(&snapshot, &control, completion)
-            .unwrap();
-        assert_ne!(current.last().unwrap().var(), retired_query);
-        assert_eq!(
-            solver.retired_selector_root_for_test(retired_query),
-            (LBool::True, 0, true, ArtifactId::LOCAL)
-        );
-        assert!(solver.certificate.ready_for_search());
-        assert!(solver
-            .certificate
-            .project_literal(retired_query.neg().into())
-            .is_err());
-        assert!(!solver.certificate.ready_for_search());
-    }
-
-    #[test]
-    fn retained_full_replay_policy_rejects_before_binding_reset() {
-        use sat::certificate::AttachmentSink;
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let mut certificate = CheckingCertificate::<sat::certificate::ProofIds>::with_level(
-            &snapshot,
-            UnsatEvidenceLevel::Full,
-        );
-        certificate.control = Some(&control);
-        assert_eq!(
-            certificate.preflight_replay_policy(),
-            Err(super::super::retained::ReplayIncompatibility::UnsupportedPolicy)
-        );
-        let solver = Solver::new_with_certificate(crate::engine::theory::NoTheory, certificate);
-        assert!(matches!(
-            solver.detach_retained_for_check(&snapshot, &control, &[]),
-            Err(sat::transport::RetainedTransportError::Preparation(
-                super::super::retained::RetainedPreparationError::Rejected(
-                    super::super::retained::ReuseRejection::CheckedReplay(
-                        super::super::retained::ReplayIncompatibility::UnsupportedPolicy
-                    )
-                )
-            ))
-        ));
-    }
-
-    #[test]
-    fn retained_map_rejects_foreign_issuer_before_pending_or_insertion() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        for (missing_map, foreign_emission) in [(false, false), (false, true), (true, false)] {
-            let (mut a, a_artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-            let (mut b, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-            if !missing_map {
-                b.certificate()
-                    .bind_current_map(a.checked_selector_view(&snapshot).unwrap())
-                    .unwrap();
-            }
-            let p = snapshot
-                .term(snapshot.assertions()[0].term)
-                .unwrap()
-                .arguments[0];
-            let q = snapshot
-                .term(snapshot.assertions()[0].term)
-                .unwrap()
-                .arguments[1];
-            assert!(b.certificate().atom(
-                TermRef::Original(snapshot.assertions()[0].term),
-                Var(0).pos()
-            ));
-            assert!(b.certificate().atom(TermRef::Original(p), Var(1).pos()));
-            assert!(b.certificate().atom(TermRef::Original(q), Var(2).pos()));
-            let body = [Var(0).neg(), Var(1).pos(), Var(2).pos()];
-            let emission = if foreign_emission {
-                a.bind_checked_raw_emission(&snapshot, &body, a_artifact)
-                    .unwrap()
-            } else {
-                b.bind_checked_raw_emission(&snapshot, &body, artifact)
-                    .unwrap()
-            };
-            retained_checked_definition(b.certificate(), &snapshot, &body, artifact);
-            let pending = b.certificate().raw_pending.clone();
-            let before = b.replay_storage_for_test();
-            assert!(b.add_checked_raw_emission(&snapshot, emission).is_err());
-            assert_eq!(b.certificate().raw_pending, pending);
-            assert_eq!(b.replay_storage_for_test(), before);
-            assert!(matches!(
-                b.checked_occurrences(&snapshot),
-                Err(sat::transport::CheckedExecutionError::Certificate(error))
-                    if error == crate::certify::TransientCertificateFailure::MISSING_PAYLOAD
-            ));
-        }
-    }
-
-    #[test]
-    fn retained_occurrence_rejects_foreign_authority_before_pending_consumption() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut a, _) = retained_checked_attachment_fixture(&snapshot, &control);
-        let foreign = a
-            .checked_occurrences(&snapshot)
-            .unwrap()
-            .occurrence(0)
-            .unwrap();
-        let (mut b, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        b.bind_certificate_map(&snapshot).unwrap();
-        let p = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[0];
-        let q = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[1];
-        assert!(b.certificate().atom(
-            TermRef::Original(snapshot.assertions()[0].term),
-            Var(0).pos()
-        ));
-        assert!(b.certificate().atom(TermRef::Original(p), Var(1).pos()));
-        assert!(b.certificate().atom(TermRef::Original(q), Var(2).pos()));
-        retained_checked_definition(
-            b.certificate(),
-            &snapshot,
-            &[Var(0).neg(), Var(1).pos(), Var(2).pos()],
-            artifact,
-        );
-        let expected = b.certificate().raw_pending.clone();
-        let mut census = b.checked_occurrences(&snapshot).unwrap();
-        assert!(census.approve(foreign).is_err());
-        assert_eq!(census.certificate().raw_pending, expected);
-        let own = census.occurrence(0).unwrap();
-        let duplicate = census.occurrence(0).unwrap();
-        assert!(census.approve(own).is_err());
-        assert!(census.approve(duplicate).is_err());
-    }
-
-    #[test]
-    fn retained_attachment_rejects_unapproved_raw_receipt() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut attached, artifact) = retained_checked_attachment_fixture(&snapshot, &control);
-        attached.bind_certificate_map(&snapshot).unwrap();
-        let p = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[0];
-        let q = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[1];
-        assert!(attached.certificate().atom(
-            TermRef::Original(snapshot.assertions()[0].term),
-            Var(0).pos()
-        ));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(p), Var(1).pos()));
-        assert!(attached
-            .certificate()
-            .atom(TermRef::Original(q), Var(2).pos()));
-        retained_checked_definition(
-            attached.certificate(),
-            &snapshot,
-            &[Var(0).neg(), Var(1).pos(), Var(2).pos()],
-            artifact,
-        );
-        assert!(matches!(
-            attached.purge(&snapshot, &control, |_| Ok(vec![artifact])),
-            Err(sat::transport::RetainedTransportError::Certificate(_))
-        ));
-    }
-
-    #[test]
-    fn retained_map_rejects_foreign_transaction_and_stale_refresh() {
-        let (_session, snapshot, control) =
-            prepared_script("(set-logic QF_UF)(declare-const p Bool)(assert p)(check-sat)");
-        let (mut solver, token, _) = retained_bridge_fixture(&snapshot, &control);
-        let view = solver.checked_selector_view(&snapshot, &token).unwrap();
-        let mut sink = CheckingCertificate::new(&snapshot);
-        sink.bind_current_map(view.clone()).unwrap();
-        assert!(sink.atom(
-            TermRef::Original(snapshot.assertions()[0].term),
-            Var(17).pos()
-        ));
-        let semantic = [Var(17).pos()];
-        let step = sink.builder.step(CertificateRule::SatRootLowering {
-            occurrence: InputOccurrence::Assertion(snapshot.assertions()[0].id),
-            clauses: Box::new([sat_clause(&semantic)]),
-        });
-        assert!(sink
-            .submit_clauses(step, ClauseSource::OriginalAssertion)
-            .is_some());
-        assert!(sink.before_clause(
-            &semantic,
-            ClauseSource::OriginalAssertion,
-            ArtifactId::LOCAL
-        ));
-        let mut raw = semantic.to_vec();
-        raw.extend(view.activation().iter().map(|lit| !*lit));
-        let var = solver.new_var();
-        solver.freeze_var(var);
-        sink.refresh_current_map(solver.checked_selector_view(&snapshot, &token).unwrap())
-            .unwrap();
-        let pending = sink.raw_pending.clone();
-        assert!(sat::certificate::AttachmentSink::check_retained_raw(
-            &mut sink,
-            &view,
-            &sat_clause(&raw),
-            &sat_clause(&semantic)
-        )
-        .is_err());
-        assert_eq!(sink.raw_pending, pending);
-        assert!(sink.refresh_current_map(view).is_err());
-        let next = solver.begin_retained_check(&snapshot, &control).unwrap();
-        assert!(sink
-            .refresh_current_map(solver.checked_selector_view(&snapshot, &next).unwrap())
-            .is_err());
-    }
-
-    #[test]
-    fn selector_bridge_matches_disabled_retained_route() {
-        let (_session, snapshot, control) = prepared_script("(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert (or p q))(check-sat)");
-        let (mut checked, token, artifact) = retained_bridge_fixture(&snapshot, &control);
-        let (mut disabled, other, other_artifact) = retained_bridge_fixture(&snapshot, &control);
-        let view = checked.checked_selector_view(&snapshot, &token).unwrap();
-        assert_eq!(
-            view.activation(),
-            disabled
-                .checked_selector_view(&snapshot, &other)
-                .unwrap()
-                .activation()
-        );
-        let semantic = [Var(17).pos(), Var(18).pos()];
-        let mut raw = semantic.to_vec();
-        raw.extend_from_slice(checked.artifact_metadata(artifact).unwrap().guards());
-        let envelope = checked
-            .bind_checked_raw_emission(&snapshot, &token, &raw, artifact)
-            .unwrap();
-        assert_eq!(envelope.raw(), raw);
-        assert_eq!(envelope.semantic(), semantic);
-        assert_eq!(&envelope.positions()[..2], [Some(0), Some(1)]);
-        let p = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[0];
-        let q = snapshot
-            .term(snapshot.assertions()[0].term)
-            .unwrap()
-            .arguments[1];
-        let mut sink = CheckingCertificate::new(&snapshot);
-        sink.bind_current_map(view.clone()).unwrap();
-        for (var, term) in [(Var(17), p), (Var(18), q)] {
-            assert!(sink.atom(TermRef::Original(term), var.pos()));
-        }
-        let step = sink.builder.step(CertificateRule::SatRootLowering {
-            occurrence: InputOccurrence::Assertion(snapshot.assertions()[0].id),
-            clauses: Box::new([sat_clause(&semantic)]),
-        });
-        assert!(sink
-            .submit_clauses(step, ClauseSource::OriginalAssertion)
-            .is_some());
-        assert!(sink.before_clause(&semantic, ClauseSource::OriginalAssertion, artifact));
-        assert!(!sink.ready_for_search());
-        sink.check_raw_clause(&sat_clause(&raw), &sat_clause(&semantic))
-            .unwrap();
-        assert!(sink.ready_for_search());
-        assert!(checked
-            .add_checked_raw_emission(&snapshot, &token, envelope)
-            .unwrap());
-        assert!(disabled
-            .add_clause_with_artifact(&semantic, other_artifact)
-            .unwrap());
-        for assumptions in [
-            vec![],
-            vec![Var(17).neg(), Var(17).neg(), Var(18).neg()],
-            vec![Var(17).pos()],
-        ] {
-            let mut active = view.activation().to_vec();
-            active.extend(assumptions);
-            let a = checked.solve(&active, &mut || false);
-            let b = disabled.solve(&active, &mut || false);
-            assert_eq!(a, b);
-        }
-    }
-
-    #[test]
-    fn retained_raw_emission_rejects_changed_ancestry() {
-        let (_session, snapshot, _, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        let (mut solver, transaction, artifact) = retained_bridge_fixture(&snapshot, &control);
-        let mut raw = vec![Var(17).pos()];
-        raw.extend_from_slice(solver.artifact_metadata(artifact).unwrap().guards());
-        let emission = solver
-            .bind_checked_raw_emission(&snapshot, &transaction, &raw, artifact)
-            .unwrap();
-        let replacement = solver
-            .admit_artifact(
-                &snapshot,
-                ArtifactMeta::new(
-                    PassDiscipline::Local,
-                    ProvenanceSet::for_local_scaffolding(&snapshot),
-                    ValidityContext::Local,
-                )
-                .unwrap(),
-            )
-            .unwrap();
-        solver.replace_retained_leaf_ancestry_for_test(artifact, replacement);
-        assert!(solver
-            .add_checked_raw_emission(&snapshot, &transaction, emission)
-            .is_err());
-    }
-
-    #[test]
-    fn selector_bridge_rejects_corrupt_guard_authority() {
-        let (_session, snapshot, p, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        let (mut solver, token, artifact) = retained_bridge_fixture(&snapshot, &control);
-        let guards = solver
-            .artifact_metadata(artifact)
-            .unwrap()
-            .guards()
-            .to_vec();
-        let mut valid = vec![Var(17).pos(), Var(17).pos()];
-        valid.extend_from_slice(&guards);
-        assert_eq!(
-            solver
-                .bind_checked_raw_emission(&snapshot, &token, &valid, artifact)
-                .unwrap()
-                .semantic(),
-            [Var(17).pos(), Var(17).pos()]
-        );
-        let mut mutations = Vec::new();
-        let mut missing = valid.clone();
-        missing.pop();
-        mutations.push(missing);
-        let mut positive = valid.clone();
-        positive[2] = !positive[2];
-        mutations.push(positive);
-        let mut duplicate = valid.clone();
-        duplicate.push(guards[0]);
-        mutations.push(duplicate);
-        let mut alien = valid.clone();
-        alien.push(Var(19).neg());
-        mutations.push(alien);
-        for raw in mutations {
-            assert!(matches!(
-                solver.bind_checked_raw_emission(&snapshot, &token, &raw, artifact),
-                Err(super::super::artifact::ArtifactError::InvalidPhysicalGuard)
-            ));
-        }
-        assert!(solver
-            .bind_checked_raw_emission(&snapshot, &token, &guards, ArtifactId::LOCAL)
-            .is_err());
-        let (other, foreign, _) = retained_bridge_fixture(&snapshot, &control);
-        assert!(solver.checked_selector_view(&snapshot, &foreign).is_err());
-        assert!(other.checked_selector_view(&snapshot, &token).is_err());
-        let mut sink = CheckingCertificate::new(&snapshot);
-        sink.bind_current_map(solver.checked_selector_view(&snapshot, &token).unwrap())
-            .unwrap();
-        assert!(sink.atom(p, Var(17).pos()));
-        sink.raw_pending = Some(vec![Var(17).pos()]);
-        let mut extra_semantic = vec![Var(17).pos(), Var(17).neg()];
-        extra_semantic.extend(&guards);
-        assert!(sink
-            .check_raw_clause(&sat_clause(&extra_semantic), &sat_clause(&[Var(17).pos()]))
-            .is_err());
-        assert!(sink.failed());
-    }
-
-    #[test]
-    fn retained_certificate_namespace_is_dense_and_signed() {
-        use crate::certify::{
-            QfUfNode, TheoryPayload, TransientEvidence, TransientPayload, TransientSite,
-        };
-        let (_session, snapshot, p, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        let (solver, token, _) = retained_bridge_fixture(&snapshot, &control);
-        let view = solver.checked_selector_view(&snapshot, &token).unwrap();
-        let mut sink = CheckingCertificate::new(&snapshot);
-        sink.bind_current_map(view.clone()).unwrap();
-        assert!(sink.atom(p, Var(17).pos()));
-        let not_p = sink
-            .fresh_boolean(
-                &snapshot,
-                FreshBoolean {
-                    operator: Operator::Not,
-                    arguments: Box::new([p]),
-                },
-            )
-            .unwrap();
-        assert!(sink.alias(not_p, Var(17).neg()));
-        assert!(sink.atom(not_p, Var(18).pos()));
-        assert_eq!(sink.schedule_current_variable(Var(17)), Ok(0));
-        assert_eq!(sink.schedule_current_variable(Var(18)), Ok(1));
-        assert_eq!(
-            sink.project_literal(Var(17).neg().into()).unwrap(),
-            Some(SatLiteral {
-                variable: 0,
-                positive: false
-            })
-        );
-        assert_eq!(
-            sink.project_literal(view.activation()[0].var().neg().into())
-                .unwrap(),
-            None
-        );
-        assert!(sink
-            .check_transient(TransientEvidence {
-                site: TransientSite::TheoryConflict,
-                clause: sat_clause(&[
-                    Var(17).neg(),
-                    view.activation()[0].var().neg(),
-                    Var(18).neg()
-                ]),
-                payload: TransientPayload::Theory(Some(TheoryPayload::QfUfOrderedConflict {
-                    literals: Box::new([QfUfNode::Term(not_p), QfUfNode::Term(not_p)]),
-                    steps: Box::new([])
-                })),
-            })
-            .is_ok());
-        for invalid in [view.activation()[0].var(), Var(19)] {
-            let mut negative = CheckingCertificate::new(&snapshot);
-            negative.bind_current_map(view.clone()).unwrap();
-            assert!(negative.ready_for_search());
-            assert_eq!(
-                negative.schedule_current_variable(invalid),
-                Err(crate::certify::TransientCertificateFailure::rejected(
-                    crate::certify::CertificateError::InvalidDefinition
-                ))
-            );
-            assert!(!negative.ready_for_search());
-        }
-        assert!(sink.project_literal(view.activation()[0].into()).is_err());
-        assert!(sink.project_literal(Var(16).pos().into()).is_err());
-        assert!(sink
-            .schedule_current_variable(view.activation()[0].var())
-            .is_err());
-        assert!(sink.schedule_current_variable(Var(19)).is_err());
-        assert!(!sink.ready_for_search());
-        let mut next = CheckingCertificate::new(&snapshot);
-        next.bind_current_map(view).unwrap();
-        assert!(next.project_literal(Var(17).pos().into()).is_err());
-        assert!(next.sat_terms.is_empty());
-    }
-
-    #[test]
-    fn projected_literal_refuses_a_map_from_a_foreign_replay_stream() {
-        let (_session, snapshot, p, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        let (solver, token, _) = retained_bridge_fixture(&snapshot, &control);
-        let view = solver.checked_selector_view(&snapshot, &token).unwrap();
-        let mut sink = CheckingCertificate::new(&snapshot);
-        sink.bind_current_map(view.clone()).unwrap();
-        assert!(sink.atom(p, Var(17).pos()));
-        assert_eq!(
-            sink.project_literal(Var(17).pos().into()).unwrap(),
-            Some(SatLiteral {
-                variable: 0,
-                positive: true
-            })
-        );
-        sink.replay_stream = Some(std::sync::Arc::new(()));
-        assert!(sink.project_literal(Var(17).pos().into()).is_err());
-        assert!(sink.failed());
-    }
-
-    #[test]
-    fn retained_bound_ordered_witness_uses_current_aliases() {
-        use crate::certify::{
-            QfUfNode, TheoryPayload, TransientEvidence, TransientPayload, TransientSite,
-        };
-        let (_session, snapshot, p, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        let (solver, token, _) = retained_bridge_fixture(&snapshot, &control);
-        let view = solver.checked_selector_view(&snapshot, &token).unwrap();
-        for mutation in 0..5 {
-            let mut sink = CheckingCertificate::new(&snapshot);
-            sink.bind_current_map(view.clone()).unwrap();
-            assert!(sink.atom(p, Var(17).pos()));
-            let mut clause = vec![Var(17).pos(), Var(17).neg()];
-            let mut literals = vec![QfUfNode::Term(p), QfUfNode::Term(p)];
-            match mutation {
-                0 => {}
-                1 => {
-                    clause[1] = Var(17).pos();
-                }
-                2 => {
-                    literals.pop();
-                }
-                3 => {
-                    clause[1] = Var(18).neg();
-                }
-                4 => {
-                    literals[0] = QfUfNode::Bool(true);
-                }
-                _ => unreachable!(),
-            }
-            clause.insert(1, view.activation()[0].var().neg());
-            let result = sink.check_transient(TransientEvidence {
-                site: TransientSite::TheoryConflict,
-                clause: sat_clause(&clause),
-                payload: TransientPayload::Theory(Some(TheoryPayload::QfUfOrderedConflict {
-                    literals: literals.into(),
-                    steps: Box::new([]),
-                })),
-            });
-            assert_eq!(result.is_ok(), mutation == 0, "mutation {mutation}");
-        }
-    }
-
     fn sat_translation_fixture() -> (Session, QuerySnapshot, TermRef, TermRef, TermRef) {
         let mut session = Session::new();
         let sort = session.declare_sort("U").unwrap();
@@ -13508,153 +7570,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn atom_submission_refuses_a_foreign_replay_stream() {
-        let (_session, snapshot, p, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        let (solver, token, _) = retained_bridge_fixture(&snapshot, &control);
-        let view = solver.checked_selector_view(&snapshot, &token).unwrap();
-        let mut sink = CheckingCertificate::new(&snapshot);
-        sink.bind_current_map(view).unwrap();
-        assert!(sink.atom(p, Var(17).pos()));
-        let map_stream = sink
-            .current_map
-            .as_ref()
-            .expect("bound map")
-            .stream()
-            .clone();
-        sink.replay_stream = Some(std::sync::Arc::new(()));
-        let step = sink.builder.step(CertificateRule::SatAtom {
-            variable: 18,
-            term: p,
-        });
-        assert!(sink.submit(step).is_none());
-        assert!(sink.failed());
-        assert_eq!(
-            sink.failure,
-            Some(CertificateOutcome::Rejected(
-                crate::certify::CertificateError::InvalidDefinition
-            ))
-        );
-        sink.replay_stream = Some(map_stream);
-        assert_eq!(
-            sink.project_literal(Var(17).pos().into()).unwrap(),
-            Some(SatLiteral {
-                variable: 0,
-                positive: true
-            })
-        );
-        assert!(sink.project_literal(Var(18).pos().into()).is_err());
-    }
-
-    #[test]
-    fn retained_schedule_refuses_a_foreign_preflight_issuer() {
-        let (_session, snapshot, p, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        use crate::engine::sat::certificate::AttachmentSink;
-        let mut producer = CheckingCertificate::new(&snapshot);
-        producer.control = Some(&control);
-        let solver = Solver::new_with_certificate(crate::engine::theory::NoTheory, producer);
-        let (detached, _old) = solver
-            .detach_retained_for_check(&snapshot, &control, &[])
-            .unwrap();
-        let (view_solver, token, _) = retained_bridge_fixture(&snapshot, &control);
-        let view = view_solver
-            .checked_selector_view(&snapshot, &token)
-            .unwrap();
-        let mut sink = CheckingCertificate::new(&snapshot);
-        sink.control = Some(&control);
-        let mut attached = detached.attach(sink, &snapshot, &control).unwrap();
-        attached.certificate().bind_retained_map(view).unwrap();
-        assert!(attached.certificate().atom(p, Var(17).pos()));
-        assert_eq!(
-            attached.certificate().schedule_current_variable(Var(17)),
-            Ok(0)
-        );
-        assert!(matches!(
-            attached.schedule_certificate_variable(Var(17)),
-            Err(sat::certificate::ConsumptionError::Certificate(error))
-                if error
-                    == crate::certify::TransientCertificateFailure::rejected(
-                        crate::certify::CertificateError::InvalidDefinition
-                    )
-        ));
-        assert!(attached.certificate().failed());
-    }
-
-    #[derive(Default)]
-    struct FailingPreparationStorage;
-
-    /// Capture storage of the preparation-failure policy: no introductions, no failure.
-    impl super::structural_capture::CaptureStorage for FailingPreparationStorage {
-        fn record(
-            &mut self,
-            _: &CertificateRule,
-            _: AcceptedStepId,
-            _: super::structural_capture::IntroductionRecipe,
-            _: &crate::certify::CheckBinding,
-            _: SubmissionDisposition,
-        ) {
-        }
-        fn reject(&mut self, _: crate::engine::retained::ReplayIncompatibility) {}
-        fn failure(&self) -> Option<crate::engine::retained::ReplayIncompatibility> {
-            None
-        }
-        fn introductions(&self) -> &[super::structural_capture::IntroductionRecipe] {
-            &[]
-        }
-    }
-
-    struct FailingPreparation;
-
-    /// Capture policy whose preparation always fails.
-    impl CapturePolicy for FailingPreparation {
-        const RETAIN: bool = true;
-        type Source<'a> = &'a QuerySnapshot;
-        type Storage = FailingPreparationStorage;
-        fn source(snapshot: &QuerySnapshot) -> Self::Source<'_> {
-            snapshot
-        }
-        fn prepare(
-            _: &Self::Storage,
-            _: &Self::Source<'_>,
-            _: &CertificateRule,
-        ) -> Result<
-            Option<super::structural_capture::IntroductionRecipe>,
-            crate::engine::retained::ReplayIncompatibility,
-        > {
-            Err(crate::engine::retained::ReplayIncompatibility::MissingRecipe)
-        }
-    }
-
-    #[test]
-    fn accepted_atom_with_failed_capture_preparation_publishes_no_map() {
-        let (_session, snapshot, p, _, _) = sat_translation_fixture();
-        let control = CheckControl::new(&CheckLimits::default());
-        let (solver, token, _) = retained_bridge_fixture(&snapshot, &control);
-        let view = solver.checked_selector_view(&snapshot, &token).unwrap();
-        type FailingSink<'a> =
-            CheckingCertificate<'a, sat::certificate::NoLrat, FailingPreparation>;
-        let mut sink: FailingSink<'_> =
-            CheckingCertificate::with_level(&snapshot, UnsatEvidenceLevel::Lemma);
-        sink.bind_current_map(view).unwrap();
-        let step = sink.builder.step(CertificateRule::SatAtom {
-            variable: 17,
-            term: p,
-        });
-        assert!(sink.submit(step).is_none());
-        assert_eq!(sink.checker.emitted_step_count(), 1);
-        assert_eq!(sink.checker.sat_binding_count_for_test(), 1);
-        assert!(sink.failed());
-        assert!(sink.project_literal(Var(17).pos().into()).is_err());
-        assert_eq!(
-            sink.schedule_current_variable(Var(17)),
-            Err(crate::certify::TransientCertificateFailure::rejected(
-                crate::certify::CertificateError::InvalidDefinition
-            ))
-        );
-    }
-
     /// Reading a certificate history buffer without the opt-in panics at the
     /// read with the history-recording message; the buffer is never handed out.
     #[test]
@@ -13664,30 +7579,6 @@ mod tests {
             prepared_script("(set-logic QF_UF)(declare-const p Bool)(check-sat)");
         let certificate = CheckingCertificate::new(&snapshot);
         certificate.consumed();
-    }
-
-    /// The switch cannot be switched off once the first accepted submission
-    /// armed the capture's observer; turning recording off at that point
-    /// panics instead of silently keeping the capture armed.
-    #[test]
-    #[should_panic(expected = "history recording switched off after the first submission armed")]
-    fn switching_recording_off_after_the_first_accepted_submission_panics() {
-        let (_session, snapshot, control) = prepared_script(
-            "(set-logic QF_UF)(declare-const p Bool)(declare-const q Bool)(assert p)(assert (not p))(check-sat)",
-        );
-        let dag = Dag::build(&snapshot, &control).unwrap();
-        let _recording = enable_history_recording();
-        let encoder = checked_producer_with_retention::<crate::engine::retained::RetainedTables>(
-            &snapshot, &control, &dag,
-        );
-        let (_answer, mut certificate) = solve_with_encoder(
-            &snapshot,
-            &control,
-            &mut EngineStats::default(),
-            encoder,
-            &mut Instant::now(),
-        );
-        certificate.record_history.set(false);
     }
 }
 
@@ -14341,350 +8232,16 @@ mod lrat_tests {
 }
 
 #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-impl<R: CapturePolicy> sat::certificate::ProofPolicy for CheckingCertificate<'_, R> {
+impl<S: LemmaStorage> sat::certificate::ProofPolicy for CheckingCertificate<'_, S> {
     type ProofClauses = sat::certificate::NoLrat;
 }
 
 #[cfg(any(test, feature = "certify", feature = "proofs"))]
-impl<P: sat::certificate::ProofPolicy, R: CapturePolicy> sat::certificate::ProofPolicy
-    for CheckingCertificate<'_, P, R>
+impl<P: sat::certificate::ProofPolicy, S: LemmaStorage> sat::certificate::ProofPolicy
+    for CheckingCertificate<'_, P, S>
 {
-    const CAPTURE_ROOTS: bool = R::RETAIN;
-    fn has_replayed_clauses(&self) -> bool {
-        R::RETAIN && self.replay_approval.has_replayed_clauses()
-    }
-    fn record_storage_mutation(&mut self) {
-        if R::RETAIN {
-            self.structural_capture.record_storage_mutation();
-            if self.structural_capture.failure().is_some() {
-                self.failed.set(true);
-            }
-        }
-    }
-    fn capture_clause_artifact(
-        &mut self,
-        artifact: ArtifactId,
-        registry: &super::artifact::ArtifactRegistry,
-    ) -> Result<(), super::artifact::ArtifactError> {
-        if R::RETAIN {
-            let mut poll = || self.control.map_or(Ok(()), CheckControl::poll);
-            if let Err(error) = self
-                .structural_capture
-                .capture_artifact(artifact, registry, &mut poll)
-            {
-                match error {
-                    super::artifact::ArtifactInspectionError::Stopped(reason) => {
-                        self.stopped = Some(reason);
-                        self.failed.set(true);
-                        return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-                    }
-                    super::artifact::ArtifactInspectionError::Artifact(error) => {
-                        self.structural_capture
-                            .reject(super::retained::ReplayIncompatibility::InvalidRecipe);
-                        self.producer_rejection(());
-                        return Err(error);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-    fn capture_normalization(
-        &mut self,
-        event: sat::certificate::RootNormalization,
-        registry: &super::artifact::ArtifactRegistry,
-    ) -> Result<(), super::artifact::ArtifactError> {
-        if R::RETAIN {
-            <Self as sat::certificate::ProofPolicy>::capture_clause_artifact(
-                self,
-                event.source_artifact,
-                registry,
-            )?;
-            for &(_, id) in &event.reasons {
-                <Self as sat::certificate::ProofPolicy>::capture_clause_artifact(
-                    self, id, registry,
-                )?;
-            }
-            if let sat::certificate::RootNormalizationOutcome::Simplified(id) = event.outcome {
-                <Self as sat::certificate::ProofPolicy>::capture_clause_artifact(
-                    self, id, registry,
-                )?;
-            }
-            self.structural_capture.record_normalization(event);
-        }
-        Ok(())
-    }
-    fn capture_transient_link(
-        &mut self,
-        store: sat::certificate::TransientStore,
-        artifact: ArtifactId,
-        registry: &super::artifact::ArtifactRegistry,
-    ) -> Result<(), super::artifact::ArtifactError> {
-        // Under the RUP policy every stored clause is its own accepted step, so only
-        // the non-RUP policy links a store to a submission.
-        if R::RETAIN && !self.wants_rup() {
-            let mut poll = || self.control.map_or(Ok(()), CheckControl::poll);
-            if let Err(error) = self
-                .structural_capture
-                .store_transient_link(store, artifact, registry, &mut poll)
-            {
-                match error {
-                    structural_capture::TransientLinkError::Stopped(reason) => {
-                        self.stopped = Some(reason);
-                        self.failed.set(true);
-                        return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-                    }
-                    structural_capture::TransientLinkError::Artifact(error) => {
-                        self.structural_capture
-                            .reject(super::retained::ReplayIncompatibility::InvalidRecipe);
-                        self.producer_rejection(());
-                        return Err(error);
-                    }
-                    structural_capture::TransientLinkError::MissingLink => {
-                        self.structural_capture
-                            .reject(super::retained::ReplayIncompatibility::MissingRecipe);
-                        self.producer_rejection(());
-                        return Err(super::artifact::ArtifactError::InvalidRetainedContext);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-    fn record_local_context(&mut self, id: ArtifactId) {
-        if R::RETAIN {
-            self.structural_capture.record_local_context(id);
-        }
-    }
-    fn has_transient_store(&self, body: &[Lit], artifact: ArtifactId) -> bool {
-        self.structural_capture.has_transient_store(body, artifact)
-    }
-    fn record_search_terminal(&mut self, event: sat::certificate::SearchTerminal) {
-        if R::RETAIN {
-            self.structural_capture.record_search_terminal(event);
-        }
-    }
-    fn search_terminal(&self) -> Option<&sat::certificate::SearchTerminal> {
-        self.structural_capture.search_terminal()
-    }
-    fn transient_clause_deleted(&mut self, body: &[Lit], artifact: ArtifactId) {
-        if R::RETAIN {
-            self.structural_capture
-                .transient_clause_deleted(body, artifact);
-        }
-    }
-    fn root_source_recorded(&mut self, literal: Lit, body: &[Lit], artifact: ArtifactId) {
-        if R::RETAIN {
-            self.structural_capture
-                .root_source_recorded(literal, body, artifact);
-        }
-    }
-    fn root_source_retired(&mut self, literal: Lit) {
-        if R::RETAIN {
-            self.structural_capture.root_source_retired(literal);
-        }
-    }
-    fn clear_transient_pending(&mut self) {
-        if R::RETAIN {
-            self.structural_capture.clear_transient_pending();
-        }
-    }
-    fn promote_transient(&mut self) {
-        if R::RETAIN {
-            self.structural_capture.promote_transient();
-        }
-    }
     type ProofClauses = P::ProofClauses;
 }
-
-impl sat::certificate::ProofPolicy for BaseRecording {
-    type ProofClauses = sat::certificate::NoLrat;
-}
-
-#[cfg(test)]
-mod retained_fixed_tests {
-    use super::tests::prepared_script;
-    use super::*;
-    use crate::query::CheckLimits;
-    fn retained_literal(
-        dag: &Dag,
-        snapshot: &QuerySnapshot,
-        owner: &RetainedEngine,
-        name: &str,
-    ) -> Lit {
-        let id = (0..dag.len() as u32)
-            .find(|&id| {
-                matches!(dag.node(id).operator,
-            Operator::Apply(decl) if snapshot.declaration(decl).unwrap().name == name)
-            })
-            .unwrap();
-        owner.projections[&dag.ir_id(id)].lit
-    }
-
-    fn retained_prepare(
-        owner: &mut RetainedEngine,
-        snapshot: &QuerySnapshot,
-        control: &CheckControl,
-    ) -> Vec<Lit> {
-        let transaction = owner
-            .solver
-            .begin_retained_check(snapshot, control)
-            .unwrap();
-        owner
-            .prepare_transaction(snapshot, &transaction, control)
-            .unwrap()
-    }
-
-    #[test]
-    fn retained_fixed_proxy_exhaustive_replay() {
-        for formula in [
-            "(not p)",
-            "(not (and p q))",
-            "(or (not p) q)",
-            "(ite p (not q) q)",
-        ] {
-            let (_session, snapshot, control) = prepared_script(&format!(
-                "(set-logic QF_UF)(declare-sort U 0)(declare-const p Bool)(declare-const q Bool)(declare-fun f (Bool) U)(declare-fun g (U Bool Bool) Bool)(assert (g (f {formula}) p q))(check-sat)"));
-            let dag = Dag::build(&snapshot, &control).unwrap();
-            let mut owner = RetainedEngine::new(DisabledCertificateSink);
-            let active = retained_prepare(&mut owner, &snapshot, &control);
-            for phase in 0..2 {
-                if phase == 1 {
-                    owner.solver.remove_encoding_clauses_for_test(None);
-                }
-                let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                    &snapshot, &dag, &mut owner,
-                )
-                .ok()
-                .unwrap();
-                view.encode_delta(&control).unwrap();
-                let atoms =
-                    ["p", "q"].map(|name| retained_literal(&dag, &snapshot, view.engine, name));
-                let f = (0..dag.len() as u32).find(|&id| matches!(dag.node(id).operator, Operator::Apply(decl) if snapshot.declaration(decl).unwrap().name == "f")).unwrap();
-                let inner = dag.args(f)[0];
-                let output = view.engine.solver.theory().boolean_node(view.lit(inner));
-                assert!(view.proxy_cell(inner) != NO_NODE || output.is_some());
-                let proxy_lit = if let Some(&gate) = view.engine.fixed.get(&dag.ir_id(inner)) {
-                    view.engine.gates[gate].output
-                } else {
-                    view.lit(inner)
-                };
-                for valuation in 0usize..4 {
-                    let [p, q] = [0, 1].map(|bit| valuation & (1 << bit) != 0);
-                    let expected = match formula {
-                        "(not p)" => !p,
-                        "(not (and p q))" => !(p && q),
-                        "(or (not p) q)" => !p || q,
-                        _ => {
-                            if p {
-                                !q
-                            } else {
-                                q
-                            }
-                        }
-                    };
-                    let base: Vec<_> = active
-                        .iter()
-                        .copied()
-                        .chain(
-                            atoms
-                                .into_iter()
-                                .zip([p, q])
-                                .map(|(lit, v)| if v { lit } else { !lit }),
-                        )
-                        .collect();
-                    for wanted in [false, true] {
-                        let mut assumptions = base.clone();
-                        assumptions.push(if wanted { proxy_lit } else { !proxy_lit });
-                        assert_eq!(
-                            view.solver.solve(&assumptions, &mut || false),
-                            if wanted == expected {
-                                SolveResult::Sat
-                            } else {
-                                SolveResult::Unsat
-                            },
-                            "proxy {formula} phase={phase} valuation={valuation} wanted={wanted}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn retained_term_ite_exhaustive_replay_and_folding() {
-        for condition in ["p", "(not p)", "(and p q)", "true", "false"] {
-            for branches in ["a b", "a a"] {
-                let (mut session, first, control) = prepared_script(&format!(
-                    "(set-logic QF_UF)(declare-sort U 0)(declare-const a U)(declare-const b U)(declare-const p Bool)(declare-const q Bool)(declare-fun g (Bool Bool Bool Bool) Bool)(assert (g (= (ite {condition} {branches}) a) (= (ite {condition} {branches}) b) (= a b) (and p q)))(check-sat)"));
-                let mut owner = RetainedEngine::new(DisabledCertificateSink);
-                for phase in 0..2 {
-                    if phase == 1 {
-                        owner.solver.remove_encoding_clauses_for_test(None);
-                    }
-                    let snapshot = if phase == 2 {
-                        session.prepare_query(&[], CheckLimits::default()).unwrap()
-                    } else {
-                        first.clone()
-                    };
-                    let active = retained_prepare(&mut owner, &snapshot, &control);
-                    let dag = Dag::build(&snapshot, &control).unwrap();
-                    let mut view = Encoder::<DisabledCertificateSink, &mut RetainedEngine>::view(
-                        &snapshot, &dag, &mut owner,
-                    )
-                    .ok()
-                    .unwrap();
-                    view.encode_delta(&control).unwrap();
-                    let atoms =
-                        ["p", "q"].map(|name| retained_literal(&dag, &snapshot, view.engine, name));
-                    let g = (0..dag.len() as u32).find(|&id| matches!(dag.node(id).operator, Operator::Apply(decl) if snapshot.declaration(decl).unwrap().name == "g")).unwrap();
-                    let args = dag.args(g);
-                    let output = [view.lit(args[0]), view.lit(args[1]), view.lit(args[2])];
-                    for valuation in 0usize..32 {
-                        let [p, q, eq, ea, eb] =
-                            [0, 1, 2, 3, 4].map(|bit| valuation & (1 << bit) != 0);
-                        let c = match condition {
-                            "p" => p,
-                            "(not p)" => !p,
-                            "(and p q)" => p && q,
-                            "true" => true,
-                            _ => false,
-                        };
-                        let selects_a = c || branches == "a a";
-                        let expected_a = selects_a || eq;
-                        let expected_b = !selects_a || eq;
-                        let assumptions: Vec<_> = active
-                            .iter()
-                            .copied()
-                            .chain(
-                                atoms
-                                    .into_iter()
-                                    .zip([p, q])
-                                    .map(|(lit, v)| if v { lit } else { !lit }),
-                            )
-                            .chain(output.into_iter().zip([ea, eb, eq]).map(|(lit, v)| {
-                                if v {
-                                    lit
-                                } else {
-                                    !lit
-                                }
-                            }))
-                            .collect();
-                        assert_eq!(view.solver.solve(&assumptions, &mut || false), if ea==expected_a && eb==expected_b {SolveResult::Sat} else {SolveResult::Unsat}, "term ite condition={condition} branches={branches} phase={phase} valuation={valuation}");
-                    }
-                }
-            }
-        }
-    }
-}
-
-#[cfg(any(test, feature = "certify"))]
-mod replay;
-
-#[cfg(any(test, feature = "certify"))]
-pub(super) mod replay_plan;
-
-pub(super) mod replay_approval;
 
 /// Test-only history recording switch: the count of live opt-ins on this thread,
 /// sampled when a certificate is built. Off by default, so a certificate records
@@ -14723,7 +8280,6 @@ mod history_recording {
 #[cfg(test)]
 struct HistorySwitch {
     on: bool,
-    armed: bool,
 }
 
 #[cfg(test)]
@@ -14731,24 +8287,15 @@ impl HistorySwitch {
     fn at_construction() -> Self {
         Self {
             on: history_recording::enabled(),
-            armed: false,
         }
     }
     fn is_on(&self) -> bool {
         self.on
     }
-    fn arm(&mut self) {
-        self.armed = true;
-    }
     fn set(&mut self, on: bool) {
-        assert!(
-            on || !self.armed,
-            "history recording switched off after the first submission armed the capture's observer; the capture keeps recording, so arm recording before the first submission (enable_history_recording) instead of switching it off afterwards"
-        );
         self.on = on;
     }
 }
-
 #[cfg(test)]
 pub(crate) struct HistoryRecording {
     _held: (),
@@ -14773,16 +8320,12 @@ pub(crate) fn enable_history_recording() -> HistoryRecording {
 /// a buffer that was never recorded, so a test missing its opt-in fails at the read
 /// instead of asserting on an empty buffer.
 #[cfg(test)]
-impl<'a, P: sat::certificate::ProofPolicy, R: CapturePolicy> CheckingCertificate<'a, P, R> {
+impl<'a, P: sat::certificate::ProofPolicy, S: LemmaStorage> CheckingCertificate<'a, P, S> {
     fn assert_history_recorded(&self) {
         assert!(
             self.record_history.is_on(),
             "history recording was never enabled for this certificate; call enable_history_recording() before the certificate's first submission"
         );
-    }
-    fn raw_emissions(&self) -> &[(SatClause, SatClause)] {
-        self.assert_history_recorded();
-        &self.raw_emissions
     }
     fn consumed(&self) -> &[(AcceptedClauseId, Vec<Lit>)] {
         self.assert_history_recorded();
@@ -14826,7 +8369,7 @@ type Search<C> =
 
 // Test-only: no release path calls it, and a release build would still generate code for its trait
 // implementations.
-#[cfg(test)]
+#[cfg(all(test, feature = "two-worker"))]
 pub(crate) mod worker_check;
 
 #[allow(

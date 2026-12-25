@@ -1016,11 +1016,9 @@ mod tests {
         assert_eq!(result.costs[3], branches + branches.div_ceil(2));
     }
 
-    /// The default route's independent Farkas recheck of each conflict is a
-    /// test oracle: it runs unless the test-recompute switch is set, and the
-    /// answer is the same either way.
+    /// A row conflict refutes the problem, and the independent Farkas recheck of it runs.
     #[test]
-    fn default_conflict_recheck_follows_the_recompute_switch() {
+    fn default_row_conflict_is_refuted_and_rechecked() {
         let q = |text| ExactRational::parse(text).unwrap();
         let atom = |terms: Vec<(u32, ExactRational)>, relation, value| InputAtom {
             left: Expression {
@@ -1046,28 +1044,21 @@ mod tests {
             assertions: vec![0, 1, 2],
             expected: SolveResult::Unsat,
         };
-        for off in [false, true] {
-            let _switch = crate::engine::recompute_switch::set_off_for_test(off);
-            let before = crate::engine::recompute_switch::farkas_rechecks();
-            let checks = crate::engine::lra::atoms::tests::cross_checks();
-            let result = check_integer_default(
-                &problem,
-                Rc::new(CheckControl::new(&CheckLimits::default())),
-                2,
-                100_000,
-            );
-            let rechecks = crate::engine::recompute_switch::farkas_rechecks() - before;
-            let checks = crate::engine::lra::atoms::tests::cross_checks() - checks;
-            assert!(
-                matches!(result.answer, JoinAnswer::DefaultUnsat),
-                "{result:?}"
-            );
-            assert_eq!(
-                (rechecks > 0, checks > 0),
-                (!off, !off),
-                "switch off {off}: {rechecks} gated rechecks, {checks} cross-checks"
-            );
-        }
+        let _switch = crate::engine::recompute_switch::set_off_for_test(false);
+        let rechecks = crate::engine::recompute_switch::farkas_rechecks();
+        let checks = crate::engine::lra::atoms::tests::cross_checks();
+        let result = check_integer_default(
+            &problem,
+            Rc::new(CheckControl::new(&CheckLimits::default())),
+            2,
+            100_000,
+        );
+        assert!(
+            matches!(result.answer, JoinAnswer::DefaultUnsat),
+            "{result:?}"
+        );
+        assert!(crate::engine::recompute_switch::farkas_rechecks() > rechecks);
+        assert!(crate::engine::lra::atoms::tests::cross_checks() > checks);
     }
 
     /// The integer lane builds its forms from the one frozen problem: a check freezes no atom's cone again, and

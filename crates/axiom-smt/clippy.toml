@@ -27,3 +27,8 @@ disallowed-methods = [
   { path = "std::time::SystemTime::elapsed", reason = "Review new time sources against the resource-budget inventory." },
   { path = "std::time::SystemTime::duration_since", reason = "Review new time sources against the resource-budget inventory." },
 ]
+# Only engine::lra denies these; every other module inherits allow.
+disallowed-types = [
+  { path = "f32", reason = "The simplex kernel is exact." },
+  { path = "f64", reason = "The simplex kernel is exact." },
+]

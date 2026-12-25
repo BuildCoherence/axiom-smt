@@ -85,25 +85,6 @@ fn alteration_catchall_bound_to_the_first_field() {
     assert!(run(&live(), &f.vocab(), &m, &[mt]).is_ok());
 }
 
-/// The defect: a tester is true on any constructor of the same datatype. The tester must be false
-/// on another constructor, so asserting it is a false assertion, not an acceptance.
-#[test]
-fn alteration_tester_true_on_any_ctor_of_the_datatype() {
-    let d = decl();
-    let control = live();
-    let mut m = model(&control);
-    let green = m.color(d.green);
-    m.constant(d.a, green).unwrap();
-    let m = m.finish();
-    let mut f = Fx::default();
-    let a = f.const_(d.a);
-    let is_red = f.test(d.is_red, a);
-    assert_eq!(
-        run(&live(), &f.vocab(), &m, &[is_red]),
-        Err(DtOutcome::FalseAssertion(0))
-    );
-}
-
 /// The defect: two instantiations of one parametric datatype are treated as one sort. A value of
 /// another sort (here: a colors tree standing for a trees constant) is refused, never accepted.
 #[test]

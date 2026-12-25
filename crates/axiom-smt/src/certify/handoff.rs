@@ -1,12 +1,3 @@
-/// Opaque authority issued by a retained SAT owner for one query transaction.
-#[derive(Clone, Debug)]
-pub struct RetainedCertificateIssuer {
-    pub(crate) owner: u64,
-    pub(crate) incarnation: u64,
-    pub(crate) ordinal: u64,
-    pub(crate) capture: crate::query::QueryCaptureIdentity,
-}
-
 use crate::query::QuerySnapshot;
 use crate::session::AssertionId;
 use crate::term::{Operator, Sort};
@@ -355,33 +346,6 @@ pub trait TransientCertificateSink {
     /// Bounds reuse to the closed witnesses of one conflict event.
     fn begin_theory_event(&mut self) {}
     fn end_theory_event(&mut self) {}
-
-    fn has_clause_projection(&self) -> bool {
-        false
-    }
-
-    /// Authenticate a projected event against its actual consuming SAT owner before payload export.
-    fn check_projection_issuer(
-        &self,
-        _issuer: Option<&RetainedCertificateIssuer>,
-    ) -> Result<(), Self::Failure> {
-        Ok(())
-    }
-
-    fn project_literal(
-        &self,
-        literal: super::schema::SatLiteral,
-    ) -> Result<Option<super::schema::SatLiteral>, Self::Failure> {
-        Ok(Some(literal))
-    }
-
-    fn check_raw_clause(
-        &mut self,
-        _raw: &[super::schema::SatLiteral],
-        _semantic: &[super::schema::SatLiteral],
-    ) -> Result<(), Self::Failure> {
-        Ok(())
-    }
 
     fn wants_rup(&self) -> bool {
         false

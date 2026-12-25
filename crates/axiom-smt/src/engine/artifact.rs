@@ -1,8 +1,4 @@
 use super::hash::{FxHashMap, FxHashSet};
-mod inspection;
-#[cfg(test)]
-pub(crate) use inspection::differential as inspection_differential;
-pub(crate) use inspection::InspectionPass;
 use std::collections::hash_map::Entry;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,27 +50,8 @@ pub(crate) enum ArtifactError {
     UnknownArtifactId(u32),
     SuspectLedger,
     InvalidPhysicalGuard,
-    InvalidRetainedContext,
     JoinShapeMismatch,
     AntecedentSpaceExhausted,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ArtifactInspectionError {
-    Artifact(ArtifactError),
-    Stopped(crate::check_control::StopReason),
-}
-
-impl From<ArtifactError> for ArtifactInspectionError {
-    fn from(error: ArtifactError) -> Self {
-        Self::Artifact(error)
-    }
-}
-
-impl From<crate::check_control::StopReason> for ArtifactInspectionError {
-    fn from(error: crate::check_control::StopReason) -> Self {
-        Self::Stopped(error)
-    }
 }
 
 impl ArtifactError {
@@ -162,14 +139,6 @@ impl AssertionSupport {
 }
 
 impl ProvenanceSet {
-    #[cfg(test)]
-    pub(super) fn support_weak_for_test(&self) -> Option<std::sync::Weak<Vec<AssertionId>>> {
-        match &self.ids {
-            AssertionSupport::Many(ids) => Some(Arc::downgrade(ids)),
-            _ => None,
-        }
-    }
-
     pub(crate) fn for_snapshot(
         support: impl IntoIterator<Item = AssertionId>,
         snapshot: &QuerySnapshot,
@@ -413,14 +382,6 @@ impl ScopeToken {
     #[cfg(test)]
     pub(crate) fn identity(&self) -> &Arc<ScopeIdentity> {
         &self.0
-    }
-
-    pub(crate) fn scope_id(&self) -> u64 {
-        self.0.id
-    }
-
-    pub(crate) fn matches_lineage_identity(&self, owner: u64, id: u64, depth: usize) -> bool {
-        self.0.owner == owner && self.0.id == id && self.0.depth == depth
     }
 
     fn is_ancestor_of(&self, other: &Self) -> bool {
@@ -771,6 +732,7 @@ impl ArtifactMeta {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn validity(&self) -> &ValidityContext {
         &self.validity
     }
@@ -808,94 +770,23 @@ impl ArtifactId {
     pub(crate) const fn is_local(self) -> bool {
         self.0 == u32::MAX
     }
-
-    /// A synthetic id no registry owns: real registries assign ids from zero, and the
-    /// audit damage tests need an id the graph does not hold (not the local id).
-    #[cfg(all(test, any(feature = "certify", feature = "proofs")))]
-    pub(crate) const fn unowned_for_test() -> Self {
-        Self::from_raw(u32::MAX - 1)
-    }
 }
 
-#[cfg(any(test, feature = "certify", feature = "proofs"))]
-use ancestry::{RegistryIdentity, RegistryVec};
-#[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-type RegistryVec<T> = Vec<T>;
-
-#[derive(Debug)]
-#[cfg_attr(
-    not(any(test, feature = "certify", feature = "proofs")),
-    derive(Default)
-)]
+#[derive(Debug, Default)]
 pub(crate) struct ArtifactRegistry {
-    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-    identity: Arc<RegistryIdentity>,
     capture: ArtifactCapture,
-    entries: RegistryVec<ArtifactEntry>,
-    contexts: RegistryVec<ArtifactContext>,
-    metadata: RegistryVec<ArtifactMeta>,
+    entries: Vec<ArtifactEntry>,
+    contexts: Vec<ArtifactContext>,
+    metadata: Vec<ArtifactMeta>,
     memoized: OnceLock<Vec<OnceLock<Box<ArtifactMeta>>>>,
     leaves: FxHashMap<ArtifactKey, ArtifactId>,
-    admission: ArtifactAdmission,
+    admission: Option<ArtifactId>,
     support: OnceLock<ProvenanceSet>,
     failure: Option<ArtifactError>,
     /// Every assertion of a fresh registry's query, read at its first admission.
     whole: Option<AssertionSupport>,
     /// The full-support leaf of each context that a fresh registry's joins past [`EXACT_ENTRIES`] compose into.
     saturated: FxHashMap<u32, ArtifactId>,
-}
-
-#[cfg(any(test, feature = "certify"))]
-#[derive(Clone)]
-pub(crate) struct OccurrenceRegistryStamp {
-    identity: Arc<RegistryIdentity>,
-    containers: [u64; 3],
-    revision: u64,
-}
-
-#[cfg(any(test, feature = "certify"))]
-impl OccurrenceRegistryStamp {
-    #[cfg(test)]
-    pub(crate) fn damage_revision_for_test(&mut self) {
-        self.revision ^= 1;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn damage_identity_for_test(&mut self) {
-        self.identity = Arc::default();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn damage_container_for_test(&mut self) {
-        self.containers[0] ^= 1;
-    }
-
-    pub(crate) fn same_state(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.identity, &other.identity)
-            && self.containers == other.containers
-            && self.revision == other.revision
-    }
-}
-
-#[cfg(any(test, feature = "certify", feature = "proofs"))]
-impl Default for ArtifactRegistry {
-    fn default() -> Self {
-        let identity = Arc::<RegistryIdentity>::default();
-        Self {
-            entries: RegistryVec::new(identity.clone(), Vec::new()),
-            contexts: RegistryVec::new(identity.clone(), Vec::new()),
-            metadata: RegistryVec::new(identity.clone(), Vec::new()),
-            identity,
-            capture: ArtifactCapture::default(),
-            memoized: OnceLock::new(),
-            leaves: FxHashMap::default(),
-            admission: ArtifactAdmission::default(),
-            support: OnceLock::new(),
-            failure: None,
-            whole: None,
-            saturated: FxHashMap::default(),
-        }
-    }
 }
 
 /// How a registry records a derived artifact.
@@ -906,17 +797,6 @@ pub(crate) enum JoinShape {
     Pairs,
     /// One antecedent list per join entry; its support and context materialize on demand.
     AntecedentLists,
-}
-
-impl JoinShape {
-    #[inline]
-    fn require(self, expected: Self) -> Result<(), ArtifactError> {
-        if self == expected {
-            Ok(())
-        } else {
-            Err(ArtifactError::JoinShapeMismatch)
-        }
-    }
 }
 
 /// Join records of an antecedent-list registry, with the capture the registry is bound to.
@@ -1063,7 +943,6 @@ enum ArtifactCapture {
     #[default]
     Empty,
     Fresh(QueryCaptureIdentity),
-    Detached(Option<Box<FxHashMap<ArtifactId, usize>>>),
     /// A fresh capture whose registry records joins as antecedent lists. The variant adds no bytes to a registry.
     Listed(Box<AntecedentLists>),
 }
@@ -1096,98 +975,6 @@ impl ArtifactCapture {
             _ => None,
         }
     }
-
-    #[cfg(test)]
-    fn is_none(&self) -> bool {
-        self.as_ref().is_none()
-    }
-
-    fn live_entries(&self) -> Option<&FxHashMap<ArtifactId, usize>> {
-        match self {
-            Self::Detached(live) => live.as_deref(),
-            _ => None,
-        }
-    }
-
-    fn live_entries_mut(&mut self) -> Option<&mut FxHashMap<ArtifactId, usize>> {
-        match self {
-            Self::Detached(live) => live.as_deref_mut(),
-            _ => None,
-        }
-    }
-
-    fn take_live_entries(&mut self) -> Option<Box<FxHashMap<ArtifactId, usize>>> {
-        match self {
-            Self::Detached(live) => live.take(),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct ArtifactRetirement {
-    expired: FxHashMap<ArtifactId, bool>,
-}
-
-impl ArtifactRetirement {
-    pub(crate) fn retains(&self, id: ArtifactId) -> bool {
-        id.is_local() || self.expired.contains_key(&id)
-    }
-
-    pub(crate) fn expires(&self, id: ArtifactId) -> bool {
-        self.expired.get(&id).copied().unwrap_or(false)
-    }
-}
-
-#[cfg(any(test, feature = "certify", feature = "proofs"))]
-mod ancestry;
-#[cfg(test)]
-pub(crate) use ancestry::differential as ancestry_differential;
-#[cfg(any(test, feature = "certify", feature = "proofs"))]
-pub(crate) use ancestry::{AncestryMatchingPass, AncestryStore, ArtifactAncestry};
-
-#[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-#[derive(Eq, PartialEq)]
-pub(crate) struct ArtifactAncestry {
-    nodes: Box<[ArtifactAncestryNode]>,
-}
-
-/// The structural defects of a captured ancestry, for the retained graph audit: a parent
-/// that is not present (missing), a parent at a node that is not strictly earlier (cyclic,
-/// including a self-parent), or two nodes claiming one id (duplicate).
-#[cfg(any(test, feature = "certify", feature = "proofs"))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "Immutable slots prevent ancestry defects.")
-)]
-pub(crate) enum AncestryDefect {
-    Missing,
-    Cyclic,
-    Duplicate,
-}
-
-#[cfg(test)]
-fn assert_released_validity(validity: &ValidityContext, snapshot: &QuerySnapshot) {
-    if let ValidityContext::SingleQuery(key) = validity {
-        assert!(
-            !key.capture.same_capture(snapshot),
-            "expired capture retained"
-        );
-    }
-}
-
-#[derive(Clone, Eq, PartialEq)]
-pub(crate) struct ArtifactAncestryNode {
-    id: ArtifactId,
-    context: ArtifactContext,
-    source: ArtifactAncestrySource,
-}
-
-#[derive(Clone, Eq, PartialEq)]
-enum ArtifactAncestrySource {
-    Leaf(ArtifactMeta),
-    Join(ArtifactId, ArtifactId),
 }
 
 const FULL_SUPPORT: u32 = 1 << 31;
@@ -1254,129 +1041,7 @@ struct ArtifactKey {
     provenance: ProvenanceSet,
 }
 
-#[derive(Debug, Default)]
-enum ArtifactAdmission {
-    #[default]
-    Fresh,
-    FreshLeaf(ArtifactId),
-    Persistent,
-    PersistentLeaf(ArtifactId),
-}
-
-impl ArtifactAdmission {
-    fn persistent(&self) -> bool {
-        matches!(self, Self::Persistent | Self::PersistentLeaf(_))
-    }
-
-    fn last(&self) -> Option<ArtifactId> {
-        match self {
-            Self::FreshLeaf(id) | Self::PersistentLeaf(id) => Some(*id),
-            _ => None,
-        }
-    }
-
-    fn remember(&mut self, id: ArtifactId) {
-        *self = if self.persistent() {
-            Self::PersistentLeaf(id)
-        } else {
-            Self::FreshLeaf(id)
-        };
-    }
-
-    fn clear(&mut self) {
-        *self = if self.persistent() {
-            Self::Persistent
-        } else {
-            Self::Fresh
-        };
-    }
-}
-
 impl ArtifactRegistry {
-    #[cfg(test)]
-    pub(super) fn support_cache_weak_for_test(&self) -> Option<std::sync::Weak<Vec<AssertionId>>> {
-        self.support.get().unwrap().support_weak_for_test()
-    }
-
-    #[cfg(test)]
-    pub(super) fn observe_sizes_for_test(&self) {
-        use super::sat::observe::attribution_population;
-        attribution_population(
-            "metadata_headers",
-            self.entries.len(),
-            self.entries.len() * std::mem::size_of::<ArtifactEntry>(),
-        );
-        attribution_population(
-            "metadata_contexts",
-            self.contexts.len(),
-            self.contexts.len() * std::mem::size_of::<ArtifactContext>(),
-        );
-        attribution_population(
-            "metadata_leaves",
-            self.metadata.len(),
-            self.metadata.len() * std::mem::size_of::<ArtifactMeta>(),
-        );
-        attribution_population(
-            "metadata_support_slots",
-            self.metadata
-                .iter()
-                .map(|meta| meta.provenance.as_slice().len())
-                .sum(),
-            0,
-        );
-        attribution_population(
-            "metadata_guard_slots",
-            self.contexts
-                .iter()
-                .map(|context| context.guards.as_slice().len())
-                .sum(),
-            0,
-        );
-        attribution_population(
-            "metadata_live_headers",
-            self.capture
-                .live_entries()
-                .map_or(self.entries.len(), |live| live.len()),
-            0,
-        );
-    }
-
-    #[cfg(test)]
-    pub(super) fn released_payloads_for_test(&self, snapshot: &QuerySnapshot) -> [usize; 4] {
-        assert!(!self
-            .capture
-            .as_ref()
-            .is_some_and(|capture| capture.same_capture(snapshot)));
-        for context in &self.contexts {
-            assert_released_validity(&context.validity, snapshot);
-        }
-        for metadata in &self.metadata {
-            assert_released_validity(metadata.validity(), snapshot);
-        }
-        for key in self.leaves.keys() {
-            assert_released_validity(&self.contexts[key.context as usize].validity, snapshot);
-        }
-        assert!(
-            self.support.get().is_none(),
-            "support cache survives pruning"
-        );
-        if let Some(id) = self.admission.last() {
-            let context = &self.contexts[self.entry(id).unwrap().context() as usize];
-            assert_released_validity(&context.validity, snapshot);
-        }
-        if let Some(memoized) = self.memoized.get() {
-            for metadata in memoized.iter().filter_map(OnceLock::get) {
-                assert_released_validity(metadata.validity(), snapshot);
-            }
-        }
-        [
-            self.entries.len(),
-            self.capture.live_entries().unwrap().len(),
-            self.contexts.len(),
-            self.metadata.len(),
-        ]
-    }
-
     #[cfg(test)]
     pub(crate) fn for_snapshot(snapshot: &QuerySnapshot, capacity: usize) -> Self {
         let mut ledger = Self::with_capacity(capacity);
@@ -1385,49 +1050,11 @@ impl ArtifactRegistry {
         ledger
     }
 
-    #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
     pub(crate) fn with_capacity(capacity: usize) -> Self {
         Self {
             entries: Vec::with_capacity(capacity),
             ..Self::default()
         }
-    }
-
-    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-    pub(crate) fn with_capacity(capacity: usize) -> Self {
-        let mut registry = Self::default();
-        registry.entries.reserve(capacity);
-        registry
-    }
-
-    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-    fn validation_revision(&self) -> Option<u64> {
-        // Foreign containers disable prefix reuse; complete reads still run.
-        (self.entries.bound_to(&self.identity)
-            && self.contexts.bound_to(&self.identity)
-            && self.metadata.bound_to(&self.identity))
-        .then(|| self.identity.revision())
-    }
-
-    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-    fn validation_containers(&self) -> [u64; 3] {
-        [
-            self.entries.generation(),
-            self.contexts.generation(),
-            self.metadata.generation(),
-        ]
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn occurrence_registry_stamp(&self) -> Option<OccurrenceRegistryStamp> {
-        if self.failure.is_some() || self.shape() != JoinShape::Pairs {
-            return None;
-        }
-        Some(OccurrenceRegistryStamp {
-            identity: self.identity.clone(),
-            containers: self.validation_containers(),
-            revision: self.validation_revision()?,
-        })
     }
 
     /// A registry whose joins are antecedent lists, checked by [`Self::conclude`]. Its leaves enter through
@@ -1497,9 +1124,6 @@ impl ArtifactRegistry {
                     right: ArtifactId::LOCAL,
                     context: context | if full_support { FULL_SUPPORT } else { 0 },
                 });
-                if let Some(live) = self.capture.live_entries_mut() {
-                    live.insert(id, live.len());
-                }
                 self.metadata.push(metadata);
                 self.memoized.take();
                 self.support.take();
@@ -1538,9 +1162,7 @@ impl ArtifactRegistry {
 
     #[cfg(test)]
     pub(crate) fn insert(&mut self, metadata: ArtifactMeta) -> ArtifactId {
-        let id = self.push_entry(metadata, false);
-        ancestry::differential::mutation(self);
-        id
+        self.push_entry(metadata, false)
     }
 
     #[cfg(test)]
@@ -1553,43 +1175,30 @@ impl ArtifactRegistry {
         if entry.right.is_local() {
             return Ok(&self.metadata[entry.left.raw() as usize]);
         }
-        if let Some(live) = self.capture.live_entries() {
-            self.materialize::<true>(id, entry, live.len(), |index| {
-                live[&ArtifactId::from_raw(index as u32)]
-            })
-        } else {
-            self.materialize::<false>(id, entry, self.entries.len(), |index| index)
-        }
+        self.materialize(id, entry)
     }
 
-    fn materialize<const PERSISTENT: bool>(
+    fn materialize(
         &self,
         id: ArtifactId,
         entry: &ArtifactEntry,
-        len: usize,
-        cache_index: impl Fn(usize) -> usize,
     ) -> Result<&ArtifactMeta, ArtifactError> {
         let memoized = self
             .memoized
-            .get_or_init(|| (0..len).map(|_| OnceLock::new()).collect());
-        let cached = &memoized[cache_index(id.raw() as usize)];
+            .get_or_init(|| (0..self.entries.len()).map(|_| OnceLock::new()).collect());
+        let cached = &memoized[id.raw() as usize];
         if cached.get().is_none() {
             let Some(context) = self.contexts.get(entry.context() as usize) else {
                 return self.materialize_list(id);
             };
-            let ids = Self::collect_support::<PERSISTENT>(
-                &self.entries,
-                &self.metadata,
-                id,
-                |index, ids| {
-                    if let Some(metadata) = memoized[cache_index(index)].get() {
-                        ids.extend_from_slice(metadata.provenance.as_slice());
-                        true
-                    } else {
-                        false
-                    }
-                },
-            )?;
+            let ids = Self::collect_support(&self.entries, &self.metadata, id, |index, ids| {
+                if let Some(metadata) = memoized[index].get() {
+                    ids.extend_from_slice(metadata.provenance.as_slice());
+                    true
+                } else {
+                    false
+                }
+            })?;
             let metadata = ArtifactMeta::new(
                 context.validity.discipline(),
                 ProvenanceSet {
@@ -1605,7 +1214,7 @@ impl ArtifactRegistry {
     }
 
     /// Reads pair joins: an antecedent-list join is rejected.
-    fn collect_support<const PERSISTENT: bool>(
+    fn collect_support(
         entries: &[ArtifactEntry],
         metadata: &[ArtifactMeta],
         id: ArtifactId,
@@ -1616,19 +1225,10 @@ impl ArtifactRegistry {
         }
         let mut ids = Vec::new();
         let mut pending = vec![id];
-        let mut seen = if PERSISTENT {
-            Vec::new()
-        } else {
-            vec![false; id.raw() as usize + 1]
-        };
-        let mut sparse = crate::engine::hash::FxHashSet::default();
+        let mut seen = vec![false; id.raw() as usize + 1];
         while let Some(next) = pending.pop() {
             let index = next.raw() as usize;
-            if if PERSISTENT {
-                !sparse.insert(next)
-            } else {
-                std::mem::replace(&mut seen[index], true)
-            } {
+            if std::mem::replace(&mut seen[index], true) {
                 continue;
             }
             let dependency = &entries[index];
@@ -1649,36 +1249,6 @@ impl ArtifactRegistry {
         Ok(ids)
     }
 
-    fn persistent_support(
-        entries: &[ArtifactEntry],
-        metadata: &[ArtifactMeta],
-        mut memoized: Option<&mut Vec<OnceLock<Box<ArtifactMeta>>>>,
-        positions: Option<&FxHashMap<ArtifactId, usize>>,
-        id: ArtifactId,
-    ) -> Result<Vec<AssertionId>, ArtifactError> {
-        let entry = &entries[id.raw() as usize];
-        if entry.right.is_local() {
-            return Ok(metadata[entry.left.raw() as usize]
-                .provenance
-                .as_slice()
-                .to_vec());
-        }
-        Self::collect_support::<true>(entries, metadata, id, |index, ids| {
-            let index = positions.map_or(index, |positions| {
-                positions[&ArtifactId::from_raw(index as u32)]
-            });
-            if let Some(metadata) = memoized
-                .as_deref_mut()
-                .and_then(|cache| cache[index].get_mut())
-            {
-                ids.extend_from_slice(metadata.provenance.as_slice());
-                true
-            } else {
-                false
-            }
-        })
-    }
-
     pub(crate) fn contains(&self, id: ArtifactId) -> bool {
         id.is_local() || self.entry(id).is_ok()
     }
@@ -1690,7 +1260,6 @@ impl ArtifactRegistry {
         }
         self.entries
             .get(id.0 as usize)
-            .filter(|entry| entry.context != u32::MAX)
             .ok_or(ArtifactError::UnknownArtifactId(id.0))
     }
 
@@ -1713,6 +1282,7 @@ impl ArtifactRegistry {
         entry.right.is_local() && self.metadata[entry.left.raw() as usize].is_local_scaffolding()
     }
 
+    #[cfg(test)]
     pub(crate) fn guards(&self, id: ArtifactId) -> Result<&[Lit], ArtifactError> {
         if id.is_local() {
             return Ok(&[]);
@@ -1722,11 +1292,6 @@ impl ArtifactRegistry {
             Some(context) => Ok(context.guards.as_slice()),
             None => self.materialize_list(id).map(ArtifactMeta::guards),
         }
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn inspected_local_context(&self, id: ArtifactId) -> Result<bool, ArtifactError> {
-        Ok(id.is_local() || self.neutral(self.entry(id)?))
     }
 
     pub(crate) fn require_local_context(
@@ -1892,28 +1457,6 @@ impl ArtifactRegistry {
             if b.has_full_support() && context == b.context() {
                 return Ok(right);
             }
-            if self.admission.persistent() {
-                #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                let support_containers = self
-                    .validation_revision()
-                    .map(|_| self.validation_containers());
-                #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                let support_memo =
-                    support_containers.map(|containers| (self.identity.support_memo(), containers));
-                if let Some(id) = Self::persistent_dominance(
-                    &self.entries,
-                    &self.metadata,
-                    self.memoized.get_mut(),
-                    self.capture.live_entries(),
-                    left,
-                    right,
-                    context,
-                    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                    support_memo,
-                ) {
-                    return Ok(id);
-                }
-            }
             let full_support = (a.context | b.context) & FULL_SUPPORT;
             if self.neutral(a) {
                 return Ok(right);
@@ -1921,7 +1464,7 @@ impl ArtifactRegistry {
             if self.neutral(b) {
                 return Ok(left);
             }
-            if self.entries.len() >= self.exact_entries() && !self.admission.persistent() {
+            if self.entries.len() >= self.exact_entries() {
                 if let Some(id) = self.saturated(context) {
                     return Ok(id);
                 }
@@ -1935,69 +1478,9 @@ impl ArtifactRegistry {
                 right,
                 context: context | full_support,
             });
-            if let Some(live) = self.capture.live_entries_mut() {
-                live.insert(id, live.len());
-            }
             Ok(id)
         })();
-        let result = result.map_err(|error| self.quarantine(error));
-        #[cfg(test)]
-        ancestry::differential::mutation(self);
-        result
-    }
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "The memo supplements the existing dominance inputs."
-    )]
-    #[inline(never)]
-    fn persistent_dominance(
-        entries: &[ArtifactEntry],
-        metadata: &[ArtifactMeta],
-        mut memoized: Option<&mut Vec<OnceLock<Box<ArtifactMeta>>>>,
-        positions: Option<&FxHashMap<ArtifactId, usize>>,
-        left: ArtifactId,
-        right: ArtifactId,
-        context: u32,
-        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        support_memo: persistent_support::BoundMemo<'_>,
-    ) -> Option<ArtifactId> {
-        let left_context = entries[left.raw() as usize].context();
-        let right_context = entries[right.raw() as usize].context();
-        if context != left_context && context != right_context {
-            return None;
-        }
-        #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        let left_ids =
-            Self::persistent_support(entries, metadata, memoized.as_deref_mut(), positions, left)
-                .ok()?;
-        #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        let right_ids =
-            Self::persistent_support(entries, metadata, memoized, positions, right).ok()?;
-        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        let left_ids = persistent_support::read(
-            entries,
-            metadata,
-            memoized.as_deref_mut(),
-            positions,
-            left,
-            support_memo,
-        )
-        .ok()?;
-        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        let right_ids =
-            persistent_support::read(entries, metadata, memoized, positions, right, support_memo)
-                .ok()?;
-        if context == left_context
-            && ProvenanceSet::contains_ids(left_ids.as_slice(), right_ids.as_slice())
-        {
-            return Some(left);
-        }
-        if context == right_context
-            && ProvenanceSet::contains_ids(right_ids.as_slice(), left_ids.as_slice())
-        {
-            return Some(right);
-        }
-        None
+        result.map_err(|error| self.quarantine(error))
     }
 
     #[inline]
@@ -2020,23 +1503,17 @@ impl ArtifactRegistry {
         if let Some(error) = self.failure {
             return Err(error);
         }
-        if self.admission.persistent() {
-            metadata
-                .validate_for(snapshot)
-                .map_err(|error| self.quarantine(error))?;
-        }
         match self.capture.as_ref() {
             Some(capture) if !capture.same_capture(snapshot) => {
                 return Err(self.quarantine(ArtifactError::IncompatibleSingleQueryContexts))
             }
             Some(_) => {}
-            None if !self.admission.persistent() => {
+            None => {
                 self.capture.bind(snapshot.capture_identity());
                 self.whole = Some(Self::whole(snapshot));
             }
-            None => {}
         }
-        if let Some(id) = self.admission.last() {
+        if let Some(id) = self.admission {
             let entry = &self.entries[id.raw() as usize];
             let previous = &self.metadata[entry.left.raw() as usize];
             if previous.provenance.owner == metadata.provenance.owner
@@ -2052,50 +1529,14 @@ impl ArtifactRegistry {
         }
         match metadata.validate_for(snapshot) {
             Ok(()) => {
-                let full_support = !self.admission.persistent()
-                    && metadata.provenance.as_slice().len() == snapshot.assertions().len();
+                let full_support =
+                    metadata.provenance.as_slice().len() == snapshot.assertions().len();
                 let id = self.push_entry(metadata, full_support);
-                #[cfg(test)]
-                ancestry::differential::mutation(self);
-                self.admission.remember(id);
+                self.admission = Some(id);
                 Ok(id)
             }
             Err(error) => Err(self.quarantine(error)),
         }
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    pub(crate) fn admit_distinct_leaf(
-        &mut self,
-        metadata: ArtifactMeta,
-        snapshot: &QuerySnapshot,
-    ) -> Result<ArtifactId, ArtifactError> {
-        let canonical = self.admit(metadata, snapshot)?;
-        self.shape()
-            .require(JoinShape::Pairs)
-            .map_err(|error| self.quarantine(error))?;
-        self.duplicate_entry(canonical)
-            .map_err(|error| self.quarantine(error))
-    }
-
-    #[cfg(any(test, feature = "certify"))]
-    fn duplicate_entry(&mut self, source: ArtifactId) -> Result<ArtifactId, ArtifactError> {
-        let original = self.entry(source)?;
-        let entry = ArtifactEntry {
-            left: original.left,
-            right: original.right,
-            context: original.context,
-        };
-        let id = Self::next_id(self.entries.len());
-        self.entries.push(entry);
-        if let Some(live) = self.capture.live_entries_mut() {
-            live.insert(id, live.len());
-        }
-        self.memoized.take();
-        self.support.take();
-        #[cfg(test)]
-        ancestry::differential::mutation(self);
-        Ok(id)
     }
 
     /// [`Self::admit`] for an antecedent-list registry, whose absorber is a full-support leaf.
@@ -2124,9 +1565,6 @@ impl ArtifactRegistry {
     pub(crate) fn validate_admission(&self, snapshot: &QuerySnapshot) -> Result<(), ArtifactError> {
         if let Some(error) = self.failure {
             return Err(error);
-        }
-        if self.admission.persistent() {
-            return Ok(());
         }
         if !self
             .capture
@@ -2170,14 +1608,12 @@ impl ArtifactRegistry {
         self.metadata.clear();
         self.memoized.take();
         self.leaves.clear();
-        self.admission.clear();
+        self.admission = None;
         self.support.take();
         self.saturated.clear();
         self.failure = Some(error);
-        match &mut self.capture {
-            ArtifactCapture::Detached(live) => *live = None,
-            ArtifactCapture::Listed(lists) => lists.reset(),
-            _ => {}
+        if let ArtifactCapture::Listed(lists) = &mut self.capture {
+            lists.reset();
         }
         error
     }
@@ -2206,7 +1642,7 @@ impl ArtifactRegistry {
         self.validate_for(snapshot)?;
         let ids = self.current_answer_ids(snapshot)?;
         self.leaves = FxHashMap::default();
-        self.admission.clear();
+        self.admission = None;
         let capture = self
             .capture
             .take()
@@ -2225,31 +1661,11 @@ impl ArtifactRegistry {
         &self,
         snapshot: &QuerySnapshot,
     ) -> Result<ArtifactIdMap, ArtifactError> {
-        if self.admission.persistent() {
-            return Err(ArtifactError::AnswerContextMismatch);
-        }
         self.validate_admission(snapshot)?;
-        Ok(ArtifactIdMap(ArtifactIdMapping::Identity {
+        Ok(ArtifactIdMap {
             identity: AnswerLedgerIdentity::new(),
             len: self.entries.len(),
-        }))
-    }
-
-    pub(crate) fn detach(&mut self) -> Result<(), ArtifactError> {
-        if let Some(error) = self.failure {
-            return Err(error);
-        }
-        self.shape().require(JoinShape::Pairs)?;
-        self.capture = ArtifactCapture::Detached(self.capture.take_live_entries());
-        self.admission = ArtifactAdmission::Persistent;
-        for entry in &mut self.entries {
-            if entry.context != u32::MAX {
-                entry.context &= !FULL_SUPPORT;
-            }
-        }
-        #[cfg(test)]
-        ancestry::differential::mutation(self);
-        Ok(())
+        })
     }
 
     #[cfg(test)]
@@ -2275,587 +1691,6 @@ impl ArtifactRegistry {
             }
         }
         seen.into_iter().collect()
-    }
-
-    #[cfg(test)]
-    pub(super) fn replace_leaf_ancestry_for_test(
-        &mut self,
-        id: ArtifactId,
-        replacement: ArtifactId,
-    ) {
-        assert!(self.entries[id.raw() as usize].right.is_local());
-        assert!(self.entries[replacement.raw() as usize].right.is_local());
-        self.entries[id.raw() as usize].left = self.entries[replacement.raw() as usize].left;
-    }
-
-    #[cfg(test)]
-    pub(super) fn clear_context_guards_for_test(&mut self, id: ArtifactId) {
-        let context = self.entries[id.raw() as usize].context() as usize;
-        self.contexts[context].guards = PhysicalGuards::default();
-    }
-
-    #[cfg(test)]
-    pub(super) fn corrupt_dependency_for_test(&mut self, id: ArtifactId) {
-        let entry = &mut self.entries[id.raw() as usize];
-        assert!(!entry.right.is_local());
-        entry.left = id;
-    }
-
-    pub(crate) fn stored_context(
-        &self,
-        id: ArtifactId,
-    ) -> Result<(&ValidityContext, &[Lit]), ArtifactError> {
-        let entry = self.entry(id)?;
-        let context = self
-            .contexts
-            .get(entry.context() as usize)
-            .ok_or(ArtifactError::UnknownArtifactId(id.raw()))?;
-        Ok((&context.validity, context.guards.as_slice()))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn clear_inspected_join_guards_for_test(&mut self, id: ArtifactId) -> bool {
-        let Ok(entry) = self.entry(id) else {
-            return false;
-        };
-        if entry.right.is_local() {
-            return false;
-        }
-        let Ok(metadata) = self.metadata(id) else {
-            return false;
-        };
-        if metadata.guards().is_empty() {
-            return false;
-        }
-        let index = self
-            .capture
-            .live_entries()
-            .map_or(id.raw() as usize, |live| live[&id]);
-        let memoized = self.memoized.get_mut().expect("materialized join metadata");
-        memoized[index]
-            .get_mut()
-            .expect("materialized join metadata")
-            .guards = PhysicalGuards::default();
-        true
-    }
-
-    pub(crate) fn inspected_metadata_context(
-        &self,
-        id: ArtifactId,
-    ) -> Result<(&ValidityContext, &[Lit]), ArtifactError> {
-        let entry = self.entry(id)?;
-        if entry.right.is_local() {
-            let metadata = &self.metadata[entry.left.raw() as usize];
-            return Ok((metadata.validity(), metadata.guards()));
-        }
-        if let Some(memoized) = self.memoized.get() {
-            let index = self
-                .capture
-                .live_entries()
-                .map_or(id.raw() as usize, |live| live[&id]);
-            if let Some(metadata) = memoized[index].get() {
-                return Ok((metadata.validity(), metadata.guards()));
-            }
-        }
-        self.stored_context(id)
-    }
-
-    fn selected_roots(
-        &self,
-        roots: impl IntoIterator<Item = ArtifactId>,
-        poll: &mut dyn FnMut() -> Result<(), crate::check_control::StopReason>,
-    ) -> Result<Vec<ArtifactId>, ArtifactInspectionError> {
-        if let Some(error) = self.failure {
-            return Err(error.into());
-        }
-        self.shape().require(JoinShape::Pairs)?;
-        poll()?;
-        let mut selected = crate::engine::hash::FxHashSet::default();
-        let mut pending: Vec<_> = roots.into_iter().collect();
-        while let Some(id) = pending.pop() {
-            poll()?;
-            if id.is_local() || !selected.insert(id) {
-                continue;
-            }
-            let entry = self.entry(id)?;
-            if !entry.right.is_local() {
-                let (left, right) = entry.parents();
-                if left.raw() >= id.raw() || right.raw() >= id.raw() {
-                    return Err(ArtifactError::SuspectLedger.into());
-                }
-                pending.extend([left, right]);
-            }
-        }
-        let mut ordered: Vec<_> = selected.into_iter().collect();
-        ordered.sort_unstable_by_key(|id| id.raw());
-        poll()?;
-        Ok(ordered)
-    }
-
-    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-    fn ancestry_node_matches(
-        &self,
-        id: ArtifactId,
-        node: &ArtifactAncestryNode,
-    ) -> Result<bool, ArtifactError> {
-        self.shape().require(JoinShape::Pairs)?;
-        let entry = self.entry(id)?;
-        let context = self
-            .contexts
-            .get(entry.context() as usize)
-            .ok_or(ArtifactError::SuspectLedger)?;
-        let same_source = if entry.right.is_local() {
-            let metadata = self
-                .metadata
-                .get(entry.left.raw() as usize)
-                .ok_or(ArtifactError::SuspectLedger)?;
-            matches!(&node.source, ArtifactAncestrySource::Leaf(known) if known == metadata)
-        } else {
-            let (left, right) = entry.parents();
-            node.source == ArtifactAncestrySource::Join(left, right)
-        };
-        Ok(node.id == id && node.context == *context && same_source)
-    }
-
-    fn ancestry_node(&self, id: ArtifactId) -> Result<ArtifactAncestryNode, ArtifactError> {
-        self.shape().require(JoinShape::Pairs)?;
-        let entry = self.entry(id)?;
-        let context = self
-            .contexts
-            .get(entry.context() as usize)
-            .ok_or(ArtifactError::SuspectLedger)?
-            .clone();
-        let source = if entry.right.is_local() {
-            ArtifactAncestrySource::Leaf(
-                self.metadata
-                    .get(entry.left.raw() as usize)
-                    .ok_or(ArtifactError::SuspectLedger)?
-                    .clone(),
-            )
-        } else {
-            let (left, right) = entry.parents();
-            ArtifactAncestrySource::Join(left, right)
-        };
-        Ok(ArtifactAncestryNode {
-            id,
-            context,
-            source,
-        })
-    }
-
-    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-    pub(crate) fn capture_ancestry(
-        &self,
-        root: ArtifactId,
-    ) -> Result<ArtifactAncestry, ArtifactInspectionError> {
-        let selected = self.selected_roots([root], &mut || Ok(()))?;
-        let mut nodes = Vec::with_capacity(selected.len());
-        for id in selected {
-            nodes.push(self.ancestry_node(id)?);
-        }
-        let result = Ok(ArtifactAncestry::Owned {
-            nodes: nodes.into_boxed_slice(),
-        });
-        #[cfg(test)]
-        if ancestry::differential::enabled() {
-            self.assert_stored_capture_reference(root, &result);
-        }
-        result
-    }
-
-    #[cfg(test)]
-    pub(crate) fn capture_ancestry_controlled(
-        &self,
-        root: ArtifactId,
-        poll: &mut dyn FnMut() -> Result<(), crate::check_control::StopReason>,
-    ) -> Result<ArtifactAncestry, ArtifactInspectionError> {
-        let selected = self.selected_roots([root], poll)?;
-        let mut nodes = Vec::with_capacity(selected.len());
-        for id in selected {
-            poll()?;
-            nodes.push(self.ancestry_node(id)?);
-        }
-        poll()?;
-        let result = Ok(ArtifactAncestry::Owned {
-            nodes: nodes.into_boxed_slice(),
-        });
-        if ancestry::differential::enabled() {
-            self.assert_stored_capture_reference(root, &result);
-        }
-        result
-    }
-
-    #[cfg(test)]
-    fn assert_stored_capture_reference(
-        &self,
-        root: ArtifactId,
-        result: &Result<ArtifactAncestry, ArtifactInspectionError>,
-    ) {
-        ancestry::differential::check(self, root, result);
-        let stored = Arc::new(AncestryStore::default()).capture(self, root, &mut || Ok(()));
-        assert_eq!(
-            result.as_ref().map(|_| ()).map_err(|error| *error),
-            stored.as_ref().map(|_| ()).map_err(|error| *error),
-            "capture root {}",
-            root.raw()
-        );
-        if let (Ok(owned), Ok(stored)) = (result.as_ref(), stored.as_ref()) {
-            assert!(owned == stored, "capture root {}", root.raw());
-        }
-    }
-
-    #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-    pub(crate) fn capture_ancestry(
-        &self,
-        root: ArtifactId,
-    ) -> Result<ArtifactAncestry, ArtifactInspectionError> {
-        let nodes = self
-            .selected_roots([root], &mut || Ok(()))?
-            .into_iter()
-            .map(|id| self.ancestry_node(id))
-            .collect::<Result<_, _>>()?;
-        Ok(ArtifactAncestry { nodes })
-    }
-
-    pub(crate) fn matches_ancestry(
-        &self,
-        ancestry: &ArtifactAncestry,
-        poll: &mut dyn FnMut() -> Result<(), crate::check_control::StopReason>,
-    ) -> Result<bool, ArtifactInspectionError> {
-        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        {
-            ancestry.matches(self, poll)
-        }
-        #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        {
-            for node in &ancestry.nodes {
-                poll()?;
-                if self.ancestry_node(node.id)? != *node {
-                    return Ok(false);
-                }
-            }
-            poll()?;
-            Ok(true)
-        }
-    }
-
-    pub(crate) fn classify_retirement(
-        &self,
-        snapshot: &QuerySnapshot,
-        roots: impl IntoIterator<Item = ArtifactId>,
-        retired: &crate::engine::hash::FxHashSet<Lit>,
-        poll: &mut dyn FnMut() -> Result<(), crate::check_control::StopReason>,
-    ) -> Result<ArtifactRetirement, ArtifactInspectionError> {
-        #[cfg(test)]
-        let _attribution = super::sat::observe::AttributionSpan::new("classify_retirement");
-        self.shape().require(JoinShape::Pairs)?;
-        let ordered = self.selected_roots(roots, poll)?;
-        let mut result = ArtifactRetirement::default();
-        for id in ordered {
-            #[cfg(test)]
-            super::sat::observe::attribution_visit("classified_closure", 1);
-            poll()?;
-            let entry = self.entry(id)?;
-            let context = self
-                .contexts
-                .get(entry.context() as usize)
-                .ok_or(ArtifactError::SuspectLedger)?;
-            if context.owner != snapshot.owner() {
-                return Err(ArtifactError::AlienProvenanceOwner.into());
-            }
-            let mut expired = false;
-            if entry.right.is_local() {
-                let metadata = self
-                    .metadata
-                    .get(entry.left.raw() as usize)
-                    .ok_or(ArtifactError::SuspectLedger)?;
-                if metadata.validity != context.validity
-                    || metadata.guards != context.guards
-                    || metadata.provenance.owner != context.owner
-                {
-                    return Err(ArtifactError::SuspectLedger.into());
-                }
-                for &source in metadata.provenance.as_slice() {
-                    poll()?;
-                    match validate_assertion(source, snapshot) {
-                        Ok(()) => {}
-                        Err(ArtifactError::RetiredSupport(_)) => expired = true,
-                        Err(error) => return Err(error.into()),
-                    }
-                }
-            } else {
-                let parents = entry.parents();
-                let left = &self.contexts[self.entry(parents.0)?.context() as usize];
-                let right = &self.contexts[self.entry(parents.1)?.context() as usize];
-                let validity = match (&left.validity, &right.validity) {
-                    (ValidityContext::Local, b) | (b, ValidityContext::Local) => b,
-                    (ValidityContext::Scoped(a), ValidityContext::Scoped(b))
-                        if a.is_ancestor_of(b) =>
-                    {
-                        &right.validity
-                    }
-                    (ValidityContext::Scoped(a), ValidityContext::Scoped(b))
-                        if b.is_ancestor_of(a) =>
-                    {
-                        &left.validity
-                    }
-                    (ValidityContext::SingleQuery(a), ValidityContext::SingleQuery(b))
-                        if a == b =>
-                    {
-                        &left.validity
-                    }
-                    (ValidityContext::Scoped(a), ValidityContext::SingleQuery(b))
-                        if a.is_ancestor_of(&b.scope) =>
-                    {
-                        &right.validity
-                    }
-                    (ValidityContext::SingleQuery(a), ValidityContext::Scoped(b))
-                        if b.is_ancestor_of(&a.scope) =>
-                    {
-                        &left.validity
-                    }
-                    _ => return Err(ArtifactError::SuspectLedger.into()),
-                };
-                if left.owner != context.owner
-                    || right.owner != context.owner
-                    || &context.validity != validity
-                    || context.guards != left.guards.union(&right.guards)
-                {
-                    return Err(ArtifactError::SuspectLedger.into());
-                }
-                expired |= result.expires(parents.0) || result.expires(parents.1);
-            }
-            match context.validity.validate_for(snapshot) {
-                Ok(()) => {}
-                Err(
-                    ArtifactError::IncompatibleScopedContexts
-                    | ArtifactError::IncompatibleSingleQueryContexts,
-                ) => expired = true,
-                Err(error) => return Err(error.into()),
-            }
-            expired |= context
-                .guards
-                .as_slice()
-                .iter()
-                .any(|guard| retired.contains(guard));
-            result.expired.insert(id, expired);
-        }
-        poll()?;
-        Ok(result)
-    }
-
-    pub(crate) fn prune_retired(
-        &mut self,
-        snapshot: &QuerySnapshot,
-        roots: impl IntoIterator<Item = ArtifactId>,
-        poll: &mut dyn FnMut() -> Result<(), crate::check_control::StopReason>,
-    ) -> Result<(), ArtifactInspectionError> {
-        self.shape().require(JoinShape::Pairs)?;
-        let classification =
-            self.classify_retirement(snapshot, roots, &Default::default(), poll)?;
-        if classification.expired.values().any(|&expired| expired) {
-            return Err(ArtifactError::SuspectLedger.into());
-        }
-        let mut contexts = Vec::new();
-        let mut mapped_contexts = FxHashMap::default();
-        let mut metadata = Vec::new();
-        let mut leaves = FxHashMap::default();
-        let live: Vec<_> = self
-            .capture
-            .take_live_entries()
-            .map(|live| live.into_keys().collect())
-            .unwrap_or_else(|| {
-                (0..self.entries.len())
-                    .map(|index| ArtifactId::from_raw(index as u32))
-                    .collect()
-            });
-        #[cfg(any(test, feature = "certify"))]
-        let canonical_leaves: FxHashSet<_> = self.leaves.values().copied().collect();
-        #[cfg(any(test, feature = "certify"))]
-        let mut mapped_metadata = FxHashMap::default();
-        let mut kept = FxHashMap::default();
-        for id in live {
-            #[cfg(test)]
-            super::sat::observe::attribution_visit("pruned_live_headers", 1);
-            poll()?;
-            let entry = &mut self.entries[id.raw() as usize];
-            if !classification.retains(id) {
-                *entry = ArtifactEntry {
-                    left: ArtifactId::LOCAL,
-                    right: ArtifactId::LOCAL,
-                    context: u32::MAX,
-                };
-                continue;
-            }
-            let old_context = entry.context();
-            let context = *mapped_contexts.entry(old_context).or_insert_with(|| {
-                let old = &self.contexts[old_context as usize];
-                let index = contexts.len() as u32;
-                contexts.push(ArtifactContext {
-                    owner: old.owner,
-                    validity: old.validity.clone(),
-                    guards: old.guards.clone(),
-                });
-                index
-            });
-            entry.context = context;
-            if entry.right.is_local() {
-                #[cfg(any(test, feature = "certify"))]
-                {
-                    let leaf = &self.metadata[entry.left.raw() as usize];
-                    if canonical_leaves.contains(&id) {
-                        leaves.insert(
-                            ArtifactKey {
-                                context,
-                                provenance: leaf.provenance.clone(),
-                            },
-                            id,
-                        );
-                    }
-                    let index = *mapped_metadata.entry(entry.left).or_insert_with(|| {
-                        let index = metadata.len() as u32;
-                        metadata.push(leaf.clone());
-                        index
-                    });
-                    entry.left = ArtifactId::from_raw(index);
-                }
-                #[cfg(not(any(test, feature = "certify")))]
-                {
-                    let leaf = self.metadata[entry.left.raw() as usize].clone();
-                    leaves.insert(
-                        ArtifactKey {
-                            context,
-                            provenance: leaf.provenance.clone(),
-                        },
-                        id,
-                    );
-                    entry.left = ArtifactId::from_raw(metadata.len() as u32);
-                    metadata.push(leaf);
-                }
-            }
-            kept.insert(id, kept.len());
-        }
-        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-        {
-            self.contexts.replace(contexts);
-            self.metadata.replace(metadata);
-        }
-        #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-        {
-            self.contexts = contexts;
-            self.metadata = metadata;
-        }
-        self.leaves = leaves;
-        self.capture = ArtifactCapture::Detached(Some(Box::new(kept)));
-        self.memoized.take();
-        self.support.take();
-        self.admission.clear();
-        poll()?;
-        #[cfg(test)]
-        ancestry::differential::mutation(self);
-        Ok(())
-    }
-
-    pub(crate) fn inspect_roots(
-        &self,
-        snapshot: &QuerySnapshot,
-        roots: impl IntoIterator<Item = ArtifactId>,
-        poll: &mut dyn FnMut() -> Result<(), crate::check_control::StopReason>,
-    ) -> Result<Vec<ArtifactId>, ArtifactInspectionError> {
-        self.shape().require(JoinShape::Pairs)?;
-        let selected = self.selected_roots(roots, poll)?;
-        for &id in &selected {
-            poll()?;
-            let entry = self.entry(id)?;
-            if entry.right.is_local() {
-                let provenance = &self
-                    .metadata
-                    .get(entry.left.raw() as usize)
-                    .ok_or(ArtifactError::UnknownArtifactId(id.raw()))?
-                    .provenance;
-                if provenance.owner != snapshot.owner() {
-                    return Err(ArtifactError::AlienProvenanceOwner.into());
-                }
-                for &source in provenance.as_slice() {
-                    poll()?;
-                    validate_assertion(source, snapshot)?;
-                }
-            }
-        }
-        for &id in &selected {
-            poll()?;
-            let context = self
-                .contexts
-                .get(self.entry(id)?.context() as usize)
-                .ok_or(ArtifactError::UnknownArtifactId(id.raw()))?;
-            if context.owner != snapshot.owner() {
-                return Err(ArtifactError::AlienProvenanceOwner.into());
-            }
-            context.validity.validate_for(snapshot)?;
-        }
-        poll()?;
-        Ok(selected)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn export(
-        &self,
-        snapshot: &QuerySnapshot,
-        roots: impl IntoIterator<Item = ArtifactId>,
-    ) -> Result<ArtifactExport, ArtifactError> {
-        self.export_controlled(snapshot, roots, &mut || Ok(()))
-            .map_err(|error| match error {
-                ArtifactInspectionError::Artifact(error) => error,
-                ArtifactInspectionError::Stopped(_) => unreachable!(),
-            })
-    }
-
-    pub(crate) fn export_controlled(
-        &self,
-        snapshot: &QuerySnapshot,
-        roots: impl IntoIterator<Item = ArtifactId>,
-        poll: &mut dyn FnMut() -> Result<(), crate::check_control::StopReason>,
-    ) -> Result<ArtifactExport, ArtifactInspectionError> {
-        self.shape().require(JoinShape::Pairs)?;
-        let selected = self.inspect_roots(snapshot, roots, poll)?;
-        let mut answer = Self::with_capacity(selected.len());
-        answer.capture = ArtifactCapture::Fresh(snapshot.capture_identity());
-        let mut mapped = FxHashMap::default();
-        for storage in selected {
-            poll()?;
-            let entry = self.entry(storage)?;
-            let context = &self.contexts[entry.context() as usize];
-            if context.owner != snapshot.owner() {
-                return Err(ArtifactError::AlienProvenanceOwner.into());
-            }
-            context.validity.validate_for(snapshot)?;
-            let id = if entry.right.is_local() {
-                answer.admit(self.metadata[entry.left.raw() as usize].clone(), snapshot)?
-            } else {
-                let parent = |id: ArtifactId| {
-                    mapped
-                        .get(&id)
-                        .copied()
-                        .ok_or(ArtifactError::UnknownArtifactId(id.raw()))
-                };
-                let (left, right) = entry.parents();
-                answer.compose(parent(left)?, parent(right)?)?
-            };
-            mapped.insert(storage, id);
-        }
-        poll()?;
-        let mut exported = answer.into_answer(snapshot)?;
-        let mut ids = FxHashMap::default();
-        for (storage, id) in mapped {
-            poll()?;
-            ids.insert(storage, exported.ids.answer_id(id)?);
-        }
-        exported.ids = ArtifactIdMap(ArtifactIdMapping::Projected {
-            identity: exported.ledger.identity,
-            ids,
-        });
-        poll()?;
-        Ok(exported)
     }
 }
 
@@ -3341,7 +2176,7 @@ impl AnswerArtifactId {
         self.identity
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "two-worker"))]
     pub(super) const fn index(self) -> u32 {
         self.index
     }
@@ -3352,40 +2187,24 @@ impl AnswerArtifactId {
     }
 }
 
-pub(crate) struct ArtifactIdMap(ArtifactIdMapping);
-
-enum ArtifactIdMapping {
-    Identity {
-        identity: AnswerLedgerIdentity,
-        len: usize,
-    },
-    Projected {
-        identity: AnswerLedgerIdentity,
-        ids: FxHashMap<ArtifactId, AnswerArtifactId>,
-    },
+pub(crate) struct ArtifactIdMap {
+    identity: AnswerLedgerIdentity,
+    len: usize,
 }
 
 impl ArtifactIdMap {
     pub(crate) fn identity(&self) -> AnswerLedgerIdentity {
-        match &self.0 {
-            ArtifactIdMapping::Identity { identity, .. }
-            | ArtifactIdMapping::Projected { identity, .. } => *identity,
-        }
+        self.identity
     }
 
     pub(crate) fn answer_id(&self, id: ArtifactId) -> Result<AnswerArtifactId, ArtifactError> {
-        match &self.0 {
-            ArtifactIdMapping::Identity { identity, len } if (id.raw() as usize) < *len => {
-                Ok(AnswerArtifactId {
-                    identity: *identity,
-                    index: id.raw(),
-                })
-            }
-            ArtifactIdMapping::Projected { ids, .. } => ids
-                .get(&id)
-                .copied()
-                .ok_or(ArtifactError::UnknownArtifactId(id.raw())),
-            _ => Err(ArtifactError::UnknownArtifactId(id.raw())),
+        if (id.raw() as usize) < self.len {
+            Ok(AnswerArtifactId {
+                identity: self.identity,
+                index: id.raw(),
+            })
+        } else {
+            Err(ArtifactError::UnknownArtifactId(id.raw()))
         }
     }
 }
@@ -3478,157 +2297,6 @@ mod tests {
             .unwrap()
     }
 
-    #[test]
-    fn retained_prune_preserves_live_ids_and_releases_expired_query_payloads() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "prune");
-        let source = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::default();
-        registry.detach().unwrap();
-        let live = registry
-            .admit(scoped_metadata(&snapshot, &[source]), &snapshot)
-            .unwrap();
-        let mut previous = None;
-        for ordinal in 0..32 {
-            let key = SingleQueryKey::for_snapshot(&snapshot).unwrap();
-            let weak = Arc::downgrade(&key);
-            let guard = Lit((ordinal + 100) * 2 + 1);
-            let metadata = ArtifactMeta::new(
-                PassDiscipline::SingleQuery,
-                ProvenanceSet::for_local_scaffolding(&snapshot),
-                ValidityContext::SingleQuery(key),
-            )
-            .unwrap()
-            .with_guards(PhysicalGuards::new(vec![guard]).unwrap());
-            let query = registry.admit(metadata, &snapshot).unwrap();
-            let joined = registry.compose(live, query).unwrap();
-            registry.try_get(joined).unwrap();
-            let retirement = registry
-                .classify_retirement(
-                    &snapshot,
-                    [joined],
-                    &[guard].into_iter().collect(),
-                    &mut || Ok(()),
-                )
-                .unwrap();
-            assert!(retirement.expires(query));
-            assert!(retirement.expires(joined));
-            assert!(!retirement.expires(live));
-            registry
-                .prune_retired(&snapshot, [live], &mut || Ok(()))
-                .unwrap();
-            registry.detach().unwrap();
-            assert!(weak.upgrade().is_none());
-            assert!(!registry.contains(query));
-            assert!(!registry.contains(joined));
-            if let Some(previous) = previous {
-                assert!(query.raw() > previous);
-            }
-            previous = Some(joined.raw());
-            registry.try_get(live).unwrap();
-            assert_eq!(registry.metadata.len(), 1);
-            assert_eq!(registry.contexts.len(), 1);
-            assert_eq!(registry.capture.live_entries().unwrap().len(), 1);
-            let export = registry.export(&snapshot, [live]).unwrap();
-            export.ids.answer_id(live).unwrap();
-            assert_eq!(
-                export.ids.answer_id(query),
-                Err(ArtifactError::UnknownArtifactId(query.raw()))
-            );
-        }
-    }
-
-    #[test]
-    fn retained_classification_rejects_corrupt_summaries_and_dependencies() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "hidden");
-        let source = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        for corruption in 0..8 {
-            let mut registry = ArtifactRegistry::default();
-            registry.detach().unwrap();
-            let live = registry
-                .admit(scoped_metadata(&snapshot, &[source]), &snapshot)
-                .unwrap();
-            let guard = Lit(201);
-            let query = registry
-                .admit(
-                    ArtifactMeta::new(
-                        PassDiscipline::SingleQuery,
-                        ProvenanceSet::for_local_scaffolding(&snapshot),
-                        ValidityContext::SingleQuery(
-                            SingleQueryKey::for_snapshot(&snapshot).unwrap(),
-                        ),
-                    )
-                    .unwrap()
-                    .with_guards(PhysicalGuards::new(vec![guard]).unwrap()),
-                    &snapshot,
-                )
-                .unwrap();
-            let joined = registry.compose(live, query).unwrap();
-            assert!(!registry.entry(joined).unwrap().right.is_local());
-            let leaf_index = registry.entry(query).unwrap().left.raw() as usize;
-            let leaf_context = registry.entry(query).unwrap().context() as usize;
-            let derived_context = registry.entry(joined).unwrap().context() as usize;
-            match corruption {
-                0 => {
-                    registry.entries[joined.raw() as usize].context =
-                        registry.entry(live).unwrap().context
-                }
-                1 => registry.contexts[derived_context].guards = PhysicalGuards::default(),
-                2 => registry.contexts[leaf_context].guards = PhysicalGuards::default(),
-                3 => registry.entries[joined.raw() as usize].left = joined,
-                4 => {
-                    registry.entries[query.raw() as usize].left = ArtifactId::from_raw(u32::MAX - 1)
-                }
-                5 => registry.entries[query.raw() as usize].context = FULL_SUPPORT - 1,
-                6 => registry.metadata[leaf_index].validity = ValidityContext::Local,
-                7 => {
-                    registry.entries[joined.raw() as usize].right =
-                        ArtifactId::from_raw(u32::MAX - 1)
-                }
-                _ => unreachable!(),
-            }
-            assert!(matches!(
-                registry.classify_retirement(
-                    &snapshot,
-                    [joined],
-                    &[guard].into_iter().collect(),
-                    &mut || Ok(())
-                ),
-                Err(ArtifactInspectionError::Artifact(
-                    ArtifactError::SuspectLedger
-                ))
-            ));
-            assert_eq!(registry.failure(), None);
-        }
-    }
-
-    #[test]
-    fn retained_pruning_rejects_expired_survivor_roots() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "expired");
-        session.push(1).unwrap();
-        let source = session.assert(p, None).unwrap();
-        let old = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::default();
-        registry.detach().unwrap();
-        let id = registry
-            .admit(scoped_metadata(&old, &[source]), &old)
-            .unwrap();
-        session.pop(1).unwrap();
-        let next = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        assert!(matches!(
-            registry.prune_retired(&next, [id], &mut || Ok(())),
-            Err(ArtifactInspectionError::Artifact(
-                ArtifactError::SuspectLedger
-            ))
-        ));
-        assert!(registry.contains(id));
-        assert_eq!(registry.failure(), None);
-    }
-
     fn scoped_metadata(snapshot: &QuerySnapshot, ids: &[AssertionId]) -> ArtifactMeta {
         ArtifactMeta::new(
             PassDiscipline::Scoped,
@@ -3636,169 +2304,6 @@ mod tests {
             ValidityContext::Scoped(ScopeToken::for_snapshot(snapshot)),
         )
         .unwrap()
-    }
-
-    #[test]
-    fn persistent_registry_preserves_appended_support_and_exported_ancestry() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "persistent");
-        let first_id = session.assert(p, None).unwrap();
-        let first = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        let old = registry
-            .admit(
-                scoped_metadata(&first, &[first_id]).with_guards(
-                    PhysicalGuards::new(vec![super::super::lit::Var(0).neg()]).unwrap(),
-                ),
-                &first,
-            )
-            .unwrap();
-        assert!(registry.entry(old).unwrap().has_full_support());
-        registry.detach().unwrap();
-        assert!(registry.capture.is_none());
-        assert!(!registry.entry(old).unwrap().has_full_support());
-        let historical = registry.export(&first, [old]).unwrap();
-        let old_answer = historical.ids.answer_id(old).unwrap();
-        let second_id = session.assert(p, None).unwrap();
-        let second = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let new = registry
-            .admit(
-                scoped_metadata(&second, &[second_id]).with_guards(
-                    PhysicalGuards::new(vec![super::super::lit::Var(1).neg()]).unwrap(),
-                ),
-                &second,
-            )
-            .unwrap();
-        let joined = registry.compose(old, new).unwrap();
-        assert_ne!(joined, old);
-        assert_eq!(
-            registry.guards(joined).unwrap(),
-            &[
-                super::super::lit::Var(0).neg(),
-                super::super::lit::Var(1).neg()
-            ]
-        );
-        assert_eq!(
-            registry.metadata(joined).unwrap().provenance().as_slice(),
-            &[first_id, second_id]
-        );
-        let current = registry.export(&second, [joined, joined]).unwrap();
-        assert_eq!(current.ledger.registry.len(), 3);
-        for storage in [old, new, joined] {
-            assert_eq!(
-                current
-                    .ledger
-                    .try_get(current.ids.answer_id(storage).unwrap())
-                    .unwrap(),
-                &registry.metadata(storage).unwrap()
-            );
-        }
-        assert_eq!(registry.compose(joined, old).unwrap(), joined);
-        assert_eq!(registry.compose(new, joined).unwrap(), joined);
-        assert!(registry.capture.is_none());
-        assert_eq!(
-            historical
-                .ledger
-                .try_get(old_answer)
-                .unwrap()
-                .provenance()
-                .as_slice(),
-            &[first_id]
-        );
-        historical.ledger.validate_for(&first).unwrap();
-        assert_eq!(
-            historical.ledger.validate_for(&second),
-            Err(ArtifactError::AnswerContextMismatch)
-        );
-        drop(registry);
-        historical.ledger.validate_for(&first).unwrap();
-        current.ledger.validate_for(&second).unwrap();
-    }
-
-    #[test]
-    fn registry_export_remaps_filtered_storage_and_rejects_unselected_ids() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "filtered");
-        let ids: Vec<_> = (0..3).map(|_| session.assert(p, None).unwrap()).collect();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let unused = registry
-            .admit(scoped_metadata(&snapshot, &ids[..1]), &snapshot)
-            .unwrap();
-        let left = registry
-            .admit(scoped_metadata(&snapshot, &ids[1..2]), &snapshot)
-            .unwrap();
-        let right = registry
-            .admit(scoped_metadata(&snapshot, &ids[2..]), &snapshot)
-            .unwrap();
-        let root = registry.compose(left, right).unwrap();
-        let exported = registry.export(&snapshot, [root]).unwrap();
-        assert_eq!(exported.ids.answer_id(left).unwrap().index, 0);
-        assert_eq!(
-            exported.ids.answer_id(unused),
-            Err(ArtifactError::UnknownArtifactId(unused.raw()))
-        );
-        assert_eq!(exported.ledger.registry.len(), 3);
-        assert_eq!(
-            exported
-                .ledger
-                .try_get(exported.ids.answer_id(root).unwrap())
-                .unwrap()
-                .provenance()
-                .as_slice(),
-            &ids[1..]
-        );
-        assert!(registry
-            .export(&snapshot, [ArtifactId::from_raw(99)])
-            .is_err());
-    }
-
-    #[test]
-    fn registry_export_rejects_changed_query_retired_and_alien_support() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "stale");
-        session.push(1).unwrap();
-        let id = session.assert(p, None).unwrap();
-        let first = session.prepare_query(&[p], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let scoped = registry
-            .admit(scoped_metadata(&first, &[id]), &first)
-            .unwrap();
-        let query = registry
-            .admit(
-                ArtifactMeta::new(
-                    PassDiscipline::SingleQuery,
-                    ProvenanceSet::for_snapshot([id], &first).unwrap(),
-                    ValidityContext::SingleQuery(SingleQueryKey::for_snapshot(&first).unwrap()),
-                )
-                .unwrap(),
-                &first,
-            )
-            .unwrap();
-        let joined = registry.compose(scoped, query).unwrap();
-        let historical = registry.export(&first, [joined]).unwrap();
-        let changed = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        assert!(matches!(
-            registry.export(&changed, [joined]),
-            Err(ArtifactError::IncompatibleSingleQueryContexts)
-        ));
-        registry.export(&changed, [scoped]).unwrap();
-        session.pop(1).unwrap();
-        let popped = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        assert!(matches!(
-            registry.export(&popped, [joined]),
-            Err(ArtifactError::RetiredSupport(_))
-        ));
-        let alien = Session::new()
-            .prepare_query(&[], CheckLimits::default())
-            .unwrap();
-        assert!(matches!(
-            registry.export(&alien, [scoped]),
-            Err(ArtifactError::AlienProvenanceOwner)
-        ));
-        historical.ledger.validate_for(&first).unwrap();
     }
 
     #[test]
@@ -3979,148 +2484,6 @@ mod tests {
             Err(ArtifactError::IncompatibleSingleQueryContexts)
         );
         assert_eq!(combined, before);
-    }
-
-    #[test]
-    fn distinct_leaf_admission_shares_metadata_without_changing_canonical_identity() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "producer");
-        let sources: Vec<_> = (0..4).map(|_| session.assert(p, None).unwrap()).collect();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let metadata = scoped_metadata(&snapshot, &sources)
-            .with_guards(PhysicalGuards::new(vec![Lit(21)]).unwrap());
-        let mut registry = ArtifactRegistry::default();
-        registry.detach().unwrap();
-        registry
-            .prune_retired(&snapshot, [], &mut || Ok(()))
-            .unwrap();
-        let canonical = registry.admit(metadata.clone(), &snapshot).unwrap();
-        let producers: Vec<_> = (0..3)
-            .map(|_| {
-                registry
-                    .admit_distinct_leaf(metadata.clone(), &snapshot)
-                    .unwrap()
-            })
-            .collect();
-        assert_eq!(producers.iter().copied().collect::<FxHashSet<_>>().len(), 3);
-        assert_eq!(
-            registry.admit(metadata.clone(), &snapshot).unwrap(),
-            canonical
-        );
-        assert_eq!(registry.admission.last(), Some(canonical));
-        assert_eq!(registry.leaves.len(), 1);
-        assert_eq!(registry.metadata.len(), 1);
-        assert_eq!(registry.capture.live_entries().unwrap().len(), 4);
-        for producer in producers {
-            assert_ne!(producer, canonical);
-            assert!(std::ptr::eq(
-                registry.try_get(producer).unwrap(),
-                registry.try_get(canonical).unwrap(),
-            ));
-            assert_eq!(registry.metadata(producer).unwrap(), metadata);
-            let ancestry = registry.capture_ancestry(producer).unwrap();
-            assert!(registry
-                .matches_ancestry(&ancestry, &mut || Ok(()))
-                .unwrap());
-        }
-        registry.validate_for(&snapshot).unwrap();
-    }
-
-    #[test]
-    fn distinct_leaf_pruning_preserves_producer_identity_and_canonical_membership() {
-        for keep_canonical in [false, true] {
-            let mut session = Session::new();
-            let p = boolean(&mut session, "producer-prune");
-            let sources: Vec<_> = (0..4).map(|_| session.assert(p, None).unwrap()).collect();
-            let first = session.prepare_query(&[], CheckLimits::default()).unwrap();
-            let metadata = scoped_metadata(&first, &sources)
-                .with_guards(PhysicalGuards::new(vec![Lit(21)]).unwrap());
-            let mut registry = ArtifactRegistry::default();
-            registry.detach().unwrap();
-            let canonical = registry.admit(metadata.clone(), &first).unwrap();
-            let producers: Vec<_> = (0..2)
-                .map(|_| {
-                    registry
-                        .admit_distinct_leaf(metadata.clone(), &first)
-                        .unwrap()
-                })
-                .collect();
-            let ancestry = registry.capture_ancestry(producers[0]).unwrap();
-            let second = session.prepare_query(&[], CheckLimits::default()).unwrap();
-            let mut roots = producers.clone();
-            if keep_canonical {
-                roots.push(canonical);
-            }
-            registry
-                .prune_retired(&second, roots.iter().copied(), &mut || Ok(()))
-                .unwrap();
-            assert_eq!(registry.contains(canonical), keep_canonical);
-            assert_eq!(registry.metadata.len(), 1);
-            assert_eq!(registry.leaves.len(), usize::from(keep_canonical));
-            assert!(registry
-                .matches_ancestry(&ancestry, &mut || Ok(()))
-                .unwrap());
-            assert!(std::ptr::eq(
-                registry.try_get(producers[0]).unwrap(),
-                registry.try_get(producers[1]).unwrap(),
-            ));
-            let next_canonical = registry.admit(metadata.clone(), &second).unwrap();
-            if keep_canonical {
-                assert_eq!(next_canonical, canonical);
-            } else {
-                assert!(next_canonical.raw() > producers[1].raw());
-            }
-            assert!(!producers.contains(&next_canonical));
-            let next_producer = registry
-                .admit_distinct_leaf(metadata.clone(), &second)
-                .unwrap();
-            assert!(next_producer.raw() > next_canonical.raw());
-            assert!(next_producer.raw() > producers[1].raw());
-            roots.extend([next_canonical, next_producer]);
-            registry
-                .prune_retired(&second, roots, &mut || Ok(()))
-                .unwrap();
-            assert_eq!(
-                registry.admit(metadata.clone(), &second).unwrap(),
-                next_canonical
-            );
-            assert!(registry
-                .matches_ancestry(&ancestry, &mut || Ok(()))
-                .unwrap());
-            for producer in producers.into_iter().chain([next_producer]) {
-                assert_eq!(registry.metadata(producer).unwrap(), metadata);
-                assert_ne!(producer, next_canonical);
-            }
-        }
-    }
-
-    #[test]
-    fn distinct_leaf_admission_preserves_validation_and_first_failure() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "producer-invalid");
-        let source = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let metadata = scoped_metadata(&snapshot, &[source]);
-        let alien = Session::new()
-            .prepare_query(&[], CheckLimits::default())
-            .unwrap();
-        for prior_failure in [None, Some(ArtifactError::InvalidPhysicalGuard)] {
-            let mut registry = ArtifactRegistry::default();
-            registry.detach().unwrap();
-            registry
-                .admit_distinct_leaf(metadata.clone(), &snapshot)
-                .unwrap();
-            if let Some(error) = prior_failure {
-                registry.quarantine(error);
-            }
-            let expected = prior_failure.unwrap_or(ArtifactError::AlienProvenanceOwner);
-            assert_eq!(
-                registry.admit_distinct_leaf(metadata.clone(), &alien),
-                Err(expected),
-            );
-            assert_eq!(registry.failure(), Some(expected));
-            assert_eq!(registry.len(), 0);
-        }
     }
 
     #[test]
@@ -4377,22 +2740,6 @@ mod tests {
                 .as_slice(),
             ids.as_slice()
         );
-        let mut persistent = ArtifactRegistry::default();
-        let first = persistent
-            .admit(scoped_metadata(&snapshot, &ids[..1]), &snapshot)
-            .unwrap();
-        let second = persistent
-            .admit(scoped_metadata(&snapshot, &ids[1..2]), &snapshot)
-            .unwrap();
-        persistent.detach().unwrap();
-        EXACT_ENTRIES_FOR_TEST.with(|entries| entries.set(Some(0)));
-        let joined = persistent.compose(first, second).unwrap();
-        assert!(!persistent.entry(joined).unwrap().has_full_support());
-        assert_eq!(
-            persistent.metadata(joined).unwrap().provenance().as_slice(),
-            &ids[..2]
-        );
-        EXACT_ENTRIES_FOR_TEST.with(|entries| entries.set(None));
     }
 
     #[test]
@@ -5020,6 +3367,7 @@ mod tests {
             );
         }
     }
+
     #[test]
     fn cross_export_answer_id_must_be_rejected() {
         let mut session = Session::new();
@@ -5027,80 +3375,25 @@ mod tests {
         let first = session.assert(p, None).unwrap();
         let second = session.assert(p, None).unwrap();
         let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let left = registry
-            .admit(scoped_metadata(&snapshot, &[first]), &snapshot)
-            .unwrap();
-        let right = registry
-            .admit(scoped_metadata(&snapshot, &[second]), &snapshot)
-            .unwrap();
-        let old = registry.export(&snapshot, [left]).unwrap();
-        let new = registry.export(&snapshot, [right]).unwrap();
+        let export = |support| {
+            let mut registry = ArtifactRegistry::with_capacity(0);
+            let id = registry
+                .admit(scoped_metadata(&snapshot, &[support]), &snapshot)
+                .unwrap();
+            (id, registry.into_answer(&snapshot).unwrap())
+        };
+        let (left, old) = export(first);
+        let (right, new) = export(second);
+        assert_eq!(left, right);
         new.ledger.validate_for(&snapshot).unwrap();
-        let old_id = old.ids.answer_id(left).unwrap();
-        let observed = new.ledger.try_get(old_id);
-        assert!(
-            observed.is_err(),
+        new.ledger
+            .try_get(new.ids.answer_id(right).unwrap())
+            .unwrap();
+        assert_eq!(
+            new.ledger.try_get(old.ids.answer_id(left).unwrap()),
+            Err(ArtifactError::AnswerContextMismatch),
             "another export's answer ID accepted as current support"
         );
-    }
-
-    #[test]
-    fn detached_registry_rejects_fresh_identity_map() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "detached");
-        let assertion = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        let id = registry
-            .admit(scoped_metadata(&snapshot, &[assertion]), &snapshot)
-            .unwrap();
-        registry.detach().unwrap();
-        assert!(registry.current_answer_ids(&snapshot).is_err());
-        let answer = registry.export(&snapshot, [id]).unwrap();
-        assert_eq!(
-            answer
-                .ledger
-                .try_get(answer.ids.answer_id(id).unwrap())
-                .unwrap()
-                .provenance()
-                .as_slice(),
-            &[assertion]
-        );
-    }
-
-    #[test]
-    fn persistent_equal_guard_joins_match_eager_union() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "joins");
-        let assertions: Vec<_> = (0..12).map(|_| session.assert(p, None).unwrap()).collect();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let mut root = registry
-            .admit(scoped_metadata(&snapshot, &assertions[..1]), &snapshot)
-            .unwrap();
-        for i in 1..assertions.len() {
-            let id = registry
-                .admit(scoped_metadata(&snapshot, &assertions[i..i + 1]), &snapshot)
-                .unwrap();
-            root = registry.compose(root, id).unwrap();
-            assert_eq!(
-                registry.metadata(root).unwrap().provenance().as_slice(),
-                &assertions[..i + 1]
-            );
-            let answer = registry.export(&snapshot, [root]).unwrap();
-            assert_eq!(
-                answer
-                    .ledger
-                    .try_get(answer.ids.answer_id(root).unwrap())
-                    .unwrap()
-                    .provenance()
-                    .as_slice(),
-                &assertions[..i + 1]
-            );
-        }
     }
 
     #[test]
@@ -5129,536 +3422,5 @@ mod tests {
             assert!(std::panic::catch_unwind(|| AnswerLedgerIdentity::allocate(&counter)).is_err());
             assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
         }
-    }
-
-    #[test]
-    fn retained_registry_binding_corruption_is_typed_and_non_quarantining() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "inspection");
-        let first = session.assert(p, None).unwrap();
-        let second = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        for corruption in 0..7 {
-            let mut registry = ArtifactRegistry::with_capacity(0);
-            registry.detach().unwrap();
-            let left = registry
-                .admit(scoped_metadata(&snapshot, &[first]), &snapshot)
-                .unwrap();
-            let right = registry
-                .admit(scoped_metadata(&snapshot, &[second]), &snapshot)
-                .unwrap();
-            let root = registry.compose(left, right).unwrap();
-            assert_ne!(root, left);
-            assert_ne!(root, right);
-            let expected = match corruption {
-                0 => {
-                    registry.entries[left.raw() as usize].left = ArtifactId::from_raw(900);
-                    ArtifactError::UnknownArtifactId(left.raw())
-                }
-                1 => {
-                    registry.entries[left.raw() as usize].context = 900;
-                    ArtifactError::UnknownArtifactId(left.raw())
-                }
-                2 => {
-                    let context = registry.entries[left.raw() as usize].context();
-                    registry.contexts[context as usize].owner += 1;
-                    ArtifactError::AlienProvenanceOwner
-                }
-                3 => {
-                    registry.entries[root.raw() as usize].left = root;
-                    ArtifactError::SuspectLedger
-                }
-                4 => {
-                    registry.entries[root.raw() as usize].right = root;
-                    ArtifactError::SuspectLedger
-                }
-                5 => {
-                    registry.entries[root.raw() as usize].left =
-                        ArtifactId::from_raw(root.raw() + 1);
-                    ArtifactError::SuspectLedger
-                }
-                6 => {
-                    let metadata = registry.entries[left.raw() as usize].left.raw() as usize;
-                    registry.metadata[metadata].provenance.owner += 1;
-                    ArtifactError::AlienProvenanceOwner
-                }
-                _ => unreachable!(),
-            };
-            assert_eq!(
-                registry.inspect_roots(&snapshot, [root], &mut || Ok(())),
-                Err(ArtifactInspectionError::Artifact(expected)),
-                "corruption {corruption}"
-            );
-            assert_eq!(registry.failure(), None);
-        }
-    }
-
-    #[test]
-    fn retained_inspection_provenance_precedes_expired_query_context() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "precedence");
-        let first = session.assert(p, None).unwrap();
-        session.push(1).unwrap();
-        let second = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let expired_query = registry
-            .admit(
-                ArtifactMeta::new(
-                    PassDiscipline::SingleQuery,
-                    ProvenanceSet::for_snapshot([first], &snapshot).unwrap(),
-                    ValidityContext::SingleQuery(SingleQueryKey::for_snapshot(&snapshot).unwrap()),
-                )
-                .unwrap(),
-                &snapshot,
-            )
-            .unwrap();
-        let scoped = registry
-            .admit(scoped_metadata(&snapshot, &[second]), &snapshot)
-            .unwrap();
-        let root = registry.compose(expired_query, scoped).unwrap();
-        session.pop(1).unwrap();
-        let next = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        assert_eq!(
-            registry.inspect_roots(&next, [root], &mut || Ok(())),
-            Err(ArtifactInspectionError::Artifact(
-                ArtifactError::RetiredSupport(second)
-            ))
-        );
-        assert_eq!(registry.failure(), None);
-    }
-
-    #[test]
-    fn retained_export_reports_retired_support_before_expired_context_across_roots() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "precedence-roots");
-        let first = session.assert(p, None).unwrap();
-        session.push(1).unwrap();
-        let second = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let expired_query = registry
-            .admit(
-                ArtifactMeta::new(
-                    PassDiscipline::SingleQuery,
-                    ProvenanceSet::for_snapshot([first], &snapshot).unwrap(),
-                    ValidityContext::SingleQuery(SingleQueryKey::for_snapshot(&snapshot).unwrap()),
-                )
-                .unwrap(),
-                &snapshot,
-            )
-            .unwrap();
-        let retired = registry
-            .admit(scoped_metadata(&snapshot, &[second]), &snapshot)
-            .unwrap();
-        session.pop(1).unwrap();
-        let next = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        assert_eq!(
-            registry
-                .export(&next, [retired, expired_query])
-                .map(|_| ())
-                .unwrap_err(),
-            ArtifactError::RetiredSupport(second)
-        );
-    }
-
-    #[test]
-    fn retained_controlled_ancestry_inspection_observes_stop() {
-        use crate::check_control::StopReason;
-        let mut session = Session::new();
-        let p = boolean(&mut session, "ancestry");
-        let sources: Vec<_> = (0..96).map(|_| session.assert(p, None).unwrap()).collect();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let mut root = registry
-            .admit(scoped_metadata(&snapshot, &sources[..1]), &snapshot)
-            .unwrap();
-        for source in &sources[1..] {
-            let next = registry
-                .admit(scoped_metadata(&snapshot, &[*source]), &snapshot)
-                .unwrap();
-            root = registry.compose(root, next).unwrap();
-        }
-        let mut polls = 0;
-        let selected = registry
-            .inspect_roots(&snapshot, [root], &mut || {
-                polls += 1;
-                Ok(())
-            })
-            .unwrap();
-        assert_eq!(selected.len(), 191);
-        assert!(polls > 400);
-        for stop_at in [2, 99, polls / 2, polls - 1] {
-            let mut seen = 0;
-            assert_eq!(
-                registry.inspect_roots(&snapshot, [root], &mut || {
-                    seen += 1;
-                    if seen == stop_at {
-                        Err(StopReason::Cancelled)
-                    } else {
-                        Ok(())
-                    }
-                }),
-                Err(ArtifactInspectionError::Stopped(StopReason::Cancelled))
-            );
-            assert_eq!(registry.failure(), None);
-        }
-    }
-    #[test]
-    fn retained_capture_ancestry_rejects_unreadable_parent_nodes() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "ancestry");
-        let source = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        for corruption in 0..2 {
-            let mut registry = ArtifactRegistry::default();
-            registry.detach().unwrap();
-            let live = registry
-                .admit(scoped_metadata(&snapshot, &[source]), &snapshot)
-                .unwrap();
-            let guard = Lit(401);
-            let query = registry
-                .admit(
-                    ArtifactMeta::new(
-                        PassDiscipline::SingleQuery,
-                        ProvenanceSet::for_local_scaffolding(&snapshot),
-                        ValidityContext::SingleQuery(
-                            SingleQueryKey::for_snapshot(&snapshot).unwrap(),
-                        ),
-                    )
-                    .unwrap()
-                    .with_guards(PhysicalGuards::new(vec![guard]).unwrap()),
-                    &snapshot,
-                )
-                .unwrap();
-            let joined = registry.compose(live, query).unwrap();
-            match corruption {
-                0 => registry.entries[query.raw() as usize].context = FULL_SUPPORT - 1,
-                _ => {
-                    registry.entries[query.raw() as usize].left = ArtifactId::from_raw(u32::MAX - 1)
-                }
-            }
-            assert!(registry.selected_roots([joined], &mut || Ok(())).is_ok());
-            assert!(matches!(
-                registry.capture_ancestry(joined),
-                Err(ArtifactInspectionError::Artifact(
-                    ArtifactError::SuspectLedger
-                ))
-            ));
-            assert!(matches!(
-                registry.capture_ancestry_controlled(joined, &mut || Ok(())),
-                Err(ArtifactInspectionError::Artifact(
-                    ArtifactError::SuspectLedger
-                ))
-            ));
-            assert_eq!(registry.failure(), None);
-        }
-    }
-
-    #[test]
-    fn retirement_expires_a_join_when_only_one_local_parent_loses_support() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "support");
-        let live_source = session.assert(p, None).unwrap();
-        session.push(1).unwrap();
-        let removed_source = session.assert(p, None).unwrap();
-        let first = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::default();
-        registry.detach().unwrap();
-        let mut admit = |source| {
-            registry
-                .admit(
-                    ArtifactMeta::new(
-                        PassDiscipline::Local,
-                        ProvenanceSet::for_snapshot([source], &first).unwrap(),
-                        ValidityContext::Local,
-                    )
-                    .unwrap(),
-                    &first,
-                )
-                .unwrap()
-        };
-        let live = admit(live_source);
-        let removed = admit(removed_source);
-        let joined = registry.compose(live, removed).unwrap();
-        session.pop(1).unwrap();
-        let current = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let retirement = registry
-            .classify_retirement(&current, [joined], &Default::default(), &mut || Ok(()))
-            .unwrap();
-        assert!(!retirement.expires(live));
-        assert!(retirement.expires(removed));
-        assert!(retirement.expires(joined));
-    }
-
-    #[test]
-    fn retained_prune_keeps_kept_id_capture_stable_and_never_reuses_dropped_ids() {
-        let mut session = Session::new();
-        let p = boolean(&mut session, "cache");
-        let source = session.assert(p, None).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let mut registry = ArtifactRegistry::default();
-        registry.detach().unwrap();
-        let live = registry
-            .admit(scoped_metadata(&snapshot, &[source]), &snapshot)
-            .unwrap();
-        let guard = Lit(501);
-        let query_metadata = ArtifactMeta::new(
-            PassDiscipline::SingleQuery,
-            ProvenanceSet::for_local_scaffolding(&snapshot),
-            ValidityContext::SingleQuery(SingleQueryKey::for_snapshot(&snapshot).unwrap()),
-        )
-        .unwrap()
-        .with_guards(PhysicalGuards::new(vec![guard]).unwrap());
-        let query = registry.admit(query_metadata.clone(), &snapshot).unwrap();
-        registry.compose(live, query).unwrap();
-        let kept_ancestry = registry.capture_ancestry(live).unwrap();
-        let kept_metadata = registry.metadata(live).unwrap();
-        registry
-            .prune_retired(&snapshot, [live], &mut || Ok(()))
-            .unwrap();
-        assert!(!registry.contains(query));
-        assert_eq!(
-            registry.metadata(query),
-            Err(ArtifactError::UnknownArtifactId(query.raw()))
-        );
-        assert!(matches!(
-            registry.capture_ancestry(query),
-            Err(ArtifactInspectionError::Artifact(
-                ArtifactError::UnknownArtifactId(id)
-            )) if id == query.raw()
-        ));
-        let re_live = registry
-            .admit(scoped_metadata(&snapshot, &[source]), &snapshot)
-            .unwrap();
-        assert_eq!(re_live, live);
-        assert!(registry.capture_ancestry(live).unwrap() == kept_ancestry);
-        assert_eq!(registry.metadata(live).unwrap(), kept_metadata);
-        let re_query = registry.admit(query_metadata, &snapshot).unwrap();
-        assert_ne!(re_query, query);
-        assert!(!registry.contains(query));
-        assert!(matches!(
-            registry.capture_ancestry(query),
-            Err(ArtifactInspectionError::Artifact(
-                ArtifactError::UnknownArtifactId(id)
-            )) if id == query.raw()
-        ));
-    }
-}
-
-#[test]
-fn retained_empty_root_inspection_preserves_latched_failure_precedence() {
-    let mut session = crate::session::Session::new();
-    let snapshot = session
-        .prepare_query(&[], crate::query::CheckLimits::default())
-        .unwrap();
-    let mut registry = ArtifactRegistry::with_capacity(0);
-    registry.quarantine(ArtifactError::UnknownArtifactId(900));
-    assert_eq!(
-        registry.inspect_roots(&snapshot, [], &mut || Err(
-            crate::check_control::StopReason::Cancelled
-        )),
-        Err(ArtifactInspectionError::Artifact(
-            ArtifactError::UnknownArtifactId(900)
-        ))
-    );
-}
-
-#[test]
-fn retained_direct_inspection_rejects_expired_contexts_with_live_provenance() {
-    use crate::query::CheckLimits;
-    use crate::session::Session;
-    for scoped in [false, true] {
-        let mut session = Session::new();
-        let declaration = session
-            .declare("live-support", &[], session.bool_sort())
-            .unwrap();
-        let p = session
-            .construct(crate::term::Operator::Apply(declaration), &[])
-            .unwrap();
-        let assertion = session.assert(p, None).unwrap();
-        session.push(1).unwrap();
-        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        let validity = if scoped {
-            ValidityContext::Scoped(ScopeToken::for_snapshot(&snapshot))
-        } else {
-            ValidityContext::SingleQuery(SingleQueryKey::for_snapshot(&snapshot).unwrap())
-        };
-        let meta = ArtifactMeta::new(
-            if scoped {
-                PassDiscipline::Scoped
-            } else {
-                PassDiscipline::SingleQuery
-            },
-            ProvenanceSet::for_snapshot([assertion], &snapshot).unwrap(),
-            validity,
-        )
-        .unwrap();
-        let mut registry = ArtifactRegistry::with_capacity(0);
-        registry.detach().unwrap();
-        let id = registry.admit(meta, &snapshot).unwrap();
-        if scoped {
-            session.pop(1).unwrap();
-        }
-        let next = session.prepare_query(&[], CheckLimits::default()).unwrap();
-        assert_eq!(
-            registry.inspect_roots(&next, [id], &mut || Ok(())),
-            Err(ArtifactInspectionError::Artifact(if scoped {
-                ArtifactError::IncompatibleScopedContexts
-            } else {
-                ArtifactError::IncompatibleSingleQueryContexts
-            }))
-        );
-        assert_eq!(registry.failure(), None);
-        assert_eq!(registry.len(), 1);
-    }
-}
-
-#[cfg(test)]
-impl ArtifactRegistry {
-    pub(crate) fn remove_entry_for_test(&mut self, id: ArtifactId) {
-        assert!(!id.is_local());
-        self.entries[id.raw() as usize].context = u32::MAX;
-    }
-}
-
-#[cfg(test)]
-impl ArtifactMeta {
-    /// Test damage: retarget the provenance to a foreign revision with no
-    /// asserted ids.
-    pub(crate) fn damage_provenance_owner_for_test(&mut self, owner: u64) {
-        self.provenance = ProvenanceSet {
-            owner,
-            ids: AssertionSupport::Empty,
-        };
-    }
-}
-
-#[cfg(test)]
-impl ArtifactRegistry {
-    pub(crate) fn duplicate_entry_for_test(&mut self, source: ArtifactId) -> ArtifactId {
-        let id = self.duplicate_entry(source).unwrap();
-        assert_eq!(self.try_get(source).unwrap(), self.try_get(id).unwrap());
-        id
-    }
-}
-
-#[cfg(test)]
-impl ArtifactExport {
-    pub(crate) fn duplicate_answer_entry_for_test(&mut self, source: ArtifactId) {
-        let original = self.ids.answer_id(source).unwrap();
-        let duplicate = self
-            .ledger
-            .registry
-            .duplicate_entry_for_test(ArtifactId(original.index));
-        let replacement = AnswerArtifactId {
-            identity: original.identity,
-            index: duplicate.raw(),
-        };
-        assert_ne!(original, replacement);
-        assert_eq!(
-            self.ledger.try_get(original).unwrap(),
-            self.ledger.try_get(replacement).unwrap()
-        );
-        let ArtifactIdMapping::Projected { ids, .. } = &mut self.ids.0 else {
-            panic!("projected export");
-        };
-        ids.insert(source, replacement);
-    }
-
-    pub(crate) fn replace_answer_metadata_for_test(
-        &mut self,
-        id: AnswerArtifactId,
-        metadata: ArtifactMeta,
-    ) {
-        assert_eq!(id.identity, self.ledger.identity);
-        assert_ne!(self.ledger.try_get(id).unwrap(), &metadata);
-        let registry = &mut self.ledger.registry;
-        let entry = &mut registry.entries[id.index as usize];
-        entry.left = ArtifactId::from_raw(registry.metadata.len() as u32);
-        entry.right = ArtifactId::LOCAL;
-        registry.metadata.push(metadata);
-        registry.memoized.take();
-        registry.support.take();
-    }
-}
-
-#[cfg(any(test, feature = "certify", feature = "proofs"))]
-mod persistent_support;
-
-#[cfg(test)]
-pub(crate) struct DelayedOccurrenceEntries(RegistryVec<ArtifactEntry>);
-
-#[cfg(test)]
-impl ArtifactRegistry {
-    pub(crate) fn prepare_delayed_occurrence_entries_for_test(
-        &self,
-        target: ArtifactId,
-    ) -> DelayedOccurrenceEntries {
-        let mut values: Vec<_> = self
-            .entries
-            .iter()
-            .map(|entry| ArtifactEntry {
-                left: entry.left,
-                right: entry.right,
-                context: entry.context,
-            })
-            .collect();
-        values[target.raw() as usize].left = target;
-        values[target.raw() as usize].right = target;
-        DelayedOccurrenceEntries(RegistryVec::new(self.identity.clone(), values))
-    }
-
-    pub(crate) fn install_delayed_occurrence_entries_for_test(
-        &mut self,
-        delayed: DelayedOccurrenceEntries,
-    ) {
-        self.entries = delayed.0;
-    }
-}
-
-#[test]
-fn occurrence_stamp_refuses_latched_failure() {
-    let mut registry = ArtifactRegistry::default();
-    assert!(registry.occurrence_registry_stamp().is_some());
-    registry.failure = Some(ArtifactError::InvalidPhysicalGuard);
-    assert!(registry.occurrence_registry_stamp().is_none());
-}
-
-#[test]
-fn occurrence_stamp_requires_pair_joins() {
-    assert!(ArtifactRegistry::default()
-        .occurrence_registry_stamp()
-        .is_some());
-    assert!(ArtifactRegistry::with_antecedent_lists()
-        .occurrence_registry_stamp()
-        .is_none());
-}
-
-#[test]
-fn occurrence_stamp_refuses_foreign_containers() {
-    for field in 0..3 {
-        let mut registry = ArtifactRegistry::default();
-        let foreign = ArtifactRegistry::default();
-        match field {
-            0 => registry.entries = foreign.entries,
-            1 => registry.contexts = foreign.contexts,
-            2 => registry.metadata = foreign.metadata,
-            _ => unreachable!(),
-        }
-        assert!(registry.occurrence_registry_stamp().is_none());
-    }
-}
-
-#[cfg(test)]
-pub(crate) use ancestry::{count_node_visits_for_test, equality_tests::growing_context};
-
-#[cfg(test)]
-impl ArtifactRetirement {
-    pub(in crate::engine) fn same_retirement_for_test(&self, other: &Self) -> bool {
-        self.expired == other.expired
     }
 }

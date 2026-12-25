@@ -1,4 +1,4 @@
-"""Run the private BV path with cfg(test) absent in all four feature builds."""
+"""Run the private BV path with cfg(test) absent in the two shipped builds."""
 
 import json
 import os
@@ -75,14 +75,8 @@ class BvProductTests(unittest.TestCase):
     def test_default_product_executes_private_bv_path(self):
         self.run_features(())
 
-    def test_proofs_product_executes_private_bv_path(self):
-        self.run_features(("proofs",))
-
     def test_certify_product_executes_checked_bv_path(self):
         self.run_features(("certify",))
-
-    def test_proofs_certify_product_executes_checked_bv_path(self):
-        self.run_features(("proofs", "certify"))
 
 
 if __name__ == "__main__":

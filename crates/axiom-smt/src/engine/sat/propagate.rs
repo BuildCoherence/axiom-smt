@@ -78,16 +78,7 @@ pub(super) fn assign(
     reason: Reason,
 ) {
     #[cfg(test)]
-    super::observe::record(|| {
-        super::observe::Event::Assigned(
-            lit,
-            reason.artifact(),
-            match reason.kind() {
-                super::ReasonKind::Clause(c) => Some(c),
-                _ => None,
-            },
-        )
-    });
+    super::observe::record(|| super::observe::Event::Assigned);
     debug_assert!(values[lit.index()].is_undef());
     // SAFETY: `values` holds two entries and `levels` and `reasons` one per variable.
     unsafe {
@@ -157,26 +148,11 @@ struct Propagation {
     ticks: u64,
 }
 
-#[cfg(any(test, feature = "certify", feature = "proofs"))]
-type RootArtifacts = (ArtifactId, ArtifactId);
-#[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-type RootArtifacts = ArtifactId;
-
 impl Propagation {
-    #[inline(never)]
-    fn run_retained<E: From<ArtifactError>>(
-        &mut self,
-        assignments: Assignments<'_>,
-        watches: &mut [Vec<Watcher>],
-        bins: &[BinaryEdges],
-        data: &mut [Lit],
-        artifacts: &mut ArtifactLedger,
-        check_root: &mut impl FnMut(Lit, &[Lit], usize, RootArtifacts, &ArtifactLedger) -> Result<(), E>,
-    ) -> Result<Option<Conflict>, E> {
-        self.run::<true, true, E>(assignments, watches, bins, data, artifacts, check_root)
-    }
-
     /// Propagates the trail from `qhead` to fixpoint or the first conflict.
+    ///
+    /// Always inlined: the placed entry must hold the loop itself, not a call to it.
+    #[inline(always)]
     fn run<const ROOT: bool, const CHECK: bool, E: From<crate::engine::artifact::ArtifactError>>(
         &mut self,
         assignments: Assignments<'_>,
@@ -184,7 +160,7 @@ impl Propagation {
         bins: &[BinaryEdges],
         data: &mut [Lit],
         artifacts: &mut ArtifactLedger,
-        check_root: &mut impl FnMut(Lit, &[Lit], usize, RootArtifacts, &ArtifactLedger) -> Result<(), E>,
+        check_root: &mut impl FnMut(Lit, &[Lit], usize) -> Result<(), E>,
     ) -> Result<Option<Conflict>, E> {
         let Assignments {
             values,
@@ -216,17 +192,7 @@ impl Propagation {
                     Reason::binary(false_lit, artifact)
                 };
                 if ROOT && CHECK {
-                    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                    let root_artifacts = (reason.artifact(), artifact);
-                    #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-                    let root_artifacts = reason.artifact();
-                    check_root(
-                        other,
-                        &[other, false_lit],
-                        levels.len(),
-                        root_artifacts,
-                        artifacts,
-                    )?;
+                    check_root(other, &[other, false_lit], levels.len())?;
                 }
                 assign(values, levels, reasons, trail, other, self.level, reason);
                 prefetch_watches(watches, other);
@@ -265,7 +231,7 @@ impl Propagation {
         watches: &mut [Vec<Watcher>],
         data: &mut [Lit],
         artifacts: &mut ArtifactLedger,
-        check_root: &mut impl FnMut(Lit, &[Lit], usize, RootArtifacts, &ArtifactLedger) -> Result<(), E>,
+        check_root: &mut impl FnMut(Lit, &[Lit], usize) -> Result<(), E>,
     ) -> Result<Option<Conflict>, E> {
         let Assignments {
             values,
@@ -349,17 +315,7 @@ impl Propagation {
                         Reason::clause(w.cref, artifact)
                     };
                     if ROOT && CHECK {
-                        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                        let root_artifacts = (reason.artifact(), artifact);
-                        #[cfg(not(any(test, feature = "certify", feature = "proofs")))]
-                        let root_artifacts = reason.artifact();
-                        check_root(
-                            other,
-                            std::slice::from_raw_parts(lits, size),
-                            levels.len(),
-                            root_artifacts,
-                            artifacts,
-                        )?;
+                        check_root(other, std::slice::from_raw_parts(lits, size), levels.len())?;
                     }
                     assign(values, levels, reasons, trail, other, self.level, reason);
                     prefetch_watches(watches, other);
@@ -376,9 +332,6 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
     /// Boolean constraint propagation to fixpoint or the first conflict, placed by `hot-text.ld` (see below).
     #[inline(always)]
     pub(super) fn propagate(&mut self) -> Option<Conflict> {
-        if C::CAPTURE_ROOTS && self.qhead < self.trail.len() {
-            self.certificate.record_storage_mutation();
-        }
         let start = self.qhead;
         let mut propagation = Propagation {
             level: self.decision_level(),
@@ -398,17 +351,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 &self.bins,
                 &mut self.arena.data,
                 &mut self.artifacts,
-                &mut |lit, source, variables, artifact, registry| {
-                    #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                    let (artifact, source_artifact) = artifact;
-                    if let Some(context) = self.retained.as_mut() {
-                        context.record_root(lit, artifact, source, registry);
-                        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                        if C::CAPTURE_ROOTS {
-                            self.certificate
-                                .root_source_recorded(lit, source, source_artifact);
-                        }
-                    }
+                &mut |lit, source, variables| {
                     check_root_propagation(
                         &mut self.certificate,
                         &mut self.proof_clauses,
@@ -430,36 +373,14 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 }
             }
         } else {
-            let result = if propagation.level == 0 && self.retained.is_some() {
-                propagation.run_retained::<ArtifactError>(
-                    assignments,
-                    &mut self.watches,
-                    &self.bins,
-                    &mut self.arena.data,
-                    &mut self.artifacts,
-                    &mut |lit, source, _, artifact, registry| {
-                        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                        let (artifact, source_artifact) = artifact;
-                        self.retained
-                            .as_mut()
-                            .unwrap()
-                            .record_root(lit, artifact, source, registry);
-                        #[cfg(any(test, feature = "certify", feature = "proofs"))]
-                        if C::CAPTURE_ROOTS {
-                            self.certificate
-                                .root_source_recorded(lit, source, source_artifact);
-                        }
-                        Ok(())
-                    },
-                )
-            } else if propagation.level == 0 && !C::DEFERS_ARTIFACT_JOINS {
+            let result = if propagation.level == 0 && !C::DEFERS_ARTIFACT_JOINS {
                 propagation.run::<true, false, ArtifactError>(
                     assignments,
                     &mut self.watches,
                     &self.bins,
                     &mut self.arena.data,
                     &mut self.artifacts,
-                    &mut |_, _, _, _, _| Ok(()),
+                    &mut |_, _, _| Ok(()),
                 )
             } else {
                 propagation.run::<false, false, ArtifactError>(
@@ -468,7 +389,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                     &self.bins,
                     &mut self.arena.data,
                     &mut self.artifacts,
-                    &mut |_, _, _, _, _| Ok(()),
+                    &mut |_, _, _| Ok(()),
                 )
             };
             match result {
@@ -525,6 +446,7 @@ trait PlacedPropagation {
 
 #[allow(private_bounds)]
 impl<T: Theory, C: ConsumptionSink> PlacedPropagation for Solver<T, C> {
+    #[inline(never)]
     #[cfg_attr(target_os = "linux", link_section = ".text.hot.propagate")]
     fn propagate(&mut self) -> Option<Conflict> {
         Solver::propagate(self)

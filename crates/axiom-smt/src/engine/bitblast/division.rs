@@ -124,11 +124,12 @@ pub(crate) fn bvsmod(aig: &mut Aig, a: &Word, b: &Word) -> Result<Word, WordErro
     Ok(Word::of(bits))
 }
 
-#[cfg(test)]
+// The circuits have no feature-gated code, so the certified suites alone run these two sweeps.
+#[cfg(all(test, feature = "certify"))]
 #[path = "division_table_tests.rs"]
 mod table_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "certify"))]
 #[path = "division_reference_tests.rs"]
 mod reference_tests;
 
