@@ -66,7 +66,7 @@ Including nine uncorroborated unknown-status answers gives axiom-smt 1,096 solve
 Bitwuzla's 1,087 and 2.614983. Those nine do not establish a corroborated win. Both variants have zero wrong or disputed
 answers. With them excluded, both solve 1,050 files, each solves 37 exclusively, and neither solves 54.
 
-QF_Datatypes is also a full census, 544/544 files (axiom-smt trails Z3-Z3++ on QF_DT alone, 249/344 vs. 315/344 scored
+In the Dec 3 measurement, QF_Datatypes was also a full census, 544/544 files (axiom-smt trails Z3-Z3++ on QF_DT alone, 249/344 vs. 315/344 scored
 solves; its division lead comes from 199/200 QF_UFDT solves, which Z3-Z3++ did not enter). The division-level lead does
 not imply a lead on pure QF_DT.
 
@@ -98,11 +98,17 @@ of 600 files, stratified by logic: at least the smaller of 10 and the logic's si
 to official scored logic sizes. The seed is 22731074. Inputs come from SMT-LIB 2025 and use the pinned official
 scrambler, revision `2f2dbcd`, with `-term_annot pattern -seed 22731074`.
 
+The [2026-12-27 point](../bench/points/2026/20261227T140259Z-sq2026-24s-47c3b8b43e07.json) measures commit `47c3b8b43e07` with `certify`. It used 12 concurrent one-core runs, compared with 18 in the earlier full-suite points, to preserve memory headroom on the shared machine. The fixed file list, scrambled inputs, and per-file limits are unchanged.
+
 An answer must finish within 24 seconds of wall time to score. The runner kills at 25 seconds, allows 25 CPU seconds
 per allocated core and limits memory to 8 GiB per run. axiom-smt uses one core; SMTInterpol and Z3-GEX have four cores
 per run, and the other locally measured entrants have one. The extra second is a kill allowance, not extra scoring
 time. Timeouts, memory exhaustion, crashes, errors and unanswered files do not count as decided. The time and memory
 budgets apply to each file; the sample is fixed, rather than extended until a desired score is reached.
+
+An answer printed during a timeout, memory exhaustion or crash earns no solve. The importer retains the raw output
+for contradiction checks and requires matching failed adapter status and valid resource accounting. A wrong or
+disputed raw axiom-smt answer still incurs the division penalty, including when the execution did not complete.
 
 The [Best Overall Scorer](../tools/bench/best_overall_score.py) applies the 2026 scoring rules. In a division of size
 `N`, points are `decided_share² × log10(N)`, or `−2 × log10(N)` after a scored wrong answer. For a sampled division,
@@ -308,5 +314,7 @@ The following inventory is generated from every committed point JSON, including 
 | [20261208T142112Z-sq2026-24s-383d941fec2f](../bench/points/2026/20261208T142112Z-sq2026-24s-383d941fec2f.json)                                     | axiom: full selection                                                                     |                   [19168](../bench/points/2026/20261208T142112Z-sq2026-24s-383d941fec2f.rows.tsv) | models-unchecked, official-bridge |
 | [20261208T155405Z-sq2026-24s-z3-booledass-base-4f7324cf63c3](../bench/points/2026/20261208T155405Z-sq2026-24s-z3-booledass-base-4f7324cf63c3.json) | reference: full selection                                                                 | [12148](../bench/points/2026/20261208T155405Z-sq2026-24s-z3-booledass-base-4f7324cf63c3.rows.tsv) | none                              |
 | [20261208T172553Z-sq2026-24s-cvc5-4c62d48fee2f](../bench/points/2026/20261208T172553Z-sq2026-24s-cvc5-4c62d48fee2f.json)                           | reference: full selection                                                                 |              [12148](../bench/points/2026/20261208T172553Z-sq2026-24s-cvc5-4c62d48fee2f.rows.tsv) | none                              |
+| [20261227T140132Z-sq2026-24s-yices2-a643da127cec](../bench/points/2026/20261227T140132Z-sq2026-24s-yices2-a643da127cec.json)                       | reference: full selection                                                                 |             [1404](../bench/points/2026/20261227T140132Z-sq2026-24s-yices2-a643da127cec.rows.tsv) | none                              |
+| [20261227T140259Z-sq2026-24s-47c3b8b43e07](../bench/points/2026/20261227T140259Z-sq2026-24s-47c3b8b43e07.json)                                     | axiom: full selection                                                                     |                   [19168](../bench/points/2026/20261227T140259Z-sq2026-24s-47c3b8b43e07.rows.tsv) | models-unchecked, official-bridge |
 
 <!-- end:data_points -->

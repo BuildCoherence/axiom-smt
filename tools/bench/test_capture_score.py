@@ -29,6 +29,7 @@ FILES = {
     "non-incremental/QF_BV/c.smt2": ("QF_Bitvec", "QF_BV", "sat"),
     "non-incremental/QF_BV/d.smt2": ("QF_Bitvec", "QF_BV", None),
 }
+SIZES = {"QF_Equality": {"QF_UF": 2}, "QF_Bitvec": {"QF_BV": 2}}
 
 
 class SyntheticCapture:
@@ -130,6 +131,70 @@ class CaptureRefusalTest(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def failed_answer(self, name, status, answer, path="non-incremental/QF_UF/a.smt2",
+                      adapter_status=None, accounted=True, peer_answer=None):
+        key = (metrics.AXIOM, path, 1)
+        answers = {**ALL_DECIDED, key: (status, None, 25.148978 if status == "timeout" else 1.0,
+                                      answer + "\n")}
+        if peer_answer:
+            answers[("Yices2", path, 1)] = ("completed", peer_answer, 0.5)
+        saved = SyntheticCapture(self.capture.root / name, answers)
+        job = next(job for job in saved.jobs if (job["solver"], job["path"], job["rep"]) == key)
+        events = saved.journal()
+        event = next(e for e in events if e["event"] == "done" and e["job_key"] == job["job_key"])
+        result = saved.run / event["directory"] / "result.json"
+        result.write_text(json.dumps({"outcome": {"execution_status": adapter_status or status,
+                                                 "accounting_valid": accounted}}))
+        event["artifacts"]["result.json"] = capture.digest(result)
+        saved.write_journal(events)
+        return saved, key
+
+    def test_failed_execution_retains_raw_answer_without_scoring_it(self):
+        for status in ("timeout", "memout", "crash"):
+            with self.subTest(status=status):
+                saved, key = self.failed_answer(status, status, "sat")
+                results, _ = saved.verify()
+                rows = capture.build_rows(results, saved.config)
+                row = next(r for r in rows if (r["solver"], r["path"], r["rep"]) == key)
+                self.assertEqual((row["end"], row["answer"], row["verdict"]),
+                                 (status, "none", "undecided"))
+                result = next(r for r in results if (r["solver"], r["path"], r["rep"]) == key)
+                self.assertEqual(result["raw_logical_answers"], ["sat"])
+                scores = metrics.division_scores(rows, metrics.AXIOM, SIZES)
+                self.assertEqual(scores["QF_Equality"]["decided_in_sample"], 1)
+
+    def test_failed_execution_raw_wrong_answer_still_penalizes_its_division(self):
+        for status in ("timeout", "memout", "crash"):
+            with self.subTest(status=status):
+                saved, key = self.failed_answer(status, status, "unsat")
+                results, _ = saved.verify()
+                rows = capture.build_rows(results, saved.config)
+                row = next(r for r in rows if (r["solver"], r["path"], r["rep"]) == key)
+                self.assertEqual((row["end"], row["answer"], row["verdict"]), (status, "unsat", "wrong"))
+                scores = metrics.division_scores(rows, metrics.AXIOM, SIZES)
+                self.assertEqual(scores["QF_Equality"]["errors"], 1)
+                self.assertLess(scores["QF_Equality"]["points"], 0)
+
+    def test_failed_execution_raw_unknown_status_contradiction_is_disputed(self):
+        saved, key = self.failed_answer("dispute", "timeout", "sat", "non-incremental/QF_BV/d.smt2",
+                                       peer_answer="unsat")
+        results, _ = saved.verify()
+        rows = capture.build_rows(results, saved.config)
+        row = next(r for r in rows if (r["solver"], r["path"], r["rep"]) == key)
+        self.assertEqual((row["end"], row["answer"], row["verdict"]), ("timeout", "sat", "disputed"))
+        scores = metrics.division_scores(rows, metrics.AXIOM, SIZES)
+        self.assertEqual(scores["QF_Bitvec"]["errors"], 1)
+        self.assertLess(scores["QF_Bitvec"]["points"], 0)
+
+    def test_raw_answer_exception_requires_failed_adapter_accounting(self):
+        for name, status, adapter, accounted in (("complete", "completed", "completed", True),
+                                                  ("mismatch", "timeout", "completed", True),
+                                                  ("accounting", "timeout", "timeout", False)):
+            with self.subTest(name=name):
+                saved, _ = self.failed_answer(name, status, "sat", adapter_status=adapter, accounted=accounted)
+                with self.assertRaisesRegex(capture.CaptureRefused, "scored answer differs"):
+                    saved.verify()
 
     def test_complete_capture_verifies_every_artifact(self):
         results, hashes = self.capture.verify()

@@ -200,18 +200,23 @@ def verify_capture(run_dir: Path, config: dict, jobs: list[dict], listed: dict[s
             raise CaptureRefused(f"raw answer binding differs or is ambiguous: {name}")
         logical = result.get("logical")
         rejected_output = result["status"] == "malformed" and logical is None
+        adapter = json.loads((directory / "result.json").read_text())
+        outcome = adapter.get("outcome", {})
+        failed_output = (logical is None and result["status"] in {"timeout", "memout", "crash"}
+                         and outcome.get("execution_status") == result["status"]
+                         and outcome.get("accounting_valid") is True)
         if logical not in {None, "unknown", *scorer.ANSWERED} or \
-                (raw != ([logical] if logical in scorer.ANSWERED else []) and not rejected_output):
+                (raw != ([logical] if logical in scorer.ANSWERED else [])
+                 and not (rejected_output or failed_output)):
             raise CaptureRefused(f"scored answer differs from the raw output: {name}")
         for field in ("cpu_seconds", "wall_seconds", "peak_memory_bytes"):
             value = result.get(field)
             if type(value) not in (int, float) or value < 0:
                 raise CaptureRefused(f"invalid accounting in {name}")
-        adapter = json.loads((directory / "result.json").read_text())
         status = result["status"]
         if status in {"crash", "malformed"} and adapter.get("outcome", {}).get("execution_status") == "unsupported":
             status = "unsupported"
-        done[key] = {**job, "status": status, "logical": logical,
+        done[key] = {**job, "status": status, "logical": logical, "raw_logical_answers": raw,
                      "launch": adapter.get("launch", "shim"),
                      "_argv": argv, "_cores": requested.get("physical_cores"),
                      "_qualified_cores": request.get("limits", {}).get("cores"),
@@ -275,6 +280,19 @@ def build_rows(results: list[dict], config: dict, references: list[dict] = ()) -
                      "cpu_s": item["cpu_s"], "wall_s": item["wall_s"], "peak_mem_bytes": item["peak_mem_bytes"],
                      "_phase": item["phase"]})
     rows = metrics.reconcile_references(rows, references)
+    diagnostics = []
+    for row, item in zip(rows, results):
+        raw = item.get("raw_logical_answers", [])
+        if row["solver"] != metrics.AXIOM or item["status"] == "completed" or not raw:
+            continue
+        verdict = "wrong" if row["expected"] in scorer.ANSWERED and raw[0] != row["expected"] else "unconfirmed"
+        # Reconcile raw answers without granting a failed execution scoring eligibility.
+        diagnostics.append((row, {**row, "answer": raw[0], "end": "done", "verdict": verdict}))
+    reconciled = metrics.reconcile_references([probe for _, probe in diagnostics], [*references, *rows])
+    for (row, _), diagnostic in zip(diagnostics, reconciled):
+        if diagnostic["verdict"] in metrics.COUNTED_AGAINST:
+            row.update(answer=diagnostic["answer"], verdict=diagnostic["verdict"],
+                       model="unchecked" if diagnostic["answer"] == "sat" else "-")
     return sorted(rows, key=lambda r: (r["division"], r["logic"], r["path"], r["solver"], r["rep"], r["_phase"]))
 
 
