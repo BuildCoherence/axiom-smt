@@ -13,6 +13,29 @@ fn check(source: &str, exact: bool) -> bool {
 }
 
 #[test]
+fn word_blocks_share_ground_instances_without_identifying_witnesses() {
+    let guards = "(assert (exists ((a (_ BitVec 32))) (= (bvadd a #x00000001) #x41400001)))
+        (assert (not (forall ((a (_ BitVec 32))) (distinct a #x41700000))))";
+    let body = "(let ((u ((_ to_fp 8 24) b)) (v ((_ to_fp 8 24) a)))
+        (and (= u ((_ to_fp 8 24) #x41400000)) (= v ((_ to_fp 8 24) #x41700000))))";
+    for quantifier in ["exists", "forall"] {
+        let binders = "((a (_ BitVec 32)) (b (_ BitVec 32)))";
+        let exclusion = if quantifier == "exists" {
+            format!("(assert (not (exists {binders} {body})))")
+        } else {
+            format!("(assert (forall {binders} (not {body})))")
+        };
+        for source in [
+            format!("{guards}{exclusion}"),
+            format!("{exclusion}{guards}"),
+        ] {
+            assert!(check(&source, true));
+            assert!(!check(&source.replace("41400001", "41400002"), true));
+        }
+    }
+}
+
+#[test]
 fn quantified_proxies_refute_both_polarities_with_checked_instances() {
     for source in [
         "(assert (exists ((x Float32)) (fp.isNegative (fp.abs x))))",
@@ -186,6 +209,67 @@ fn quantified_proxy_extension_covers_every_tiny_source_model() {
                 }
             }
         }
+    }
+}
+
+#[test]
+#[cfg(feature = "certify")]
+fn computed_arguments_keep_let_sharing_and_require_checked_refutations() {
+    let query = parse(
+        "(declare-fun f (Float32) Float32)
+         (declare-const x Float32)
+         (assert (let ((y (f (fp.abs x)))) (distinct y y)))",
+    )
+    .unwrap();
+    let refs = query.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    assert!(refute_applications(&refs, &control).unwrap());
+    assert!(!refute_applications(&refs, &control.within_work(1)).unwrap_or(false));
+}
+
+#[test]
+#[cfg(feature = "certify")]
+fn applications_keep_distinct_witnesses_and_function_symbols_separate() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for source in [
+        "(assert (exists ((x Float32)) (fp.isZero (f x))))
+         (assert (exists ((x Float32)) (fp.isNaN (f x))))",
+        "(assert (exists ((x Float32))
+            (let ((outer (f x))) (exists ((x Float32)) (distinct (f x) outer)))))",
+        "(assert (forall ((x Float32)) (= (f x) x)))
+         (assert (exists ((x Float32)) (distinct (f x) (g x))))",
+        "(assert (not (forall ((x Float32)) (fp.isZero (f x)))))
+         (assert (exists ((x Float32)) (fp.isNaN (f x))))",
+    ] {
+        let commands = parse(&format!(
+            "(declare-const |@fp-quant1| Float32)
+             (declare-fun f (Float32) Float32)
+             (declare-fun g (Float32) Float32) {source}"
+        ))
+        .unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        assert!(!refute_applications(&refs, &control).unwrap(), "{source}");
+    }
+}
+
+#[test]
+#[cfg(feature = "certify")]
+fn witness_only_refutation_requires_checked_evidence_and_respects_scope() {
+    let control = CheckControl::new(&CheckLimits::default());
+    let query = parse("(assert (not (forall ((x Float32)) (= x x))))").unwrap();
+    let refs = query.iter().collect::<Vec<_>>();
+    assert!(refute_witnesses(&refs, &control).unwrap());
+    finite::abstraction::force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+    assert!(!refute_witnesses(&refs, &control).unwrap_or(false));
+    assert!(!refute_witnesses(&refs, &control.within_work(1)).unwrap_or(false));
+    for source in [
+        "(assert (exists ((x Float32)) (forall ((y Float32)) (= x x))))",
+        "(assert (forall ((x Float32)) (exists ((y Float32)) (= x y))))",
+        "(assert (not (forall ((x Float32))
+            (let ((t (fp.abs x))) (forall ((x Float32)) (fp.eq t x))))))",
+    ] {
+        let query = parse(source).unwrap();
+        assert!(!refute_witnesses(&query.iter().collect::<Vec<_>>(), &control).unwrap());
     }
 }
 

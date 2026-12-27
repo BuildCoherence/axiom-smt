@@ -88,12 +88,54 @@ fn quantified_constant_division_uses_checked_integer_elimination() {
 }
 
 #[test]
+fn quantified_real_range_needs_nonzero_factors_and_one_occurrence() {
+    let check = |body: &str| {
+        one(&format!(
+            "(set-logic NRA)(declare-const a Real)
+        (declare-const b Real)(declare-const c Real)
+        (assert (not (exists ((x Real)) {body})))(check-sat)"
+        ))
+    };
+    assert_eq!(
+        check("(=> (and (> a 0) (< b 0)) (<= c (- a (* b (* x a)))))"),
+        ScriptAnswer::Unsat
+    );
+    for body in [
+        "(=> (>= a 0) (> (* a x) c))",
+        "(and (> (* x a) b) (< (* x a) b))",
+        "(> (* a (- x x)) c)",
+        "(= (* x x) c)",
+        "(=> (= (* 0 x) 0) (> a 0))",
+        "(< a (* x b) a)",
+    ] {
+        assert_ne!(check(body), ScriptAnswer::Unsat, "{body}");
+    }
+}
+
+#[test]
 fn quantified_real_elimination_preserves_alternating_interval_endpoints() {
     assert_eq!(one("(set-logic LRA)(assert (forall ((x Real)) (exists ((y Real)) (and (> y x) (< y (+ x 1))))))(check-sat)"), ScriptAnswer::Sat);
     assert_eq!(
         one("(set-logic LRA)(assert (exists ((y Real)) (forall ((x Real)) (> y x))))(check-sat)"),
         ScriptAnswer::Unsat
     );
+}
+
+#[test]
+fn boolean_parameters_survive_integer_counterexamples_and_rechecking() {
+    let mut script = ArithmeticScript::new("LIA").unwrap();
+    keep_commands(
+        &mut script,
+        "(declare-const p Bool)
+        (assert (forall ((x Int) (y Int) (b Bool))
+            (=> (and b (< x y)) (ite p (<= (+ x 1) y) (= x y)))))",
+    );
+    let control = || Rc::new(CheckControl::new(&CheckLimits::default()));
+    let (answer, model) = script.check_model(control());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert_eq!(model.unwrap().value("p"), Some("true"));
+    keep_commands(&mut script, "(assert (not p))");
+    assert_eq!(script.check_model(control()).0, ScriptAnswer::Unsat);
 }
 
 #[test]
@@ -378,7 +420,7 @@ fn quantified_real_zero_and_variable_divisors_decline_without_a_model() {
 fn current_ite_hint(script: &ArithmeticScript) -> bool {
     let ordinary = script.live();
     let (hinted, present) =
-        script.live_reaching_with(&[], |source, names| (source, names.contains("ite")));
+        script.live_reaching_with(&[], |source, names, _| (source, names.contains("ite")));
     assert_eq!(hinted, ordinary);
     present
 }

@@ -1,5 +1,22 @@
 use super::*;
 
+#[test]
+fn unsigned_range_pairs_preserve_interior_holes_and_excluded_endpoints() {
+    use crate::session::CheckStatus;
+    for (cut, status) in [("#x87", CheckStatus::Unsat), ("#x90", CheckStatus::Sat)] {
+        let query = format!(
+            "(define-fun top () (_ BitVec 8) (bvsub #x91 #x01))
+             (assert (forall ((x (_ BitVec 8)) (y (_ BitVec 8)))
+                (=> (and (bvuge x #x53) (bvult x #x74)
+                         (bvule #x80 y) (bvugt top y))
+                    (let ((m (ite (bvugt x y) x y)))
+                        (or (bvult m {cut}) (bvugt m {cut}))))))
+             (check-sat)"
+        );
+        assert_eq!(super::tests::run(&query).1, [status], "{query}");
+    }
+}
+
 fn captured(source: &str) -> (Session, QuerySnapshot) {
     let (mut session, _) = super::tests::run(source);
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
@@ -199,6 +216,17 @@ fn symbolic_instances_follow_newly_closed_nested_atoms() {
         (check-sat)",
     );
     assert_eq!(answers, [crate::session::CheckStatus::Unsat]);
+}
+
+#[test]
+fn one_divisor_instance_attains_the_largest_proper_remainder() {
+    let source = "(declare-const s (_ BitVec 4))
+        (assert (forall ((d (_ BitVec 4)))
+            (not (= (ite (= d #x0) s (bvurem s d))
+                    (bvlshr (bvsub s #x1) #x1)))))";
+    assert!(refuted(&format!("{source}(assert (distinct s #x0))"), 1));
+    // Zero has no proper remainder.
+    assert!(!refuted(source, 1));
 }
 
 #[test]

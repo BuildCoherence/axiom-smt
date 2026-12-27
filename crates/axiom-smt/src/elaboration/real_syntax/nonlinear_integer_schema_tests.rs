@@ -171,6 +171,67 @@ fn integer_schema_accepts_every_order_position_and_strict_sign() {
 }
 
 #[test]
+fn product_identity_requires_the_same_integer_variables_in_either_order() {
+    let (text, prefix) = pair("(* a b)", "(* b a)", "");
+    let original = capture(&text);
+    let ids = products(&original);
+    let claim = Claim {
+        node: ids[0],
+        schema: Schema::SameProduct { other: ids[1] },
+    };
+    let refined = capture(&root(&prefix, "(= t u)"));
+    assert!(admit(&original, &refined, std::slice::from_ref(&claim)).is_ok());
+    for wrong in ["(* b b)", "(* c a)", "(* b (- a))", "(+ b a)"] {
+        let (original, prefix) = pair("(* a b)", wrong, "");
+        assert_integer_schema_refused(
+            &original,
+            &root(&prefix, "(= t u)"),
+            std::slice::from_ref(&claim),
+        );
+    }
+    assert!(admit(&original, &capture(&root(&prefix, "(= t 0)")), &[claim]).is_err());
+}
+
+#[test]
+fn product_combination_binds_both_factors_coefficients_and_weak_signs() {
+    let (text, prefix) = pair("(* b a)", "(* a c)", "");
+    let original = capture(&text);
+    let ids = products(&original);
+    let claim = Claim {
+        node: ids[0],
+        schema: Schema::ProductCombination {
+            other: ids[1],
+            shared_left: 1,
+            shared_right: 0,
+            scale: -3,
+            offset: 1,
+        },
+    };
+    let lemma = "(=> (>= a 0) (and
+        (=> (>= (+ b (* (- 3) c) 1) 0) (>= (+ t (* (- 3) u) (* 1 a)) 0))
+        (=> (<= (+ b (* (- 3) c) 1) 0) (<= (+ t (* (- 3) u) (* 1 a)) 0))))";
+    let accepts = |s: &str| {
+        admit(
+            &original,
+            &capture(&root(&prefix, s)),
+            std::slice::from_ref(&claim),
+        )
+        .is_ok()
+    };
+    assert!(accepts(lemma));
+    for (from, to) in [
+        ("(>= a", "(<= a"),
+        ("(* 1 a)", "(* 1 b)"),
+        ("(- 3) u", "(- 2) u"),
+        ("(- 3) c", "(- 3) d"),
+        ("(<= (+ t", "(< (+ t"),
+        ("c) 1", "c) 0"),
+    ] {
+        assert!(!accepts(&lemma.replacen(from, to, 1)));
+    }
+}
+
+#[test]
 fn integer_schema_accepts_zero_and_all_sign_rows_and_refuses_strengthening() {
     let original = capture(ORIGINAL);
     let product = products(&original)[0];

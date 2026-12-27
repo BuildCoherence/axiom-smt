@@ -137,10 +137,10 @@ pub(crate) trait ClauseIds: Default {
     }
 
     fn insert(&mut self, clause: impl FnOnce() -> (Vec<Lit>, Kind, ArtifactId)) -> Self::Id;
-    fn normalize(
+    fn normalize<'a>(
         &mut self,
         original: Self::Id,
-        clause: impl FnOnce() -> (Vec<Lit>, ArtifactId),
+        clause: impl FnOnce() -> (&'a [Lit], ArtifactId),
     ) -> Self::Id;
     fn delete(&mut self, id: Self::Id);
     fn store(&mut self, cref: CRef, id: Self::Id);
@@ -176,7 +176,7 @@ impl ClauseIds for NoLrat {
     #[inline(always)]
     fn insert(&mut self, _: impl FnOnce() -> (Vec<Lit>, Kind, ArtifactId)) {}
     #[inline(always)]
-    fn normalize(&mut self, _: (), _: impl FnOnce() -> (Vec<Lit>, ArtifactId)) {}
+    fn normalize<'a>(&mut self, _: (), _: impl FnOnce() -> (&'a [Lit], ArtifactId)) {}
     #[inline(always)]
     fn delete(&mut self, _: ()) {}
     #[inline(always)]
@@ -417,17 +417,17 @@ impl ClauseIds for ProofIds {
         Some(id)
     }
 
-    fn normalize(
+    fn normalize<'a>(
         &mut self,
         original: Option<ProofClauseId>,
-        clause: impl FnOnce() -> (Vec<Lit>, ArtifactId),
+        clause: impl FnOnce() -> (&'a [Lit], ArtifactId),
     ) -> Option<ProofClauseId> {
         let original = original.expect("traced original clause");
         let (lits, artifact) = clause();
         if self.clauses[original.index()].lits == lits {
             return Some(original);
         }
-        let replacement = self.insert(|| (lits, Kind::Learnt, artifact));
+        let replacement = self.insert(|| (lits.to_vec(), Kind::Learnt, artifact));
         self.delete(Some(original));
         replacement
     }

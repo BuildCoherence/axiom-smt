@@ -262,7 +262,11 @@ impl Float {
         if rm > 4 {
             return Err("invalid rounding mode".into());
         }
-        let value = self.rational();
+        Ok(Self::rounded_integer(&self.rational(), rm))
+    }
+
+    fn rounded_integer(value: &Rational, rm: u8) -> Integer {
+        let negative = value < &0;
         let n = value.numer().clone().abs();
         let d = value.denom();
         let mut integer = Integer::from(&n / d);
@@ -271,18 +275,33 @@ impl Float {
         let increment = match rm {
             0 => twice > *d || (twice == *d && integer.is_odd()),
             1 => twice >= *d,
-            2 => !self.sign() && remainder != 0,
-            3 => self.sign() && remainder != 0,
+            2 => !negative && remainder != 0,
+            3 => negative && remainder != 0,
             4 => false,
             _ => unreachable!(),
         };
         if increment {
             integer += 1;
         }
-        if self.sign() {
+        if negative {
             integer = -integer;
         }
-        Ok(integer)
+        integer
+    }
+
+    pub(super) fn remainder(self, divisor: Self) -> Result<Self, String> {
+        if self.nan() || divisor.nan() || self.inf() || divisor.zero() {
+            return Ok(Self::special(self.format, "NaN"));
+        }
+        if divisor.inf() || self.zero() {
+            return Ok(self);
+        }
+        // Round the exact quotient directly to the nearest even integer.
+        // Rounding it to the input format first can change that integer.
+        let x = self.rational();
+        let y = divisor.rational();
+        let n = Self::rounded_integer(&(x.clone() / &y), 0);
+        Self::round(self.format, 0, x - y * n, self.sign())
     }
 
     pub(super) fn arithmetic(self, name: &str, rm: u8, mut other: Self) -> Result<Self, String> {

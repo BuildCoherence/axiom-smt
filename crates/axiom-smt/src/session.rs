@@ -3289,6 +3289,14 @@ impl Session {
         if self.native_uf_source && snapshot.config().logic == Logic::Uf {
             use crate::certify::quantified_eval::{finite, handoff};
             use engine::quantified::finite_model;
+            let probe = control.within_work(1 << 17);
+            let matched = engine::quantified::QuantifiedSolve::definition_search(&snapshot, &probe);
+            control
+                .propagate_stop(&probe)
+                .map_err(ProducerFailure::Stopped)?;
+            if let Some(solve) = matched {
+                return self.check_quantified_steps(&snapshot, control, solve.steps_with(control));
+            }
             let bounded = control.within_work(finite_model::WORK_LIMIT);
             let receipt = finite_model::find_model(&snapshot, &bounded, |candidate| {
                 match handoff::certify_finite(
@@ -3388,48 +3396,14 @@ impl Session {
         }
         #[cfg(any(test, feature = "certify"))]
         {
-            use crate::certify::quantified::Verdict;
-            use engine::quantified::{
-                check_refutation, check_refutation_with_support, LoopBudget, LoopOutcome,
-                LoopUnknown, QuantifiedSolve,
-            };
+            use engine::quantified::{LoopBudget, LoopOutcome, QuantifiedSolve};
             let refuted = QuantifiedSolve::new_controlled(snapshot, LoopBudget::default(), control)
                 .map_err(LoopOutcome::Unknown)
                 .and_then(|mut solve| {
                     solve.search(control)?;
                     solve.steps_with(control)
                 });
-            let (outcome, support) = match refuted {
-                Ok(steps) => {
-                    #[cfg(test)]
-                    let mut steps = steps;
-                    #[cfg(test)]
-                    if let Some(plant) = self.quantified_fault {
-                        assert!(plant(&mut steps), "the planted fault alters the refutation");
-                    }
-                    if self.produce_unsat_cores {
-                        check_refutation_with_support(snapshot, steps, control, true)
-                    } else {
-                        (check_refutation(snapshot, steps, control), None)
-                    }
-                }
-                Err(outcome) => (outcome, None),
-            };
-            let kind = match outcome {
-                LoopOutcome::Unsat(refutation) => {
-                    ResultKind::QuantifiedUnsat(Box::new((refutation, support)))
-                }
-                LoopOutcome::Stopped(reason) => return Err(ProducerFailure::Stopped(reason)),
-                LoopOutcome::Unknown(
-                    LoopUnknown::Unchecked {
-                        verdict: Verdict::Refused(_),
-                        ..
-                    }
-                    | LoopUnknown::Outcome(_),
-                ) => return Ok(FinalDecision::CertificateRejected),
-                LoopOutcome::Unknown(_) => ResultKind::Unknown(UnknownReason::IncompleteReasoning),
-            };
-            Ok(FinalDecision::Proposed(ProposedResult::new(kind)))
+            self.check_quantified_steps(snapshot, control, refuted)
         }
         #[cfg(not(any(test, feature = "certify")))]
         {
@@ -3438,6 +3412,53 @@ impl Session {
                 ResultKind::Unknown(UnknownReason::IncompleteReasoning),
             )))
         }
+    }
+
+    #[cfg(any(test, feature = "certify"))]
+    fn check_quantified_steps(
+        &self,
+        snapshot: &QuerySnapshot,
+        control: &CheckControl,
+        refuted: Result<
+            Vec<crate::certify::quantified::QuantifiedStep>,
+            engine::quantified::LoopOutcome,
+        >,
+    ) -> Result<FinalDecision, ProducerFailure<FinalizeError>> {
+        use crate::certify::quantified::Verdict;
+        use engine::quantified::{
+            check_refutation, check_refutation_with_support, LoopOutcome, LoopUnknown,
+        };
+        let (outcome, support) = match refuted {
+            Ok(steps) => {
+                #[cfg(test)]
+                let mut steps = steps;
+                #[cfg(test)]
+                if let Some(plant) = self.quantified_fault {
+                    assert!(plant(&mut steps), "the planted fault alters the refutation");
+                }
+                if self.produce_unsat_cores {
+                    check_refutation_with_support(snapshot, steps, control, true)
+                } else {
+                    (check_refutation(snapshot, steps, control), None)
+                }
+            }
+            Err(outcome) => (outcome, None),
+        };
+        let kind = match outcome {
+            LoopOutcome::Unsat(refutation) => {
+                ResultKind::QuantifiedUnsat(Box::new((refutation, support)))
+            }
+            LoopOutcome::Stopped(reason) => return Err(ProducerFailure::Stopped(reason)),
+            LoopOutcome::Unknown(
+                LoopUnknown::Unchecked {
+                    verdict: Verdict::Refused(_),
+                    ..
+                }
+                | LoopUnknown::Outcome(_),
+            ) => return Ok(FinalDecision::CertificateRejected),
+            LoopOutcome::Unknown(_) => ResultKind::Unknown(UnknownReason::IncompleteReasoning),
+        };
+        Ok(FinalDecision::Proposed(ProposedResult::new(kind)))
     }
 
     /// Proposes the decision of a checked engine answer. An UNSAT answer is certified at the

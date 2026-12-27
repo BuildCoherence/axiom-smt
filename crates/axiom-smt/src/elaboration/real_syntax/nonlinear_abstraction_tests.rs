@@ -1374,6 +1374,26 @@ pub(super) fn cancel_after_polls(after: usize) -> (CheckControl, crate::query::C
 }
 
 #[test]
+fn sparse_positive_root_is_checked_against_side_conditions() {
+    let mut terms = String::new();
+    for i in 0..8 {
+        for j in 0..8 {
+            terms.push_str(&format!(" (* 1 1{}{})", " x".repeat(i), " y".repeat(j)));
+        }
+    }
+    for (extra, accepted) in [("", true), ("(assert (< x 1))", false)] {
+        let script = format!(
+            "(set-logic QF_NRA)(declare-const x Real)(declare-const y Real)
+            (assert (= (+ {terms}) (* x x x x x x x x)))
+            (assert (> x 0))(assert (> y 0)){extra}(check-sat)"
+        );
+        let control = CheckControl::new(&CheckLimits::default());
+        let originals = originals_of(&script, RealSyntaxLogic::QfNra, &control);
+        assert_eq!(subtropical::point(&originals, &control).is_some(), accepted);
+    }
+}
+
+#[test]
 fn alternates_never_repeat_a_selected_symbol_across_clauses() {
     let body = "(declare-const x Real)(declare-const y Real)\
                 (assert (= (* x x) 2.0))(assert (= (+ (* x x) (* y y)) 3.0))";

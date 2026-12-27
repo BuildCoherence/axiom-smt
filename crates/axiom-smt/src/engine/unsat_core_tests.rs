@@ -156,6 +156,28 @@ const BASIC: &str = "(set-logic QF_UF)(declare-const p Bool)(declare-const q Boo
     (assert (! (not q) :named second))(assert (! true :named irrelevant))(check-sat)";
 
 #[test]
+fn relaxing_independent_bounds_leaves_a_satisfiable_subset() {
+    let source = "(set-logic QF_UF)(declare-sort A 0)
+        (declare-const a A)(declare-const b A)(declare-const c A)(declare-const d A)
+        (declare-const p A)(declare-const q A)
+        (assert (distinct a b c d))
+        (assert (! (= p a) :named pa))(assert (! (= p b) :named pb))
+        (assert (! (= q c) :named qc))(assert (! (= q d) :named qd))
+        (assert (! (distinct a b) :named harmless))(check-sat)";
+    let (_session, snapshot, control) = prepared(source);
+    let mut keep = named(&snapshot);
+    let relaxed = relax_ranges(&snapshot, &keep, &control).unwrap().unwrap();
+    keep.retain(|id| !relaxed.contains(id));
+    assert_eq!(keep.len(), 3);
+    assert_satisfiable_subset(source, &snapshot, &keep);
+    for id in relaxed {
+        keep.push(id);
+        assert!(checked_subset(source, &snapshot, &keep));
+        keep.pop();
+    }
+}
+
+#[test]
 fn necessary_names_and_unnamed_background() {
     assert_core(BASIC, &["first", "second"]);
 }

@@ -7,6 +7,9 @@ use crate::certify::real_eval::{
 use crate::check_control::{CheckControl, ResourceKind, StopReason};
 use crate::exact::ExactInteger;
 
+mod cases;
+pub(crate) use cases::Cases;
+
 #[derive(Clone)]
 pub(crate) struct Originals {
     pub(crate) nodes: Vec<RealNode>,
@@ -34,6 +37,8 @@ pub(crate) enum Rule {
     NaryEquality,
     Prune,
     TreeValue,
+    Guard { tree: u32 },
+    Bypass,
     TreeTree { conjunctions: Vec<u32> },
 }
 
@@ -1008,6 +1013,7 @@ fn verify(
         bucket.try_reserve(1).map_err(|_| memory())?;
         bucket.push(id);
     }
+    let mut cases = Cases::default();
     for step in &rewritten.steps {
         meter.take(1)?;
         if relation.node(step.from)?.sort != relation.node(step.to)?.sort {
@@ -1020,6 +1026,25 @@ fn verify(
             Rule::NaryEquality => relation.nary_step(step.from, step.to, meter)?,
             Rule::Prune => relation.prune_step(step.from, step.to, meter)?,
             Rule::TreeValue => relation.tree_value_step(step.from, step.to, meter)?,
+            Rule::Guard { tree } => {
+                relation.equivalent(step.from, step.to, meter)?
+                    && cases
+                        .record(&rewritten.arena, *tree, step.to, step.from)
+                        .is_some()
+            }
+            Rule::Bypass => {
+                let source = relation.node(step.from)?;
+                let (K::Equal, &[a, b]) = (source.kind, source.args.as_ref()) else {
+                    return Err(invalid());
+                };
+                let (tree, value) = if number(relation.node(a)?).is_some() {
+                    (b, a)
+                } else {
+                    (a, b)
+                };
+                let suffix = cases.suffix(&rewritten.arena, tree, value, |n| meter.take(n))?;
+                suffix != tree && relation.equality(suffix, value, meter)? == step.to
+            }
             Rule::TreeTree { conjunctions } => {
                 relation.tree_tree_step(step.from, step.to, conjunctions, meter)?
             }

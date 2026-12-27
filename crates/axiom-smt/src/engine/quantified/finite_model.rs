@@ -18,6 +18,8 @@ const PHASE_WORK_LIMIT: usize = WORK_LIMIT / 2;
 const MAX_CARDINALITY: usize = 4;
 const MAX_CELLS: usize = 1 << 16;
 
+mod growth;
+
 enum Failure {
     Incomplete,
     Stopped(StopReason),
@@ -47,6 +49,12 @@ struct Cell {
     term: Term,
 }
 
+#[derive(Default)]
+struct BinaryTables {
+    rows: HashMap<Declaration, std::ops::Range<usize>>,
+    choices: Vec<Term>,
+}
+
 struct Problem<'a> {
     source: &'a QuerySnapshot,
     control: &'a CheckControl,
@@ -57,6 +65,8 @@ struct Problem<'a> {
     active: HashMap<Sort, Vec<Term>>,
     declarations: HashMap<Declaration, Declaration>,
     cells: Vec<Cell>,
+    binary: Option<BinaryTables>,
+    ranges: Option<HashMap<Sort, growth::Range>>,
     ground: Vec<Option<Term>>,
     remaining_instances: usize,
 }
@@ -66,6 +76,15 @@ impl<'a> Problem<'a> {
         source: &'a QuerySnapshot,
         sizes: &[usize],
         control: &'a CheckControl,
+    ) -> Result<Self, Failure> {
+        Self::build(source, sizes, control, false)
+    }
+
+    fn build(
+        source: &'a QuerySnapshot,
+        sizes: &[usize],
+        control: &'a CheckControl,
+        probe: bool,
     ) -> Result<Self, Failure> {
         control.poll()?;
         let session = if let Some(runtime) = control.runtime() {
@@ -83,6 +102,8 @@ impl<'a> Problem<'a> {
             active: HashMap::new(),
             declarations: HashMap::new(),
             cells: Vec::new(),
+            binary: (!probe && sizes.iter().all(|&size| size <= 2)).then(BinaryTables::default),
+            ranges: probe.then(HashMap::new),
             ground: Vec::new(),
             remaining_instances: MAX_CELLS,
         };
@@ -116,6 +137,14 @@ impl<'a> Problem<'a> {
                     if size == 0 {
                         return Err(Failure::Incomplete);
                     }
+                    if result.binary.is_some() {
+                        result.storage.reserve(&mut elements, size)?;
+                        elements.extend_from_slice(&result.universes[&source.bool_sort()][..size]);
+                        result.universes.insert(sort, elements);
+                        result.sorts.insert(sort, result.session.bool_sort());
+                        ordinal += 1;
+                        continue;
+                    }
                     let private = result.session.declare_sort(format!("s{ordinal}"))?;
                     result.storage.reserve(&mut elements, size)?;
                     for i in 0..size {
@@ -125,7 +154,9 @@ impl<'a> Problem<'a> {
                             .declare(format!("d{ordinal}_{i}"), &[], private)?;
                         elements.push(result.session.apply(d, &[])?);
                     }
-                    if size > 1 {
+                    // A probe tests an upper bound. Representatives may
+                    // coincide until we construct the complete tables.
+                    if size > 1 && !probe {
                         let distinct = result.session.construct(Operator::Distinct, &elements)?;
                         result.session.assert(distinct, None)?;
                     }
@@ -142,6 +173,9 @@ impl<'a> Problem<'a> {
             .reserve_map(&mut result.declarations, source.live_declarations().count())?;
         for (i, (declaration, signature)) in source.live_declarations().enumerate() {
             control.poll()?;
+            if result.binary.is_some() {
+                continue;
+            }
             let mut arguments = Vec::new();
             result
                 .storage
@@ -228,29 +262,44 @@ impl<'a> Problem<'a> {
             if count > MAX_CELLS.saturating_sub(self.cells.len()) {
                 return Err(Failure::Incomplete);
             }
+            if let Some(binary) = &mut self.binary {
+                self.storage.reserve_map(&mut binary.rows, 1)?;
+                binary
+                    .rows
+                    .insert(declaration, self.cells.len()..self.cells.len() + count);
+            }
             let mut positions = Vec::new();
             self.storage.reserve(&mut positions, lengths.len())?;
             positions.resize(lengths.len(), 0);
             for _ in 0..count {
                 self.control.poll()?;
-                let mut arguments = Vec::new();
-                self.storage.reserve(&mut arguments, lengths.len())?;
-                for (i, sort) in signature.arguments.iter().enumerate() {
-                    arguments.push(self.universes[sort][positions[i]]);
-                }
-                let application = self
-                    .session
-                    .apply(self.declarations[&declaration], &arguments)?;
                 let output_sort = self.sorts[&signature.result];
-                let cell =
-                    self.session
-                        .declare(format!("c{}", self.cells.len()), &[], output_sort)?;
-                let term = self.session.apply(cell, &[])?;
-                let equality = self
-                    .session
-                    .construct(Operator::Equal, &[term, application])?;
-                self.session.assert(equality, None)?;
-                if signature.result != source.bool_sort() {
+                let term = if self.binary.is_some() && self.universes[&signature.result].len() == 1
+                {
+                    self.session.bool_const(false)?
+                } else {
+                    let cell =
+                        self.session
+                            .declare(format!("c{}", self.cells.len()), &[], output_sort)?;
+                    self.session.apply(cell, &[])?
+                };
+                if self.binary.is_none() {
+                    let mut arguments = Vec::new();
+                    self.storage.reserve(&mut arguments, lengths.len())?;
+                    for (i, sort) in signature.arguments.iter().enumerate() {
+                        arguments.push(self.universes[sort][positions[i]]);
+                    }
+                    let application = self
+                        .session
+                        .apply(self.declarations[&declaration], &arguments)?;
+                    let equality = self
+                        .session
+                        .construct(Operator::Equal, &[term, application])?;
+                    self.session.assert(equality, None)?;
+                }
+                if signature.result != source.bool_sort()
+                    && (self.binary.is_none() || !self.active.is_empty())
+                {
                     let mut alternatives = Vec::new();
                     let universe = self
                         .universes
@@ -322,6 +371,18 @@ impl<'a> Problem<'a> {
             }
         }
         let operator = match operator {
+            Operator::Apply(d) if self.binary.is_some() => return self.select_row(d, arguments),
+            Operator::Apply(d) if self.ranges.is_some() => {
+                let private = *self.declarations.get(&d).ok_or(Failure::Incomplete)?;
+                let term = self.session.apply(private, arguments)?;
+                let sort = self
+                    .source
+                    .declaration(d)
+                    .ok_or(Failure::Incomplete)?
+                    .result;
+                self.record_range(sort, term, arguments.is_empty())?;
+                return Ok(term);
+            }
             Operator::Apply(d) => {
                 Operator::Apply(*self.declarations.get(&d).ok_or(Failure::Incomplete)?)
             }
@@ -329,6 +390,43 @@ impl<'a> Problem<'a> {
             other => other,
         };
         Ok(self.session.construct(operator, arguments)?)
+    }
+
+    fn select_row(&mut self, d: Declaration, arguments: &[Term]) -> Result<Term, Failure> {
+        let binary = self.binary.as_mut().ok_or(Failure::Incomplete)?;
+        let signature = self.source.declaration(d).ok_or(Failure::Incomplete)?;
+        let range = binary.rows.get(&d).ok_or(Failure::Incomplete)?.clone();
+        let rows = self.cells.get(range).ok_or(Failure::Incomplete)?;
+        let choices = &mut binary.choices;
+        choices.clear();
+        self.storage.reserve(choices, rows.len())?;
+        for cell in rows {
+            self.control.poll()?;
+            choices.push(cell.term);
+        }
+        // advance varies the last argument fastest. Each binary coordinate
+        // selects one row from every adjacent pair in the remaining product.
+        for (sort, &argument) in signature.arguments.iter().zip(arguments).rev() {
+            self.control.poll()?;
+            if self.universes[sort].len() == 1 {
+                continue;
+            }
+            for i in 0..choices.len() / 2 {
+                self.control.poll()?;
+                let low = choices[2 * i];
+                let high = choices[2 * i + 1];
+                choices[i] = if argument == self.universes[sort][0] || low == high {
+                    low
+                } else if argument == self.universes[sort][1] {
+                    high
+                } else {
+                    self.session
+                        .construct(Operator::Ite, &[argument, high, low])?
+                };
+            }
+            choices.truncate(choices.len() / 2);
+        }
+        choices.first().copied().ok_or(Failure::Incomplete)
     }
 
     fn node(
@@ -379,6 +477,10 @@ impl<'a> Problem<'a> {
                 self.storage.reserve(&mut lengths, node.binders.len())?;
                 let mut count = 1usize;
                 for sort in node.binders {
+                    if self.ranges.is_some() && *sort != source.bool_sort() {
+                        let (range, _) = self.range(*sort)?;
+                        range.quantified = true;
+                    }
                     let length = self.universes.get(sort).ok_or(Failure::Incomplete)?.len();
                     count = count.checked_mul(length).ok_or(Failure::Incomplete)?;
                     lengths.push(length);
@@ -432,8 +534,7 @@ impl<'a> Problem<'a> {
         }
     }
 
-    fn solve(mut self) -> Result<Option<CandidateEnvelope>, Failure> {
-        self.tables()?;
+    fn instantiate(&mut self) -> Result<(), Failure> {
         let source = self.source;
         let originals = source.original_view().map_err(|_| Failure::Incomplete)?;
         let mut environment = Vec::new();
@@ -445,6 +546,13 @@ impl<'a> Problem<'a> {
             let term = self.node(assumption.root, &mut environment, 0)?;
             self.session.assert(term, None)?;
         }
+        Ok(())
+    }
+
+    fn solve(mut self) -> Result<Option<CandidateEnvelope>, Failure> {
+        self.tables()?;
+        self.instantiate()?;
+        let source = self.source;
         let (limits, capture) = self.control.capture_control();
         let prepared =
             self.session
@@ -562,6 +670,8 @@ impl<'a> Problem<'a> {
                     let domain = &universes[&signature.result];
                     let ordinal = if domain.len() == 1 {
                         0
+                    } else if self.binary.is_some() {
+                        usize::from(boolean(cell.term))
                     } else {
                         let value = class(cell.term).ok_or(Failure::Incomplete)?;
                         classes[&signature.result]
@@ -745,6 +855,15 @@ fn cardinality_seed(
     control: &CheckControl,
     storage: &mut Poller<'_>,
 ) -> Result<Option<Vec<usize>>, Failure> {
+    seed_sizes(source, control, storage, false)
+}
+
+fn seed_sizes(
+    source: &QuerySnapshot,
+    control: &CheckControl,
+    storage: &mut Poller<'_>,
+    include_operands: bool,
+) -> Result<Option<Vec<usize>>, Failure> {
     let indices = sort_indices(source, control, storage)?;
     let mut sizes = Vec::new();
     storage.reserve(&mut sizes, indices.len())?;
@@ -761,6 +880,7 @@ fn cardinality_seed(
     }
     let mut seen = HashMap::new();
     let mut arguments = Vec::new();
+    let mut operands = Vec::new();
     while let Some(root) = pending.pop() {
         control.poll()?;
         if seen.contains_key(&root) {
@@ -786,11 +906,32 @@ fn cardinality_seed(
             }
             _ => continue,
         };
+        if include_operands {
+            storage.reserve(&mut operands, arguments.len())?;
+            operands.extend_from_slice(&arguments);
+        }
         let first = arguments[0];
         let (_, sort) = seed_parts(source, first, &mut arguments, control, storage)?;
         if let Some(&index) = indices.get(&sort) {
             sizes[index] = sizes[index].max(bound);
         }
+    }
+    // Intermediates feeding a disequality may themselves need more than
+    // one value. This is a search hint only for the coupled trial.
+    seen.clear();
+    while let Some(term) = operands.pop() {
+        control.poll()?;
+        if seen.contains_key(&term) {
+            continue;
+        }
+        storage.reserve_map(&mut seen, 1)?;
+        seen.insert(term, ());
+        let (_, sort) = seed_parts(source, term, &mut arguments, control, storage)?;
+        if let Some(&i) = indices.get(&sort) {
+            sizes[i] = sizes[i].max(2);
+        }
+        storage.reserve(&mut operands, arguments.len())?;
+        operands.extend_from_slice(&arguments);
     }
     Ok(
         (sizes.iter().any(|&size| size > 1) && sizes.iter().all(|&size| size <= MAX_CARDINALITY))
@@ -869,6 +1010,63 @@ fn phase_result<T>(
     }
 }
 
+// An application F x D -> D can distinguish several operations even
+// on a two-element D. Try a mixed box before growing unrelated sorts.
+// These sizes guide search only. Failure establishes no bound on a source model.
+fn operation_sizes(
+    source: &QuerySnapshot,
+    sizes: &mut [usize],
+    control: &CheckControl,
+    storage: &mut Poller<'_>,
+) -> Result<bool, Failure> {
+    let indices = sort_indices(source, control, storage)?;
+    let mut producers = Vec::new();
+    storage.reserve(&mut producers, sizes.len())?;
+    producers.resize(sizes.len(), 0usize);
+    sizes.fill(0);
+    for (_, signature) in source.live_declarations() {
+        control.poll()?;
+        if let Some(&i) = indices.get(&signature.result) {
+            if signature.arguments.is_empty() {
+                sizes[i] = (sizes[i] + 1).min(MAX_CARDINALITY);
+            } else {
+                producers[i] = (producers[i] + 1).min(MAX_CARDINALITY);
+            }
+        }
+    }
+    let mut eligible = false;
+    for (_, signature) in source.live_declarations() {
+        control.poll()?;
+        let [op, argument] = signature.arguments.as_slice() else {
+            continue;
+        };
+        if *argument != signature.result || op == argument {
+            continue;
+        }
+        let Some(&i) = indices.get(op) else { continue };
+        sizes[i] = sizes[i].max(producers[i]).max(2);
+        if let Some(&j) = indices.get(argument) {
+            sizes[j] = sizes[j].max(2);
+            eligible |= sizes[j] > 2;
+        }
+        eligible |= sizes[i] > 2;
+    }
+    if !eligible {
+        return Ok(false);
+    }
+    for size in sizes.iter_mut() {
+        *size = (*size).max(1);
+    }
+    if let Some(seed) = seed_sizes(source, control, storage, true)? {
+        for (size, bound) in sizes.iter_mut().zip(seed) {
+            *size = (*size).max(bound);
+        }
+    }
+    // Estimate the cost of relations over same-sort pairs. Only insert
+    // a mixed trial if it is sparser than the uniform binary box.
+    Ok(sizes.iter().map(|n| n * n).sum::<usize>() < 4 * sizes.len())
+}
+
 fn coupled_models<T>(
     snapshot: &QuerySnapshot,
     control: &CheckControl,
@@ -890,10 +1088,31 @@ fn coupled_models<T>(
             _ => unreachable!(),
         })?;
     sizes.resize(count, 1);
-    for maximum in 2..=MAX_CARDINALITY {
+    enum Trial {
+        Uniform(usize),
+        Operations,
+        Images,
+    }
+    let bounds = [Trial::Uniform(2), Trial::Operations, Trial::Images]
+        .into_iter()
+        .chain((3..=MAX_CARDINALITY).map(Trial::Uniform));
+    for trial in bounds {
         control.poll()?;
-        sizes.fill(maximum);
-        let attempt = || {
+        let mut attempt = || {
+            match trial {
+                Trial::Uniform(maximum) => sizes.fill(maximum),
+                Trial::Operations => {
+                    if !operation_sizes(snapshot, &mut sizes, control, &mut storage)? {
+                        return Ok(None);
+                    }
+                }
+                Trial::Images => {
+                    if count < 3 || !image_sizes(snapshot, &mut sizes, control, &mut storage)? {
+                        return Ok(None);
+                    }
+                    return Problem::new(snapshot, &sizes, control)?.solve();
+                }
+            }
             let mut problem = Problem::new(snapshot, &sizes, control)?;
             problem.allow_smaller_domains()?;
             problem.solve()
@@ -909,6 +1128,52 @@ fn coupled_models<T>(
         }
     }
     Ok(None)
+}
+
+// A function may need to distinguish several named inputs even if most
+// other sorts are binary. Raise just one input and its direct image
+// above two. Skip ambiguous cases: growing several unrelated pairs
+// can exhaust the budget for the following flexible-domain search.
+fn image_sizes(
+    source: &QuerySnapshot,
+    sizes: &mut [usize],
+    control: &CheckControl,
+    storage: &mut Poller<'_>,
+) -> Result<bool, Failure> {
+    let indices = sort_indices(source, control, storage)?;
+    let mut constants = Vec::new();
+    storage.reserve(&mut constants, sizes.len())?;
+    constants.resize(sizes.len(), 0usize);
+    for (_, signature) in source.live_declarations() {
+        control.poll()?;
+        if signature.arguments.is_empty() {
+            if let Some(&i) = indices.get(&signature.result) {
+                constants[i] += 1;
+            }
+        }
+    }
+    if !constants.iter().any(|&n| n >= 3) {
+        return Ok(false);
+    }
+    sizes.fill(2);
+    for (_, signature) in source.live_declarations() {
+        control.poll()?;
+        let Some(&output) = indices.get(&signature.result) else {
+            continue;
+        };
+        if !(1..=2).contains(&signature.arguments.len()) {
+            continue;
+        }
+        for arg in &signature.arguments {
+            if let Some(&input) = indices.get(arg) {
+                if constants[input] >= 3 && input != output {
+                    sizes[input] = 3;
+                    sizes[output] = 3;
+                }
+            }
+        }
+    }
+    Ok(sizes.iter().filter(|&&size| size == 3).count() == 2)
 }
 
 fn fixed_model<T>(
@@ -991,6 +1256,23 @@ fn fixed_model<T>(
                     Ok(None) | Err(Failure::Incomplete) => {}
                     Err(Failure::Stopped(reason)) => return Err(reason),
                 }
+            }
+        }
+        // Even binary sizes give 65,536 combinations at sixteen sorts.
+        // Use the fixed phase here so the coupled table search retains
+        // its separate budget even if the range probes exhaust theirs.
+        if maximum == 1 && count >= 16 {
+            if let Some(seed) = &seed {
+                sizes.copy_from_slice(seed);
+            }
+            match growth::propose(snapshot, &mut sizes, control) {
+                Ok(Some(candidate)) => {
+                    if let Some(receipt) = certify(candidate)? {
+                        return Ok(Some(receipt));
+                    }
+                }
+                Ok(None) | Err(Failure::Incomplete) => {}
+                Err(Failure::Stopped(reason)) => return Err(reason),
             }
         }
         if count == 0 {
@@ -1106,6 +1388,112 @@ mod tests {
                 })
                 .collect(),
         )
+    }
+
+    #[test]
+    fn named_arguments_and_their_images_can_both_need_three_points() {
+        use crate::certify::quantified_eval::finite::{
+            evaluate_finite, EvaluationBudget, EvaluationOutcome,
+        };
+        let mut script = String::from(
+            "(declare-sort X 0)(declare-sort Y 0)(declare-sort Z 0)
+             (declare-const a X)(declare-const b X)(declare-const c X)
+             (declare-fun map (X Z) Y)
+             (assert (forall ((z Z)) (distinct (map a z) (map b z) (map c z))))",
+        );
+        // Extra sorts make enumerating all binary choices too expensive.
+        for i in 0..10 {
+            script.push_str(&format!(
+                "(declare-sort S{i} 0)
+                (assert (forall ((x S{i})) (= x x)))"
+            ));
+        }
+        let source = crate::query::quantified::smtlib_reader::read(&script, false).unwrap();
+        let control =
+            CheckControl::new(&crate::query::CheckLimits::default()).within_work(WORK_LIMIT);
+        let found = find_model(&source.snapshot, &control, |model| {
+            assert!(matches!(
+                evaluate_finite(
+                    &source.snapshot,
+                    &model,
+                    &control,
+                    EvaluationBudget::default()
+                ),
+                Ok(EvaluationOutcome::Satisfied(_))
+            ));
+            Ok(Some(()))
+        })
+        .unwrap();
+        assert_eq!(found, Some(()));
+    }
+
+    #[test]
+    fn four_operations_on_two_points_leave_unrelated_sorts_small() {
+        use crate::certify::quantified_eval::finite::{
+            evaluate_finite, EvaluationBudget, EvaluationOutcome,
+        };
+        let mut text = String::from(
+            "(declare-sort F 0)(declare-sort D 0)
+            (declare-fun a () D)(declare-fun b () D)
+            (declare-fun app (F D) D)
+            (assert (distinct a b))
+            (assert (forall ((x D)) (or (= x a) (= x b))))",
+        );
+        for i in 0..12 {
+            text.push_str(&format!(
+                "(declare-sort B{i} 0)(declare-fun s{i} () B{i})
+                (assert (forall ((v B{i})) (= s{i} v)))"
+            ));
+        }
+        for (i, (left, right)) in [("a", "a"), ("a", "b"), ("b", "a"), ("b", "b")]
+            .into_iter()
+            .enumerate()
+        {
+            text.push_str(&format!(
+                "(declare-fun op{i} (B{i}) F)
+                (assert (forall ((v B{i})) (and (= (app (op{i} v) a) {left})
+                                                (= (app (op{i} v) b) {right}))))"
+            ));
+        }
+        let check = |text: &str| {
+            let source = crate::query::quantified::smtlib_reader::read(text, false).unwrap();
+            let control = CheckControl::new(&crate::query::CheckLimits::default());
+            find_model(&source.snapshot, &control, |candidate| {
+                assert!(matches!(
+                    evaluate_finite(
+                        &source.snapshot,
+                        &candidate,
+                        &control,
+                        EvaluationBudget::default()
+                    ),
+                    Ok(EvaluationOutcome::Satisfied(_))
+                ));
+                Ok(Some(()))
+            })
+            .unwrap()
+        };
+        assert_eq!(check(&text), Some(()));
+        text.push_str(
+            "(assert (forall ((f F))
+            (or (= f (op0 s0)) (= f (op1 s1)) (= f (op2 s2)))))",
+        );
+        assert_eq!(check(&text), None);
+    }
+
+    #[test]
+    fn binary_tables_select_nested_rows_across_singleton_coordinates() {
+        let text = "(declare-sort A 0)(declare-sort B 0)
+            (declare-fun a () A)(declare-fun b () A)(declare-fun s () B)
+            (declare-fun f (A B Bool) A)(declare-fun g (A) Bool)
+            (assert (distinct a b))(assert (forall ((y B)) (= y s)))
+            (assert (forall ((x A)) (= (g x) (= x b))))
+            (assert (forall ((x A) (y B) (p Bool))
+              (= (f x y p) (ite p x a))))
+            (assert (forall ((x A)) (= (f x s (g x)) x)))";
+        assert_eq!(coupled_sizes(text, &[2, 1]), Some(vec![2, 1]));
+        assert_eq!(coupled_sizes(text, &[2, 2]), Some(vec![2, 1]));
+        let impossible = format!("{text}(assert (= (f b s false) b))");
+        assert_eq!(coupled_sizes(&impossible, &[2, 1]), None);
     }
 
     #[test]

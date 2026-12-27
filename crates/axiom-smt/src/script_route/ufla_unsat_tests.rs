@@ -143,6 +143,56 @@ fn a_congruence_refutation_is_unsat_only_at_the_required_level() {
 }
 
 #[test]
+fn scalar_remainder_conflicts_in_large_array_traces_are_local_to_the_query() {
+    let mut source = String::from(
+        "(declare-const a (Array Int Int))(declare-const i Int)(declare-const j Int)(declare-const t Int)
+         (assert (= (select (store a i 0) i) 0))
+         (assert (>= i j))(assert (<= i j))
+         (assert (<= (mod (+ i 5) 13) 0))",
+    );
+    for k in 0..1024 {
+        source.push_str(&format!("(assert (>= (+ t {k}) t))"));
+    }
+    for (k, expected) in [(5, Decision::Unsat), (6, Decision::Sat)] {
+        let mut solver = driver(
+            "QF_ANIA",
+            &format!("{source}(assert (= i 8))(assert (not (= 0 (mod (+ j {k}) 13))))"),
+        );
+        let answer = solver
+            .check_at(control(), UnsatEvidenceLevel::Lemma)
+            .unwrap();
+        assert_eq!(answer, expected, "{:?}", solver.reason());
+    }
+}
+
+#[test]
+fn guarded_array_read_checks_the_winning_write() {
+    let mut source = String::from(
+        "(declare-const a (Array Int Int))(declare-const b (Array Int Int))
+         (declare-const i Int)(declare-const j Int)
+         (assert (>= i 1))(assert (<= i 1))
+         (assert (or (= (mod i 3) 0) (= j (+ i 1))))
+         (assert (or (= i 4) (= b (store (store a j 7) 1 3))))",
+    );
+    for upper in 3..75 {
+        source.push_str(&format!("(assert (<= j {upper}))"));
+    }
+    for (value, expected) in [(7, Decision::Unsat), (3, Decision::Sat)] {
+        let mut solver = driver(
+            "QF_ANIA",
+            &format!("{source}(assert (not (= (select b 2) {value})))"),
+        );
+        let result = solver
+            .check_at(control(), UnsatEvidenceLevel::Lemma)
+            .unwrap();
+        assert_eq!(result, expected, "{:?}", solver.reason());
+        if expected == Decision::Unsat {
+            assert_eq!(solver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+        }
+    }
+}
+
+#[test]
 fn boolean_and_multi_position_congruence_refute_at_the_trusted_switch() {
     for source in [
         "(declare-fun x () Real)(declare-fun y () Real)(declare-fun p (Real) Bool)\

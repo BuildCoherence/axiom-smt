@@ -274,12 +274,51 @@ impl Rule {
 }
 
 #[derive(Clone, Debug)]
+pub(in crate::elaboration::real_syntax) struct Split {
+    pub midpoint: Rational,
+    pub low: Vec<Step>,
+    pub high: Vec<Step>,
+}
+
+#[derive(Clone, Debug)]
 pub(in crate::elaboration::real_syntax) struct Step {
     pub node: u32,
     pub rule: Rule,
     pub value: Domain,
+    pub split: Option<Box<Split>>,
 }
 
+impl Step {
+    fn new(node: u32, rule: Rule, value: Domain) -> Self {
+        Self {
+            node,
+            rule,
+            value,
+            split: None,
+        }
+    }
+
+    pub(in crate::elaboration::real_syntax) fn split(
+        node: u32,
+        midpoint: Rational,
+        low: Vec<Step>,
+        high: Vec<Step>,
+        value: Domain,
+    ) -> Self {
+        Self {
+            node,
+            rule: Rule::Forward,
+            value,
+            split: Some(Box::new(Split {
+                midpoint,
+                low,
+                high,
+            })),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(in crate::elaboration::real_syntax) struct State<'a> {
     control: &'a CheckControl,
     nodes: &'a [RealNode],
@@ -363,7 +402,7 @@ impl<'a> State<'a> {
         if self.polynomials_prepared {
             return Some(());
         }
-        let polynomials = polynomials(self.nodes, &self.live, self.control)?;
+        let polynomials = polynomials(self.nodes, &self.live, None, self.control)?;
         let univariate = self
             .nodes
             .iter()
@@ -1260,6 +1299,114 @@ impl<'a> State<'a> {
         self.domains.get(self.target(id)?)
     }
 
+    pub fn with_control<'b>(self, control: &'b CheckControl) -> State<'b>
+    where
+        'a: 'b,
+    {
+        State { control, ..self }
+    }
+
+    pub fn domain_clone(&self, node: u32) -> Option<Domain> {
+        self.domain(node as usize).cloned()
+    }
+
+    /// Canonical variable domains, unbounded first, for branch-and-bound.
+    pub fn split_candidates(&self, limit: usize) -> Vec<(u32, Rational)> {
+        let mut candidates: Vec<(u32, Rational)> = self
+            .symbols
+            .values()
+            .filter_map(|&id| {
+                let Domain::Number(interval) = self.domains.get(id)? else {
+                    return None;
+                };
+                let midpoint = match (&interval.low, &interval.high) {
+                    (Some(low), Some(high)) => {
+                        if low.value >= high.value {
+                            return None;
+                        }
+                        (low.value.clone() + high.value.clone()) / Rational::from(2)
+                    }
+                    (Some(low), None) => low.value.clone() + Rational::from(1),
+                    (None, Some(high)) => high.value.clone() - Rational::from(1),
+                    (None, None) => Rational::from(0),
+                };
+                Some((id as u32, midpoint))
+            })
+            .collect();
+        candidates.sort_by(|a, b| {
+            let rank = |candidate: &(u32, Rational)| match self.domains.get(candidate.0 as usize) {
+                Some(Domain::Number(interval))
+                    if interval.low.is_some() && interval.high.is_some() =>
+                {
+                    1
+                }
+                _ => 0,
+            };
+            let width = |candidate: &(u32, Rational)| {
+                let interval = match self.domains.get(candidate.0 as usize) {
+                    Some(Domain::Number(interval)) => interval,
+                    _ => return Rational::from(0),
+                };
+                match (&interval.low, &interval.high) {
+                    (Some(low), Some(high)) => high.value.clone() - low.value.clone(),
+                    _ => Rational::from(0),
+                }
+            };
+            rank(a)
+                .cmp(&rank(b))
+                .then(
+                    width(b)
+                        .partial_cmp(&width(a))
+                        .unwrap_or(std::cmp::Ordering::Equal),
+                )
+                .then(a.0.cmp(&b.0))
+        });
+        candidates.truncate(limit);
+        candidates
+    }
+
+    pub fn split_intervals(&self, node: u32, midpoint: &Rational) -> (Interval, Interval) {
+        let current = match self.domains.get(node as usize) {
+            Some(Domain::Number(interval)) => interval.clone(),
+            _ => Interval::default(),
+        };
+        (
+            Interval {
+                low: current.low,
+                high: Some(Bound {
+                    value: midpoint.clone(),
+                    open: true,
+                }),
+            },
+            Interval {
+                low: Some(Bound {
+                    value: midpoint.clone(),
+                    open: false,
+                }),
+                high: current.high,
+            },
+        )
+    }
+
+    /// Intersect a canonical variable domain with `interval`. Returns false
+    /// when the intersection is empty (including integer rounding).
+    pub fn restrict(&mut self, node: u32, interval: Interval) -> bool {
+        let id = node as usize;
+        let Domain::Number(current) = &self.domains[id] else {
+            return false;
+        };
+        let mut value = current.intersect(&interval);
+        if self.nodes[id].sort == RealSort::Int {
+            value = value.integer();
+        }
+        if value.empty() {
+            self.domains[id] = Domain::Empty;
+            return false;
+        }
+        self.domains[id] = Domain::Number(value);
+        true
+    }
+
     fn intersect(&self, id: usize, value: Domain) -> Option<Domain> {
         match (self.domain(id)?, value) {
             (Domain::Number(a), Domain::Number(b)) => {
@@ -1285,6 +1432,19 @@ impl<'a> State<'a> {
         }
     }
 
+    /// With m nonzero, both sides must be canonical remainders modulo
+    /// the same m. With m zero their polynomials must agree exactly.
+    /// Never use congruence alone to equate arbitrary integers.
+    fn same_remainder(&self, a: usize, b: usize) -> Option<bool> {
+        let (symbol, _) = guarded_mod(self.nodes, a)?;
+        if guarded_mod(self.nodes, b)?.0 != symbol {
+            return None;
+        }
+        let end = a.max(b);
+        let values = polynomials(&self.nodes[..=end], &self.live, Some(symbol), self.control)?;
+        (values[a].as_ref()? == values[b].as_ref()?).then_some(true)
+    }
+
     fn relation(&self, kind: K, a: usize, b: usize) -> Option<bool> {
         if matches!(kind, K::GreaterThan | K::GreaterEqual) {
             return self.relation(
@@ -1306,7 +1466,7 @@ impl<'a> State<'a> {
             } else if x.intersect(y).empty() {
                 Some(false)
             } else {
-                None
+                self.same_remainder(a, b)
             }?;
             return Some(equal == (kind == K::Equal));
         }
@@ -1614,11 +1774,11 @@ impl<'a> State<'a> {
         self.nodes.get(id)?;
         self.target(id)?;
         if let Rule::Substitute { equation, variable } = rule {
-            return Some(Step {
+            return Some(Step::new(
                 node,
                 rule,
-                value: Domain::Polynomial(self.substitute(id, equation, variable, self.control)?),
-            });
+                Domain::Polynomial(self.substitute(id, equation, variable, self.control)?),
+            ));
         }
         let (target, value) = match rule {
             Rule::Assertion(position) => {
@@ -1644,10 +1804,13 @@ impl<'a> State<'a> {
             Rule::Substitute { .. } => unreachable!(),
         };
         let value = self.intersect(target, value)?;
-        (Some(&value) != self.domain(target)).then_some(Step { node, rule, value })
+        (Some(&value) != self.domain(target)).then_some(Step::new(node, rule, value))
     }
 
     pub fn apply(&mut self, step: &Step) -> Option<bool> {
+        if step.split.is_some() {
+            return None;
+        }
         let expected = self.propose(step.node, step.rule)?;
         if expected.value != step.value {
             return None;
@@ -1667,33 +1830,22 @@ impl<'a> State<'a> {
     }
 }
 
-pub(in crate::elaboration::real_syntax) fn check(
-    nodes: &[RealNode],
-    roots: &[RealRoot],
-    proof: &[Step],
-    control: &CheckControl,
-) -> bool {
-    let mut intervals_only = true;
-    for step in proof {
-        if control.poll().is_err() {
-            return false;
-        }
-        if !step.rule.intervals_only() {
-            intervals_only = false;
-            break;
-        }
-    }
-    let state = if intervals_only {
-        State::new_intervals(nodes, roots, control)
-    } else {
-        State::new(nodes, roots, control)
-    };
-    let Some(mut state) = state else {
-        return false;
-    };
+fn intervals_only_proof(proof: &[Step]) -> bool {
+    proof
+        .iter()
+        .all(|step| step.split.is_none() && step.rule.intervals_only())
+}
+
+fn check_steps(state: &mut State, proof: &[Step], control: &CheckControl) -> bool {
     for (position, step) in proof.iter().enumerate() {
         if control.poll().is_err() {
             return false;
+        }
+        if let Some(split) = &step.split {
+            if position + 1 != proof.len() {
+                return false;
+            }
+            return check_split(state, step, split, control);
         }
         match state.apply(step) {
             Some(true) => return position + 1 == proof.len() && control.poll().is_ok(),
@@ -1702,6 +1854,65 @@ pub(in crate::elaboration::real_syntax) fn check(
         }
     }
     false
+}
+
+fn check_split(state: &mut State, step: &Step, split: &Split, control: &CheckControl) -> bool {
+    let id = step.node as usize;
+    let Some(K::Variable(symbol)) = state.nodes.get(id).map(|node| &node.kind) else {
+        return false;
+    };
+    if state.symbols.get(symbol) != Some(&id) {
+        return false;
+    }
+    let Some(Domain::Number(current)) = state.domain(id) else {
+        return false;
+    };
+    if current.empty() {
+        return false;
+    }
+    let low_inside = current
+        .low
+        .as_ref()
+        .is_none_or(|bound| bound.value < split.midpoint);
+    let high_inside = current
+        .high
+        .as_ref()
+        .is_none_or(|bound| split.midpoint < bound.value);
+    if !low_inside || !high_inside {
+        return false;
+    }
+    let (low_interval, high_interval) = state.split_intervals(step.node, &split.midpoint);
+    let mut low_state = state.clone();
+    if !low_state.restrict(step.node, low_interval) {
+        return false;
+    }
+    let mut high_state = state.clone();
+    if !high_state.restrict(step.node, high_interval) {
+        return false;
+    }
+    check_steps(&mut low_state, &split.low, control)
+        && check_steps(&mut high_state, &split.high, control)
+        && control.poll().is_ok()
+}
+
+pub(in crate::elaboration::real_syntax) fn check(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    proof: &[Step],
+    control: &CheckControl,
+) -> bool {
+    if control.poll().is_err() {
+        return false;
+    }
+    let state = if intervals_only_proof(proof) {
+        State::new_intervals(nodes, roots, control)
+    } else {
+        State::new(nodes, roots, control)
+    };
+    let Some(mut state) = state else {
+        return false;
+    };
+    check_steps(&mut state, proof, control)
 }
 
 fn univariate_sign(polynomial: &Polynomial<u32>, control: &CheckControl) -> Option<Interval> {
@@ -1738,9 +1949,44 @@ fn univariate_sign(polynomial: &Polynomial<u32>, control: &CheckControl) -> Opti
     })
 }
 
+/// Read (ite (= m 0) alternative (mod numerator m)). The polynomial
+/// pass separately checks the alternative against the numerator.
+fn guarded_mod(nodes: &[RealNode], id: usize) -> Option<(u32, usize)> {
+    let node = nodes.get(id)?;
+    if node.kind != K::Itte || node.sort != RealSort::Int {
+        return None;
+    }
+    let &[test, _, reduced] = node.args.as_ref() else {
+        return None;
+    };
+    let test = nodes.get(test as usize)?;
+    let reduced = nodes.get(reduced as usize)?;
+    if test.kind != K::Equal || reduced.kind != K::IntMod {
+        return None;
+    }
+    let &[numerator, divisor] = reduced.args.as_ref() else {
+        return None;
+    };
+    let K::Variable(symbol) = nodes.get(divisor as usize)?.kind else {
+        return None;
+    };
+    let &[left, right] = test.args.as_ref() else {
+        return None;
+    };
+    let left = nodes.get(left as usize)?;
+    let right = nodes.get(right as usize)?;
+    let zero = |n: &RealNode| {
+        n.kind == K::IntNumeral && n.constant.as_ref().is_some_and(|v| *v.numerator() == 0)
+    };
+    ((left.kind == K::Variable(symbol) && zero(right))
+        || (right.kind == K::Variable(symbol) && zero(left)))
+    .then_some((symbol, numerator as usize))
+}
+
 fn polynomials(
     nodes: &[RealNode],
     live: &[bool],
+    modulus: Option<u32>,
     control: &CheckControl,
 ) -> Option<Vec<Option<Polynomial<u32>>>> {
     // Expansion caps are resource refusals, never evidence for a sign.
@@ -1748,7 +1994,7 @@ fn polynomials(
     let mut values: Vec<Option<Polynomial<u32>>> = Vec::with_capacity(nodes.len());
     for (id, node) in nodes.iter().enumerate() {
         control.poll().ok()?;
-        if !live[id] {
+        if !live[id] || (modulus.is_some() && node.sort != RealSort::Int) {
             values.push(None);
             continue;
         }
@@ -1757,6 +2003,17 @@ fn polynomials(
             let constant =
                 |value| Polynomial::from_terms(&[(value, Vec::new())], &budget, control).ok();
             match node.kind {
+                // Setting m to zero preserves the polynomial modulo m,
+                // and is exact in the guard's zero branch.
+                K::Variable(symbol) if modulus == Some(symbol) => {
+                    Polynomial::from_terms(&[], &budget, control).ok()
+                }
+                K::Itte if modulus.is_some() => {
+                    let (symbol, numerator) = guarded_mod(nodes, id)?;
+                    let alternative = child(1)?;
+                    (Some(symbol) == modulus && alternative == values.get(numerator)?.as_ref()?)
+                        .then(|| alternative.clone())
+                }
                 K::Variable(symbol) if node.sort != RealSort::Boolean => Polynomial::from_terms(
                     &[(
                         ExactRational::from_integer(ExactInteger::from(1)),
@@ -1791,7 +2048,7 @@ fn polynomials(
                     }
                     Some(value)
                 }
-                K::Div if node.args.len() == 2 => {
+                K::Div if modulus.is_none() && node.args.len() == 2 => {
                     let divisor = child(1)?.constant_value()?;
                     let one = ExactRational::from_integer(ExactInteger::from(1));
                     child(0)?

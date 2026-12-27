@@ -20,6 +20,8 @@ pub(crate) enum Atom<Id> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum WordOpcode {
+    Concat,
+    Extract(u32, u32),
     Add,
     Negate,
     Multiply,
@@ -538,7 +540,6 @@ where
     Ok(())
 }
 
-#[cfg(feature = "certify")]
 fn unchanged_atoms<P: RewriteView>(source: P, target: P, work: &mut Work<'_>) -> Result<(), Error> {
     if source.atom_count() != target.atom_count() {
         return Err(Error::InvalidTarget);
@@ -998,6 +999,49 @@ fn self_shift_premise<P: RewriteView>(
     Ok(false)
 }
 
+// Membership requires an actual asserted equality, including the extraction
+// bounds and the exact RHS. Both equality orientations supply the same fact.
+type SliceFacts<Id> = HashSet<(Id, u32, u32, Id)>;
+
+fn slice_facts<P: RewriteView>(
+    source: P,
+    positions: &HashMap<P::Id, usize>,
+    work: &mut Work<'_>,
+) -> Result<SliceFacts<P::Id>, Error> {
+    let mut facts = HashSet::new();
+    for index in 0..source.root_count() {
+        work.visit()?;
+        let root = source.root(index).ok_or(Error::InvalidOriginal)?;
+        let at = *positions.get(&root.node).ok_or(Error::InvalidOriginal)?;
+        if source.shape(at) != Shape::Equal {
+            continue;
+        }
+        let [a, b] = source.node(at).ok_or(Error::InvalidOriginal)?.arguments else {
+            return Err(Error::InvalidOriginal);
+        };
+        for (part, value) in [(a, b), (b, a)] {
+            work.visit()?;
+            let i = *positions.get(part).ok_or(Error::InvalidOriginal)?;
+            let WordOpcode::Extract(h, l) = source.word_opcode(i) else {
+                continue;
+            };
+            let extract = source.node(i).ok_or(Error::InvalidOriginal)?;
+            let [word] = extract.arguments else {
+                return Err(Error::InvalidOriginal);
+            };
+            if extract.constant.is_some()
+                || extract.width.is_none()
+                || h.checked_sub(l).and_then(|n| n.checked_add(1)) != extract.width
+            {
+                return Err(Error::InvalidOriginal);
+            }
+            facts.try_reserve(1).map_err(|_| work.allocation())?;
+            facts.insert((*word, h, l, *value));
+        }
+    }
+    Ok(facts)
+}
+
 fn word_identity<P: RewriteView>(
     source: P,
     positions: &HashMap<P::Id, usize>,
@@ -1189,11 +1233,37 @@ where
             return Err(Error::InvalidRecord);
         }
     }
+    let mut slices = None;
     for &(expression, rhs) in group.word_redirects {
         work.visit()?;
         let position = *positions.get(&expression).ok_or(Error::InvalidRecord)?;
         let target = *positions.get(&rhs).ok_or(Error::InvalidRecord)?;
-        if !word_identity(source, &positions, position, rhs, &mut work)? {
+        if source.shape(position) == Shape::Variable {
+            let word = source.node(position).ok_or(Error::InvalidRecord)?;
+            let joined = source.node(target).ok_or(Error::InvalidRecord)?;
+            let [high, low] = joined.arguments else {
+                return Err(Error::InvalidRecord);
+            };
+            let width = word.width.ok_or(Error::InvalidRecord)?;
+            let bits = |id| source.node(*positions.get(id)?)?.width;
+            let split = bits(low).ok_or(Error::InvalidRecord)?;
+            if slices.is_none() {
+                slices = Some(slice_facts(source, &positions, &mut work)?);
+            }
+            let facts = slices.as_ref().ok_or(Error::InvalidRecord)?;
+            if source.word_opcode(target) != WordOpcode::Concat
+                || joined.constant.is_some()
+                || joined.sort != word.sort
+                || joined.width != word.width
+                || split == 0
+                || split >= width
+                || bits(high) != Some(width - split)
+                || !facts.contains(&(expression, width - 1, split, *high))
+                || !facts.contains(&(expression, split - 1, 0, *low))
+            {
+                return Err(Error::InvalidRecord);
+            }
+        } else if !word_identity(source, &positions, position, rhs, &mut work)? {
             return Err(Error::InvalidRecord);
         }
         redirects.try_reserve(1).map_err(|_| work.allocation())?;
@@ -1233,6 +1303,25 @@ pub(crate) fn check_augmentation<P: RewriteView>(
     control: &CheckControl,
     limit: usize,
 ) -> Result<(), Error> {
+    augmentation(source, target, control, limit, false)
+}
+
+pub(crate) fn check_concats<P: RewriteView>(
+    source: P,
+    target: P,
+    control: &CheckControl,
+    limit: usize,
+) -> Result<(), Error> {
+    augmentation(source, target, control, limit, true)
+}
+
+fn augmentation<P: RewriteView>(
+    source: P,
+    target: P,
+    control: &CheckControl,
+    limit: usize,
+    concats: bool,
+) -> Result<(), Error> {
     let mut work = Work {
         control,
         limit,
@@ -1248,7 +1337,7 @@ pub(crate) fn check_augmentation<P: RewriteView>(
         return Err(Error::InvalidTarget);
     }
     index(source, &mut work)?;
-    index(target, &mut work)?;
+    let extended = index(target, &mut work)?;
     let mut has_true = false;
     let mut has_false = false;
     for position in 0..source.node_count() {
@@ -1286,7 +1375,24 @@ pub(crate) fn check_augmentation<P: RewriteView>(
         has_false |= from.kind == NodeKind::BoolConst(false);
     }
     let mut next = source.node_count();
-    if source.node_count() != target.node_count() {
+    if concats {
+        while next < target.node_count() {
+            work.visit()?;
+            let node = target.node(next).ok_or(Error::InvalidTarget)?;
+            let [high, low] = node.arguments else {
+                return Err(Error::InvalidTarget);
+            };
+            let width = |id| target.node(*extended.get(id)?)?.width.filter(|&w| w > 0);
+            if target.word_opcode(next) != WordOpcode::Concat
+                || node.constant.is_some()
+                || node.width.is_none()
+                || node.width != width(high).and_then(|h| h.checked_add(width(low)?))
+            {
+                return Err(Error::InvalidTarget);
+            }
+            next += 1;
+        }
+    } else if source.node_count() != target.node_count() {
         for (present, value) in [(has_true, true), (has_false, false)] {
             work.visit()?;
             if present {

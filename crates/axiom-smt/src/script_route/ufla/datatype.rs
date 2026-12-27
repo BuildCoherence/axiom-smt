@@ -682,6 +682,65 @@ impl Schema {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Rounding {
+    AwayFromZero,
+    Floor,
+    Ceil,
+    Nearest,
+}
+
+fn round_value(value: &rug::Rational, strategy: Rounding) -> rug::Rational {
+    match strategy {
+        Rounding::AwayFromZero => {
+            if *value > 0 {
+                value.clone().ceil()
+            } else {
+                value.clone().floor()
+            }
+        }
+        Rounding::Floor => value.clone().floor(),
+        Rounding::Ceil => value.clone().ceil(),
+        Rounding::Nearest => {
+            if *value >= 0 {
+                (value.clone() + rug::Rational::from((1, 2))).floor()
+            } else {
+                (value.clone() - rug::Rational::from((1, 2))).ceil()
+            }
+        }
+    }
+}
+
+/// Round fractional `Int` constants (and `Int`-resulting function entries) of a
+/// Real-relaxation candidate to integers. The caller must re-validate.
+fn round_integer_constants(schema: &Schema, candidate: &mut model::Model, strategy: Rounding) {
+    for (name, signature) in &schema.symbols {
+        if signature.arguments.is_empty() && matches!(signature.result, Ty::Int) {
+            if let Some(model::Value::Number(value)) = candidate.constants.get_mut(name) {
+                if value.denom() != &1 {
+                    *value = round_value(value, strategy);
+                }
+            }
+        }
+        if matches!(signature.result, Ty::Int) {
+            if let Some(table) = candidate.functions.get_mut(name) {
+                for (_, value) in &mut table.rows {
+                    if let model::Value::Number(v) = value {
+                        if v.denom() != &1 {
+                            *v = round_value(v, strategy);
+                        }
+                    }
+                }
+                if let Some(model::Value::Number(v)) = &mut table.default {
+                    if v.denom() != &1 {
+                        *v = round_value(v, strategy);
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn solve(
     commands: &[&SExpr],
     mode: Mode,
@@ -732,7 +791,32 @@ pub(super) fn solve(
             super::refine::Outcome::Unknown(reason) => return Err(reason),
         }
     };
-    let printed = reconstruct(&schema, &candidate, control)?;
+    let printed = match reconstruct(&schema, &candidate, control) {
+        Ok(p) => p,
+        Err(e) if matches!(mode, Mode::Real) && e == "nonintegral reconstructed Int" => {
+            // The Real relaxation may price an Int constant fractionally (e.g. 1/2,
+            // which every `= 0` test reads as nonzero). Rounding to an integer is
+            // only a candidate: it is returned solely if reconstruction and the
+            // original judge accept it.
+            for strategy in [
+                Rounding::AwayFromZero,
+                Rounding::Floor,
+                Rounding::Ceil,
+                Rounding::Nearest,
+            ] {
+                let mut repaired = candidate.clone();
+                round_integer_constants(&schema, &mut repaired, strategy);
+                if let Ok(printed) = reconstruct(&schema, &repaired, control) {
+                    if super::judge::judge(commands, &printed).is_ok() {
+                        control.poll().map_err(|e| format!("{e:?}"))?;
+                        return Ok(printed);
+                    }
+                }
+            }
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+    };
     super::judge::judge(commands, &printed)
         .map_err(|e| format!("datatype model refused by original judge: {e}"))?;
     control.poll().map_err(|e| format!("{e:?}"))?;

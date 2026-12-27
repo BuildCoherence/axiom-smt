@@ -12,6 +12,7 @@ use crate::engine::ir::{BvKind, BvProblem, IrId, IrKind};
 use crate::term::{Operator, Sort};
 
 const MAX_WORK: usize = 16_000_000;
+mod slices;
 
 pub(super) struct Checked<'a> {
     source: &'a BvProblem,
@@ -305,11 +306,12 @@ fn retain_acyclic_definitions(
     source: &BvProblem,
     positions: &FxHashMap<IrId, usize>,
     definitions: &mut Vec<SubstitutionDefinition<IrId>>,
+    words: &mut Vec<(IrId, IrId)>,
     redirects: &mut FxHashMap<IrId, IrId>,
     dropped: &mut FxHashSet<u32>,
     work: &mut Work<'_>,
 ) -> Result<(), Error> {
-    if definitions.is_empty() {
+    if definitions.is_empty() && words.is_empty() {
         return Ok(());
     }
     let count = source.nodes().len();
@@ -366,23 +368,63 @@ fn retain_acyclic_definitions(
         }
     }
     definitions.truncate(retained);
+    work.charge(words.len())?;
+    words.retain(|(id, _)| {
+        if remaining[positions[id]] == 0 {
+            true
+        } else {
+            redirects.remove(id);
+            false
+        }
+    });
     Ok(())
 }
 
 fn attempt<'a>(
-    source: &'a BvProblem,
+    original: &'a BvProblem,
     control: &CheckControl,
     limit: usize,
 ) -> Result<Option<Checked<'a>>, Error> {
     let mut work = Work::new(control, limit);
     work.charge(0)?;
-    let positions = positions(source, &mut work)?;
+    let mut positions = positions(original, &mut work)?;
+    let slices = slices::find(original, &positions, &mut work)?;
+    let extended;
+    let source = if slices.parts.is_empty() {
+        original
+    } else {
+        extended = original.with_concats(&slices.parts, &mut work)?;
+        bv_rewrite::check_concats(View(original), View(&extended), control, limit).map_err(
+            |error| match error {
+                crate::certify::bv_roots::Error::Stopped(reason) => Error::Stopped(reason),
+                _ => Error::Invalid,
+            },
+        )?;
+        &extended
+    };
     let mut definitions = Vec::new();
     let mut roots = Vec::new();
     work.charge(source.roots().len())?;
     reserve(&mut roots, source.roots().len())?;
     let mut redirects = FxHashMap::default();
     let mut dropped = FxHashSet::default();
+    let mut word_redirects = Vec::new();
+    reserve(&mut word_redirects, slices.parts.len())?;
+    positions
+        .try_reserve(slices.parts.len())
+        .map_err(|_| Error::Allocation)?;
+    redirects
+        .try_reserve(slices.parts.len())
+        .map_err(|_| Error::Allocation)?;
+    for (offset, &(index, _)) in slices.parts.iter().enumerate() {
+        work.charge(1)?;
+        let pos = original.nodes().len() + offset;
+        let word = source.nodes()[index].id;
+        let joined = source.nodes()[pos].id;
+        positions.insert(joined, pos);
+        redirects.insert(word, joined);
+        word_redirects.push((word, joined));
+    }
     let zeros = zero_constants(source, &mut work)?;
     for root in source.roots() {
         work.charge(1)?;
@@ -391,6 +433,9 @@ fn attempt<'a>(
             node: root.node,
         };
         roots.push(premise);
+        if slices.premises.contains(&root.ordinal) {
+            continue;
+        }
         let node = source
             .nodes()
             .get(*positions.get(&root.node).ok_or(Error::Invalid)?)
@@ -587,9 +632,10 @@ fn attempt<'a>(
             break;
         }
     }
-    let word_redirects = word_reductions(source, &positions, &mut work)?;
-    for &(expression, rhs) in &word_redirects {
+    for (expression, rhs) in word_reductions(source, &positions, &mut work)? {
         work.charge(1)?;
+        reserve(&mut word_redirects, 1)?;
+        word_redirects.push((expression, rhs));
         redirects.try_reserve(1).map_err(|_| Error::Allocation)?;
         if redirects.insert(expression, rhs).is_some() {
             return Err(Error::Invalid);
@@ -599,6 +645,7 @@ fn attempt<'a>(
         source,
         &positions,
         &mut definitions,
+        &mut word_redirects,
         &mut redirects,
         &mut dropped,
         &mut work,
@@ -606,7 +653,7 @@ fn attempt<'a>(
     if definitions.is_empty() && word_redirects.is_empty() {
         return Ok(None);
     }
-    let (target, image) = source.bounded_substitute(&redirects, &dropped, &mut work)?;
+    let (target, mut image) = source.bounded_substitute(&redirects, &dropped, &mut work)?;
     let lift_limit = lift_allowance(source, &target, &mut work)?;
     let group = SubstitutionGroup {
         epoch: source.epoch(),
@@ -621,8 +668,9 @@ fn attempt<'a>(
             _ => Error::Invalid,
         },
     )?;
+    image.truncate(original.nodes().len());
     Ok(Some(Checked {
-        source,
+        source: original,
         target,
         image,
         #[cfg(test)]

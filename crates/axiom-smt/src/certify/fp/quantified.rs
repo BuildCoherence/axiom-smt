@@ -21,6 +21,8 @@ pub(crate) fn ground_body(
 mod refutation;
 pub(crate) use refutation::refute;
 pub(crate) use refutation::refute_reflected;
+#[cfg(feature = "certify")]
+pub(crate) use refutation::{refute_applications, refute_witnesses};
 mod model;
 pub(crate) use model::{check_model, evaluate, repair_candidate};
 

@@ -627,6 +627,195 @@ fn decide_prepared(
     admitted_answer(answer, model, level, refinement.required)
 }
 
+/// A positive divisor bounds the remainder regardless of the quotient.
+/// Euclidean uniqueness gives two more implications without multiplying
+/// variables. If t or t - d lies in [0,d), the corresponding quotient
+/// (zero or one) witnesses exactly that remainder. The premises exclude
+/// zero and negative divisors.
+fn remainder_implications(script: &mut Script, id: Id, linear: bool) -> Option<()> {
+    let (term, divisor) = operands(script, id, "mod")?;
+    let arena = &mut script.arena;
+    let zero = arena.intern(Node::Number(Rational::from(0)), Sort::Int);
+    let positive = arena.bool_app("<", vec![zero, divisor]);
+    let lower = arena.bool_app("<=", vec![zero, id]);
+    let upper = arena.bool_app("<", vec![id, divisor]);
+    let bounds = arena.bool_app("and", vec![lower, upper]);
+    script.roots.push(arena.implies(vec![positive], bounds));
+    if !linear {
+        return Some(());
+    }
+    let difference = arena.app("-", vec![term, divisor], Sort::Int);
+    for residue in [term, difference] {
+        let lower = arena.bool_app("<=", vec![zero, residue]);
+        let upper = arena.bool_app("<", vec![residue, divisor]);
+        let equality = arena.equal(id, residue);
+        script
+            .roots
+            .push(arena.implies(vec![lower, upper], equality));
+    }
+    Some(())
+}
+
+#[path = "division_bounds.rs"]
+mod division_bounds;
+use division_bounds::operands;
+
+/// Every interpretation of integer division or remainder (including its choice at
+/// zero) is a binary function. Retain congruence and a few necessary
+/// bounds on a private copy. A model of this copy is unusable.
+fn division_congruence(script: &Script, control: &Rc<CheckControl>) -> Option<UnsatEvidenceLevel> {
+    if script.arena.len() > 4096
+        || ["mod", "div"].iter().any(|&op| {
+            script.functions.contains_key(op) || script.constants.iter().any(|(name, _)| name == op)
+        })
+    {
+        return None;
+    }
+    let mut bounded = Vec::new();
+    let mut quotients = Vec::new();
+    let mut nonlinear = false;
+    let mut binary_products = true;
+    let abstraction = Abstraction::new(script, &script.roots);
+    for (i, live) in abstraction.reachable.into_iter().enumerate() {
+        if !live {
+            continue;
+        }
+        let id = i as Id;
+        if let Node::App(op, args) = script.arena.node(id) {
+            if op == "*" {
+                binary_products &= args.len() == 2
+                    && script.arena.sort(id) == &Sort::Int
+                    && args.iter().all(|&arg| script.arena.sort(arg) == &Sort::Int);
+                nonlinear |= args
+                    .iter()
+                    .all(|&arg| !matches!(script.arena.node(arg), Node::Number(_)));
+            }
+        }
+        if operands(script, id, "div").is_some() && quotients.len() < 4 {
+            quotients.push(id);
+        }
+        let Some((term, _)) = operands(script, id, "mod") else {
+            continue;
+        };
+        let eligible = match script.arena.node(term) {
+            Node::Var(_) | Node::Number(_) => true,
+            Node::App(op, args) => {
+                matches!(op.as_str(), "+" | "-" | "ite")
+                    || (op == "*"
+                        && args.len() == 2
+                        && args
+                            .iter()
+                            .any(|&id| matches!(script.arena.node(id), Node::Number(_))))
+            }
+            _ => false,
+        };
+        if bounded.len() < 4 {
+            bounded.push((id, eligible));
+        }
+    }
+    if bounded.is_empty() && quotients.is_empty() {
+        return None;
+    }
+    let mut relaxed = script.clone();
+    for &(id, linear) in &bounded {
+        remainder_implications(&mut relaxed, id, linear)?;
+    }
+    division_bounds::constrain_quotients(&mut relaxed, &quotients)?;
+    // A nonlinear product can survive in a zero-divisor branch or a
+    // quotient bound. The private trial can forget multiplication too:
+    // actual integer multiplication interprets this binary function.
+    let products = nonlinear
+        && binary_products
+        && !script.functions.contains_key("*")
+        && !script.constants.iter().any(|(name, _)| name == "*");
+    for (op, active) in [
+        ("mod", !bounded.is_empty()),
+        ("div", !quotients.is_empty()),
+        ("*", products),
+    ] {
+        if !active {
+            continue;
+        }
+        relaxed.functions.insert(
+            op.to_owned(),
+            super::term::Signature {
+                arguments: vec![Sort::Int, Sort::Int],
+                result: Sort::Int,
+            },
+        );
+        relaxed.function_order.push(op.to_owned());
+    }
+    let active = Rc::new(super::head_control(control, 2_000_000));
+    let level = UnsatEvidenceLevel::Lemma;
+    match solve(&mut relaxed, false, false, level, &active) {
+        Outcome::Unsat(proof) if proof.satisfies(level) => Some(level),
+        _ => None,
+    }
+}
+
+/// Before trying model repairs, check quotients and remainders.
+/// The guarded identity uses the same admitted text and interval receipt
+/// as the nonlinear fallback.
+pub(super) fn division_refutation(
+    script: &mut Script,
+    required: UnsatEvidenceLevel,
+    control: &Rc<CheckControl>,
+) -> Option<UnsatEvidenceLevel> {
+    let level = UnsatEvidenceLevel::Lemma;
+    if !level.satisfies(required) {
+        return None;
+    }
+    let guarded = |id: &Id| {
+        matches!(script.arena.node(*id),Node::App(h,args)
+        if h == "ite" && args.len()==3 && matches!(script.arena.node(args[2]),Node::App(op,_) if op=="mod"))
+    };
+    let mut found = false;
+    let mut symbolic = false;
+    for i in 0..script.arena.len() {
+        control.poll().ok()?;
+        let id = Id::try_from(i).ok()?;
+        let node = script.arena.node(id);
+        symbolic = symbolic
+            || operands(script, id, "mod").is_some()
+            || operands(script, id, "div").is_some();
+        if matches!(node,Node::App(h,args)
+            if matches!(h.as_str(),"="|"distinct") && args.len()==2 && args.iter().all(guarded))
+        {
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        return symbolic
+            .then(|| division_congruence(script, control))
+            .flatten();
+    }
+    let active = Rc::new(super::head_control(control, 2_000_000));
+    let text = Abstraction::new(script, &script.roots)
+        .print(script, &script.roots, false)
+        .ok()?;
+    let mut admitted = None;
+    let round = Refinement {
+        records: &[],
+        lemmas: &[],
+        required,
+    };
+    let _ = decide_with_integer_limits(
+        script,
+        &text,
+        false,
+        Some(round),
+        &active,
+        None,
+        &mut admitted,
+    );
+    if admitted?.text != text {
+        return None;
+    }
+    let receipt = checked_interval_refutation(&text, "QF_NIA", &active).ok()?;
+    receipt.verifies(&text, &active).then_some(level)
+}
+
 fn nonlinear_candidate(
     text: &str,
     real: bool,
@@ -1002,6 +1191,11 @@ impl Abstraction {
         let mut fixed = HashSet::new();
         // The text before the latest fix, and that fix at the other neighbour, while untried.
         let mut retry: Option<(usize, String)> = None;
+        let satisfies = |candidate: &Valued| {
+            roots
+                .iter()
+                .all(|&id| matches!(candidate.nodes[id as usize], Some(Value::Bool(true))))
+        };
         loop {
             let model = match decide(script, &text, true, None, control) {
                 Ok(model) => model,
@@ -1038,14 +1232,22 @@ impl Abstraction {
                 }
             };
             let valued = self.values(script, &model, true).ok()?;
-            if roots
-                .iter()
-                .all(|&id| matches!(valued.nodes[id as usize], Some(Value::Bool(true))))
-            {
+            if satisfies(&valued) {
                 return Some(valued);
             }
             let (id, symbol, value) = self.fractional(script, &model, &fixed)?;
             fixed.insert(id);
+            // Keep the nearest-neighbour retry for a single fractional scalar.
+            if fixed.len() == 1 && self.fractional(script, &model, &fixed).is_some() {
+                control.poll().ok()?;
+                if let Some(candidate) = self
+                    .separate_fractions(script, &model, &valued)
+                    .ok()
+                    .filter(satisfies)
+                {
+                    return Some(candidate);
+                }
+            }
             let nearest = (value.clone() + Rational::from((1, 2))).floor();
             let other = if nearest > value {
                 value.floor()
@@ -1161,6 +1363,50 @@ impl Abstraction {
         model: &ScriptModel,
         round_integers: bool,
     ) -> Result<Valued, String> {
+        self.evaluate(script, model, |text, sort| {
+            candidate_value(text, sort, round_integers)
+        })
+    }
+
+    /// Nearest rounding can collapse many distinct function results. Translate
+    /// each fractional class into its own integer range, preserving differences
+    /// within a class. Order between classes and general arithmetic can change,
+    /// so the caller must check all roots again.
+    fn separate_fractions(
+        &self,
+        script: &Script,
+        model: &ScriptModel,
+        rounded: &Valued,
+    ) -> Result<Valued, String> {
+        let mut radius = Rational::from(0);
+        for value in rounded.nodes.iter().flatten() {
+            if let Value::Number(n) = value {
+                radius = radius.max(n.clone().abs());
+            }
+        }
+        // A floor differs from its nearest integer by at most one.
+        let stride: Rational = radius.ceil() * 2 + 3;
+        let mut classes = HashMap::new();
+        self.evaluate(script, model, |text, sort| {
+            let value = parse(text, sort)?;
+            match value {
+                Value::Number(n) if *sort == Sort::Int && n.denom() != &1 => {
+                    let floor = n.clone().floor();
+                    let index = classes.len() + 1;
+                    let class = *classes.entry(n - &floor).or_insert(index);
+                    Ok(Value::Number(floor + stride.clone() * class))
+                }
+                other => Ok(other),
+            }
+        })
+    }
+
+    fn evaluate(
+        &self,
+        script: &Script,
+        model: &ScriptModel,
+        mut scalar: impl FnMut(&str, &Sort) -> Result<Value, String>,
+    ) -> Result<Valued, String> {
         let arena = &script.arena;
         let mut exceptional = model.exceptional().to_vec();
         let mut constants = HashMap::new();
@@ -1170,7 +1416,7 @@ impl Abstraction {
                 let text = model
                     .value(&symbol)
                     .ok_or_else(|| format!("no arithmetic value for {symbol}"))?;
-                constants.insert(name.clone(), candidate_value(text, sort, round_integers)?);
+                constants.insert(name.clone(), scalar(text, sort)?);
             }
         }
         let mut nodes: Vec<Option<Value>> = vec![None; self.reachable.len()];
@@ -1184,7 +1430,7 @@ impl Abstraction {
                 let text = model
                     .value(symbol)
                     .ok_or_else(|| format!("no arithmetic value for {symbol}"))?;
-                candidate_value(text, sort, round_integers)?
+                scalar(text, sort)?
             } else {
                 match arena.node(id) {
                     Node::Number(n) => Value::Number(n.clone()),
@@ -1198,7 +1444,7 @@ impl Abstraction {
                         let text = model
                             .value(&symbol)
                             .ok_or_else(|| format!("no arithmetic value for {symbol}"))?;
-                        candidate_value(text, sort, round_integers)?
+                        scalar(text, sort)?
                     }
                     Node::Param(..) => return Err("a parameter outside its definition".into()),
                     Node::App(head, args) => {

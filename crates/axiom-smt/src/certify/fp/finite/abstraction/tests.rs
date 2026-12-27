@@ -2,6 +2,73 @@ use super::*;
 use crate::certify::fp::Float;
 
 #[test]
+fn directed_sums_need_matching_trees_finite_leaves_and_checked_evidence() {
+    let refuted = |source: &str| {
+        let parsed = parse(source).unwrap();
+        let commands = parsed.iter().collect::<Vec<_>>();
+        let control = CheckControl::new(&CheckLimits {
+            timeout: Some(std::time::Duration::from_secs(10)),
+            cancellation: None,
+        });
+        refute_modes(&commands, &control, &[(true, false)]).unwrap()
+    };
+    let source = "(declare-const x Float32)(declare-const y Float32)
+        (assert (not (fp.isInfinite x)))(assert (not (fp.isNaN x)))
+        (assert (not (fp.isInfinite y)))(assert (not (fp.isNaN y)))
+        (define-fun a () Float64 ((_ to_fp 11 53) RNE x))
+        (define-fun b () Float64 ((_ to_fp 11 53) RNE y))
+        (define-fun w () Float64 (fp.add RNE a (fp.add RNE a b)))
+        (define-fun u () Float64 ((_ to_fp 11 53) RNE (fp.add RTP (fp.add RTP y x) x)))
+        (assert (not (fp.leq w u)))";
+    assert!(refuted(source));
+    let lower = source
+        .replace("RTP", "RTN")
+        .replace("(not (fp.leq w u))", "(fp.gt u w)");
+    assert!(refuted(&lower));
+    EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+    assert!(!refuted(source));
+    for changed in [
+        source.replace("(assert (not (fp.isNaN x)))", ""),
+        source.replace("(fp.add RTP y x)", "(fp.add RTN y x)"),
+        source.replace("(fp.add RTP y x)", "(fp.add RTP y y)"),
+        source.replace("RTP", "RTN"),
+    ] {
+        assert!(!refuted(&changed), "{changed}");
+    }
+}
+
+#[test]
+fn subtracting_a_difference_from_zero_preserves_ieee_sums_except_nan() {
+    let refuted = |source: &str| {
+        let parsed = parse(source).unwrap();
+        let commands = parsed.iter().collect::<Vec<_>>();
+        let control = CheckControl::new(&CheckLimits::default());
+        refute_modes(&commands, &control, &[(true, false)]).unwrap()
+    };
+    for mode in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
+        for zero in ["+zero", "-zero"] {
+            let source = format!(
+                "(declare-const x Float32)(declare-const y Float32)
+                (define-fun a () Float32 (fp.sub {mode} x (fp.sub RTP (_ {zero} 8 24) y)))
+                (define-fun b () Float32 (fp.add {mode} y x))
+                (assert (not (fp.eq a b)))"
+            );
+            let ordered = format!("{source}(assert (not (fp.isNaN b)))");
+            assert!(refuted(&ordered), "{ordered}");
+            EVIDENCE_FAULT.with(|fault| fault.set(Some(UnsatEvidenceLevel::Trusted)));
+            assert!(!refuted(&ordered));
+            assert!(!refuted(&source));
+        }
+    }
+    // -0 - (+0 - +0) is -0 while -0 + +0 is +0.
+    assert!(!refuted(
+        "(declare-const x Float32)(declare-const y Float32)
+        (assert (= x (_ -zero 8 24)))(assert (= y (_ +zero 8 24)))
+        (assert (distinct (fp.sub RNE x (fp.sub RNE (_ +zero 8 24) y)) (fp.add RNE x y)))"
+    ));
+}
+
+#[test]
 fn abstract_fp_commutative_arithmetic_requires_checked_original_refutations() {
     for mode in ["RNE", "RNA", "RTP", "RTN", "RTZ"] {
         for (left, right) in [
@@ -173,6 +240,10 @@ fn remainder_abstraction_admits_every_tiny_ieee_result() {
                 }
                 Float::round(f, 0, a.rational() - b.rational() * nearest, a.sign()).unwrap()
             };
+            assert!(
+                a.remainder(b).unwrap().equal(expected, false),
+                "x={x} y={y}"
+            );
             let mut projection = Projection::new(&source, &control).unwrap();
             let a = projection.literal(Value::Float(f, x)).unwrap();
             let b = projection.literal(Value::Float(f, y)).unwrap();

@@ -58,18 +58,40 @@ fn tautological(clause: &[Lit]) -> bool {
 
 /// Writes the resolvent of `a` and `b` on `pivot` into `result`; false when it is tautological.
 fn resolvent(
-    a: &[Lit],
-    b: &[Lit],
+    mut a: &[Lit],
+    mut b: &[Lit],
     pivot: Var,
     result: &mut Vec<Lit>,
     control: &CheckControl,
 ) -> Result<bool, StopReason> {
     result.clear();
     reserve(result, a.len() + b.len(), control)?;
-    result.extend(a.iter().chain(b).copied().filter(|lit| lit.var() != pivot));
-    result.sort_unstable();
-    result.dedup();
-    Ok(!tautological(result))
+    // Live parents are sorted and contain at most one sign per variable.
+    // The pivot occurs on both sides, so it cannot survive into either tail.
+    while let (Some(&x), Some(&y)) = (a.first(), b.first()) {
+        match x.var().cmp(&y.var()) {
+            std::cmp::Ordering::Less => {
+                result.push(x);
+                a = &a[1..];
+            }
+            std::cmp::Ordering::Greater => {
+                result.push(y);
+                b = &b[1..];
+            }
+            std::cmp::Ordering::Equal => {
+                if x == y {
+                    result.push(x);
+                } else if x.var() != pivot {
+                    return Ok(false);
+                }
+                a = &a[1..];
+                b = &b[1..];
+            }
+        }
+    }
+    result.extend_from_slice(a);
+    result.extend_from_slice(b);
+    Ok(true)
 }
 
 fn gate(
@@ -77,20 +99,26 @@ fn gate(
     positive: &[usize],
     negative: &[usize],
     pivot: Var,
+    unit: bool,
     control: &CheckControl,
     effort: &mut Effort,
 ) -> Result<Option<Vec<usize>>, StopReason> {
-    for &id in positive.iter().chain(negative) {
-        control.poll()?;
-        if !effort.spend(1) {
-            return Ok(None);
+    let mut definition = Vec::new();
+    if unit {
+        for &id in positive.iter().chain(negative) {
+            control.poll()?;
+            if !effort.spend(1) {
+                return Ok(None);
+            }
+            if clauses[id].len() == 1 {
+                reserve(&mut definition, 1, control)?;
+                definition.push(id);
+                return Ok(Some(definition));
+            }
         }
-        if clauses[id].len() == 1 {
-            let mut definition = Vec::new();
-            reserve(&mut definition, 1, control)?;
-            definition.push(id);
-            return Ok(Some(definition));
-        }
+    } else if !effort.spend(positive.len() + negative.len()) {
+        // Charge the skipped scan to preserve the elimination frontier.
+        return Ok(None);
     }
     for (same, opposite, output) in [
         (positive, negative, pivot.pos()),
@@ -104,7 +132,6 @@ fn gate(
             if clauses[long].len() < 3 || clauses[long].len() > MAX_RESOLVENT_WIDTH {
                 continue;
             }
-            let mut definition = Vec::new();
             reserve(&mut definition, clauses[long].len(), control)?;
             definition.push(long);
             for &input in &clauses[long] {
@@ -125,7 +152,8 @@ fn gate(
                         if !effort.spend(2 * clauses[id].len()) {
                             return Ok(None);
                         }
-                        if clauses[id].contains(&!output) && clauses[id].contains(&!input) {
+                        // Every opposite occurrence already contains !output.
+                        if clauses[id].contains(&!input) {
                             binary = Some(id);
                             break;
                         }
@@ -240,9 +268,12 @@ pub(crate) fn plan_owned(
             .fold(0usize, |size, clause| size.saturating_add(clause.len()))
             .saturating_mul(MAX_RESOLVENT_WIDTH),
     };
-    let mut revisions = Vec::new();
-    reserve(&mut revisions, variables, control)?;
-    revisions.resize(variables, 0usize);
+    // Queue entries carry only a priority and a variable. Even if a cost
+    // changes and later returns to the same value, either copy can serve:
+    // clearing the pending cost consumes both, and we read live occurrences.
+    let mut pending = Vec::new();
+    reserve(&mut pending, variables, control)?;
+    pending.resize(variables, None);
     let mut touched_at = Vec::new();
     reserve(&mut touched_at, variables, control)?;
     touched_at.resize(variables, 0usize);
@@ -257,7 +288,8 @@ pub(crate) fn plan_owned(
                 counts[2 * variable + 1],
                 units[variable],
             ) {
-                queue.push(Reverse((cost, variable, 0usize)));
+                pending[variable] = Some(cost);
+                queue.push(Reverse((cost, variable)));
             }
         }
     }
@@ -268,11 +300,12 @@ pub(crate) fn plan_owned(
     let mut scratch = Vec::new();
     let mut touched = Vec::new();
     let mut ordered = Vec::new();
-    while let Some(Reverse((_, variable, revision))) = queue.pop() {
+    while let Some(Reverse((cost, variable))) = queue.pop() {
         control.poll()?;
-        if pinned[variable] || revision != revisions[variable] {
+        if pinned[variable] || pending[variable] != Some(cost) {
             continue;
         }
+        pending[variable] = None;
         let pivot = Var(variable as u32);
         occurrences[pivot.pos().index()].retain(|&id| result.live[id]);
         occurrences[pivot.neg().index()].retain(|&id| result.live[id]);
@@ -286,6 +319,7 @@ pub(crate) fn plan_owned(
             positive,
             negative,
             pivot,
+            units[variable],
             control,
             &mut effort,
         )?
@@ -424,18 +458,20 @@ pub(crate) fn plan_owned(
             if pinned[neighbor] {
                 continue;
             }
-            revisions[neighbor] = revisions[neighbor]
-                .checked_add(1)
-                .ok_or_else(|| exhausted(control, ResourceKind::IdentityCapacity))?;
-            if let Some(cost) = priority(
+            let next = priority(
                 counts[2 * neighbor],
                 counts[2 * neighbor + 1],
                 units[neighbor],
-            ) {
+            );
+            if pending[neighbor] == next {
+                continue;
+            }
+            pending[neighbor] = next;
+            if let Some(cost) = next {
                 queue
                     .try_reserve(1)
                     .map_err(|_| exhausted(control, ResourceKind::Memory))?;
-                queue.push(Reverse((cost, neighbor, revisions[neighbor])));
+                queue.push(Reverse((cost, neighbor)));
             }
         }
     }

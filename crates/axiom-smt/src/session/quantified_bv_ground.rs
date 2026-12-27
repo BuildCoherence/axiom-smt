@@ -48,6 +48,37 @@ pub(crate) struct CheckedGround {
 }
 
 impl CheckedGround {
+    /// A wide unsigned quotient or remainder can often be decided by the checked
+    /// arithmetic refinement in the function solver, without a divider.
+    pub(crate) fn wide_unsigned_division(
+        snapshot: &QuerySnapshot,
+        control: &CheckControl,
+    ) -> Result<bool, crate::check_control::StopReason> {
+        let table = snapshot.term_table();
+        for i in 0..table.query_len() {
+            if i % 256 == 0 {
+                control.poll()?;
+            }
+            let Ok(index) = u32::try_from(i) else {
+                return Ok(false);
+            };
+            let node = table.node(index);
+            if let Operator::BitVector(op) = node.operator {
+                use crate::term::BitVectorOperator as O;
+                if matches!(
+                    snapshot.bit_vector_descriptor(op).and_then(|d| d.operator),
+                    Some(O::Urem | O::Udiv)
+                ) && snapshot
+                    .bit_vector_width(node.sort)
+                    .is_some_and(|w| w >= 32)
+                {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     pub(crate) fn check(snapshot: &QuerySnapshot, control: &CheckControl) -> Option<Self> {
         let Outcome::Unsat(checked) = decide(snapshot, control)? else {
             return None;
@@ -72,7 +103,9 @@ pub(crate) fn decide(snapshot: &QuerySnapshot, control: &CheckControl) -> Option
     if snapshot.is_quantified() {
         return None;
     }
-    if snapshot.config().logic == Logic::QfBv {
+    if snapshot.config().logic == Logic::QfBv
+        && !CheckedGround::wide_unsigned_division(snapshot, control).ok()?
+    {
         let lowered = bv_query::lower(snapshot, control).ok()?;
         bv_binding::bind(snapshot, &lowered.problem, control).ok()?;
         let budget = AigBudget::CONTROLLED;
@@ -112,7 +145,7 @@ pub(crate) fn decide(snapshot: &QuerySnapshot, control: &CheckControl) -> Option
     }
     if !matches!(
         snapshot.config().logic,
-        Logic::QfUfBv | Logic::QfAbv | Logic::QfAufbv
+        Logic::QfBv | Logic::QfUfBv | Logic::QfAbv | Logic::QfAufbv
     ) {
         return None;
     }

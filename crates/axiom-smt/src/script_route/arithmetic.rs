@@ -35,6 +35,8 @@ pub(super) struct Driver {
     /// The last check's model, while that check stands.
     model: Option<ScriptModel>,
     core: Option<CoreState>,
+    #[cfg(feature = "certify")]
+    probe: Option<(String, Vec<Vec<SExpr>>)>,
     uf_logic: Option<&'static str>,
     uf_model: Option<super::ufla::Driver>,
 }
@@ -110,6 +112,9 @@ impl Driver {
             script,
             model: None,
             core: None,
+            #[cfg(feature = "certify")]
+            probe: matches!(logic, "UFLIA" | "UFLRA" | "UFIDL")
+                .then(|| (logic.to_owned(), vec![Vec::new()])),
             uf_logic: match logic {
                 "UFLIA" => Some("QF_UFLIA"),
                 "UFLRA" => Some("QF_UFLRA"),
@@ -153,6 +158,14 @@ impl ScriptDriver for Driver {
     fn global_command(&mut self, form: Node<'_>, control: &CheckControl) -> Result<(), String> {
         self.command(form, control)?;
         self.script.promote_last_declaration();
+        #[cfg(feature = "certify")]
+        if let Some((_, levels)) = &mut self.probe {
+            let declaration = levels
+                .last_mut()
+                .and_then(Vec::pop)
+                .ok_or("missing global declaration")?;
+            levels[0].push(declaration);
+        }
         if let Some(core) = &mut self.core {
             let form = core.forms.pop().expect("a command was just read");
             let index = core.levels.first().copied().unwrap_or(core.forms.len());
@@ -173,6 +186,13 @@ impl ScriptDriver for Driver {
             core.read();
             core.forms.push(form.to_sexpr());
         }
+        #[cfg(feature = "certify")]
+        if let Some((_, levels)) = &mut self.probe {
+            levels
+                .last_mut()
+                .ok_or("missing probe level")?
+                .push(form.to_sexpr());
+        }
         self.script.command(form);
         Ok(())
     }
@@ -186,6 +206,10 @@ impl ScriptDriver for Driver {
         Some(match levels {
             Some(levels) => {
                 self.script.push(levels);
+                #[cfg(feature = "certify")]
+                if let Some((_, stack)) = &mut self.probe {
+                    stack.extend((0..levels).map(|_| Vec::new()));
+                }
                 if let Some(core) = &mut self.core {
                     let read = core.forms.len();
                     core.levels.extend(std::iter::repeat_n(read, levels));
@@ -204,6 +228,10 @@ impl ScriptDriver for Driver {
         }
         Some(match levels {
             Some(levels) => self.script.pop(levels).inspect(|()| {
+                #[cfg(feature = "certify")]
+                if let Some((_, stack)) = &mut self.probe {
+                    stack.truncate(stack.len() - levels);
+                }
                 if let Some(core) = &mut self.core {
                     let open = core.levels.len() - levels;
                     if let Some(&read) = core.levels.get(open) {
@@ -269,6 +297,15 @@ impl ScriptDriver for Driver {
                 return Ok(answer);
             }
             return Ok(answer);
+        }
+        #[cfg(feature = "certify")]
+        if self.core.is_none()
+            && self.probe.as_ref().is_some_and(|(logic, levels)| {
+                self.script.has_live_quantifiers()
+                    && super::equality::Driver::arithmetic_probe(logic, levels, &control)
+            })
+        {
+            return Ok(Decision::Unsat);
         }
         let (answer, model) = if let Some(core) = &mut self.core {
             core.checked = None;

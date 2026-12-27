@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
+use std::collections::{hash_map::Entry, BTreeMap, BinaryHeap};
 use std::rc::Rc;
 
 use crate::check_control::{CheckControl, StopReason};
@@ -229,11 +229,11 @@ impl Graph {
                 usize::try_from(*variable).map_or(true, |variable| variable >= nodes - 1)
             })
             || bound.terms.len() > 2
-            || bound.terms[0].1 != rational(1)
+            || !bound.terms[0].1.is_integer(1)
             || bound
                 .terms
                 .get(1)
-                .is_some_and(|(_, coefficient)| *coefficient != rational(-1)))
+                .is_some_and(|(_, coefficient)| !coefficient.is_integer(-1)))
     }
 
     pub(super) fn assert(&mut self, bound: &Bound) -> bool {
@@ -250,14 +250,21 @@ impl Graph {
             Side::Lower => (positive, negative),
         };
         let weight = Self::weight(bound);
-        let previous = self.strongest.get(&(from, to)).copied();
-        let strong = previous.is_none_or(|index| weight < self.edges[index].weight);
-        if strong {
-            if let Some(index) = previous {
-                self.edges[index].strong = false;
+        let (previous, strong) = match self.strongest.entry((from, to)) {
+            Entry::Vacant(entry) => {
+                entry.insert(self.edges.len());
+                (None, true)
             }
-            self.strongest.insert((from, to), self.edges.len());
-        }
+            Entry::Occupied(mut entry) => {
+                let index = *entry.get();
+                let stronger = weight < self.edges[index].weight;
+                if stronger {
+                    self.edges[index].strong = false;
+                    entry.insert(self.edges.len());
+                }
+                (Some(index), stronger)
+            }
+        };
         let fixed = fixed(&weight);
         self.edges.push(Edge {
             from,
@@ -271,15 +278,15 @@ impl Graph {
         true
     }
 
-    fn set_potential(&mut self, node: usize, value: Delta) {
-        let fixed = fixed(&value);
+    fn swap_potential(&mut self, node: usize, value: &mut Delta) {
+        let fixed = fixed(value);
         match (self.fixed_potential[node].is_some(), fixed.is_some()) {
             (true, false) => self.inexact_potentials += 1,
             (false, true) => self.inexact_potentials -= 1,
             _ => {}
         }
         self.fixed_potential[node] = fixed;
-        self.potential[node] = value;
+        std::mem::swap(&mut self.potential[node], value);
     }
 
     /// `limit` as machine integers when every applied edge weight and every potential is one, so a path search
@@ -303,8 +310,8 @@ impl Graph {
             if edge.fixed.is_none() {
                 self.inexact_edges -= 1;
             }
-            for (node, old) in self.repairs.pop().expect("applied edge has a repair") {
-                self.set_potential(node, old);
+            for (node, mut old) in self.repairs.pop().expect("applied edge has a repair") {
+                self.swap_potential(node, &mut old);
             }
         }
         assert_eq!(self.repairs.len(), mark.undo.min(inserted));
@@ -361,6 +368,59 @@ impl Graph {
         result
     }
 
+    fn reduced_fixed(&self, edge: &Edge) -> (i128, i128) {
+        let weight = edge.fixed.expect("exact edge weight");
+        let from = self.fixed_potential[edge.from].expect("exact potential");
+        let to = self.fixed_potential[edge.to].expect("exact potential");
+        (
+            i128::from(weight.0) + i128::from(from.0) - i128::from(to.0),
+            i128::from(weight.1) + i128::from(from.1) - i128::from(to.1),
+        )
+    }
+
+    /// Search below the violation limit. Reaching the tail closes a
+    /// negative cycle. Both distance representations use the same queue
+    /// ordering, parents, and work accounting.
+    fn repair_paths<T: Ord + Clone>(
+        &self,
+        search: &mut Search,
+        control: &CheckControl,
+        zero: T,
+        limit: T,
+        distances: fn(&mut Search) -> &mut [Option<T>],
+        extend: impl Fn(&T, &Edge) -> T,
+    ) -> Result<bool, Stop> {
+        let edge = &self.edges[self.applied];
+        let mut queue = BinaryHeap::new();
+        distances(search)[edge.to] = Some(zero.clone());
+        search.parent[edge.to] = None;
+        search.touched.push(edge.to);
+        queue.push(Reverse((zero, edge.to)));
+        while let Some(Reverse((value, node))) = queue.pop() {
+            self.budget.poll(control)?;
+            if distances(search)[node].as_ref() != Some(&value) {
+                continue;
+            }
+            if node == edge.from {
+                return Ok(true);
+            }
+            for &index in &self.outgoing[node] {
+                self.budget.poll(control)?;
+                let old = &self.edges[index];
+                let next = extend(&value, old);
+                let slot = &mut distances(search)[old.to];
+                if next < limit && slot.as_ref().is_none_or(|current| next < *current) {
+                    if slot.replace(next.clone()).is_none() {
+                        search.touched.push(old.to);
+                    }
+                    search.parent[old.to] = Some(index);
+                    queue.push(Reverse((next, old.to)));
+                }
+            }
+        }
+        Ok(false)
+    }
+
     fn insert_with(
         &mut self,
         search: &mut Search,
@@ -368,64 +428,75 @@ impl Graph {
         table: &AtomTable,
     ) -> Result<Option<Conflict>, Stop> {
         let edge = &self.edges[self.applied];
-        let cost = edge
-            .weight
-            .add(&self.potential[edge.from])
-            .sub(&self.potential[edge.to]);
         let mut changes = Vec::new();
-        if cost < Delta::zero() {
-            let limit = Delta::zero().sub(&cost);
-            let mut queue = BinaryHeap::new();
-            search.set(edge.to, Delta::zero(), None);
-            queue.push(Reverse((Delta::zero(), edge.to)));
-            while let Some(Reverse((value, node))) = queue.pop() {
-                self.budget.poll(control)?;
-                if search.distance[node].as_ref() != Some(&value) {
-                    continue;
-                }
-                if node == edge.from {
+        if self.inexact_edges == 0 && self.inexact_potentials == 0 && edge.fixed.is_some() {
+            // Each component sums at most three i64s per edge. A shortest
+            // path needs at most the u32 variable count in edges.
+            let cost = self.reduced_fixed(edge);
+            if cost < (0, 0) {
+                let cycle = self.repair_paths(
+                    search,
+                    control,
+                    (0, 0),
+                    (-cost.0, -cost.1),
+                    |s| &mut s.fixed,
+                    |value, old| {
+                        let reduced = self.reduced_fixed(old);
+                        debug_assert!(reduced >= (0, 0));
+                        (value.0 + reduced.0, value.1 + reduced.1)
+                    },
+                )?;
+                if cycle {
                     return self.cycle(&search.parent, control, table).map(Some);
                 }
-                for &index in &self.outgoing[node] {
+                for &node in &search.touched {
                     self.budget.poll(control)?;
-                    let old = &self.edges[index];
-                    let reduced = old
-                        .weight
-                        .add(&self.potential[old.from])
-                        .sub(&self.potential[old.to]);
-                    debug_assert!(reduced >= Delta::zero());
-                    let next = value.add(&reduced);
-                    if next < limit
-                        && search.distance[old.to]
-                            .as_ref()
-                            .is_none_or(|current| next < *current)
-                    {
-                        search.set(old.to, next.clone(), Some(index));
-                        queue.push(Reverse((next, old.to)));
-                    }
+                    let distance = search.fixed[node].expect("touched distance");
+                    let p = self.fixed_potential[node].expect("exact potential");
+                    let new = wide_delta((
+                        i128::from(p.0) + cost.0 + distance.0,
+                        i128::from(p.1) + cost.1 + distance.1,
+                    ));
+                    changes.push((node, new));
                 }
             }
-            // Only the reached nodes move; `touched` lists each of them once.
-            for &node in &search.touched {
-                self.budget.poll(control)?;
-                let distance = search.distance[node]
-                    .as_ref()
-                    .expect("a touched node has a distance");
-                changes.push((
-                    node,
-                    self.potential[node].clone(),
-                    self.potential[node].add(&cost).add(distance),
-                ));
+        } else {
+            let reduced = |e: &Edge| {
+                e.weight
+                    .add(&self.potential[e.from])
+                    .sub(&self.potential[e.to])
+            };
+            let cost = reduced(edge);
+            if cost < Delta::zero() {
+                let cycle = self.repair_paths(
+                    search,
+                    control,
+                    Delta::zero(),
+                    Delta::zero().sub(&cost),
+                    |s| &mut s.distance,
+                    |value, old| {
+                        let reduced = reduced(old);
+                        debug_assert!(reduced >= Delta::zero());
+                        value.add(&reduced)
+                    },
+                )?;
+                if cycle {
+                    return self.cycle(&search.parent, control, table).map(Some);
+                }
+                for &node in &search.touched {
+                    self.budget.poll(control)?;
+                    let distance = search.distance[node].as_ref().expect("touched distance");
+                    changes.push((node, self.potential[node].add(&cost).add(distance)));
+                }
             }
         }
         if !changes.is_empty() {
             control.poll()?;
         }
         // No potential changes until the whole repair has completed under the caller's control.
-        let mut undo = Vec::with_capacity(changes.len());
-        for (node, old, new) in changes {
-            self.set_potential(node, new);
-            undo.push((node, old));
+        // Swapping turns the staged changes into the undo log in place.
+        for (node, value) in &mut changes {
+            self.swap_potential(*node, value);
         }
         let edge = &self.edges[self.applied];
         self.outgoing[edge.from].push(self.applied);
@@ -433,7 +504,7 @@ impl Graph {
         if edge.fixed.is_none() {
             self.inexact_edges += 1;
         }
-        self.repairs.push(undo);
+        self.repairs.push(changes);
         self.applied += 1;
         Ok(None)
     }

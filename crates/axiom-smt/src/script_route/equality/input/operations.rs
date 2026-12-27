@@ -36,11 +36,10 @@ const BV_INDEXED: &[&str] = &[
     "rotate_right",
 ];
 
-pub(super) fn known(name: &str) -> bool {
+pub(super) fn word_operator(name: &str) -> bool {
     [
         BOOLEAN,
         RELATIONS,
-        ARITHMETIC,
         BV_UNARY,
         BV_BINARY,
         BV_RELATIONS,
@@ -48,10 +47,13 @@ pub(super) fn known(name: &str) -> bool {
     ]
     .iter()
     .any(|table| table.contains(&name))
-        || matches!(
-            name,
-            "select" | "store" | "concat" | "ubv_to_int" | "int_to_bv"
-        )
+        || name == "concat"
+}
+
+pub(super) fn known(name: &str) -> bool {
+    word_operator(name)
+        || ARITHMETIC.contains(&name)
+        || matches!(name, "select" | "store" | "ubv_to_int" | "int_to_bv")
 }
 
 const FP_UNARY: &[&str] = &["fp.abs", "fp.neg"];

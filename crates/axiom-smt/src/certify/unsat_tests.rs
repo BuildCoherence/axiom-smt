@@ -4261,7 +4261,7 @@ const TEST_SUPPORT: [&str; 3] = [
 ];
 
 /// Every place where certifier product code reaches solver code: file, symbol, and why it is there.
-const CROSSINGS: [(&str, &str, &str); 15] = [
+const CROSSINGS: [(&str, &str, &str); 16] = [
     (
         "finite_domain_bv.rs",
         "session::CheckedQuantifiedBvGround",
@@ -4326,6 +4326,11 @@ const CROSSINGS: [(&str, &str, &str); 15] = [
         "quantified_eval/bit_vector/symbolic/universals.rs",
         "session::decide_quantified_bv_ground",
         "SAT only proposes candidates and points; UNSAT carries a certified receipt matched to its capture.",
+    ),
+    (
+        "quantified_eval/bit_vector/symbolic/universals/positive.rs",
+        "session::CheckedQuantifiedBvGround",
+        "Refutes the strengthened negated model; the certified receipt is matched to its capture.",
     ),
     (
         "quantified_lemma.rs",

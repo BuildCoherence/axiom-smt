@@ -163,6 +163,7 @@ fn configure_input(input: &mut Rc<super::Input>, integers: &BTreeSet<u32>) -> Re
     let prepared = Rc::get_mut(input).ok_or("shared combination input")?;
     prepared.terms.clear();
     prepared.integer_vars = integers.clone();
+    prepared.lazy_disequalities = true;
     prepared.branch_budget = usize::MAX;
     Ok(())
 }

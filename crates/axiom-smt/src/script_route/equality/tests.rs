@@ -4,6 +4,506 @@ use crate::reader::{FormReader, ReadOutcome};
 
 #[cfg(feature = "certify")]
 #[test]
+fn ufdt_universal_instances_use_selectors_and_boolean_arguments() {
+    let mut driver = Driver::new("UFDT").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-datatype D ((end) (next (tail D))))
+        (declare-fun a () D)(declare-fun f (D) D)(declare-fun p (Bool) Bool)
+        (assert (forall ((x Bool)) (= (p x) (not x))))
+        (assert (= (f end) end))
+        (assert (forall ((a D)) (= (f (next a)) (next a))))
+        (assert (p (= (f a) a)))",
+    );
+    assert!(finite::refutes(&driver.levels, &control()).is_some());
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn ufdt_instances_follow_fresh_witnesses_across_sorts() {
+    let mut driver = Driver::new("UFDT").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-datatype D ((end) (next (tail D))))
+        (declare-sort U 0)(declare-fun f (U) D)
+        (declare-sort V 0)(declare-fun g (V) D)
+        (assert (forall ((x U)) (=> ((_ is next) (f x))
+            (exists ((y V)) (= (g y) (tail (f x)))))))
+        (assert (forall ((x V)) (distinct (g x) end)))
+        (assert (not (=> (exists ((x U)) (= (f x) (next end))) false)))",
+    );
+    assert!(finite::refutes(&driver.levels, &control()).is_some());
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn ufdt_witnesses_do_not_alias_or_escape_their_scope() {
+    for extra in [
+        "(assert (forall ((x D)) (exists ((y D)) (= y (next x)))))",
+        "(assert (forall ((x D)) (exists ((x D)) (distinct x end))))",
+        "(assert (not (exists ((x D)) (distinct x x))))",
+        "(assert (= false (exists ((x D)) (distinct x x))))",
+        "(declare-const axiom.fd.w0 D)(assert (distinct axiom.fd.w0 end))",
+    ] {
+        let mut driver = Driver::new("UFDT").unwrap();
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-datatype D ((end) (next (tail D))))
+            (assert (exists ((x D)) (= x end)))
+            (assert (forall ((x D)) (= x x))) {extra}"
+            ),
+        );
+        assert!(
+            finite::refutes(&driver.levels, &control()).is_none(),
+            "{extra}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn ufdt_samples_never_replace_existentials_or_negative_universals() {
+    for formula in [
+        "(exists ((x D)) (distinct x end))",
+        "(not (forall ((x D)) (= x end)))",
+        "(forall ((x D)) (exists ((y D)) (distinct x y)))",
+        "(forall ((x D)) (not (forall ((y D)) (= x y))))",
+        "(forall ((x D)) (= x end))",
+    ] {
+        let mut driver = Driver::new("UFDT").unwrap();
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-datatype D ((end) (next (tail D))))
+             (assert (forall ((x D)) (= x x)))(assert {formula})"
+            ),
+        );
+        assert!(
+            finite::refutes(&driver.levels, &control()).is_none(),
+            "{formula}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn ufdt_replays_all_free_sort_assertions_and_excludes_sums() {
+    let mut driver = Driver::new("UFDT").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-sort U 0)
+         (declare-fun r (U U) Bool)
+         (assert (forall ((x U) (y U)) (! (= (r x y) (= x y)) :pattern ((r x y)))))
+         (assert (exists ((x U) (y U)) (not (r x y))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (forall ((x U) (y U)) (r x y)))");
+    let rejected = |driver: &Driver| {
+        let query = driver.prepare(&control()).unwrap();
+        assert!(finite::free_sort_model(&driver.levels, &query.binding, &control()).is_none());
+    };
+    rejected(&driver);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    commands(&mut driver, "(declare-datatype D ((a) (b)))");
+    rejected(&driver);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn ufdt_products_replay_every_field_and_constructor_tuple() {
+    let mut driver = Driver::new("UFDT").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-sort U 0)
+         (declare-datatypes ((Box 0) (Pair 0)) (((box (contents Pair))) ((pair (key U) (flag Bool)))))
+         (declare-const a U)
+         (declare-const b U)
+         (assert (distinct a b))
+         (assert (forall ((x U) (p Bool)) (= (key (contents (box (pair x p)))) x)))",
+    );
+    let accepts = |driver: &Driver| {
+        let query = driver.prepare(&control()).unwrap();
+        finite::free_sort_model(&driver.levels, &query.binding, &control()).is_some()
+    };
+    assert!(accepts(&driver));
+    for conflict in [
+        "(assert (forall ((x Box)) (flag (contents x))))",
+        "(assert (= (pair a true) (pair b true)))",
+        "(assert (exists ((x U) (y Bool)) (distinct (flag (pair x y)) y)))",
+        "(assert (exists ((x Pair)) (distinct x (pair (key x) (flag x)))))",
+    ] {
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(&mut driver, conflict);
+        assert!(!accepts(&driver), "{conflict}");
+        driver.pop(Some(1)).unwrap().unwrap();
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn expanded_record_rows_preserve_other_function_arguments() {
+    let mut driver = Driver::new("UFDT").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-datatype Cell ((cell (bit Bool))))
+         (declare-fun flag (Cell Bool Cell) Bool)
+         (assert (forall ((x Cell) (b Bool) (y Cell)) (= (flag x b y) b)))",
+    );
+    let accepts = |driver: &Driver| {
+        let query = driver.prepare(&control()).unwrap();
+        finite::free_sort_model(&driver.levels, &query.binding, &control()).is_some()
+    };
+    assert!(accepts(&driver));
+    commands(
+        &mut driver,
+        "(assert (exists ((x Cell)) (distinct (flag x (bit x) x) (bit x))))",
+    );
+    assert!(!accepts(&driver));
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn finite_ufdt_models_cover_nested_binders_and_restore_shadowed_names() {
+    let mut driver = Driver::new("UFDT").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-sort U 0)
+        (declare-datatype D ((leaf) (box (item U))))
+        (declare-fun f (U) D)
+        (assert (forall ((x U)) (and (exists ((x U)) ((_ is leaf) (f x)))
+           (exists ((y U)) (distinct x y)))))
+        (assert (exists ((x U)) (= (f x) (box x))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (forall ((x U)) ((_ is leaf) (f x))))");
+    assert!(finite::satisfies(&driver.levels, &control()).is_none());
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn finite_ufdt_bounded_failure_never_supplies_a_decision() {
+    for tail in [
+        "(assert (forall ((u U)) (exists ((u U)) (distinct u u))))",
+        "(declare-fun axiom.fd.0.0 () U)(assert (forall ((x U)) (= x x)))",
+        "(assert (forall ((x D)) (= x x)))",
+        "(assert (forall ((x U)) (let ((x false)) x)))",
+        "(declare-fun a () U)(declare-fun b () U)(declare-fun c () U)
+         (declare-fun d () U)(declare-fun e () U)(declare-fun f () U)(declare-fun g () U)
+         (assert (distinct a b c d e f g))(assert (forall ((x U)) (= x x)))",
+    ] {
+        let mut driver = Driver::new("UFDT").unwrap();
+        commands(
+            &mut driver,
+            &format!("(declare-sort U 0)(declare-datatype D ((unit))){tail}"),
+        );
+        assert!(
+            finite::satisfies(&driver.levels, &control()).is_none(),
+            "{tail}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn forced_word_comparisons_keep_signedness_and_literal_widths() {
+    for (goal, contradiction) in [
+        ("(bvule ((_ zero_extend 8) #x00) (read i))", true),
+        ("(bvsle ((_ zero_extend 8) #x00) (read i))", false),
+        ("(bvuge ((_ sign_extend 8) #x80) #xff80)", true),
+        ("(bvuge ((_ zero_extend 8) #x80) #xff80)", false),
+        ("(not (= (_ bv10 16) #x0000))", true),
+        ("(not (= (_ bv10 16) #x000a))", false),
+    ] {
+        let mut driver = Driver::new("UFBVDTNIRA").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-fun read (Int) (_ BitVec 16))
+             (assert (not (forall ((i Int)) (=> (> i 0) {goal}))))"
+            ),
+        );
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            input::Family::Word
+                .refute_comparisons(&prepared.source, &control())
+                .unwrap(),
+            contradiction,
+            "{goal}"
+        );
+        if contradiction {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+        }
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn forced_word_comparisons_do_not_merge_scopes_or_choose_branches() {
+    let mut driver = Driver::new("AUFBVDTNIRA").unwrap();
+    commands(
+        &mut driver,
+        "(declare-const i Int)
+        (declare-const a (Array Int (_ BitVec 8)))
+        (assert (or (= i 0) (bvult (select a i) #x00)))
+        (assert (exists ((i Int)) (= (select a i) #x00)))
+        (assert (exists ((i Int)) (= (select a i) #xff)))",
+    );
+    let prepared = driver.prepare(&control()).unwrap();
+    assert!(!input::Family::Word
+        .refute_comparisons(&prepared.source, &control())
+        .unwrap());
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn forced_fp_comparisons_combine_ground_facts_with_local_witnesses() {
+    for source in [
+        "(declare-const x Float32)
+         (assert (= x (fp #b0 #x00 #b00000000000000000000001)))
+         (assert (not (=> (> i 0) (=> (fp.gt x (fp #b0 #x7f #b00000000000000000000000)) p))))",
+        "(assert (not (forall ((x Float32) (y Int))
+            (=> (< y i) (=> (fp.gt x (_ +zero 8 24)) (not (fp.isZero x)))))))",
+        "(assert (exists ((x Float32)) (and p (= i 0)
+            (not (or (fp.isZero x) (not (= x (_ -zero 8 24))))))))",
+    ] {
+        let mut driver = Driver::new("UFFPDTNIRA").unwrap();
+        driver.set_ground_checks(true);
+        commands(&mut driver, "(declare-const i Int) (declare-const p Bool)");
+        commands(&mut driver, source);
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            Decision::Unsat,
+            "{source}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn forced_fp_comparisons_respect_branch_choices_and_distinct_witnesses() {
+    for source in [
+        "(assert (or (= i 0) (fp.isNaN x)))",
+        "(assert (=> (= i 0) (fp.isNaN x)))",
+        "(assert (not (and (= i 0) (fp.isZero x))))",
+        "(assert (ite (= i 0) (fp.isNaN x) (fp.isZero x)))",
+        "(assert (exists ((x Float32)) (and (= i 0) (fp.isNaN x))))
+         (assert (exists ((x Float32)) (and (= i 0) (fp.isZero x))))",
+        "(assert (not (forall ((x Float32)) (=> (= i 0) (fp.isZero x)))))",
+        "(assert (and (= i 0) (fp.eq x (_ -zero 8 24)) (distinct x (_ +zero 8 24))))",
+    ] {
+        let mut driver = Driver::new("UFFPDTNIRA").unwrap();
+        commands(
+            &mut driver,
+            "(declare-const i Int) (declare-const x Float32) (assert (fp.isZero x))",
+        );
+        commands(&mut driver, source);
+        let prepared = driver.prepare(&control()).unwrap();
+        assert!(
+            !input::Family::Float
+                .refute_comparisons(&prepared.source, &control())
+                .unwrap(),
+            "{source}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_float_function_bounds_apply_to_goal_witnesses() {
+    let mut driver = Driver::new("UFFPDTNIRA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-fun step (Float32) Float32)
+         (assert (forall ((i Int)) (= i i)))
+         (assert (forall ((x Float32) (y Float32))
+             (=> (fp.gt x y) (fp.geq (step x) y))))
+         (assert (not (forall ((x Float32))
+             (=> (fp.isInfinite x)
+                 (=> (fp.isPositive x)
+                     (let ((v (step x))) (fp.gt v (_ +zero 8 24))))))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn quantified_float_refutation_follows_definitions_across_scopes() {
+    let mut driver = Driver::new("UFFPDTNIRA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-datatypes ((Box 0)) (((box (payload Int)))))
+         (define-fun unused ((b Box)) Int (payload b))
+         (assert (forall ((i Int)) (= i i)))
+         (define-fun is_zero ((f Float32)) Bool (fp.isZero f))
+         (define-fun zero_ok ((x Float32)) Bool (is_zero x))
+         (declare-const z Float32)
+         (assert (= z (fp #b0 #x00 #b00000000000000000000000)))",
+    );
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(
+        &mut driver,
+        "(assert (not (forall ((f Float32)) (=> (= f z) (zero_ok f)))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    driver.pop(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (zero_ok z))");
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unknown);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_float_witnesses_preserve_nested_scopes_and_polarities() {
+    for (claim, expected) in [
+        ("(fp.isZero y)", Decision::Unsat),
+        ("(fp.isNaN y)", Decision::Unknown),
+    ] {
+        let mut driver = Driver::new("UFFPDTNIRA").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-fun user_value () Float32)
+                (assert (fp.isNaN user_value))
+                (assert (forall ((i Int)) (= i i)))
+                (assert (not (forall ((x Float32))
+                    (=> (fp.isZero x)
+                        (let ((z (fp.neg x)))
+                            (forall ((y Float32)) (=> (= y z) {claim})))))))"
+            ),
+        );
+        let limits = CheckLimits {
+            timeout: Some(std::time::Duration::from_secs(4)),
+            ..CheckLimits::default()
+        };
+        assert_eq!(
+            driver.check(Rc::new(CheckControl::new(&limits))).unwrap(),
+            expected,
+            "{claim}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_float_refutation_never_reinterprets_shadowed_names() {
+    for source in [
+        "(define-fun |fp.isNaN| ((x Float32)) Bool true)
+         (assert (|fp.isNaN| (_ +zero 8 24)))",
+        "(declare-datatype D ((c (|fp.isNaN| Bool))))
+         (assert (|fp.isNaN| (c true)))",
+        "(declare-const z Float32)
+         (assert (let ((z (_ NaN 8 24))) (fp.isNaN z)))
+         (assert (fp.isZero z))",
+    ] {
+        let mut driver = Driver::new("UFFPDTNIRA").unwrap();
+        driver.set_ground_checks(true);
+        commands(&mut driver, source);
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            Decision::Unknown,
+            "{source}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_word_refutation_uses_only_live_whole_assertions() {
+    let mut driver = Driver::new("UFBVDTLIA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(assert (forall ((i Int)) (= i i)))
+         (declare-fun x () (_ BitVec 8))
+         (declare-const p Bool)
+         (assert (= (bvand x #xf0) #x00))
+         (assert (or p (distinct x (bvand x #x0f))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unknown);
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (not p))");
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unknown);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_word_refutation_keeps_quantifiers_and_lexical_definitions() {
+    let mut driver = Driver::new("UFBVDTLIA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-fun p ((_ BitVec 8)) Bool)
+         (assert (forall ((x (_ BitVec 8))) (p x)))
+         (assert (forall ((i Int)) (= i i)))
+         (declare-const x (_ BitVec 8))
+         (define-fun add_x ((y (_ BitVec 8))) (_ BitVec 8) (bvadd x y))
+         (assert (= x #x01))
+         (assert (let ((x #x00)) (= (add_x x) #x01)))",
+    );
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(
+        &mut driver,
+        "(assert (not (forall ((x (_ BitVec 8)))
+             (! (= (add_x x) (bvadd #x01 x)) :pattern ((add_x x))))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unknown);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_word_fragment_never_splits_a_disjunction() {
+    let mut driver = Driver::new("UFBVDTLIA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const x (_ BitVec 8))
+         (declare-const i Int)
+         (assert (= x #x00))
+         (assert (or (distinct x #x00) (= i 1)))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unknown);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn mixed_word_probe_preserves_shadowing_and_definitions() {
+    let mut driver = Driver::new("UFBVDTLIA").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(assert (forall ((i Int)) (= i i)))
+         (declare-const x (_ BitVec 4))
+         (define-fun y () (_ BitVec 4) (bvnot x))
+         (assert (= x #x0))
+         (assert (= y #xf))
+         (assert (let ((x #xf)) (= x #xf)))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unknown);
+}
+
+#[cfg(feature = "certify")]
+#[test]
 fn native_word_model_replay_checks_wide_quantified_source_and_profile() {
     let source = "(assert (forall ((x (_ BitVec 65)))
         (= ((_ extract 64 0) (concat (_ bv0 1) x)) x)))";
@@ -453,6 +953,554 @@ fn ground_lane_incomplete_checks_fall_back_to_checked_equality() {
 
 #[cfg(feature = "certify")]
 #[test]
+fn existential_writebacks_restore_nested_rows_with_one_shared_index() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(&mut driver, "
+        (declare-const a (Array (_ BitVec 2) (Array (_ BitVec 2) (_ BitVec 2))))
+        (declare-const b (Array (_ BitVec 2) (Array (_ BitVec 2) (_ BitVec 2))))
+        (declare-const i (_ BitVec 2))
+        (assert (bvult i (_ bv3 2)))
+        (assert (not (exists ((j (_ BitVec 2)) (r (Array (_ BitVec 2) (_ BitVec 2))) (v (_ BitVec 2)))
+            (and (bvugt (_ bv3 2) j) (= r (select b j))
+                 (= b (store (store a j r) i (store (select a i) j v)))))))");
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (= a b))");
+    let proof = driver.prepare(&control()).unwrap();
+    assert!(writeback::refuted(&proof.source, &control()).is_some());
+    assert!(writeback::refuted(&proof.source, &control().within_work(1)).is_none());
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    driver.pop(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (or (= a b) (= i (_ bv0 2))))");
+    let open = driver.prepare(&control()).unwrap();
+    assert!(writeback::refuted(&open.source, &control()).is_none());
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn writebacks_cannot_rebind_values_or_assume_missing_conjuncts() {
+    for formula in [
+        "(exists ((v (_ BitVec 1))) (= a (store (store a #b0 v) #b1 v)))",
+        "(exists ((v (_ BitVec 1))) (= a (store a v v)))",
+        "(exists ((v (_ BitVec 1))) (and (= a (store a #b0 v)) (= v #b0)))",
+        "(and (= #b0 #b1) (exists ((v (_ BitVec 1))) (= a (store a #b0 v))))",
+        "(forall ((v (_ BitVec 1))) (= a (store a #b0 v)))",
+    ] {
+        let mut driver = Driver::new("ABV").unwrap();
+        commands(
+            &mut driver,
+            &format!(
+                "
+            (declare-const a (Array (_ BitVec 1) (_ BitVec 1)))
+            (assert (= (select a #b0) #b1))
+            (assert (= (select a #b1) #b0))
+            (assert (not {formula}))"
+            ),
+        );
+        let prepared = driver.prepare(&control()).unwrap();
+        assert!(
+            writeback::refuted(&prepared.source, &control()).is_none(),
+            "{formula}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn a_quantified_row_write_must_preserve_the_comparison_on_hit_and_miss() {
+    for (claim, expected) in [
+        ("(= x #b01)", true),
+        ("(not (= #b10 x))", true),
+        ("(not (= x #b01))", false),
+        ("(= #b10 x)", false),
+    ] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-const a (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 2))))
+             (assert (= (select (select a #b0) #b1) #b01))
+             (assert (forall ((i (_ BitVec 1)) (r (Array (_ BitVec 1) (_ BitVec 2))))
+               (let ((x (select (select (store a i (store r #b1 #b01)) #b0) #b1))) {claim})))"
+            ),
+        );
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{claim}"
+        );
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn guarded_writes_preserve_only_flags_untouched_by_every_prior_write() {
+    for (prior, guard, expected) in [("i", "j", true), ("#b0", "j", false), ("i", "i", false)] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-const a (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 1))))
+             (declare-const f (Array (_ BitVec 1) (_ BitVec 1)))
+             (assert (= (select f #b0) #b1))
+             (assert (= (select f #b1) #b0))
+             (assert (forall ((i (_ BitVec 1)) (j (_ BitVec 1))
+                  (r (Array (_ BitVec 1) (_ BitVec 1))))
+               (or (not (= (select f i) #b0))
+                   (not (= #b0 (select (store f {prior} #b0) {guard})))
+                   (not (= (select (select (store (store a i r) j r) #b0) #b0) #b1)))))"
+            ),
+        );
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{prior} {guard}"
+        );
+        if expected {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        }
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn quantified_array_reads_need_disjoint_indices_under_every_assignment() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 2) (Array (_ BitVec 1) (_ BitVec 4))))
+       (declare-const i (_ BitVec 2))(declare-const j (_ BitVec 2))
+       (assert (forall ((row (Array (_ BitVec 1) (_ BitVec 4))))
+          (= (select (select (store a i row) j) (_ bv0 1)) (_ bv7 4))))",
+    );
+    let prepared = driver.prepare(&control()).unwrap();
+    assert!(uniform::satisfies(&prepared.source, &control()).is_some());
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    driver.push(Some(1)).unwrap().unwrap();
+    commands(&mut driver, "(assert (= i j))");
+    let aliased = driver.prepare(&control()).unwrap();
+    assert!(uniform::satisfies(&aliased.source, &control()).is_none());
+    // Exercise fallback under the equality search budget after checking
+    // the rejected model above with unrestricted work.
+    let bounded = Rc::new(control().within_work(1 << 20));
+    assert_ne!(driver.check(bounded).unwrap(), Decision::Sat);
+    driver.pop(Some(1)).unwrap().unwrap();
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn a_chosen_row_can_differ_from_all_updates_at_the_same_index() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 1))))
+         (declare-const b (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 1))))
+         (declare-const j (_ BitVec 1))
+         (assert (exists ((r (Array (_ BitVec 1) (_ BitVec 1)))) (= b (store a #b0 r))))
+         (assert (not (exists ((s (Array (_ BitVec 1) (_ BitVec 1))))
+           (= (store a #b0 (store s #b1 (select (select (store a #b0 s) j) #b1))) b))))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    commands(&mut driver, "(assert (= j #b0))");
+    let aliased = driver.prepare(&control()).unwrap();
+    assert!(uniform::satisfies(&aliased.source, &control()).is_none());
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn an_exceptional_word_can_only_change_its_own_index() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 1) (_ BitVec 1)))
+         (assert (= (select a #b0) #b0))
+         (assert (= (select a #b1) #b1))
+         (assert (forall ((v (_ BitVec 1))) (= (select (store a #b1 v) #b0) #b0)))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    commands(
+        &mut driver,
+        "(assert (forall ((i (_ BitVec 1))) (= (select a i) #b0)))",
+    );
+    let all_zero = driver.prepare(&control()).unwrap();
+    assert!(uniform::satisfies(&all_zero.source, &control()).is_none());
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn an_earlier_cell_only_distinguishes_arrays_if_it_survives_both_writes() {
+    for (selected, column, expected) in [
+        ("#b0", "#b1", true),
+        ("#b1", "#b1", false),
+        ("#b0", "#b0", false),
+    ] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-const a (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 1))))
+             (declare-const i (_ BitVec 1))
+             (assert (= i {selected}))
+             (assert (= (select (select a #b0) #b0) #b0))
+             (assert (forall ((v (_ BitVec 1)))
+               (let ((b (store a #b0 (store (select a #b0) #b0 #b1))))
+                 (not (= a (store a i (store (select b i) {column} v)))))))"
+            ),
+        );
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "row {selected} column {column}"
+        );
+        if expected {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        }
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn quantified_row_guards_must_exclude_the_read_index_and_preserve_the_old_cell() {
+    for (guard, expected) in [
+        ("(bvult i #b10)", true),
+        ("(bvugt #b10 i)", true),
+        ("(bvule i #b10)", false),
+        ("(bvuge #b10 i)", false),
+        ("(bvult j #b10)", false),
+    ] {
+        let mut driver = Driver::new("ABV").unwrap();
+        driver.set_ground_checks(true);
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-const a (Array (_ BitVec 2) (Array (_ BitVec 2) (_ BitVec 2))))
+             (assert (not (exists ((i (_ BitVec 2)) (j (_ BitVec 2))
+                                   (r (Array (_ BitVec 2) (_ BitVec 2))))
+               (and {guard} (= (select (select (store a i r) #b10) #b00) #b01)))))"
+            ),
+        );
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{guard}"
+        );
+        if expected {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+            commands(
+                &mut driver,
+                "(assert (= (select (select a #b10) #b00) #b01))",
+            );
+            let same = driver.prepare(&control()).unwrap();
+            assert!(uniform::satisfies(&same.source, &control()).is_none());
+        }
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn uniform_reads_share_projected_indices_but_keep_the_last_write() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const i (Array (_ BitVec 1) (_ BitVec 4)))
+        (declare-const a (Array (_ BitVec 4) (_ BitVec 4)))
+        (assert (= (select a (select i #b1)) #x0))
+        (assert (forall ((x (_ BitVec 4)))
+          (= (select (store (store a (select i #b0) x) (select i #b1) #x7)
+                     (select i #b0)) #x7)))",
+    );
+    let prepared = driver.prepare(&control()).unwrap();
+    assert!(uniform::satisfies(&prepared.source, &control()).is_some());
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn array_models_resolve_symbolic_row_hits_and_final_cell_differences() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 2) (Array (_ BitVec 2) (_ BitVec 2))))
+         (declare-const i (_ BitVec 2))(declare-const j (_ BitVec 2))
+         (assert (= (select (select a #b00) #b00) #b00))
+         (assert (= i #b00))
+         (assert (= i j))",
+    );
+    for (claim, expected) in [
+        (
+            "(exists ((r (Array (_ BitVec 2) (_ BitVec 2))))
+           (= (select (select (store a i r) j) #b00) #b01))",
+            true,
+        ),
+        (
+            "(exists ((r (Array (_ BitVec 2) (_ BitVec 2))))
+           (= (select (select (store (store a i r) j (select a i)) i) #b00) #b01))",
+            false,
+        ),
+        (
+            "(forall ((k (_ BitVec 2)))
+           (not (= (store a i (store (select a i) k #b01)) a)))",
+            true,
+        ),
+        (
+            "(forall ((k (_ BitVec 2)))
+           (not (= a (store a i (store (store (select a i) k #b01) k #b00)))))",
+            false,
+        ),
+    ] {
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(&mut driver, &format!("(assert {claim})"));
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{claim}"
+        );
+        if expected {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        }
+        driver.pop(Some(1)).unwrap().unwrap();
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn arbitrary_row_updates_require_coverage_of_both_cell_values() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 2))))
+         (declare-const j (_ BitVec 1))
+         (assert (= (select (select a #b0) #b0) #b00))
+         (assert (= (select (select a #b1) #b0) #b00))",
+    );
+    for (column, body, expected) in [
+        ("#b0", "(or (= x #b01) (= #b00 x))", true),
+        ("#b0", "(or (= x #b00) (= x #b10))", false),
+        ("#b0", "(or (= x #b01) (= x #b10))", false),
+        ("#b0", "(or (= x #b00) (= y #b01))", false),
+        ("#b1", "(or (= x #b01) (= #b00 x))", false),
+        ("#b0", "(not (or (= x #b01) (= #b00 x)))", false),
+    ] {
+        driver.push(Some(1)).unwrap().unwrap();
+        let query = format!(
+            "(assert (= j {column}))
+             (assert (forall ((i (_ BitVec 1)) (r (Array (_ BitVec 1) (_ BitVec 2))))
+               (let ((b (store a i (store r #b0 #b01))))
+                 (let ((x (select (select b #b0) j)) (y (select (select b #b1) j)))
+                   {body}))))"
+        );
+        commands(&mut driver, &query);
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{query}"
+        );
+        if expected {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        }
+        driver.pop(Some(1)).unwrap().unwrap();
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn ground_store_models_handle_forward_reads_and_reject_cycles() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 2) (_ BitVec 2)))
+         (declare-const b (Array (_ BitVec 2) (_ BitVec 2)))
+         (assert (= (select a #b01) #b10))
+         (assert (forall ((i (_ BitVec 2))) (= (select b i) #b00)))",
+    );
+    for (claim, expected) in [
+        (
+            "(and (= (store b #b01 #b10) a) (= (select a #b00) #b00))",
+            true,
+        ),
+        ("(= a (store b #b01 #b11))", false),
+        (
+            "(and (= a (store b #b01 #b10)) (not (= (select a #b11) #b00)))",
+            false,
+        ),
+        ("(= a (store a #b01 (bvnot (select a #b01))))", false),
+        (
+            "(and (= a (store b #b00 #b10)) (= b (store a #b00 #b00)))",
+            false,
+        ),
+        ("(forall ((i (_ BitVec 2))) (= a (store b #b01 i)))", false),
+        ("(or (= a (store b #b01 #b11)) (= a b))", false),
+    ] {
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(&mut driver, &format!("(assert {claim})"));
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{claim}"
+        );
+        if expected {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        }
+        driver.pop(Some(1)).unwrap().unwrap();
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn exceptional_rows_respect_extensionality_and_bound_indices() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 1))))
+         (declare-const b (Array (_ BitVec 1) (Array (_ BitVec 1) (_ BitVec 1))))
+         (assert (= (select (select a #b0) #b0) #b0))
+         (assert (= (select (select a #b1) #b0) #b1))
+         (assert (forall ((r (Array (_ BitVec 1) (_ BitVec 1))))
+           (= (select (select (store a #b0 r) #b1) #b0) #b1)))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+    for claim in [
+        "(forall ((i (_ BitVec 1))) (= (select (select a i) #b0) #b0))",
+        "(and (= a b) (= (select (select b #b1) #b0) #b0))",
+        "(not (= (store a #b0 (select b #b0)) (store b #b1 (select a #b1))))",
+    ] {
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(&mut driver, &format!("(assert {claim})"));
+        let prepared = driver.prepare(&control()).unwrap();
+        assert!(
+            uniform::satisfies(&prepared.source, &control()).is_none(),
+            "{claim}"
+        );
+        driver.pop(Some(1)).unwrap().unwrap();
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn array_witnesses_only_establish_the_requested_quantifier_direction() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "
+        (declare-const a (Array (_ BitVec 2) (Array (_ BitVec 2) (_ BitVec 2))))
+        (assert (= (select (select a #b00) #b00) #b10))",
+    );
+    for (claim, expected) in [
+        (
+            "(exists ((i (_ BitVec 2)) (r (Array (_ BitVec 2) (_ BitVec 2))))
+          (and (bvugt i #b00) (= a (store a i (store r i #b10)))))",
+            true,
+        ),
+        (
+            "(not (forall ((i (_ BitVec 2))) (= (select (select a i) i) i)))",
+            true,
+        ),
+        (
+            "(forall ((i (_ BitVec 2))) (= (select (select a i) i) i))",
+            false,
+        ),
+        (
+            "(exists ((r (Array (_ BitVec 2) (_ BitVec 2))))
+          (= a (store a #b00 (store r #b00 #b11))))",
+            false,
+        ),
+        (
+            "(let ((p (exists ((i (_ BitVec 2))) (= i #b01)))) (and p (not p)))",
+            false,
+        ),
+        (
+            "(let ((p (forall ((i (_ BitVec 2))) (= i #b01)))) (and (not p) p))",
+            false,
+        ),
+        (
+            "(exists ((i (_ BitVec 2))) (and (= i #b01) (forall ((i (_ BitVec 2))) (= i #b01))))",
+            false,
+        ),
+    ] {
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(&mut driver, &format!("(assert {claim})"));
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{claim}"
+        );
+        if expected {
+            assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
+        }
+        driver.pop(Some(1)).unwrap().unwrap();
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn uniform_disequality_needs_an_untouched_index_and_a_forced_polarity() {
+    let mut driver = Driver::new("ABV").unwrap();
+    driver.set_ground_checks(true);
+    commands(
+        &mut driver,
+        "(declare-const a (Array (_ BitVec 1) (_ BitVec 3)))
+        (declare-const b (Array (_ BitVec 1) (_ BitVec 3)))",
+    );
+    for (assertion, expected) in [
+        (
+            "(not (exists ((x (_ BitVec 3))) (= b (store a (_ bv1 1) x))))",
+            true,
+        ),
+        (
+            "(not (exists ((x (_ BitVec 3)) (y (_ BitVec 3)))
+            (= b (store (store a (_ bv1 1) x) (_ bv0 1) y))))",
+            false,
+        ),
+        (
+            "(forall ((x (_ BitVec 3))) (= b (store a (_ bv0 1) x)))",
+            false,
+        ),
+        (
+            "(not (exists ((i (_ BitVec 1))) (or (= i (_ bv0 1))
+            (= (select a i) (_ bv2 3)))))",
+            false,
+        ),
+        (
+            "(not (exists ((i (_ BitVec 1))) (and (= i (_ bv0 1))
+            (= (select a i) (_ bv2 3)))))",
+            true,
+        ),
+    ] {
+        driver.push(Some(1)).unwrap().unwrap();
+        commands(&mut driver, &format!("(assert {assertion})"));
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            uniform::satisfies(&prepared.source, &control()).is_some(),
+            expected,
+            "{assertion}"
+        );
+        driver.pop(Some(1)).unwrap().unwrap();
+    }
+}
+
+#[cfg(feature = "certify")]
+#[test]
 fn quantified_abv_checked_models_follow_push_and_pop() {
     let mut driver = Driver::new("ABV").unwrap();
     driver.set_ground_checks(true);
@@ -507,6 +1555,32 @@ fn nested_array_store_exists_models_satisfy_original_assertions() {
         driver.pop(Some(1)).unwrap().unwrap();
         assert_eq!(driver.check(control()).unwrap(), Decision::Sat);
     }
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn array_read_over_write_axioms_refute_only_contradictions() {
+    // Same-index read-over-write: select(store(a, x, 1), x) = 1 by axiom, so
+    // asserting the read differs from 1 refutes the problem.
+    let mut driver = Driver::new("ABV").unwrap();
+    commands(
+        &mut driver,
+        "(declare-const a (Array Int Int))(declare-const x Int)
+         (assert (forall ((y Int)) (= (select (store a x 1) y) (select a y))))
+         (assert (distinct (select (store a x 1) x) 1))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
+    // Different-index read-over-write: distinct x 3 plus a distinct read
+    // refutes via the second axiom.
+    let mut driver = Driver::new("ABV").unwrap();
+    commands(
+        &mut driver,
+        "(declare-const a (Array Int Int))(declare-const x Int)
+         (assert (distinct x 3))
+         (assert (distinct (select (store a x 7) 3) (select a 3)))
+         (assert (forall ((y Int)) true))",
+    );
+    assert_eq!(driver.check(control()).unwrap(), Decision::Unsat);
 }
 
 #[cfg(feature = "certify")]
@@ -2085,4 +3159,50 @@ fn equality_core_deletion_keeps_a_checked_core_after_inconclusive_quantified_pro
     assert!(driver
         .publish_core(&forms, &names, candidate, &control())
         .is_ok());
+}
+
+#[cfg(feature = "certify")]
+#[test]
+fn real_function_identities_preserve_binder_and_result_sorts() {
+    for (rhs, expected) in [("(+ a (/ (* x x) 4.0))", Some(None)), ("(* x x)", None)] {
+        let mut driver = Driver::new("UFNIRA").unwrap();
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-fun a () Real)(declare-fun f (Real) Real)
+            (assert (forall ((x Real)) (= (f x) (+ a (/ (* x x) 4.0)))))
+            (assert (not (forall ((x Real)) (= (f x) {rhs}))))"
+            ),
+        );
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            functional::decide(&prepared.source, &driver.levels, &control()),
+            expected
+        );
+    }
+    for (claim, expected) in [("(* a a)", Decision::Unsat), ("(* a a a)", Decision::Sat)] {
+        let mut driver = Driver::new("UFNIRA").unwrap();
+        commands(
+            &mut driver,
+            &format!(
+                "(declare-fun f (Real) Real)
+            (assert (forall ((x Real)) (= (f x) (* x x))))
+            (assert (not (forall ((a Real)) (= (f a) {claim}))))"
+            ),
+        );
+        assert_eq!(driver.check(control()).unwrap(), expected);
+        assert_eq!(driver.has_model(), expected == Decision::Sat);
+    }
+    for text in [
+        "(declare-fun f (Real) Int)(assert (forall ((x Real)) (= (f x) x)))",
+        "(declare-fun f (Real) Real)(assert (forall ((x Int)) (= (f x) x)))",
+    ] {
+        let mut driver = Driver::new("UFNIRA").unwrap();
+        commands(&mut driver, text);
+        let prepared = driver.prepare(&control()).unwrap();
+        assert_eq!(
+            functional::decide(&prepared.source, &driver.levels, &control()),
+            None
+        );
+    }
 }

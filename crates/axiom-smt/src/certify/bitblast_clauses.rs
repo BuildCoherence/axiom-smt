@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::certify::bitblast_work::{Work, WorkError};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-struct Storage<T> {
+pub(crate) struct Storage<T> {
     literals: Vec<T>,
     ends: Vec<usize>,
 }
@@ -68,7 +68,7 @@ impl<T> Clauses<T> {
 }
 
 impl<T: Copy> Clauses<T> {
-    fn unique(&mut self, work: &mut Work<'_>) -> Result<&mut Storage<T>, WorkError> {
+    pub(crate) fn writer(&mut self, work: &mut Work<'_>) -> Result<&mut Storage<T>, WorkError> {
         if Arc::get_mut(&mut self.storage).is_none() {
             self.storage = Arc::new(Storage {
                 literals: work.copy(&self.storage.literals)?,
@@ -79,33 +79,7 @@ impl<T: Copy> Clauses<T> {
     }
 
     pub(crate) fn append(&mut self, clause: &[T], work: &mut Work<'_>) -> Result<(), WorkError> {
-        let storage = self.unique(work)?;
-        work.grow(&mut storage.literals, clause.len())?;
-        work.grow(&mut storage.ends, 1)?;
-        storage.literals.extend_from_slice(clause);
-        storage.ends.push(storage.literals.len());
-        Ok(())
-    }
-
-    pub(crate) fn append_mapped<U>(
-        &mut self,
-        clause: &[U],
-        mut map: impl FnMut(&U) -> T,
-        work: &mut Work<'_>,
-    ) -> Result<(), WorkError> {
-        let storage = self.unique(work)?;
-        work.grow(&mut storage.literals, clause.len())?;
-        work.grow(&mut storage.ends, 1)?;
-        let start = storage.literals.len();
-        for literal in clause {
-            if let Err(error) = work.step() {
-                storage.literals.truncate(start);
-                return Err(error);
-            }
-            storage.literals.push(map(literal));
-        }
-        storage.ends.push(storage.literals.len());
-        Ok(())
+        self.writer(work)?.append(clause, work)
     }
 
     pub(crate) fn truncate(&mut self, count: usize) {
@@ -116,6 +90,36 @@ impl<T: Copy> Clauses<T> {
         let literals = count.checked_sub(1).map_or(0, |i| storage.ends[i]);
         storage.literals.truncate(literals);
         storage.ends.truncate(count);
+    }
+}
+
+impl<T: Copy> Storage<T> {
+    pub(crate) fn append(&mut self, clause: &[T], work: &mut Work<'_>) -> Result<(), WorkError> {
+        work.grow(&mut self.literals, clause.len())?;
+        work.grow(&mut self.ends, 1)?;
+        self.literals.extend_from_slice(clause);
+        self.ends.push(self.literals.len());
+        Ok(())
+    }
+
+    pub(crate) fn append_mapped<U>(
+        &mut self,
+        clause: &[U],
+        mut map: impl FnMut(&U) -> T,
+        work: &mut Work<'_>,
+    ) -> Result<(), WorkError> {
+        work.grow(&mut self.literals, clause.len())?;
+        work.grow(&mut self.ends, 1)?;
+        let start = self.literals.len();
+        for literal in clause {
+            if let Err(error) = work.step() {
+                self.literals.truncate(start);
+                return Err(error);
+            }
+            self.literals.push(map(literal));
+        }
+        self.ends.push(self.literals.len());
+        Ok(())
     }
 }
 

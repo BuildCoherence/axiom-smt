@@ -6,6 +6,59 @@ fn control() -> Rc<CheckControl> {
     Rc::new(CheckControl::new(&CheckLimits::default()))
 }
 
+#[test]
+fn wide_trigger_background_leaves_work_for_checked_counterexamples() {
+    let width = 128;
+    let binders = (0..width)
+        .map(|i| format!("(x{i} U)"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let arguments = (0..width)
+        .map(|i| format!("x{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let values = (0..width)
+        .map(|i| format!("a{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let fields = (0..width)
+        .map(|i| format!("(=> (bounded x{i}) (= (at row {i}) x{i}))"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut source = format!(
+        "(set-logic QF_UFLIA)(declare-sort U 0)(declare-sort Table 0)
+         (declare-fun bounded (U) Bool)(declare-fun at (Table Int) U)
+         (declare-fun pack ({}) Table)(declare-const table Table)",
+        vec!["U"; width].join(" "),
+    );
+    for i in 0..width {
+        source.push_str(&format!("(declare-const a{i} U)"));
+    }
+    source.push_str(&format!(
+        "(assert (forall ({binders})
+            (let ((row (pack {arguments}))) (and {fields}))))
+         (assert (= table (pack {values})))"
+    ));
+    let query = |bound| {
+        format!(
+            "{source}(assert (not (forall ((x Int) (y Int))
+                (=> (= x 0) (=> (= y (+ x 1)) (> y {bound}))))))"
+        )
+    };
+    let impossible = query(0);
+    let receipt = check(&impossible, true, Rc::new(control().within_work(1 << 20)))
+        .unwrap()
+        .expect("the arithmetic counterexample is contradictory");
+    assert!(receipt.matches(&impossible));
+    let satisfiable = query(1);
+    assert!(!receipt.matches(&satisfiable));
+    match check(&satisfiable, true, Rc::new(control().within_work(1 << 20))) {
+        Ok(None) => {}
+        Err(reason) => assert!(reason.contains("ResourceExhausted(Steps)"), "{reason}"),
+        Ok(Some(_)) => panic!("the satisfiable neighbor was refuted"),
+    }
+}
+
 struct Restore(u8);
 impl Drop for Restore {
     fn drop(&mut self) {

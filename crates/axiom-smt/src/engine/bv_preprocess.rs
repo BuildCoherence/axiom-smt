@@ -580,6 +580,60 @@ pub(crate) fn decide_preprocessed_checked_with_limits(
         .map(|(outcome, metrics, _)| (outcome, metrics))
 }
 
+// A restriction is most useful when it simplifies most wide divisions.
+// Don't count constant dividends towards the gain from that restriction.
+fn shared_divisor(
+    original: &BvProblem,
+    control: &CheckControl,
+) -> Result<Option<usize>, StopReason> {
+    use crate::engine::ir::{BvKind, IrKind};
+    const MIN_DIVISIONS: usize = 16;
+    let nodes = original.nodes();
+    if nodes.len() < MIN_DIVISIONS {
+        return Ok(None);
+    }
+    let mut walk = Walk::new(control);
+    let mut divisions = Vec::new();
+    for node in nodes {
+        walk.visit()?;
+        if node.kind == IrKind::BitVector(BvKind::Udiv) && node.width.is_some_and(|w| w.get() >= 16)
+        {
+            let [a, b] = *node.arguments else {
+                return Ok(None);
+            };
+            divisions.push((a, b));
+        }
+    }
+    if divisions.len() < MIN_DIVISIONS {
+        return Ok(None);
+    }
+    let pos = positions(nodes, &mut walk)?;
+    let mut counts = FxHashMap::default();
+    let total = divisions.len();
+    for (a, b) in divisions {
+        walk.visit()?;
+        let Some(&index) = pos.get(&a) else {
+            return Ok(None);
+        };
+        if nodes[index].constant.is_none() {
+            *counts.entry(b).or_insert(0usize) += 1;
+        }
+    }
+    for (divisor, count) in counts {
+        walk.visit()?;
+        if count >= MIN_DIVISIONS && count > total / 2 {
+            let Some(&i) = pos.get(&divisor) else {
+                return Ok(None);
+            };
+            return Ok(match (nodes[i].kind, nodes[i].arguments.as_ref()) {
+                (IrKind::BitVector(BvKind::ZeroExtend(_)), &[inner]) => pos.get(&inner).copied(),
+                _ => Some(i),
+            });
+        }
+    }
+    Ok(None)
+}
+
 /// [`decide_preprocessed_checked_with_limits`], also returning the decided check's remains for
 /// the caller to free after the answer.
 pub(crate) fn decide_preprocessed_checked_with_remains(
@@ -588,6 +642,22 @@ pub(crate) fn decide_preprocessed_checked_with_remains(
     limits: &ComposeLimits,
     control: &CheckControl,
 ) -> Result<(BvOutcome, Metrics, Option<BveRemains>), ComposeError> {
+    if let Some(divisor) = shared_divisor(original, control).map_err(ComposeError::Stopped)? {
+        if let Some(restricted) = original
+            .with_divisor_two(divisor, control)
+            .map_err(ComposeError::Stopped)?
+        {
+            let probe = control.within_work(1 << 27);
+            let candidate = propose_model(&restricted, budget, limits, &probe);
+            control
+                .propagate_stop(&probe)
+                .map_err(ComposeError::Stopped)?;
+            control.poll().map_err(ComposeError::Stopped)?;
+            if let Ok(Some(candidate)) = candidate {
+                return Ok((BvOutcome::Satisfiable(candidate), Metrics::default(), None));
+            }
+        }
+    }
     let ((outcome, mut metrics, remains), root_check_ns) =
         with_checked_roots(original, control, limits.max_nodes, |input| {
             crate::engine::bv_compose::decide_bv_checked_with_remains(

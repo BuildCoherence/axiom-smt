@@ -7,20 +7,20 @@ unsupported terms, incomplete reasoning, and resource limits can produce `unknow
 
 ## Command-line options
 
-| Option | Default | Behavior |
-| ------ | ------- | -------- |
-| `--help`, `-h` | Off | Prints usage and exits successfully. Must be the only argument. |
-| `--version`, `-V` | Off | Prints `axiom-smt` and the package version, then exits successfully. Must be the only argument. |
-| `--competition` | Off | Suppresses stderr diagnostics and stops after the first failed command. Protocol responses remain on stdout; error responses become `(error "command failed")`. |
-| `--competition=TRACK` | No track | Selects `single-query`, `incremental`, `model-validation`, or `parallel`; `unsat-core` requires a `certify` build. Includes bare competition behavior and enforces the selected command profile below. |
-| `--competition-time-limit-ms=N` | `1200000` | Positive integer total-resource assumption for Incremental or Unsat Core, measured from process start. It schedules checks and core preparation; it does not impose a process wall-clock limit. |
-| `--incremental-time-scale=N` | `1` | Positive integer divisor of the Incremental total-resource assumption; requires `--competition=incremental`. |
-| `--stats` | Off | Writes each available check's `get-info :all-statistics` response to stderr as one line after the status. Silent under every competition flag; stdout is unchanged. |
-| `--proofs` | Off | Enables checked native proof mode at startup and after `reset`. Requires a `proofs` build; only QF_UF admits this mode. |
-| `--proof-output=PATH` | None | Exports one bounded-fragment Alethe certificate after UNSAT. Requires `--proofs`, a `proofs` build, and an existing empty regular destination file; incompatible with capture. Accepts one check per process. |
-| `--capture-cli` | Off | Records input and prepared checks without solving; incompatible with a named competition track, search tracing, or proof export. |
-| `--search-trace=PATH` | None | Writes a hash of the SAT search trace to the file. Requires solving. |
-| `--search-trace-conflicts=N` | No cutoff | Positive integer conflict count at which trace recording ends; solving continues. Requires `--search-trace`. |
+| Option                          | Default   | Behavior                                                                                                                                                                                                      |
+| ------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--help`, `-h`                  | Off       | Prints usage and exits successfully. Must be the only argument.                                                                                                                                               |
+| `--version`, `-V`               | Off       | Prints `axiom-smt` and the package version, then exits successfully. Must be the only argument.                                                                                                               |
+| `--competition`                 | Off       | Suppresses stderr diagnostics and stops after the first failed command. Protocol responses remain on stdout; error responses become `(error "command failed")`.                                               |
+| `--competition=TRACK`           | No track  | Selects `single-query`, `incremental`, `model-validation`, or `parallel`; `unsat-core` requires a `certify` build. Includes bare competition behavior and enforces the selected command profile below.        |
+| `--competition-time-limit-ms=N` | `1200000` | Positive integer total-resource assumption for Incremental or Unsat Core, measured from process start. It schedules checks and core preparation; it does not impose a process wall-clock limit.               |
+| `--incremental-time-scale=N`    | `1`       | Positive integer divisor of the Incremental total-resource assumption; requires `--competition=incremental`.                                                                                                  |
+| `--stats`                       | Off       | Writes each available check's `get-info :all-statistics` response to stderr as one line after the status. Silent under every competition flag; stdout is unchanged.                                           |
+| `--proofs`                      | Off       | Enables checked native proof mode at startup and after `reset`. Requires a `proofs` build; only QF_UF admits this mode.                                                                                       |
+| `--proof-output=PATH`           | None      | Exports one bounded-fragment Alethe certificate after UNSAT. Requires `--proofs`, a `proofs` build, and an existing empty regular destination file; incompatible with capture. Accepts one check per process. |
+| `--capture-cli`                 | Off       | Records input and prepared checks without solving; incompatible with a named competition track, search tracing, or proof export.                                                                              |
+| `--search-trace=PATH`           | None      | Writes a hash of the SAT search trace to the file. Requires solving.                                                                                                                                          |
+| `--search-trace-conflicts=N`    | No cutoff | Positive integer conflict count at which trace recording ends; solving continues. Requires `--search-trace`.                                                                                                  |
 
 Value options use the `--name=value` spelling; a separate value argument is not accepted. Time, scale, conflict-count,
 and path options reject duplicates. At most one input file is allowed. There is no `--` separator, and `-` is not a
@@ -37,12 +37,12 @@ An external signal or resource runner can terminate the process independently.
 Every track accepts a supported `set-logic` followed by a status-only script without an option prefix. EOF can end
 this form, including Incremental. Supplied prefix options must use the selected track's order and values:
 
-| Track | Optional prefix before `set-logic` | Checks and artifacts |
-| ----- | ---------------------------------- | -------------------- |
-| `single-query`, `parallel` | `(set-option :print-success false)` | Exactly one `check-sat`; no artifact request. |
-| `model-validation` | `:print-success false`, then optionally `:produce-models true` | Exactly one `check-sat`; enabling models requires one `get-model` after a current SAT result. |
-| `incremental` | `(set-option :print-success true)` | One or more checks; `push` and `pop` take `1`. Supplying the print-success prefix requires `exit`; the prefix-free form may end at EOF. |
-| `unsat-core` | `:print-success false`, then optionally `:produce-unsat-cores true` | Exactly one `check-sat`; enabling cores requires one `get-unsat-core` after a checked UNSAT result. Requires `certify`. |
+| Track                      | Optional prefix before `set-logic`                                  | Checks and artifacts                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `single-query`, `parallel` | `(set-option :print-success false)`                                 | Exactly one `check-sat`; no artifact request.                                                                                           |
+| `model-validation`         | `:print-success false`, then optionally `:produce-models true`      | Exactly one `check-sat`; enabling models requires one `get-model` after a current SAT result.                                           |
+| `incremental`              | `(set-option :print-success true)`                                  | One or more checks; `push` and `pop` take `1`. Supplying the print-success prefix requires `exit`; the prefix-free form may end at EOF. |
+| `unsat-core`               | `:print-success false`, then optionally `:produce-unsat-cores true` | Exactly one `check-sat`; enabling cores requires one `get-unsat-core` after a checked UNSAT result. Requires `certify`.                 |
 
 Artifact options are `set-option` commands and can only follow the print-success prefix. After logic selection,
 tracks admit `set-info`, zero-arity `declare-sort` and `define-sort`, `declare-fun`, nonrecursive `define-fun`, datatype
@@ -70,15 +70,15 @@ remaining allowance for publishing the answer and uses the rest for checked core
 Both default and `certify` builds admit the following names. Each family solves a bounded subset; consult the
 [CLI flow](user-flows/cli.md) for operators, models, quantifiers, and restrictions.
 
-| Family | Admitted logic names |
-| ------ | -------------------- |
-| Native equality and arrays | `QF_UF`, `QF_AX`, `UF` |
-| Bit-vectors and combinations | `QF_BV`, `QF_UFBV`, `QF_ABV`, `QF_AUFBV`, `QF_UFBVLIA`, `QF_AUFBVLIA`, `QF_AUFBVNIA`, `BV`, `UFBV`, `AUFBV` |
-| Arithmetic | `QF_LRA`, `QF_RDL`, `QF_LIA`, `QF_IDL`, `QF_NIA`, `QF_NRA`, `LRA`, `LIA`, `NIA`, `NRA`, `UFLIA`, `UFLRA`, `UFIDL` |
-| UF, arrays, and arithmetic | `QF_UFLRA`, `QF_UFLIA`, `QF_UFIDL`, `QF_AUFLIA`, `QF_ALIA`, `QF_UFNIA`, `QF_UFNRA`, `QF_ANIA`, `QF_AUFNIA`, `QF_BVLRA`, `ALIA`, `ANIA`, `UFNIA`, `UFNRA`, `AUFNIRA` |
-| Datatypes and mixed arithmetic | `QF_DT`, `QF_UFDT`, `QF_LIRA`, `QF_NIRA`, `QF_UFDTLIA`, `QF_UFDTLIRA`, `QF_UFDTNIA`, `QF_UFBVDT`, `UFDTNIA` |
-| Strings | `QF_S`, `QF_SLIA`, `QF_SNIA` |
-| Floating point | `QF_FP`, `QF_BVFP`, `QF_ABVFP`, `QF_UFFP`, `QF_AUFBVFP`, `QF_FPLRA`, `QF_BVFPLRA`, `QF_ABVFPLRA`, `QF_UFFPDTNIRA`, `FP`, `BVFP`, `FPLRA`, `BVFPLRA` |
+| Family                         | Admitted logic names                                                                                                                                                |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Native equality and arrays     | `QF_UF`, `QF_AX`, `UF`                                                                                                                                              |
+| Bit-vectors and combinations   | `QF_BV`, `QF_UFBV`, `QF_ABV`, `QF_AUFBV`, `QF_UFBVLIA`, `QF_AUFBVLIA`, `QF_AUFBVNIA`, `BV`, `UFBV`, `AUFBV`                                                         |
+| Arithmetic                     | `QF_LRA`, `QF_RDL`, `QF_LIA`, `QF_IDL`, `QF_NIA`, `QF_NRA`, `LRA`, `LIA`, `NIA`, `NRA`, `UFLIA`, `UFLRA`, `UFIDL`                                                   |
+| UF, arrays, and arithmetic     | `QF_UFLRA`, `QF_UFLIA`, `QF_UFIDL`, `QF_AUFLIA`, `QF_ALIA`, `QF_UFNIA`, `QF_UFNRA`, `QF_ANIA`, `QF_AUFNIA`, `QF_BVLRA`, `ALIA`, `ANIA`, `UFNIA`, `UFNRA`, `AUFNIRA` |
+| Datatypes and mixed arithmetic | `QF_DT`, `QF_UFDT`, `QF_LIRA`, `QF_NIRA`, `QF_UFDTLIA`, `QF_UFDTLIRA`, `QF_UFDTNIA`, `QF_UFBVDT`, `UFDTNIA`                                                         |
+| Strings                        | `QF_S`, `QF_SLIA`, `QF_SNIA`                                                                                                                                        |
+| Floating point                 | `QF_FP`, `QF_BVFP`, `QF_ABVFP`, `QF_UFFP`, `QF_AUFBVFP`, `QF_FPLRA`, `QF_BVFPLRA`, `QF_ABVFPLRA`, `QF_UFFPDTNIRA`, `FP`, `BVFP`, `ABVFP`, `FPLRA`, `BVFPLRA`        |
 
 A `certify` build additionally admits `UFLIRA`, `UFNIRA`, `AUFLIA`, `AUFLIRA`, `AUFNIA`, `UFDT`, `UFDTLIA`,
 `UFDTLIRA`, `UFDTNIRA`, `AUFDTLIA`, `AUFDTLIRA`, `AUFDTNIRA`, `ABV`, `UFBVDT`, `UFBVLIA`, `UFBVDTLIA`,
@@ -147,24 +147,24 @@ use capture-safe substitution and the same quantified elaboration as direct asse
 checks can answer `unsat` after a checked refutation or `sat` after an independent finite-model check; inconclusive
 checks answer `unknown`. Ground UF checks can also answer `sat`. `UF` rejects `--proofs`.
 
-| Command                        | Accepted form and behavior                                                                                                                                                                                           |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `set-logic`                    | In start mode; see the complete logic admission list above |
-| `declare-sort`                 | `(declare-sort s 0)`                                                                                                                                                                                                 |
-| `define-sort`                  | Zero-arity aliases of existing sorts, including `(Array I E)` under QF_AX                                                                                                                                            |
-| `declare-const`, `declare-fun` | Live constants; QF_UF also admits uninterpreted functions with declared argument/result sorts, including Boolean arguments and results                                                                               |
-| `define-fun`                   | Nonrecursive, well-sorted definitions over the selected terms; zero or more parameters, with ground expansion at applications                                                                                        |
-| `assert`                       | Ground Boolean term; `(! term :named name)` preserves and scopes the decoded name                                                                                                                                    |
-| `check-sat`                    | `sat`, `unsat`, or `unknown` from the native session                                                                                                                                                                 |
-| `check-sat-assuming`           | A list of declared or defined nullary Boolean symbols, or their direct `(not symbol)` forms; repeated and opposing occurrences are allowed. Compound source assumptions are rejected.                                |
-| `push`, `pop`                  | Numeral count; declarations, definitions, and named assertions retire with their scope                                                                                                                               |
-| `reset-assertions`             | Clears assertions, scopes, and local symbols; keeps option settings                                                                                                                                                  |
-| `reset`                        | Clears session state and restores option defaults; retains the startup `--proofs` choice                                                                                                                             |
-| `get-model`, `get-value`       | Require `:produce-models true` and a current `sat`; QF_UF and QF_AX return the validated model and values; arrays use `const`/`store` syntax                                                                         |
-| `get-unsat-core`               | With `certify`, enabled core production and a current checked UNSAT result; see core details below |
-| `set-option`, `get-option`     | Selected options below                                                                                                                                                                                               |
-| `set-info`, `get-info`         | Selected information below                                                                                                                                                                                           |
-| `exit`                         | Ends the stream immediately                                                                                                                                                                                          |
+| Command                        | Accepted form and behavior                                                                                                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `set-logic`                    | In start mode; see the complete logic admission list above                                                                                                                            |
+| `declare-sort`                 | `(declare-sort s 0)`                                                                                                                                                                  |
+| `define-sort`                  | Zero-arity aliases of existing sorts, including `(Array I E)` under QF_AX                                                                                                             |
+| `declare-const`, `declare-fun` | Live constants; QF_UF also admits uninterpreted functions with declared argument/result sorts, including Boolean arguments and results                                                |
+| `define-fun`                   | Nonrecursive, well-sorted definitions over the selected terms; zero or more parameters, with ground expansion at applications                                                         |
+| `assert`                       | Ground Boolean term; `(! term :named name)` preserves and scopes the decoded name                                                                                                     |
+| `check-sat`                    | `sat`, `unsat`, or `unknown` from the native session                                                                                                                                  |
+| `check-sat-assuming`           | A list of declared or defined nullary Boolean symbols, or their direct `(not symbol)` forms; repeated and opposing occurrences are allowed. Compound source assumptions are rejected. |
+| `push`, `pop`                  | Numeral count; declarations, definitions, and named assertions retire with their scope                                                                                                |
+| `reset-assertions`             | Clears assertions, scopes, and local symbols; keeps option settings                                                                                                                   |
+| `reset`                        | Clears session state and restores option defaults; retains the startup `--proofs` choice                                                                                              |
+| `get-model`, `get-value`       | Require `:produce-models true` and a current `sat`; QF_UF and QF_AX return the validated model and values; arrays use `const`/`store` syntax                                          |
+| `get-unsat-core`               | With `certify`, enabled core production and a current checked UNSAT result; see core details below                                                                                    |
+| `set-option`, `get-option`     | Selected options below                                                                                                                                                                |
+| `set-info`, `get-info`         | Selected information below                                                                                                                                                            |
+| `exit`                         | Ends the stream immediately                                                                                                                                                           |
 
 | Term form                              | Arity and sorts                                                                                |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -191,13 +191,13 @@ incomplete, exits unsuccessfully, and emits no logical status.
 
 ## SMT-LIB options and information
 
-| Option                 | Default | `set-option` / `get-option` behavior                                                                                                                                         |
-| ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `:print-success`       | `false` | Boolean; takes effect on its own response. Only successful command acknowledgments are suppressed when false.                                                                |
-| `:produce-models`      | `false` | Boolean, start mode only; enables `get-model` and `get-value`.                                                                                                               |
-| `:produce-unsat-cores` | `false` | With `certify`, Boolean in start mode; enables checked cores where supported. `get-option` reports it; full `reset` clears it. |
-| `:global-declarations` | `false` | Boolean in start mode. True keeps routed declarations across pop/reset-assertions; native-only logics refuse it at selection. `get-option` returns the setting. |
-| `:timeout`             | `0`     | Solver-specific per-check milliseconds. Zero removes the timeout; positive values become native `CheckLimits.timeout`. `get-option` returns the current numeral.             |
+| Option                 | Default | `set-option` / `get-option` behavior                                                                                                                             |
+| ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `:print-success`       | `false` | Boolean; takes effect on its own response. Only successful command acknowledgments are suppressed when false.                                                    |
+| `:produce-models`      | `false` | Boolean, start mode only; enables `get-model` and `get-value`.                                                                                                   |
+| `:produce-unsat-cores` | `false` | With `certify`, Boolean in start mode; enables checked cores where supported. `get-option` reports it; full `reset` clears it.                                   |
+| `:global-declarations` | `false` | Boolean in start mode. True keeps routed declarations across pop/reset-assertions; native-only logics refuse it at selection. `get-option` returns the setting.  |
+| `:timeout`             | `0`     | Solver-specific per-check milliseconds. Zero removes the timeout; positive values become native `CheckLimits.timeout`. `get-option` returns the current numeral. |
 
 With `certify`, named cores are available for native QF_UF, QF_AX, UF, QF_BV, QF_UFBV, QF_ABV, QF_AUFBV, BV,
 UFBV, and AUFBV, and for routed arithmetic, datatype, string, and equality families with a checked core path. Core

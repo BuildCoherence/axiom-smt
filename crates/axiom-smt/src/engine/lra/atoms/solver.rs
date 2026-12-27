@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 mod graph_solver;
 
 use crate::check_control::{CheckControl, StopReason};
-use crate::engine::hash::FxHashSet;
 use crate::exact::ExactRational;
 
 use super::super::delta::rational;
@@ -92,15 +91,125 @@ struct Level {
     trail_length: usize,
 }
 
+/// The table assigns dense literal IDs. Both signs can be asserted at once, so each
+/// gets its own slot. Only grow after the recipe check has validated the ID.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Assertions {
+    present: Vec<bool>,
+    order: Vec<Literal>,
+}
+
+impl Assertions {
+    pub(crate) fn contains(&self, literal: &Literal) -> bool {
+        self.present
+            .get(usize::try_from(literal.0).unwrap())
+            .copied()
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.order.len()
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    pub(super) fn insert(&mut self, literal: Literal) {
+        debug_assert!(!self.contains(&literal));
+        let slot = usize::try_from(literal.0).unwrap();
+        if slot >= self.present.len() {
+            self.present.resize(slot + 1, false);
+        }
+        self.present[slot] = true;
+        self.order.push(literal);
+    }
+
+    pub(super) fn drain_from(&mut self, start: usize) -> std::vec::Drain<'_, Literal> {
+        for literal in &self.order[start..] {
+            self.present[usize::try_from(literal.0).unwrap()] = false;
+        }
+        self.order.drain(start..)
+    }
+
+    #[cfg(test)]
+    pub(super) fn iter(&self) -> std::slice::Iter<'_, Literal> {
+        self.order.iter()
+    }
+}
+
+#[cfg(test)]
+impl FromIterator<Literal> for Assertions {
+    fn from_iter<I: IntoIterator<Item = Literal>>(iter: I) -> Self {
+        let mut asserted = Self::default();
+        for literal in iter {
+            asserted.insert(literal);
+        }
+        asserted
+    }
+}
+
+/// Dense IDs from validated atom recipes. Iteration preserves the ascending
+/// literal order used to choose the first outstanding model split.
+#[derive(Clone, Debug, Default)]
+struct LiteralSet(Vec<u64>);
+
+impl LiteralSet {
+    fn slot(literal: Literal) -> (usize, u64) {
+        (
+            usize::try_from(literal.0 / u64::BITS).unwrap(),
+            1 << (literal.0 % u64::BITS),
+        )
+    }
+
+    fn contains(&self, literal: Literal) -> bool {
+        let (slot, bit) = Self::slot(literal);
+        self.0.get(slot).is_some_and(|word| word & bit != 0)
+    }
+
+    fn insert(&mut self, literal: Literal) -> bool {
+        let (slot, bit) = Self::slot(literal);
+        if slot >= self.0.len() {
+            self.0.resize(slot + 1, 0);
+        }
+        let absent = self.0[slot] & bit == 0;
+        self.0[slot] |= bit;
+        absent
+    }
+
+    fn remove(&mut self, literal: Literal) {
+        let (slot, bit) = Self::slot(literal);
+        if let Some(word) = self.0.get_mut(slot) {
+            *word &= !bit;
+        }
+    }
+
+    fn iter(&self) -> impl Iterator<Item = Literal> + '_ {
+        self.0
+            .iter()
+            .copied()
+            .enumerate()
+            .flat_map(|(slot, mut bits)| {
+                std::iter::from_fn(move || {
+                    if bits == 0 {
+                        return None;
+                    }
+                    let id = u32::try_from(slot).unwrap() * u64::BITS + bits.trailing_zeros();
+                    bits &= bits - 1;
+                    Some(Literal(id))
+                })
+            })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct AtomSolver {
     table: AtomTable,
-    asserted: FxHashSet<Literal>,
-    trail: Vec<Literal>,
+    asserted: Assertions,
     levels: Vec<Level>,
-    splits: BTreeSet<Literal>,
+    splits: LiteralSet,
     /// The asserted literals whose recipe is a disequality.
-    disequalities: BTreeSet<Literal>,
+    disequalities: LiteralSet,
     /// The asserted literals whose recipe is a false constant, with the tag of its contradiction.
     contradictions: BTreeMap<Literal, u32>,
     /// Asserted disequalities that may still lack a split, newest last.
@@ -135,11 +244,10 @@ impl AtomSolver {
         table.seal_rows();
         Self {
             table,
-            asserted: FxHashSet::default(),
-            trail: Vec::new(),
+            asserted: Assertions::default(),
             levels: Vec::new(),
-            splits: BTreeSet::new(),
-            disequalities: BTreeSet::new(),
+            splits: LiteralSet::default(),
+            disequalities: LiteralSet::default(),
             contradictions: BTreeMap::new(),
             unsplit: Vec::new(),
             lazy_disequalities: false,
@@ -176,11 +284,11 @@ impl AtomSolver {
         }
         self.table.kernel.integer_patch(integer, control)
     }
-    pub(crate) fn asserted(&self) -> &FxHashSet<Literal> {
+    pub(crate) fn asserted(&self) -> &Assertions {
         &self.asserted
     }
     pub(crate) fn assertion_order(&self) -> &[Literal] {
-        &self.trail
+        &self.asserted.order
     }
     pub(crate) fn pivots(&self) -> usize {
         self.last_pivots
@@ -229,7 +337,7 @@ impl AtomSolver {
         self.invalidate_difference_model();
         if disequality {
             self.disequalities.insert(literal);
-            if !self.lazy_disequalities && !self.splits.contains(&literal) {
+            if !self.lazy_disequalities && !self.splits.contains(literal) {
                 self.unsplit.push(literal);
             }
         }
@@ -260,7 +368,6 @@ impl AtomSolver {
             }
         }
         self.asserted.insert(literal);
-        self.trail.push(literal);
         Ok(())
     }
 
@@ -270,8 +377,8 @@ impl AtomSolver {
         // One epsilon serves every split disequality of this check: the
         // table does not change until the check returns.
         let mut epsilon = None;
-        for &literal in &self.disequalities {
-            if !self.splits.contains(&literal) {
+        for literal in self.disequalities.iter() {
+            if !self.splits.contains(literal) {
                 let Recipe::Disequality(normalized) = self.table.recipe_for(literal)?.clone()
                 else {
                     unreachable!("a disequality literal has a disequality recipe");
@@ -392,7 +499,7 @@ impl AtomSolver {
     /// constant.
     #[cfg(test)]
     fn contradiction_by_walk(&self) -> Result<Option<u32>, Error> {
-        let mut asserted: Vec<_> = self.asserted.iter().copied().collect();
+        let mut asserted = self.asserted.order.clone();
         asserted.sort_unstable();
         for literal in asserted {
             if let Recipe::Constant {
@@ -416,7 +523,7 @@ impl AtomSolver {
         self.push_difference();
         self.levels.push(Level {
             mark: self.table.kernel.mark(),
-            trail_length: self.trail.len(),
+            trail_length: self.asserted.len(),
         });
     }
 
@@ -438,9 +545,8 @@ impl AtomSolver {
         let level = self.levels[keep];
         self.table.kernel.backtrack_to(level.mark)?;
         self.restore_difference(keep);
-        for literal in self.trail.drain(level.trail_length..) {
-            self.asserted.remove(&literal);
-            self.disequalities.remove(&literal);
+        for literal in self.asserted.drain_from(level.trail_length) {
+            self.disequalities.remove(literal);
             self.contradictions.remove(&literal);
         }
         self.levels.truncate(keep);

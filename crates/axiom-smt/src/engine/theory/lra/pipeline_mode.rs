@@ -4,6 +4,7 @@ use crate::certify::{AcceptedClauseId, AtomRef, Clause, Literal, SatLiteral};
 use crate::engine::sat::certificate::{NoLrat, ProofIds};
 
 pub(super) trait Mode: ProofPolicy {
+    fn refute_assertions(&mut self) -> Result<bool, RealArithmeticRefusal>;
     fn context_mut(&mut self) -> &mut RealArithmeticContext;
     fn boolean(&mut self, step: &RealBooleanStep) -> Result<(), RealArithmeticRefusal>;
     fn arithmetic(
@@ -25,6 +26,10 @@ impl ProofPolicy for Lemma {
 }
 
 impl Mode for Lemma {
+    fn refute_assertions(&mut self) -> Result<bool, RealArithmeticRefusal> {
+        Ok(self.0.conflict_premises().is_some())
+    }
+
     fn context_mut(&mut self) -> &mut RealArithmeticContext {
         &mut self.0
     }
@@ -103,6 +108,12 @@ impl ProofPolicy for Full {
 }
 
 impl Mode for Full {
+    fn refute_assertions(&mut self) -> Result<bool, RealArithmeticRefusal> {
+        self.refutation
+            .refute_assertions()
+            .map_err(|error| self.refusal(error))
+    }
+
     fn context_mut(&mut self) -> &mut RealArithmeticContext {
         self.refutation.context_mut()
     }

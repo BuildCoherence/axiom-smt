@@ -11,6 +11,59 @@ fn control() -> CheckControl {
 }
 
 #[test]
+fn positive_sum_needs_disjoint_pairs_and_a_strict_remainder() {
+    let proves = |sign: &str, terms: &str| {
+        let script = format!(
+            "(set-logic QF_NRA)(declare-const x Real)(declare-const y Real)(declare-const z Real)
+            (assert (and (> x 0) (< 0 y) {sign} (= 0 (+ (* x x) (* y y) {terms}))))"
+        );
+        let logic = RealSyntaxLogic::QfNra;
+        let prepared = originals(&script, logic);
+        let source = Source::read(&script, logic, &prepared.symbols, &control()).unwrap();
+        source.positive_contradiction(&control())
+    };
+    let pos = "(> z 0)";
+    let square = "(- (* 2 x y)) z";
+    assert!(proves(pos, square));
+    for sign in ["(>= z 0)", "(or (> z 0) (= z 0))", "(< z 0)", "(> 0 z)"] {
+        assert!(!proves(sign, square));
+    }
+    for terms in [
+        "(- (* 2 x y)) 0",
+        "(- (* 3 x y)) z",
+        "(- (* 2 x z)) y",
+        "(- (* 2 x y)) (- (* 2 x y)) z",
+        "(- (* 2 x y)) (/ z 0)",
+    ] {
+        assert!(!proves(pos, terms));
+    }
+}
+
+#[test]
+fn polynomial_reduction_divides_only_by_strictly_positive_factors() {
+    let proves = |guard: &str, relation: &str| {
+        let script = format!(
+            "(set-logic QF_NRA)(declare-const x Real)(declare-const y Real)(declare-const z Real)
+            (declare-const c Real)(declare-const v Real)(declare-const w Real)(declare-const u Real)
+            (assert (and (< (- x) 0) (> 0 (- y)) (> z 0) {guard}
+                (= 0 (+ (* c v) (- (* c y))))
+                (= 0 (+ (* 2 x v) (- (* 2 x y)) (* z w) (- (* z y))))
+                ({relation} (+ u x (- w)) 0)
+                (= 0 (+ (* x x) (* y y) (- (* 2 x u)) z))))"
+        );
+        let logic = RealSyntaxLogic::QfNra;
+        let prepared = originals(&script, logic);
+        let source = Source::read(&script, logic, &prepared.symbols, &control()).unwrap();
+        source.positive_contradiction(&control())
+    };
+    assert!(proves("(> c 0)", "="));
+    // x=y=1, z=u=2, w=3, c=0, v=-1 satisfies the relaxed guard.
+    assert!(!proves("(>= c 0)", "="));
+    assert!(!proves("(<= c 0)", "="));
+    assert!(!proves("(> c 0)", ">="));
+}
+
+#[test]
 fn nonlinear_source_root_count_uses_the_private_read() {
     for logic in [RealSyntaxLogic::QfNia, RealSyntaxLogic::QfNra] {
         let name = if logic.is_integer() {

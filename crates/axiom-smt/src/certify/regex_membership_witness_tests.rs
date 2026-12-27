@@ -197,6 +197,30 @@ fn range_evidence_uses_decoded_single_codepoints() {
 }
 
 #[test]
+fn an_intersection_can_need_more_than_its_longest_operand_minimum() {
+    let mut re = Re::new();
+    let a = re.to_re(word(&[97])).unwrap();
+    let all = re.all().unwrap();
+    let prefix = re.concat(vec![a, all]).unwrap();
+    let not_a = re.comp(a).unwrap();
+    let longer = re.inter(vec![prefix, not_a]).unwrap();
+    let repeat = re.pow(a, 128.into()).unwrap();
+    let root = re.concat(vec![repeat, longer]).unwrap();
+    let mut points = vec![97; 129];
+    assert!(!re
+        .produced_witness_verifies(root, &word(&points), &live())
+        .unwrap());
+    points.push(98);
+    assert!(re
+        .produced_witness_verifies(root, &word(&points), &live())
+        .unwrap());
+    points[128] = 98;
+    assert!(!re
+        .produced_witness_verifies(root, &word(&points), &live())
+        .unwrap());
+}
+
+#[test]
 fn long_counted_witnesses_are_bounded_and_exact_fallback_is_prepaid() {
     let mut re = Re::new();
     let a = re.to_re(word(&[97])).unwrap();

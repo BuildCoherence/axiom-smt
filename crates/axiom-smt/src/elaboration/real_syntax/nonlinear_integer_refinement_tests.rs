@@ -740,6 +740,29 @@ fn integer_refinement_publishes_checked_sign_zero_plane_and_order_refutations() 
 }
 
 #[test]
+fn singleton_factor_bounds_transfer_to_shared_product_sums() {
+    for term in ["(* (+ x 0) y)", "(* y (+ x 0))"] {
+        let text = script(&format!(
+            "(declare-const p Int)(declare-const x Int)
+            (declare-const y Int)(declare-const z Int)
+            (assert (>= p 0))(assert (<= x 0))(assert (<= y 17))
+            (assert (<= (+ z {term}) 0))
+            (assert (> (+ (* p z) (* 17 (* x p))) 0))"
+        ));
+        let (answer, model) = check_with_strategy(
+            &text,
+            RealSyntaxLogic::QfNia,
+            control(),
+            WORK,
+            PAIRS,
+            Strategy::Combinations,
+        );
+        assert_eq!(answer, ScriptAnswer::Unsat, "{term}");
+        assert!(model.is_none());
+    }
+}
+
+#[test]
 fn integer_refinement_uses_integer_points_for_shared_products() {
     let text = include_str!("../../../tests/fixtures/integer_shared_products.smt2");
     let (answer, model) = check(text, RealSyntaxLogic::QfNia, control());

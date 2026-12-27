@@ -24,6 +24,7 @@ use crate::term::{Declaration, Operator, Term};
 mod adapter;
 pub(crate) mod elimination;
 pub(super) mod existential;
+pub(super) mod frobenius;
 pub(crate) mod sat;
 mod source;
 

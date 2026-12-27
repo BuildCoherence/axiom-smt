@@ -324,6 +324,47 @@ fn malformed_completed_bv_model_is_an_internal_error_and_subsequent_valid_check_
 }
 
 #[test]
+fn slice_equalities_stay_local_to_each_disjunct() {
+    let mut session = Session::try_with_config(SessionConfig {
+        logic: Logic::QfBv,
+        proof_mode: ProofMode::Disabled,
+    })
+    .unwrap();
+    for text in [
+        "(declare-const x (_ BitVec 8))",
+        "(declare-const y (_ BitVec 4))",
+        "(declare-const z (_ BitVec 4))",
+        "(assert (or (distinct ((_ extract 7 6) x) ((_ extract 3 2) x))
+                     (not (= ((_ extract 5 4) x) ((_ extract 1 0) x)))))",
+        "(assert (or (= x (concat y y)) (= (concat z z) x)
+                     (and (= z ((_ extract 7 4) x)) (= y ((_ extract 3 0) x)))))",
+    ] {
+        execute(&mut session, form(text), CheckLimits::default()).unwrap();
+    }
+    let refuted = |session: &mut Session| {
+        let query = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        crate::certify::bv_slices::refutes(&query, &CheckControl::new(&CheckLimits::default()))
+            .unwrap()
+    };
+    assert!(!refuted(&mut session));
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Sat
+    );
+    execute(
+        &mut session,
+        form("(assert (= y z))"),
+        CheckLimits::default(),
+    )
+    .unwrap();
+    assert!(refuted(&mut session));
+    assert_eq!(
+        session.check(&[], CheckLimits::default()).unwrap(),
+        CheckStatus::Unsat
+    );
+}
+
+#[test]
 fn checked_bv_unsat_retains_lemma_evidence_and_exact_capture() {
     let mut session = Session::try_with_config(SessionConfig {
         logic: Logic::QfBv,

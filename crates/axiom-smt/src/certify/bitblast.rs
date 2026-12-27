@@ -290,15 +290,9 @@ pub(crate) fn check_bit_blast_with_inner<I: Clone + Eq>(
         .checked_mul(3)
         .and_then(|count| count.checked_add(payload.roots.len()))
         .ok_or_else(|| resource(work.memory_error()))?;
-    let mut expected_count = 0usize;
-    for wire in wires {
-        work.step().map_err(resource)?;
-        if matches!(wire, BitWire::And(..)) {
-            expected_count = expected_count
-                .checked_add(3)
-                .ok_or_else(|| resource(work.memory_error()))?;
-        }
-    }
+    let mut expected_count = gates
+        .checked_mul(3)
+        .ok_or_else(|| resource(work.memory_error()))?;
     for root in &payload.roots {
         work.step().map_err(resource)?;
         if !matches!(root, BitRoot::True) {
@@ -307,8 +301,6 @@ pub(crate) fn check_bit_blast_with_inner<I: Clone + Eq>(
                 .ok_or_else(|| resource(work.memory_error()))?;
         }
     }
-    let mut expected: Vec<(ClauseKey, Origin)> =
-        work.vector(expected_capacity).map_err(resource)?;
     let mut claimed: Vec<Option<u32>> = work
         .filled(payload.num_vars as usize, None)
         .map_err(resource)?;
@@ -342,52 +334,25 @@ pub(crate) fn check_bit_blast_with_inner<I: Clone + Eq>(
         }
     }
 
-    for (index, wire) in wires.iter().enumerate() {
-        work.step().map_err(resource)?;
-        if let BitWire::And(left, right) = wire {
-            let z = lit_of_var(payload.var_of[index], false);
-            let a = operand_lit(payload, left);
-            let b = operand_lit(payload, right);
-            let gate = index as u32;
-            let not_z = lit_of_var(payload.var_of[index], true);
-            let not_a = flip(a);
-            let not_b = flip(b);
-            for clause in [&[not_z, a][..], &[not_z, b], &[z, not_a, not_b]] {
-                let key =
-                    ClauseKey::canonical(clause).expect("a gate clause has at most three literals");
-                expected.push((key, Origin::Gate(gate)));
-            }
-        }
-    }
-    for (index, root) in payload.roots.iter().enumerate() {
-        work.step().map_err(resource)?;
-        let clause = match root {
-            BitRoot::True => continue,
-            BitRoot::False => ClauseKey::canonical(&[]),
-            BitRoot::Wire(lit) => ClauseKey::canonical(&[operand_lit(payload, lit)]),
-        };
-        let key = clause.expect("a root clause has at most one literal");
-        expected.push((key, Origin::Root(index as u32)));
-    }
-
     drop(claimed);
-    // The producer emits each gate's three clauses in wire order and then the root units, so the
-    // payload usually lists the expected clauses slot by slot: equal lengths and equal clauses at
-    // every position are a bijection, the same multiset the general match below establishes.
-    if payload.clauses.len() == expected.len() {
-        let mut aligned = true;
-        for (clause, (key, _)) in payload.clauses.iter().zip(&expected) {
-            work.step().map_err(resource)?;
-            if ClauseKey::canonical(clause) != Some(*key) {
-                aligned = false;
-                break;
-            }
-        }
-        if aligned {
-            drop(expected);
+    // A literal-for-literal match of the entire stream establishes the same
+    // bijection as multiset matching, without storing or sorting any keys.
+    if payload.clauses.len() == expected_count {
+        let mut actual = payload.clauses.iter();
+        let identical = visit_expected(payload, &mut work, |row, _| actual.next() == Some(row))
+            .map_err(resource)?;
+        if identical && actual.next().is_none() {
             return AcceptedBitBlast::accept(payload, control).map_err(ProducerFailure::Stopped);
         }
     }
+    // Clause order, literal order and repeated literals may all differ.
+    let mut expected = work.vector(expected_capacity).map_err(resource)?;
+    visit_expected(payload, &mut work, |row, origin| {
+        let key = ClauseKey::canonical(row).expect("at most three gate or root literals");
+        expected.push((key, origin));
+        true
+    })
+    .map_err(resource)?;
     let mut by_clause: IdentityHashMap<ClauseKey, usize> = IdentityHashMap::default();
     work.map(&mut by_clause, expected_count).map_err(resource)?;
     let mut next_slot = work.filled(expected_count, usize::MAX).map_err(resource)?;
@@ -453,6 +418,42 @@ pub(crate) fn check_bit_blast_with_inner<I: Clone + Eq>(
 enum Origin {
     Gate(u32),
     Root(u32),
+}
+
+/// Emit exactly three clauses per gate followed by the nontrivial roots.
+/// Returns false as soon as the visitor declines a row.
+fn visit_expected(
+    payload: &BitBlast<impl Clone>,
+    work: &mut Work<'_>,
+    mut visit: impl FnMut(&[SatLiteral], Origin) -> bool,
+) -> Result<bool, WorkError> {
+    for (index, wire) in payload.wires.iter().enumerate() {
+        work.step()?;
+        if let BitWire::And(left, right) = wire {
+            let z = lit_of_var(payload.var_of[index], false);
+            let a = operand_lit(payload, left);
+            let b = operand_lit(payload, right);
+            for row in [&[flip(z), a][..], &[flip(z), b], &[z, flip(a), flip(b)]] {
+                work.step()?;
+                if !visit(row, Origin::Gate(index as u32)) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    for (index, root) in payload.roots.iter().enumerate() {
+        work.step()?;
+        let row: &[SatLiteral] = match root {
+            BitRoot::True => continue,
+            BitRoot::False => &[],
+            BitRoot::Wire(lit) => &[operand_lit(payload, lit)],
+        };
+        work.step()?;
+        if !visit(row, Origin::Root(index as u32)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// A clause of at most three literals as a set: literal codes sorted by variable and polarity,

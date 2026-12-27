@@ -537,7 +537,7 @@ fn check_with_mode<M: Mode>(
     )?;
     let mut stopped = None;
     let mut phase = Phase::Setup;
-    let (booleans, reason) = match encoded {
+    let (booleans, mut reason) = match encoded {
         Ok(booleans) => {
             phase = Phase::Solve;
             (booleans, None)
@@ -548,8 +548,26 @@ fn check_with_mode<M: Mode>(
         }
         Err(graph::EncodeFailure::Step(failure)) => (Vec::new(), Some(failure)),
     };
+    let mut refuted = false;
+    if reason.is_none()
+        && !observe_support
+        && matches!(encoding, Encoding::Problem(_))
+        && !prepared.input.integer_vars.is_empty()
+    {
+        match prepared.solver.with_artifacts_and_certificate(|_, sink| {
+            sink.drain()?;
+            sink.mode
+                .refute_assertions()
+                .map_err(|error| sink.refuse(error))
+        }) {
+            Ok(conflict) => refuted = conflict,
+            Err(error) => reason = Some(format!("{error:?}")),
+        }
+    }
     let raw = if reason.is_some() {
         SolveResult::Unknown
+    } else if refuted {
+        SolveResult::Unsat
     } else {
         prepared.solver.solve(&[], &mut || match control.poll() {
             Ok(()) => false,

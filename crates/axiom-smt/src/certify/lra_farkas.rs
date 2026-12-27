@@ -9,7 +9,7 @@
 //! produced the certificate, so a certificate the simplex mis-derives is refused here.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::check_control::{CheckControl, StopReason};
 use crate::exact::{ExactInteger, ExactRational};
@@ -141,58 +141,63 @@ pub(crate) fn check(
         }
     }
 
-    let mut tag_index: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    // Sorted (tag, bound index) pairs; one poll per bound, as before.
+    let mut tag_pairs: Vec<(u32, usize)> = Vec::with_capacity(bounds.len());
     for (index, bound) in bounds.iter().enumerate() {
         if let Err(reason) = control.poll() {
             return LraFarkasOutcome::Stopped(reason);
         }
-        tag_index.entry(bound.tag).or_default().push(index);
+        tag_pairs.push((bound.tag, index));
     }
-    for (tag, indices) in &tag_index {
+    tag_pairs.sort_unstable_by_key(|&(tag, _)| tag);
+    for (i, &(tag, _)) in tag_pairs.iter().enumerate() {
         if let Err(reason) = control.poll() {
             return LraFarkasOutcome::Stopped(reason);
         }
-        if indices.len() > 1 {
-            return LraFarkasOutcome::Refused(LraFarkasRefusal::AmbiguousTag { tag: *tag });
+        if tag_pairs.get(i + 1).is_some_and(|next| next.0 == tag) {
+            return LraFarkasOutcome::Refused(LraFarkasRefusal::AmbiguousTag { tag });
         }
     }
 
     let mut premise_index: Vec<usize> = Vec::with_capacity(conflict.len());
-    let mut seen_tags: BTreeSet<u32> = BTreeSet::new();
+    let mut seen_tags: HashSet<u32> = HashSet::new();
     for premise in conflict {
         if let Err(reason) = control.poll() {
             return LraFarkasOutcome::Stopped(reason);
         }
-        let Some(indices) = tag_index.get(&premise.tag) else {
+        let Ok(found) = tag_pairs.binary_search_by_key(&premise.tag, |&(tag, _)| tag) else {
             return LraFarkasOutcome::Refused(LraFarkasRefusal::UnknownTag { tag: premise.tag });
         };
         if !seen_tags.insert(premise.tag) {
             return LraFarkasOutcome::Refused(LraFarkasRefusal::DuplicateTag { tag: premise.tag });
         }
-        premise_index.push(indices[0]);
+        premise_index.push(tag_pairs[found].1);
     }
 
-    let mut slack_rows: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    // Sorted (slack, row index) pairs; one poll per row, as before.
+    let mut slack_pairs: Vec<(u32, usize)> = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
         if let Err(reason) = control.poll() {
             return LraFarkasOutcome::Stopped(reason);
         }
-        slack_rows.entry(row.slack).or_default().push(index);
+        slack_pairs.push((row.slack, index));
     }
-    for (slack, indices) in &slack_rows {
+    slack_pairs.sort_unstable_by_key(|&(slack, _)| slack);
+    for (i, &(slack, _)) in slack_pairs.iter().enumerate() {
         if let Err(reason) = control.poll() {
             return LraFarkasOutcome::Stopped(reason);
         }
-        if indices.len() > 1 {
-            return LraFarkasOutcome::Refused(LraFarkasRefusal::DuplicateSlack { slack: *slack });
+        if slack_pairs.get(i + 1).is_some_and(|next| next.0 == slack) {
+            return LraFarkasOutcome::Refused(LraFarkasRefusal::DuplicateSlack { slack });
         }
     }
-    let mut slack_row: BTreeMap<u32, usize> = BTreeMap::new();
-    for (slack, indices) in &slack_rows {
+
+    let mut slack_row: HashMap<u32, usize> = HashMap::with_capacity(slack_pairs.len());
+    for (slack, index) in slack_pairs {
         if let Err(reason) = control.poll() {
             return LraFarkasOutcome::Stopped(reason);
         }
-        slack_row.insert(*slack, indices[0]);
+        slack_row.insert(slack, index);
     }
     let mut row_names_slack: Option<u32> = None;
     for row in rows {
@@ -200,7 +205,7 @@ pub(crate) fn check(
             return LraFarkasOutcome::Stopped(reason);
         }
         for term in &row.terms {
-            if slack_rows.contains_key(&term.variable)
+            if slack_row.contains_key(&term.variable)
                 && row_names_slack
                     .map(|cur| term.variable < cur)
                     .unwrap_or(true)

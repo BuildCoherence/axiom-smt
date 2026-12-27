@@ -30,6 +30,9 @@ use crate::term::{Context, Declaration, Operator, Sort, Term};
 
 use super::{post_order, Refused, SortShape};
 
+#[path = "transfers.rs"]
+mod transfers;
+
 /// A refused script: the rule that fails and why.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Refusal {
@@ -55,6 +58,7 @@ fn refuse(rule: &'static str, reason: &'static str) -> Refused {
 /// An admitted script: the shape of each signature sort, the bound and the number of steps.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Admitted {
+    pub(crate) transfers: Option<transfers::Endpoints>,
     pub(crate) shapes: Vec<SortShape>,
     pub(crate) bound: usize,
     pub(crate) steps: usize,
@@ -351,7 +355,7 @@ pub(crate) fn admit(
     {
         return Err(refuse("S1", "no list sort (nothing to bound)"));
     }
-    Classes::read(&reader, assertions, control)?.admit(&reader, control)
+    Classes::read(&reader, assertions, control)?.admit(&reader, assertions, control)
 }
 
 /// Every user symbol is a nullary constant of Bool or a datatype; record fields are Booleans,
@@ -561,7 +565,12 @@ impl Classes {
         Ok(())
     }
 
-    fn admit(mut self, reader: &Reader<'_>, control: &CheckControl) -> Result<Admitted, Refused> {
+    fn admit(
+        mut self,
+        reader: &Reader<'_>,
+        assertions: &[Term],
+        control: &CheckControl,
+    ) -> Result<Admitted, Refused> {
         let mut ground_class: FxHashMap<Place, usize> = FxHashMap::default();
         let ground: Vec<(Place, Vec<usize>)> = self.ground.drain().collect();
         for (place, heights) in ground {
@@ -600,11 +609,13 @@ impl Classes {
                 .insert(field, definitions[0]);
         }
         let mut previous: FxHashMap<Declaration, Declaration> = FxHashMap::default();
+        let mut single_moves = true;
         let mut next_records: Vec<Declaration> = steps.keys().copied().collect();
         next_records.sort_by_key(|record| record.identity_key());
         for &next in &next_records {
             control.poll().map_err(Refused::Stopped)?;
-            let prior = step(reader, next, &steps[&next], &self.leaves, control)?;
+            let (prior, single) = step(reader, next, &steps[&next], &self.leaves, control)?;
+            single_moves &= single;
             previous.insert(next, prior);
         }
         // States: each record a step reads is wholly ground, or matches, class for class, the
@@ -680,7 +691,13 @@ impl Classes {
                 }
             }
         }
+        let transfers = if single_moves && !steps.is_empty() && bound <= 64 {
+            self.endpoints(reader, assertions, &previous, &reads, control)?
+        } else {
+            None
+        };
         Ok(Admitted {
+            transfers,
             shapes: reader.shapes.clone(),
             bound,
             steps: next_records.len(),
@@ -1114,8 +1131,9 @@ fn step(
     definitions: &FxHashMap<usize, Term>,
     bindings: &FxHashMap<(Term, Term), LeafBinding>,
     control: &CheckControl,
-) -> Result<Declaration, Refused> {
+) -> Result<(Declaration, bool), Refused> {
     let fields = reader.list_fields(next)?;
+    let mut single = fields == [0, 1, 2];
     if fields.len() != definitions.len() || fields.iter().any(|f| !definitions.contains_key(f)) {
         return Err(refuse("S5", "step defines only some list fields"));
     }
@@ -1159,6 +1177,7 @@ fn step(
         }
         let truth = evaluate_guards(reader, &guards, &values, &nonempty)?;
         let mut sources = Vec::with_capacity(fields.len());
+        let mut pops = 0;
         let mut balance: FxHashMap<Place, i64> = FxHashMap::default();
         for &root in &roots {
             let mut term = root;
@@ -1176,6 +1195,7 @@ fn step(
             let source = match leaf(reader, bindings[&(root, term)].value)? {
                 Leaf::Copy(place) => place,
                 Leaf::Pop(place) => {
+                    pops += 1;
                     if !nonempty.get(&place).copied().unwrap_or(false) {
                         return Err(refuse("S5", "tail of a possibly empty place"));
                     }
@@ -1196,6 +1216,9 @@ fn step(
             reads.insert(record);
             sources.push(field);
         }
+        // S5 permits field permutations and simultaneous transfers. The
+        // distance bound needs identity routing and at most one transfer.
+        single &= pops <= 1 && sources == fields;
         let mut sorted = sources.clone();
         sorted.sort_unstable();
         sorted.dedup();
@@ -1212,7 +1235,8 @@ fn step(
     if reads.len() != 1 {
         return Err(refuse("S5", "a step reads two records"));
     }
-    Ok(reads.into_iter().next().expect("one record"))
+    let prior = reads.into_iter().next().expect("one record");
+    Ok((prior, single && reader.list_fields(prior)? == fields))
 }
 
 /// The guard cases between two polls.

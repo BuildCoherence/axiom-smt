@@ -74,6 +74,11 @@ abstraction using the same check control and remaining time. Default builds and 
 existing behavior. `tests/cli_quantified_arithmetic.rs` checks empty fixtures, ground models, unsupported sorts, live
 quantifiers, and profile isolation.
 
+In the certify single-query profile, a quantified `UFDT` query using only free sorts, Booleans, constants, and
+uninterpreted functions can return `sat` after a finite table search. The checker evaluates every original assertion
+over nonempty domains, including all required quantifier instances. This path reports status only. Datatype
+declarations are excluded.
+
 In the certify single-query profile, `ABV` can also return `sat` for some formulas containing
 `(exists ((v E)) (= a (store b i v)))`, including nested array element sorts. Either equality orientation is accepted;
 the binder's name must not occur in `a`, `b`, or `i`. In the same profile, `ABV` can also return `sat` for a single
@@ -147,7 +152,7 @@ new start-mode logic selection.
 ## Solve floating-point scripts
 
 The runner selects `QF_FP`, `QF_BVFP`, `QF_ABVFP`, `QF_FPLRA`, `QF_BVFPLRA`, `QF_ABVFPLRA`, `QF_UFFP`, `QF_AUFBVFP`,
-`QF_UFFPDTNIRA`, `FP`, `BVFP`, `FPLRA`, or `BVFPLRA` before declarations. The script route admits Boolean, RoundingMode,
+`QF_UFFPDTNIRA`, `FP`, `BVFP`, `ABVFP`, `FPLRA`, or `BVFPLRA` before declarations. The script route admits Boolean, RoundingMode,
 and bit-vector constants, FP formats with exponent widths 2 through 15 and total width at most 128, sort aliases,
 function definitions, simultaneous `let`, and scoped assertions. Numeric indices require numeral tokens; strings do not
 stand for symbols or BV literals. Quoted user identifiers remain supported. It supports FP triples, special values,
@@ -162,13 +167,16 @@ five rounding modes. Direct equalities propagate recognized rational constants b
 use signed 64-bit numerators and denominators from 1 through 65536. Arithmetic widens intermediate numerators and
 denominators through 4096 bits; literals admit at most 1024 characters. Exhausted bounds produce unknown. The array
 fragment admits BV indices, BV elements with widths 1 through 128, Boolean and FP elements, array constants, select,
-store, equality, and array-valued ite. Nested arrays, FP array indices, and input constant-array constructors remain refused.
+store, equality, and array-valued ite. FP array indices and input constant-array constructors remain refused.
 
-`FP`, `BVFP`, `FPLRA`, and `BVFPLRA` can return SAT when every quantifier normalizes to an existential in positive
+`FP`, `BVFP`, `ABVFP`, `FPLRA`, and `BVFPLRA` can return SAT when every quantifier normalizes to an existential in positive
 polarity. The route substitutes fresh witnesses for positive existentials and negative universals. The independent
 evaluator checks each original quantified body with typed witnesses and evaluates every original assertion before SAT.
-Printed models contain declared constants and omit internal witnesses. Universal or mixed polarity, quantifiers in
-nonmonotone contexts or let bindings, quantified definitions, and nesting beyond 512 levels produce unknown. The
+For `ABVFP`, the search can read nested bit-vector arrays and write updated rows back at the same outer index.
+It restores the nested array sorts before checking the model and witnesses against the original assertions.
+Printed models contain declared constants and omit internal witnesses. A uniform array can also settle a quantified
+condition when a true disjunct or false conjunct has the same value for every bound index. Stored exceptions prevent
+this shortcut. Unsupported quantifiers and nesting beyond 512 levels can produce unknown. The
 combined ground logic names use the same original evaluator and supported sort fragment; nonnullary UF, datatypes,
 and integers remain unsupported by this ground route. In both builds, a live assertion whose body is the bare Boolean
 constant `false` returns UNSAT through the existing checked arithmetic path. A declaration, definition, or label named

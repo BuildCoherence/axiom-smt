@@ -215,6 +215,57 @@ fn finish_search(
     }
 }
 
+/// Search hint only. Remove disjoint conflicts on one encoding, then
+/// restore bounds greedily. The result is a set of *relaxed* names, never
+/// a refutation or a core of the source query.
+#[cfg(any(test, feature = "certify"))]
+pub(crate) fn relax_ranges(
+    snapshot: &QuerySnapshot,
+    named: &[AssertionId],
+    control: &CheckControl,
+) -> Result<Option<Vec<AssertionId>>, StopReason> {
+    let dag = Dag::build(snapshot, control)?;
+    let mut encoder = match prepare(snapshot, &dag, named, control) {
+        Ok(encoder) => encoder,
+        Err(CoreAnswer::Stopped(reason)) => return Err(reason),
+        Err(_) => return Ok(None),
+    };
+    let mut assumptions: Vec<_> = encoder
+        .solver
+        .certificate
+        .ordered
+        .iter()
+        .map(|&(_, lit)| lit)
+        .collect();
+    let mut removed = Vec::new();
+    loop {
+        match search(snapshot, &mut encoder, control, &assumptions) {
+            CoreAnswer::Sat => break,
+            CoreAnswer::Stopped(reason) => return Err(reason),
+            CoreAnswer::Unsat(core) if !core.is_empty() && removed.len() + core.len() <= 64 => {
+                let failed = encoder.solver.failed_assumptions();
+                assumptions.retain(|lit| !failed.contains(lit));
+                removed.extend(core);
+            }
+            _ => return Ok(None),
+        }
+    }
+    let mut relaxed = Vec::new();
+    for id in removed {
+        assumptions.push(encoder.solver.certificate.selectors[&id]);
+        match search(snapshot, &mut encoder, control, &assumptions) {
+            CoreAnswer::Sat => {}
+            CoreAnswer::Unsat(_) => {
+                assumptions.pop();
+                relaxed.push(id);
+            }
+            CoreAnswer::Stopped(reason) => return Err(reason),
+            CoreAnswer::Unknown => return Ok(None),
+        }
+    }
+    Ok(Some(relaxed))
+}
+
 pub(crate) fn extract(
     snapshot: &QuerySnapshot,
     named: &[AssertionId],

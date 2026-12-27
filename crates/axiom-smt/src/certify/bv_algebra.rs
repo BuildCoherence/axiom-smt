@@ -45,6 +45,9 @@ pub(crate) enum Opcode {
     Multiply,
     Negate,
     Shl,
+    Subtract,
+    Urem,
+    Constant,
     AndBits,
     OrBits,
     XorBits,
@@ -105,7 +108,7 @@ fn reserve<T>(values: &mut Vec<T>, count: usize) -> Result<(), Error> {
 
 fn arity(opcode: Opcode) -> Option<usize> {
     match opcode {
-        Opcode::Multiply | Opcode::Shl => Some(2),
+        Opcode::Multiply | Opcode::Shl | Opcode::Subtract | Opcode::Urem => Some(2),
         Opcode::Negate => Some(1),
         _ => None,
     }
@@ -329,6 +332,53 @@ impl<P: AlgebraView> Prover<P> {
         Ok(())
     }
 
+    fn literal(&self, id: P::Id, work: &mut Work<'_>) -> Result<Option<&[bool]>, Error> {
+        let index = self.position(id)?;
+        let node = self.node(index)?;
+        if self.source.opcode(index) != Opcode::Constant || !node.arguments.is_empty() {
+            return Ok(None);
+        }
+        let bits = node.constant.ok_or(Error::Invalid)?;
+        work.charge(bits.len())?;
+        Ok(Some(bits))
+    }
+
+    // For d = 2^k the unsigned remainder is exactly the low k bits.
+    // The typed edges and arities have already been checked by Prover::new.
+    fn remainder_mask(&self, rem: usize, and: usize, work: &mut Work<'_>) -> Result<bool, Error> {
+        let [value, divisor] = self.node(rem)?.arguments else {
+            return Err(Error::Invalid);
+        };
+        let mask = match self.node(and)?.arguments {
+            [a, b] if a == value => *b,
+            [a, b] if b == value => *a,
+            _ => return Ok(false),
+        };
+        let Some(bits) = self.literal(*divisor, work)? else {
+            return Ok(false);
+        };
+        let Some(k) = bits.iter().position(|&bit| bit) else {
+            return Ok(false);
+        };
+        if bits[k + 1..].contains(&true) {
+            return Ok(false);
+        }
+        if let Some(bits) = self.literal(mask, work)? {
+            return Ok(bits.iter().enumerate().all(|(i, &bit)| bit == (i < k)));
+        }
+        let index = self.position(mask)?;
+        if self.source.opcode(index) != Opcode::Subtract {
+            return Ok(false);
+        }
+        let [base, decrement] = self.node(index)?.arguments else {
+            return Err(Error::Invalid);
+        };
+        Ok(base == divisor
+            && self
+                .literal(*decrement, work)?
+                .is_some_and(|bits| bits[0] && !bits[1..].contains(&true)))
+    }
+
     fn equivalent(
         &mut self,
         left: P::Id,
@@ -352,6 +402,15 @@ impl<P: AlgebraView> Prover<P> {
             seen.try_reserve(1).map_err(|_| Error::Allocation)?;
             if !seen.insert((left, right)) {
                 continue;
+            }
+            match (self.source.opcode(left), self.source.opcode(right)) {
+                (Opcode::Urem, Opcode::AndBits) if self.remainder_mask(left, right, work)? => {
+                    continue
+                }
+                (Opcode::AndBits, Opcode::Urem) if self.remainder_mask(right, left, work)? => {
+                    continue
+                }
+                _ => {}
             }
             if a.width.is_some() {
                 self.product(left, work)?;

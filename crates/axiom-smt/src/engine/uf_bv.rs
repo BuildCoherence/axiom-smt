@@ -21,7 +21,7 @@ use super::bv_compose::{
 use super::bv_compose::{decide_bv_with_limits, BvOutcome};
 use super::bv_preprocess::decide_preprocessed_certified_with_limits;
 use super::encode::bv_terminal::Elimination;
-use super::ir::{BvError, IrArena, IrError, IrId, IrKind};
+use super::ir::{BvError, BvKind, IrArena, IrError, IrId, IrKind};
 
 mod arithmetic;
 mod array;
@@ -362,17 +362,25 @@ fn abstract_arrays(
             }
             continue;
         }
-        let rewritten = if arithmetic::selected(
-            view.kind,
-            arena.bv_width(original).map_or(0, |width| width.get()),
-        ) {
+        let width = arena.bv_width(original).map_or(0, |width| width.get());
+        // Keep cheap strides visible to array congruence. Abstracting a
+        // shift as an arbitrary word also hides all its fixed low bits.
+        let stride = !roles.is_empty()
+            && !limits.fp_arrays
+            && view.kind == IrKind::BitVector(BvKind::Multiply)
+            && width <= 128
+            && args.iter().any(|&arg| {
+                arena
+                    .bv_constant_bits(arg)
+                    .is_ok_and(|bits| bits.iter().filter(|&&bit| bit).count() == 1)
+            });
+        let rewritten = if !stride && arithmetic::selected(view.kind, width) {
             let IrKind::BitVector(kind) = view.kind else {
                 return Err(Error::InvalidOriginal(original));
             };
             let arguments: [IrId; 2] = args
                 .try_into()
                 .map_err(|_| Error::InvalidOriginal(original))?;
-            let width = arena.bv_width(original)?.get();
             let fresh = context.declare("arithmetic-result", &[], sort)?;
             let result = arena.intern_application(fresh, &[], sort, &[])?;
             arithmetic.push(arithmetic::Application {
@@ -989,6 +997,15 @@ fn solve_rounds(
         limits,
     )?;
     let mut refinement = Refinement::new(context, arena, &reduced, control, limits, stats)?;
+    if roles.is_empty() && !limits.fp_arrays {
+        refinement.arithmetic.seed_splits(
+            context,
+            arena,
+            &reduced,
+            control,
+            limits.lemmas.saturating_sub(refinement.lemmas.len()),
+        )?;
+    }
     let mut reuse = limits.reuse.then(|| {
         ExtendingBv::new(
             ComposeLimits {
@@ -1057,7 +1074,7 @@ fn solve_rounds(
                 let arithmetic_required =
                     arithmetic::violations(&source, &reduced, &values, &assignment, control)?;
                 let generated = generated_values(context, arena, &reduced, &assignment, control)?;
-                let checked = array::check(
+                let mut checked = array::check(
                     &reduced.arrays,
                     &array::Values {
                         source: &source,
@@ -1079,6 +1096,11 @@ fn solve_rounds(
                         source: Box::new(source),
                         model,
                     });
+                }
+                if round == 3 && limits.lemmas == usize::MAX {
+                    reduced
+                        .arrays
+                        .batch_cells(arena, &mut checked.violations, control)?;
                 }
                 let mut added = refinement.install(context, arena, &required, control, limits)?
                     + refinement.install_arrays(

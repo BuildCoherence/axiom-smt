@@ -389,8 +389,21 @@ pub(super) fn propose(
     } else {
         None
     };
+    let nodes = lowered.problem.nodes();
+    let slices = nodes.len() <= 16_384
+        && nodes
+            .iter()
+            .any(|node| matches!(node.kind, IrKind::BitVector(BvKind::Extract(..))))
+        && nodes
+            .iter()
+            .any(|node| matches!(node.kind, IrKind::Ground(Operator::Or)));
     let result = if let Some(candidate) = mask_candidate {
         Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
+    } else if slices
+        && crate::certify::bv_slices::refutes(&snapshot, control)
+            .map_err(ProducerFailure::Stopped)?
+    {
+        Ok((BvOutcome::Unsatisfiable, Default::default(), None))
     } else if let Some(candidate) = zero_candidate(&snapshot, &lowered, control)? {
         Ok((BvOutcome::Satisfiable(candidate), Default::default(), None))
     } else if let Some(candidate) = local_search_candidate(&snapshot, &lowered, control)? {

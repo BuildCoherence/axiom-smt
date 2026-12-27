@@ -118,8 +118,10 @@ fn refute_with_policy(
     collect_support: bool,
     observed_candidates: bool,
 ) -> Result<Option<Refutation>> {
-    let (session, snapshot, sorts, functions) = lower(binding.erased(), control)?;
-    check_target(binding.erased(), &snapshot, &sorts, &functions, control)?;
+    let augmented = with_array_axioms(binding.erased(), control)?;
+    let problem = augmented.as_ref().unwrap_or_else(|| binding.erased());
+    let (session, snapshot, sorts, functions) = lower(problem, control)?;
+    check_target(problem, &snapshot, &sorts, &functions, control)?;
     let mut support = None;
     let evidence = if snapshot.is_quantified() {
         let budget = LoopBudget::default();
@@ -152,7 +154,11 @@ fn refute_with_policy(
             check_refutation_with_support(&snapshot, steps, control, collect_support);
         match outcome {
             LoopOutcome::Unsat(receipt) if receipt.refutes(&snapshot) => {
-                support = support_positions(&snapshot, hint, control);
+                support = support_positions(&snapshot, hint, control).filter(|positions| {
+                    positions
+                        .iter()
+                        .all(|&position| position < binding.erased().assertions.len())
+                });
                 Evidence::Quantified(receipt)
             }
             _ => return Ok(None),
@@ -408,7 +414,175 @@ fn core(name: &str) -> Result<Operator> {
     })
 }
 
-fn lower(
+/// Appends the read-over-write axioms for every array shape that has both a `select`
+/// and a `store` function, so the erased uninterpreted-function problem carries the
+/// array theory laws the erasure dropped. The axioms are theorems of the array theory,
+/// so unsat of the augmented problem implies unsat of the original; they are added only
+/// for already-quantified problems, leaving the ground path untouched. `check_target`
+/// verifies the lowered snapshot against these synthetic terms exactly as it does for
+/// the original assertions, so a refutation using an axiom is still checked against
+/// the axiom's lowered form.
+fn with_array_axioms(erased: &Erased, control: &CheckControl) -> Result<Option<Erased>> {
+    poll(control)?;
+    if !erased
+        .terms
+        .iter()
+        .any(|term| matches!(term.operator, AbstractOperator::Quantifier(true, _)))
+    {
+        // Ground or exists-only problems: the quantified refutation route is
+        // not the deciding path, and axioms would only add quantified work.
+        return Ok(None);
+    }
+    let mut shapes: Vec<(usize, usize, usize)> = Vec::new();
+    for (array_id, sort) in erased.sorts.iter().enumerate() {
+        if let super::source::Sort::Array(index, elem) = sort {
+            let (Some(index_id), Some(elem_id)) = (
+                erased
+                    .sorts
+                    .iter()
+                    .position(|candidate| *candidate == **index),
+                erased
+                    .sorts
+                    .iter()
+                    .position(|candidate| *candidate == **elem),
+            ) else {
+                continue;
+            };
+            if !shapes.contains(&(array_id, index_id, elem_id)) {
+                shapes.push((array_id, index_id, elem_id));
+            }
+        }
+    }
+    if shapes.is_empty() {
+        return Ok(None);
+    }
+    let mut next_binder = 0usize;
+    for term in &erased.terms {
+        match &term.operator {
+            AbstractOperator::Bound(id) => next_binder = next_binder.max(*id + 1),
+            AbstractOperator::Quantifier(_, binders) => {
+                for (id, _) in binders {
+                    next_binder = next_binder.max(*id + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut augmented = erased.clone();
+    let mut ordinal = 0usize;
+    for (array_id, index_id, elem_id) in shapes {
+        poll(control)?;
+        let array_sort = erased.sorts[array_id].clone();
+        let index_sort = erased.sorts[index_id].clone();
+        let elem_sort = erased.sorts[elem_id].clone();
+        let select = erased.functions.iter().position(|key| {
+            matches!(&key.operator, super::source::Operator::Theory(name, indices) if indices.is_empty() && name == "select")
+                && key.signature.arguments == vec![array_sort.clone(), index_sort.clone()]
+                && key.signature.result == elem_sort
+        });
+        let store = erased.functions.iter().position(|key| {
+            matches!(&key.operator, super::source::Operator::Theory(name, indices) if indices.is_empty() && name == "store")
+                && key.signature.arguments
+                    == vec![array_sort.clone(), index_sort.clone(), elem_sort.clone()]
+                && key.signature.result == array_sort
+        });
+        let (Some(select), Some(store)) = (select, store) else {
+            continue;
+        };
+        let push_bound = |erased: &mut Erased, id: usize, sort: usize| -> usize {
+            erased.terms.push(super::erase::AbstractTerm {
+                operator: AbstractOperator::Bound(id),
+                arguments: Vec::new(),
+                sort,
+            });
+            erased.terms.len() - 1
+        };
+        let push_function =
+            |erased: &mut Erased, function: usize, args: &[usize], sort: usize| -> usize {
+                erased.terms.push(super::erase::AbstractTerm {
+                    operator: AbstractOperator::Function(function),
+                    arguments: args.to_vec(),
+                    sort,
+                });
+                erased.terms.len() - 1
+            };
+        let push_core = |erased: &mut Erased, name: &str, args: &[usize]| -> usize {
+            erased.terms.push(super::erase::AbstractTerm {
+                operator: AbstractOperator::Core(name.to_owned()),
+                arguments: args.to_vec(),
+                sort: 0,
+            });
+            erased.terms.len() - 1
+        };
+        let push_forall = |erased: &mut Erased, binders: &[(usize, usize)], body: usize| -> usize {
+            erased.terms.push(super::erase::AbstractTerm {
+                operator: AbstractOperator::Quantifier(true, binders.to_vec()),
+                arguments: vec![body],
+                sort: 0,
+            });
+            erased.terms.len() - 1
+        };
+        // forall a i v. select(store(a, i, v), i) = v
+        let a = next_binder;
+        next_binder += 1;
+        let i = next_binder;
+        next_binder += 1;
+        let v = next_binder;
+        next_binder += 1;
+
+        let ba = push_bound(&mut augmented, a, array_id);
+        let bi = push_bound(&mut augmented, i, index_id);
+        let bv = push_bound(&mut augmented, v, elem_id);
+        let stored = push_function(&mut augmented, store, &[ba, bi, bv], array_id);
+
+        let read = push_function(&mut augmented, select, &[stored, bi], elem_id);
+        let eq = push_core(&mut augmented, "=", &[read, bv]);
+        let root = push_forall(
+            &mut augmented,
+            &[(a, array_id), (i, index_id), (v, elem_id)],
+            eq,
+        );
+        augmented.assertions.push(super::source::Assertion {
+            occurrence: (usize::MAX, ordinal),
+            name: None,
+            root,
+        });
+        ordinal += 1;
+        // forall a i j v. distinct(i, j) => select(store(a, i, v), j) = select(a, j)
+        let a = next_binder;
+        next_binder += 1;
+        let i = next_binder;
+        next_binder += 1;
+        let j = next_binder;
+        next_binder += 1;
+        let v = next_binder;
+        next_binder += 1;
+        let ba = push_bound(&mut augmented, a, array_id);
+        let bi = push_bound(&mut augmented, i, index_id);
+        let bj = push_bound(&mut augmented, j, index_id);
+        let bv = push_bound(&mut augmented, v, elem_id);
+        let stored = push_function(&mut augmented, store, &[ba, bi, bv], array_id);
+        let read = push_function(&mut augmented, select, &[stored, bj], elem_id);
+        let base = push_function(&mut augmented, select, &[ba, bj], elem_id);
+        let eq = push_core(&mut augmented, "=", &[read, base]);
+        let distinct = push_core(&mut augmented, "distinct", &[bi, bj]);
+        let implication = push_core(&mut augmented, "=>", &[distinct, eq]);
+        let root = push_forall(
+            &mut augmented,
+            &[(a, array_id), (i, index_id), (j, index_id), (v, elem_id)],
+            implication,
+        );
+        augmented.assertions.push(super::source::Assertion {
+            occurrence: (usize::MAX, ordinal),
+            name: None,
+            root,
+        });
+        ordinal += 1;
+    }
+    Ok((ordinal > 0).then_some(augmented))
+}
+
+pub(super) fn lower(
     erased: &Erased,
     control: &CheckControl,
 ) -> Result<(Session, QuerySnapshot, Vec<Sort>, Vec<Declaration>)> {

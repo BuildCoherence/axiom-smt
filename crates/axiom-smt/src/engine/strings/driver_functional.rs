@@ -3,6 +3,8 @@ use std::collections::BTreeSet;
 use super::*;
 use crate::certify::strings::{self as words, Word, WordBudget};
 
+#[path = "driver_arrangement.rs"]
+mod arrangement;
 #[path = "driver_equation.rs"]
 mod equation;
 #[path = "driver_proposal.rs"]
@@ -18,6 +20,7 @@ pub(super) fn propose(lowered: &Lowered, control: &Rc<CheckControl>) -> Option<R
                 .then(|| recover(lowered, control))
                 .flatten()
         })
+        .or_else(|| arrangement::recover(lowered, control))
         .or_else(|| proposal::recover(lowered, control))
 }
 

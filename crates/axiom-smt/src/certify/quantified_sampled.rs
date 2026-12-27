@@ -3,6 +3,7 @@ use super::{Ground, Meter, Refusal, Verdict};
 use crate::certify::bv_eval::{Value, Word};
 use crate::check_control::ResourceKind;
 use crate::query::quantified::OriginalQueryView;
+use crate::query::Logic;
 use crate::term::quantified::{OriginalFormulaRef, OriginalKind};
 use crate::term::{Operator, Sort, SortDescriptor, Term};
 use std::collections::HashMap;
@@ -62,11 +63,12 @@ impl Ground<'_> {
             }
             bound.push(term);
         }
-        let term = self.sample_body(
+        let (term, _) = self.sample_body(
             &view,
             OriginalFormulaRef::Syntax(*body),
             block.binders,
             &bound,
+            None,
             meter,
         )?;
         if self.session.term_sort(term).map_err(|_| malformed())? != self.session.bool_sort() {
@@ -76,6 +78,9 @@ impl Ground<'_> {
     }
 
     fn sample_sort(&mut self, sort: Sort) -> Result<Sort, Verdict> {
+        if matches!(self.snapshot.config().logic, Logic::Aufbv | Logic::QfAufbv) {
+            return self.sort(sort);
+        }
         match self.snapshot.sort_descriptor(sort) {
             Some(SortDescriptor::Boolean | SortDescriptor::BitVector(_)) => self.sort(sort),
             _ => Err(malformed()),
@@ -145,14 +150,69 @@ impl Ground<'_> {
         })
     }
 
+    pub(super) fn zero_assertion(
+        &mut self,
+        root: OriginalFormulaRef,
+        proxies: &mut usize,
+        meter: &mut Meter<'_>,
+    ) -> Result<Term, Verdict> {
+        let view = original_view(self.snapshot)?;
+        let (term, _) = self.sample_body(&view, root, &[], &[], Some(proxies), meter)?;
+        Ok(term)
+    }
+
+    // In any source model choose p to be the truth of Q. Then p AND
+    // body[0] has exactly Q's truth, even in a negative context. Each
+    // distinct block gets its own p. No nested block may escape its scope.
+    fn zero_guard(
+        &mut self,
+        view: &OriginalQueryView<'_>,
+        binders: &[Sort],
+        body: OriginalFormulaRef,
+        proxies: &mut usize,
+        meter: &mut Meter<'_>,
+    ) -> Result<(Term, usize), Verdict> {
+        if binders.is_empty() {
+            return Err(malformed());
+        }
+        let mut bound = Vec::new();
+        bound
+            .try_reserve(binders.len())
+            .map_err(|_| memory(meter))?;
+        for &sort in binders {
+            meter.charge(1)?;
+            let zero = if sort == self.snapshot.bool_sort() {
+                self.session.bool_const(false)
+            } else {
+                let width = self.snapshot.bit_vector_width(sort).ok_or_else(malformed)?;
+                self.session.bit_vector_literal("0", width)
+            }
+            .map_err(|_| malformed())?;
+            bound.push(zero);
+        }
+        let (instance, height) = self.sample_body(view, body, binders, &bound, None, meter)?;
+        let declaration = self.declare(format!("z{proxies}"), &[], self.snapshot.bool_sort())?;
+        *proxies += 1;
+        let atom = self
+            .session
+            .apply(declaration, &[])
+            .map_err(|_| malformed())?;
+        let term = self
+            .session
+            .construct(Operator::And, &[atom, instance])
+            .map_err(|_| malformed())?;
+        Ok((term, height + 1))
+    }
+
     fn sample_body(
         &mut self,
         view: &OriginalQueryView<'_>,
         root: OriginalFormulaRef,
         binders: &[Sort],
         bound: &[Term],
+        mut proxies: Option<&mut usize>,
         meter: &mut Meter<'_>,
-    ) -> Result<Term, Verdict> {
+    ) -> Result<(Term, usize), Verdict> {
         let mut work = Vec::new();
         work.try_reserve(1).map_err(|_| memory(meter))?;
         work.push(Work::Enter(root, 1));
@@ -165,6 +225,29 @@ impl Ground<'_> {
                     if let Some(&(_, height)) = cache.get(&reference) {
                         depth(at, height)?;
                         continue;
+                    }
+                    if let (Some(next), OriginalFormulaRef::Syntax(id)) =
+                        (proxies.as_deref_mut(), reference)
+                    {
+                        let node = view.node(id).map_err(|_| malformed())?;
+                        if node.kind == OriginalKind::Forall
+                            && node.sort == self.snapshot.bool_sort()
+                        {
+                            let [body] = node.arguments else {
+                                return Err(malformed());
+                            };
+                            let entry = self.zero_guard(
+                                view,
+                                node.binders,
+                                OriginalFormulaRef::Syntax(*body),
+                                next,
+                                meter,
+                            )?;
+                            depth(at, entry.1)?;
+                            cache.try_reserve(1).map_err(|_| memory(meter))?;
+                            cache.insert(reference, entry);
+                            continue;
+                        }
                     }
                     let node = self.sample_node(view, reference, meter)?;
                     self.sample_sort(node.sort)?;
@@ -201,10 +284,7 @@ impl Ground<'_> {
                 }
             }
         }
-        cache
-            .get(&root)
-            .map(|&(term, _)| term)
-            .ok_or_else(malformed)
+        cache.get(&root).copied().ok_or_else(malformed)
     }
 
     fn sample_operation(
@@ -232,8 +312,9 @@ impl Ground<'_> {
                     .snapshot
                     .declaration(declaration)
                     .ok_or_else(malformed)?;
-                if !signature.arguments.is_empty()
-                    || !arguments.is_empty()
+                if (!matches!(self.snapshot.config().logic, Logic::Aufbv | Logic::QfAufbv)
+                    && !signature.arguments.is_empty())
+                    || signature.arguments.len() != arguments.len()
                     || signature.result != node.sort
                 {
                     return Err(malformed());

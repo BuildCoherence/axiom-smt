@@ -11,6 +11,186 @@ fn unsat(source: &str) -> bool {
     matches!(answer(source), Ok(Some(Outcome::Unsat)))
 }
 
+fn refuted(source: &str) -> bool {
+    let commands = parse(source).unwrap();
+    let ctl = CheckControl::new(&CheckLimits::default());
+    matches!(
+        interval::check(&commands.iter().collect::<Vec<_>>(), &ctl),
+        Some(Outcome::Unsat)
+    )
+}
+
+#[test]
+fn literal_tables_filter_bytes_only_when_the_last_write_is_known() {
+    let source = |skip: Option<u8>, overwrite: bool| {
+        let mut script = String::from(
+            "(declare-const bytes (Array (_ BitVec 8) (_ BitVec 8)))
+             (declare-const table (Array (_ BitVec 8) (_ BitVec 8)))",
+        );
+        for i in [1, 2] {
+            script.push_str(&format!("(assert (let ((b (select bytes #x0{i}))) "));
+            let mut last = "table".to_string();
+            let mut count = 1;
+            for k in (0..=255u8)
+                .filter(|&k| Some(k) != skip)
+                .chain(overwrite.then_some(255))
+            {
+                let v = u8::from(k == 1 || k == 2 || count > 256);
+                let name = format!("row{count}");
+                script.push_str(&format!(
+                    "(let (({name} (store {last} #x{k:02x} #x{v:02x}))) "
+                ));
+                count += 1;
+                last = name;
+            }
+            script.push_str(&format!(
+                "(= (select {last} b) #x01){}",
+                ")".repeat(count + 1)
+            ));
+        }
+        script.push_str(
+            "(assert (let ((a ((_ to_fp 8 24) RNE (select bytes #x01))))
+                     (let ((b ((_ to_fp 8 24) RNE (select bytes #x02))))
+                     (fp.eq (_ +zero 8 24) (fp.add RNE a b)))))",
+        );
+        script
+    };
+    let closed = source(None, false);
+    assert!(unsat(&closed));
+    // A byte of -1 cancels +1 if the missing row can be one, or if
+    // a later store explicitly changes that row to one.
+    assert!(!unsat(&source(Some(255), false)));
+    assert!(!unsat(&source(None, true)));
+    assert!(!unsat(&closed.replace("(fp.add RNE", "(fp.sub RNE")));
+    // Reusing a binding after its input changed would miss 2 + 2.
+    let four = closed.replace("(_ +zero 8 24)", "((_ to_fp 8 24) #x40800000)");
+    assert!(!unsat(&four));
+    let alias = four.replace("(let ((a ", "(let ((bytes bytes)) (let ((a ");
+    assert!(!unsat(&format!("{alias})")));
+    assert!(!unsat(
+        &closed.replace("RNE (select bytes #x02)", "RNE (select bytes #x03)")
+    ));
+}
+
+#[test]
+fn bisection_preserves_order_but_may_round_to_an_endpoint() {
+    let source = "(declare-const x Float32)(declare-const p Bool)(declare-const q Bool)
+        (declare-const bits (_ BitVec 32))
+        (define-fun z () Float32 (_ +zero 8 24))
+        (define-fun half () Float32 ((_ to_fp 8 24) #x3f000000))
+        (assert (fp.geq x z))(assert (fp.leq x ((_ to_fp 8 24) #x40000000)))
+        (define-fun m () Float32 (fp.mul RNE half (fp.add RNE z x)))
+        (assert (= ((_ to_fp 8 24) bits) m))
+        (define-fun a () Float32 (ite p z m))
+        (define-fun b () Float32 (ite p ((_ to_fp 8 24) bits) x))
+        (define-fun n () Float32 (fp.mul RNE (fp.add RNE b a) half))
+        (define-fun lo () Float32 (ite q a n))
+        (define-fun hi () Float32 (ite q n b))
+        (assert (fp.lt hi lo))";
+    assert!(refuted(source));
+    let equal = source.replace("fp.lt hi lo", "fp.eq hi lo");
+    // Both endpoints can be zero after rounding a subnormal down.
+    assert!(!refuted(&format!(
+        "{equal}(assert (fp.eq x ((_ to_fp 8 24) #x00000001)))"
+    )));
+    let away = format!("{equal}(assert (fp.geq (fp.abs x) half))");
+    assert!(refuted(&away));
+    // Opposite choices can keep n in both branches. A different word
+    // or a factor greater than one can also invalidate the invariant.
+    assert!(!refuted(&away.replace("ite q n b", "ite (not q) n b")));
+    assert!(!refuted(
+        &source.replace("(assert (= ((_ to_fp 8 24) bits) m))", "")
+    ));
+    assert!(!refuted(&source.replace("#x3f000000", "#x40000000")));
+    assert!(!refuted(&source.replace("#x40000000", "#x7f7fffff")));
+}
+
+#[test]
+fn normalized_products_require_matching_components_and_positive_lengths() {
+    let source = "(declare-const x Float32)(declare-const y Float32)
+        (define-fun one () Float32 ((_ to_fp 8 24) #x3f800000))
+        (define-fun z () Float32 (_ +zero 8 24))
+        (define-fun bounded ((a Float32)) Bool (and (fp.leq z a) (fp.leq a one)))
+        (assert (bounded x))(assert (bounded y))
+        (define-fun d () Float32 (fp.sub RNE x z))
+        (define-fun dot () Float32 (fp.add RNE (fp.mul RNE y d) (fp.mul RNE d y)))
+        (define-fun r () Float32 (fp.sqrt RNE
+            (fp.add RNE (fp.mul RNE (fp.sub RNE z x) (fp.sub RNE z x)) (fp.mul RNE y y))))
+        (assert (fp.geq r ((_ to_fp 8 24) #x3a83126f)))
+        (define-fun q () Float32 (fp.div RNE dot (fp.mul RNE r r)))
+        (define-fun hi () Float32 ((_ to_fp 8 24) #x3f800008))
+        (define-fun inside ((a Float32)) Bool (and (fp.leq a hi) (fp.geq a (fp.neg hi))))
+        (assert (not (inside q)))";
+    assert!(refuted(source));
+    // Two copies of x² can give 2 at x=1,y=0. Zero lengths allow NaN.
+    // A let binding at the call cannot change the free hi in inside.
+    for changed in [
+        source.replace("y d)", "d d)").replace("d y)", "d d)"),
+        source.replace("#x3a83126f", "#x00000000"),
+        source
+            .replace("#x3f800008", "#x3f000000")
+            .replace("(inside q)", "(let ((hi one)) (inside q))"),
+        source.replace("fp.sub RNE z x", "fp.sub RTN z x"),
+        source.replace("fp.sqrt RNE", "fp.sqrt RTZ"),
+    ] {
+        assert!(!refuted(&changed), "{changed}");
+    }
+}
+
+#[test]
+fn interval_running_means_preserve_sign_only_for_the_same_base_and_a_large_enough_divisor() {
+    let source = "(declare-const mem (Array (_ BitVec 8) (_ BitVec 16)))
+        (define-fun a () Float32 ((_ to_fp 8 24) (concat (select mem #x01) (select mem #x00))))
+        (define-fun one () Float32 ((_ to_fp 8 24) #x3f800000))
+        (define-fun z () Float32 (_ +zero 8 24))
+        (assert (fp.leq z a))(assert (fp.leq a one))
+        (assert (let ((v ((_ to_fp 8 24) (concat (select mem #x01) (select mem #x00)))))
+                 (let ((diff (fp.sub RNE one (fp.add RNE v v))))
+                 (let ((sq (fp.mul RTN diff diff)))
+                 (let ((avg (fp.add RTZ (fp.div RNA (fp.sub RTN sq v) one) a)))
+                 (or (fp.isNaN avg) (fp.lt avg z)))))))";
+    assert!(refuted(source));
+    // v = 1/2 makes the square zero. Either changing the subtrahend
+    // to one or dividing by 1/2 then produces a negative result.
+    for changed in [
+        source.replace("sq v", "sq one"),
+        source.replace("sq v) one", "sq v) ((_ to_fp 8 24) #x3f000000)"),
+        source.replace(
+            "((v ((_ to_fp 8 24) (concat (select mem #x01)",
+            "((v ((_ to_fp 8 24) (concat (select mem #x02)",
+        ),
+        source.replace("RTN diff diff", "RTN diff one"),
+    ] {
+        assert!(!refuted(&changed), "{changed}");
+    }
+}
+
+#[test]
+fn finite_fp_forced_chains_require_defined_values_and_object_equalities() {
+    let source = "(declare-const x Float128)(declare-const y Float128)
+        (declare-const m RoundingMode)(declare-const n (_ BitVec 8))
+        (assert (= n ((_ fp.to_sbv 8) RTZ y)))
+        (assert (= (fp.add m x x) y))
+        (assert (= x ((_ to_fp 15 113) m #x03)))
+        (assert (= RNE m))(assert (distinct n #x06))";
+    assert!(unsat(source));
+    for changed in [
+        source.replace("#x06", "#x07"),
+        source.replace("#x03", "#x7f"),
+        source.replace("(assert (= x ((_ to_fp 15 113) m #x03)))", ""),
+        source.replace(
+            "(= x ((_ to_fp 15 113) m #x03))",
+            "(or (= x ((_ to_fp 15 113) m #x03)) true)",
+        ),
+    ] {
+        assert!(!unsat(&changed), "{changed}");
+    }
+    let zero = "(declare-const x Float32)(assert (fp.eq x (_ +zero 8 24)))
+        (assert (fp.isNegative x))";
+    assert!(!unsat(zero));
+    assert!(unsat(&zero.replace("fp.eq", "=")));
+}
+
 #[test]
 fn finite_fp_checks_every_bounded_scalar_with_signed_and_unsigned_bounds() {
     for (lower, upper, bound) in [

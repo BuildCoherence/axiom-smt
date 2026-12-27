@@ -13,6 +13,7 @@ use rug::Rational;
 use super::model::{ArrayValue, Value};
 use crate::reader::{FormReader, ReadOutcome, SExpr, SExprKind, TokenKind};
 
+pub(super) mod array_quantifiers;
 mod bit_vector;
 mod datatype;
 mod function_table;

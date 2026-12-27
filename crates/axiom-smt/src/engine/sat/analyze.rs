@@ -431,9 +431,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                         .proof_clauses
                         .insert(|| (clause.clone(), Kind::Explanation, artifact));
                     self.proof_clauses.store(c, id);
-                    bind_clause(&self.certificate, &mut self.proof_clauses, id, || {
-                        clause.clone()
-                    });
+                    bind_clause(&self.certificate, &mut self.proof_clauses, id, || &clause);
                 }
                 self.explanations.push(c);
                 Reason::clause(c, artifact)

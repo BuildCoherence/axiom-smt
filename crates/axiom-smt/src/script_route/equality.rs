@@ -11,11 +11,21 @@ mod binding;
 mod bridge;
 mod erase;
 #[cfg(feature = "certify")]
+mod finite;
+#[cfg(feature = "certify")]
+pub(super) mod float_model;
+#[cfg(feature = "certify")]
+mod functional;
+#[cfg(feature = "certify")]
 mod ground;
 mod input;
 #[cfg(any(test, feature = "certify"))]
 mod native;
 mod source;
+#[cfg(feature = "certify")]
+mod uniform;
+#[cfg(feature = "certify")]
+mod writeback;
 
 #[cfg(all(test, feature = "certify"))]
 pub(super) use native::{observe_test_loop, with_test_loop_budget};
@@ -58,6 +68,7 @@ pub(super) struct Driver {
     reason: Option<String>,
     query_assumptions: Vec<SExpr>,
     ground_checks: bool,
+    function_model: Option<String>,
     #[cfg(any(test, feature = "certify"))]
     bridge_refutation: Option<bridge::BridgedUnsat>,
     #[cfg(any(test, feature = "certify"))]
@@ -113,7 +124,11 @@ impl Driver {
         ) {
             return None;
         }
-        Some(Self {
+        Some(Self::empty(logic))
+    }
+
+    fn empty(logic: &str) -> Self {
+        Self {
             logic: logic.to_owned(),
             levels: vec![Vec::new()],
             revision: 0,
@@ -122,13 +137,14 @@ impl Driver {
             reason: None,
             query_assumptions: Vec::new(),
             ground_checks: false,
+            function_model: None,
             #[cfg(any(test, feature = "certify"))]
             bridge_refutation: None,
             #[cfg(any(test, feature = "certify"))]
             collect_support: false,
             #[cfg(any(test, feature = "certify"))]
             refutation: None,
-        })
+        }
     }
 
     #[cfg(any(test, feature = "certify"))]
@@ -138,7 +154,29 @@ impl Driver {
         Some(driver)
     }
 
+    #[cfg(feature = "certify")]
+    pub(super) fn arithmetic_probe(
+        logic: &str,
+        levels: &[Vec<SExpr>],
+        control: &CheckControl,
+    ) -> bool {
+        let driver = Self::empty(logic);
+        let bounded = control.remaining().map(|time| control.within(time / 8));
+        let control = bounded.as_ref().unwrap_or(control);
+        let Ok(prepared) = driver.prepare_levels(levels, control) else {
+            return false;
+        };
+        let source = prepared.source;
+        if let Ok(Some(receipt)) = native::probe(prepared.binding, control, false) {
+            return receipt.current(&source, &driver.owner, driver.revision, control);
+        }
+        // The caller already runs quantified arithmetic on this source.
+        // Bridging back here would spend another search on that same theory.
+        false
+    }
+
     fn invalidate(&mut self) -> Result<()> {
+        self.function_model = None;
         self.prepared = None;
         #[cfg(any(test, feature = "certify"))]
         {
@@ -194,11 +232,27 @@ impl Driver {
 }
 
 impl ScriptDriver for Driver {
+    fn serves_models(&self) -> bool {
+        self.function_model.is_some()
+    }
+
+    fn has_model(&self) -> bool {
+        self.function_model.is_some()
+    }
+
+    fn model(&self, control: &CheckControl) -> Result<String> {
+        poll(control)?;
+        self.function_model
+            .clone()
+            .ok_or_else(|| "no current sat model".into())
+    }
+
     fn set_ground_checks(&mut self, enabled: bool) {
         self.ground_checks = enabled;
     }
 
     fn invalidate_refutation(&mut self) {
+        self.function_model = None;
         self.prepared = None;
         #[cfg(any(test, feature = "certify"))]
         {
@@ -266,6 +320,50 @@ impl ScriptDriver for Driver {
         match self.prepare(&control) {
             Ok(prepared) => {
                 #[cfg(feature = "certify")]
+                if self.logic == "UFDT" && self.ground_checks && !self.collect_support {
+                    if finite::satisfies(&self.levels, &control).is_some() {
+                        self.reason = None;
+                        return Ok(Decision::Sat);
+                    }
+                    if finite::refutes(&self.levels, &control).is_some() {
+                        self.prepared = Some(prepared);
+                        self.reason = None;
+                        return Ok(Decision::Unsat);
+                    }
+                    if finite::free_sort_model(&self.levels, &prepared.binding, &control).is_some()
+                    {
+                        self.reason = None;
+                        return Ok(Decision::Sat);
+                    }
+                }
+                #[cfg(feature = "certify")]
+                if self.logic == "ABV" && self.ground_checks && !self.collect_support {
+                    if writeback::refuted(&prepared.source, &control).is_some() {
+                        poll(&control)?;
+                        self.prepared = Some(prepared);
+                        self.reason = None;
+                        return Ok(Decision::Unsat);
+                    }
+                    if uniform::satisfies(&prepared.source, &control).is_some() {
+                        self.reason = None;
+                        return Ok(Decision::Sat);
+                    }
+                }
+                #[cfg(feature = "certify")]
+                if self.logic == "UFNIRA" && !self.collect_support {
+                    if let Some(model) =
+                        functional::decide(&prepared.source, &self.levels, &control)
+                    {
+                        poll(&control)?;
+                        self.function_model = model;
+                        return Ok(if self.function_model.is_some() {
+                            Decision::Sat
+                        } else {
+                            Decision::Unsat
+                        });
+                    }
+                }
+                #[cfg(feature = "certify")]
                 if self.ground_checks {
                     let word_sort = |sort: &source::Sort| {
                         matches!(sort, source::Sort::Bool | source::Sort::BitVec(_))
@@ -302,6 +400,18 @@ impl ScriptDriver for Driver {
                             return Ok(Decision::Sat);
                         }
                         poll(&control)?;
+                    } else if !compatible
+                        && !self.collect_support
+                        && ground::refute_fragment(
+                            &self.logic,
+                            &prepared.source,
+                            &self.levels,
+                            &control,
+                        )?
+                    {
+                        self.prepared = Some(prepared);
+                        self.reason = None;
+                        return Ok(Decision::Unsat);
                     }
                 }
                 #[cfg(feature = "certify")]

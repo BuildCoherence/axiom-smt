@@ -5,6 +5,34 @@ use super::*;
 const MAX_EXACT_ARITHMETIC_PRECISION: u32 = 64;
 
 impl Projection<'_> {
+    pub(super) fn relate_subtraction(
+        &mut self,
+        args: &[Typed],
+        result: &Typed,
+    ) -> Result<(), String> {
+        let ([mode, x, y], Sort::Float(f)) = (args, result.sort) else {
+            return Ok(());
+        };
+        if matches!(x.value, Some(Value::Float(_, bits)) if bits == 0 || bits == 1u128 << (f.width() - 1))
+        {
+            self.subtracted_from_zero
+                .insert((f, result.term()?), y.clone());
+        }
+        let Some(addend) = self.subtracted_from_zero.get(&(f, y.term()?)).cloned() else {
+            return Ok(());
+        };
+        // Subtracting a nonzero number from either zero negates it exactly.
+        // A zero operand can change the sign of a zero result. NaNs agree
+        // under SMT equality even though fp.eq is false on them.
+        let sum = self.apply("fp.add", &[mode.clone(), x.clone(), addend])?;
+        let same = self.equal(result, &sum, false)?;
+        let a = self.classification(f, result.term()?, "fp.isZero")?;
+        let b = self.classification(f, sum.term()?, "fp.isZero")?;
+        let zeros = self.op(Op::And, &[a, b])?;
+        let consistent = self.op(Op::Or, &[same, zeros])?;
+        self.constrain(consistent)
+    }
+
     pub(super) fn fused(
         &mut self,
         f: Format,

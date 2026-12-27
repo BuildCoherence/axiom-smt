@@ -352,24 +352,7 @@ impl<'a> Query<'a> {
             roots.push(rebuild.formula(prefix.body, prefix.depth)?);
             variables.push(declarations);
         }
-        let conjunction = match roots.as_slice() {
-            [] => rebuild.session.bool_const(true),
-            [only] => Ok(*only),
-            _ => rebuild.session.construct(Operator::And, &roots),
-        }
-        .map_err(|_| Failure::Invalid)?;
-        let negation = rebuild
-            .session
-            .construct(Operator::Not, &[conjunction])
-            .map_err(|_| Failure::Invalid)?;
-        rebuild
-            .session
-            .assert(negation, None)
-            .map_err(|_| Failure::Invalid)?;
-        let private = rebuild
-            .session
-            .prepare_query(&[], CheckLimits::default())
-            .map_err(|_| Failure::Invalid)?;
+        let private = counterexample_query(&mut rebuild, &roots)?;
         match decide_quantified_bv_ground(&private, control) {
             Some(QuantifiedBvGroundOutcome::Unsat(receipt)) if receipt.matches(&private) => {
                 Ok(Counterexample::Valid)
@@ -397,6 +380,33 @@ impl<'a> Query<'a> {
             }
         }
     }
+}
+
+mod positive;
+pub(crate) use positive::validate_projections;
+
+fn counterexample_query(
+    rebuild: &mut Rebuild<'_>,
+    roots: &[Term],
+) -> Result<QuerySnapshot, Failure> {
+    let conjunction = match roots {
+        [] => rebuild.session.bool_const(true),
+        [only] => Ok(*only),
+        _ => rebuild.session.construct(Operator::And, roots),
+    }
+    .map_err(|_| Failure::Invalid)?;
+    let negation = rebuild
+        .session
+        .construct(Operator::Not, &[conjunction])
+        .map_err(|_| Failure::Invalid)?;
+    rebuild
+        .session
+        .assert(negation, None)
+        .map_err(|_| Failure::Invalid)?;
+    rebuild
+        .session
+        .prepare_query(&[], CheckLimits::default())
+        .map_err(|_| Failure::Invalid)
 }
 
 enum Counterexample {

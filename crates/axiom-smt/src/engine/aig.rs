@@ -304,9 +304,10 @@ impl<'a> Aig<'a> {
             AigError::Stopped(error.stop(control))
         };
         let mut clause_work = Work::new(control, usize::MAX).map_err(resource)?;
-        let mut clauses =
+        let mut output =
             Clauses::with_capacity(clause_count, 7 * gates + root_clauses, &clause_work)
                 .map_err(resource)?;
+        let clauses = output.writer(&mut clause_work).map_err(resource)?;
         for node in 1..self.nodes.len() {
             if node.is_multiple_of(256) {
                 control.poll().map_err(AigError::Stopped)?;
@@ -352,7 +353,7 @@ impl<'a> Aig<'a> {
         Ok(LoweredAig {
             num_vars: vars as u32,
             var_of,
-            clauses,
+            clauses: output,
             roots: roots_out,
         })
     }

@@ -141,6 +141,79 @@ fn projected_word_binders_feed_later_arithmetic_preimages() {
 }
 
 #[test]
+fn symbolic_shift_distance_refutes_masked_preimage_exclusion() {
+    for binders in [
+        "(x (_ BitVec 8)) (s (_ BitVec 8))",
+        "(s (_ BitVec 8)) (x (_ BitVec 8))",
+    ] {
+        let (mut session, _) = run(&format!(
+            "(declare-const lo (_ BitVec 8))
+             (declare-const t (_ BitVec 8))
+             (assert (exists ((k (_ BitVec 8)))
+                 (and (= (bvor (bvshl lo k) t) t)
+                      (= (bvshl (bvlshr t k) k) t))))
+             (assert (forall ({binders})
+                 (not (and (= x (bvor lo x)) (= x (bvand x #xff)) (= (bvshl x s) t)))))"
+        ));
+        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        let control = CheckControl::new(&CheckLimits::default());
+        assert!(
+            matches!(
+                solve_inner(&snapshot, &control, None, PROPOSALS_PER_ATOM, false),
+                Ok(Outcome::Unsat(_))
+            ),
+            "{binders}"
+        );
+    }
+}
+
+#[test]
+fn masked_shift_distance_can_have_required_nonzero_bits() {
+    for binders in [
+        "(x (_ BitVec 8)) (k (_ BitVec 8))",
+        "(k (_ BitVec 8)) (x (_ BitVec 8))",
+    ] {
+        let (mut session, _) = run(&format!(
+            "(declare-const lo (_ BitVec 8))
+             (declare-const hi (_ BitVec 8))
+             (assert (= (bvor hi (bvnot lo)) #xff))
+             (assert (bvult hi #x08))
+             (assert (distinct lo #x00))
+             (assert (exists ((s (_ BitVec 8))) (= s #x00)))
+             (assert (forall ({binders})
+                 (not (and (= k (bvor lo k)) (= (bvand hi k) k) (= (bvashr x k) #xff)))))"
+        ));
+        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        let control = CheckControl::new(&CheckLimits::default());
+        assert!(
+            matches!(
+                solve_inner(&snapshot, &control, None, PROPOSALS_PER_ATOM, false),
+                Ok(Outcome::Unsat(_))
+            ),
+            "{binders}"
+        );
+    }
+}
+
+#[test]
+fn signed_comparison_projects_the_other_binder_through_fixed_bits() {
+    for relation in ["(bvslt x y)", "(bvsgt y x)"] {
+        let (mut session, _) = run(&format!(
+            "(declare-const mask (_ BitVec 16))
+             (assert (distinct mask #x7fff))
+             (assert (forall ((x (_ BitVec 16)) (y (_ BitVec 16)))
+                (not (and (= x (bvor mask x)) (= x (bvand x mask)) {relation}))))"
+        ));
+        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        let control = CheckControl::new(&CheckLimits::default());
+        assert!(matches!(
+            solve_inner(&snapshot, &control, None, PROPOSALS_PER_ATOM, false),
+            Ok(Outcome::Unsat(_))
+        ));
+    }
+}
+
+#[test]
 fn word_path_work_exhaustion_preserves_ordinary_instantiation() {
     let (mut snapshot, mut lowering, mut instances) = prepared(THREE_BINDERS);
     let before = (lowering.sources.len(), lowering.lemmas.len());

@@ -29,6 +29,114 @@ fn control() -> Rc<CheckControl> {
 }
 
 #[test]
+fn overwritten_rows_supply_checked_array_instances() {
+    let prefix = "(declare-fun a () (Array Int (Array Int Int)))(declare-const i Int)";
+    for assertion in [
+        "(not (exists ((r (Array Int Int))) (let ((j (select (select a i) 0)))\
+         (= (select (store a j r) j) (select a j)))))",
+        "(forall ((r (Array Int Int))) (not (= (select (store a i r) i) (select a i))))",
+        "(forall ((r (Array Int Int))) (distinct (select (select (store a i r) i) 0)\
+          (select (select a i) 0)))",
+    ] {
+        let mut driver = driver("ALIA", &format!("{prefix}(assert {assertion})"));
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            Decision::Unsat,
+            "{assertion} {:?}",
+            driver.reason()
+        );
+        assert_eq!(
+            driver.unsat_level(),
+            Some(super::super::UnsatEvidenceLevel::Lemma)
+        );
+        assert!(!driver.has_model());
+    }
+}
+
+#[test]
+fn quantified_reads_check_the_original_model_at_every_index() {
+    let prefix = "(declare-const a (Array Int (Array Int Int)))\
+                  (declare-const i Int)(declare-const j Int)";
+    let assertion = "(assert (forall ((r (Array Int Int)))\
+       (let ((b (store a i r))) (= (select (select b j) 3) 7))))";
+    let mut d = driver(
+        "ALIA",
+        &format!("{prefix}(assert (not (= i j))){assertion}"),
+    );
+    assert_eq!(d.check(control()).unwrap(), Decision::Sat);
+    let printed = d.model(&control()).unwrap();
+    let check = |body: &str| {
+        let input = forms(&format!("{prefix}{body}"));
+        judge::array_quantifiers::check(&input, &printed, &control()).is_some()
+    };
+    assert!(check(assertion));
+    // Updating the observed row can falsify the assertion even if the
+    // one instance with the original row happens to satisfy it.
+    assert!(!check(&assertion.replace("store a i", "store a j")));
+    assert!(!check(&assertion.replace("((r ", "((i Int) (r ")));
+    assert!(!check(&assertion.replace("7", "8")));
+    assert!(!check("(assert (forall ((i Int)) (let ((j i)) (= j 0))))"));
+    assert!(check(
+        "(assert (forall ((i Int)) (or (not (= 3 4)) (= i 0))))"
+    ));
+    assert!(check(
+        "(assert (forall ((r (Array Int Int)))\
+       (= 7 (select (store r j 7) j))))"
+    ));
+}
+
+#[test]
+fn index_separation_only_supplies_checked_models() {
+    let prefix = "(declare-const a (Array Int (Array Int Int)))\
+                  (declare-const i Int)(declare-const j Int)(declare-const k Int)";
+    let read = "(select (select (store (store a i r) k s) j) 3)";
+    let quantifier = "forall ((r (Array Int Int)) (s (Array Int Int)))";
+    let mut d = driver(
+        "ALIA",
+        &format!("{prefix}(assert ({quantifier} (= {read} 7)))"),
+    );
+    assert_eq!(d.check(control()).unwrap(), Decision::Sat);
+    let model = d.model(&control()).unwrap();
+    let guards = forms(&format!(
+        "{prefix}(assert (and (distinct i j) (distinct k j)))"
+    ));
+    judge::judge(&guards.iter().collect::<Vec<_>>(), &model).unwrap();
+
+    // With k = j the read always returns s[3], so the disjunction is
+    // valid. Separating k and j would contradict the original equality.
+    let mut same = driver(
+        "ALIA",
+        &format!(
+            "{prefix}(assert (= k j))\
+        (assert ({quantifier} (or (= {read} 7) (not (= (select s 3) 7)))))"
+        ),
+    );
+    assert_ne!(same.check(control()).unwrap(), Decision::Unsat);
+    assert!(same.unsat_level().is_none());
+}
+
+#[test]
+fn array_instances_respect_polarity_sort_and_scope() {
+    let prefix = "(declare-fun a () (Array Int (Array Int Int)))(declare-fun i () Int)";
+    for assertion in [
+        "(and (forall ((y Int)) true) (exists ((r (Array Int Int)))\
+          (distinct (select (store a i r) i) (select a i))))",
+        "(and (forall ((y Int)) true) (not (forall ((r (Array Int Int)))\
+          (= (select (store a i r) i) (select a i)))))",
+        "(not (exists ((r (Array Int Int))) (distinct (select (store a i r) i) r)))",
+        "(forall ((a (Array Int Int))) (distinct (select a i) (select a i)))",
+        "(forall ((r (Array Bool Int))) false)",
+        "(forall ((i Int) (i Int)) false)",
+    ] {
+        let original = driver("ALIA", &format!("{prefix}(assert {assertion})"));
+        assert!(
+            array_instances::candidate(&original, &control()).is_none(),
+            "{assertion}"
+        );
+    }
+}
+
+#[test]
 fn nonlinear_function_counterexamples_use_private_witnesses() {
     for (logic, sort) in [("UFNIA", "Int"), ("UFNRA", "Real"), ("AUFNIRA", "Int")] {
         let mut driver = driver(
@@ -101,17 +209,30 @@ fn boolean_witnesses_and_multiple_assertions_are_checked() {
 
 #[test]
 fn ground_refutations_and_universal_obligations_supply_no_model() {
+    for source in [
+        "(assert (not (forall ((x Int)) (= x x))))",
+        "(assert (not (forall ((x Int)) (= (* x x) 2))))(assert false)",
+        "(define-fun p ((x Int)) Bool (forall ((y Int)) (= x y)))\
+         (assert (not (forall ((x Int)) (= (p x) (p (+ 0 x))))))",
+    ] {
+        let mut driver = driver("UFNIA", source);
+        assert_eq!(
+            driver.check(control()).unwrap(),
+            Decision::Unsat,
+            "{source}"
+        );
+        assert!(!driver.has_model());
+        assert_eq!(
+            driver.unsat_level(),
+            Some(super::super::UnsatEvidenceLevel::Lemma)
+        );
+    }
     for (source, refutable) in [
-        ("(assert (not (forall ((x Int)) (= x x))))", true),
         ("(assert (forall ((x Int)) (= x 0)))", true),
         ("(assert (not (exists ((x Int)) (= x 0))))", true),
         (
             "(assert (not (forall ((x Int)) (forall ((y Int)) (= x y)))))",
             false,
-        ),
-        (
-            "(assert (not (forall ((x Int)) (= (* x x) 2))))(assert false)",
-            true,
         ),
     ] {
         let mut driver = driver("UFNIA", source);
@@ -126,6 +247,31 @@ fn ground_refutations_and_universal_obligations_supply_no_model() {
         );
         assert!(!driver.has_model());
         assert_eq!(driver.unsat_level(), None);
+    }
+}
+
+#[test]
+fn predicate_relaxation_cannot_publish_a_model_or_capture_witnesses() {
+    let source = "(define-fun p () Bool (and true (forall ((y Int)) (= y y))))\
+                  (assert p)(assert (not (forall ((x Int)) (or p (= x 0)))))";
+    let original = driver("UFNIA", source);
+    let (_, witnesses) = lower(&original, &control()).unwrap();
+    assert!(refutation::prove(&original, &witnesses, &control()).is_some());
+    for source in [
+        "(define-fun p () Bool (forall ((y Int)) (= y y)))\
+         (assert (not (forall ((x Int)) p)))",
+        "(declare-const |ufla!w0| Int)(assert (= |ufla!w0| 0))\
+         (assert (not (forall ((x Int)) (= x 0))))\
+         (assert (not (forall ((x Int)) (distinct x 0))))",
+        "(define-fun p () Bool (forall ((y Int)) y))\
+         (assert p)(assert (not (forall ((x Int)) true)))",
+    ] {
+        let driver = driver("UFNIA", source);
+        let (_, witnesses) = lower(&driver, &control()).unwrap();
+        assert!(
+            refutation::prove(&driver, &witnesses, &control()).is_none(),
+            "{source}"
+        );
     }
 }
 

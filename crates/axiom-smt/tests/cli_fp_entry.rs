@@ -1,7 +1,8 @@
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-const LOGICS: [&str; 13] = [
+const LOGICS: [&str; 14] = [
+    "ABVFP",
     "BVFP",
     "BVFPLRA",
     "FP",

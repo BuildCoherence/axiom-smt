@@ -3,7 +3,8 @@ use crate::certify::bv_eval::{evaluate_arithmetic, BvKind as Kind};
 use crate::certify::uf_bv::{ArithmeticLemma, ArithmeticSchema};
 use crate::engine::ir::BvKind;
 
-/// The narrowest operation the route abstracts; narrower ones are bit-blasted directly.
+/// Minimum width for general arithmetic abstraction. Unsigned quotient and
+/// remainder have cheap refinements that also apply to 32-bit words.
 const ABSTRACTION_WIDTH: u32 = 33;
 /// Each operation takes at most `width / VALUE_BUDGET_DIVISOR` value lemmas (at least one).
 const VALUE_BUDGET_DIVISOR: u32 = 8;
@@ -38,7 +39,9 @@ pub(super) fn kind(kind: BvKind) -> Option<Kind> {
 
 /// Whether the route replaces this node's result with a fresh constant.
 pub(super) fn selected(kind: IrKind, width: u32) -> bool {
-    matches!(kind, IrKind::BitVector(op) if self::kind(op).is_some()) && width >= ABSTRACTION_WIDTH
+    (matches!(kind, IrKind::BitVector(op) if self::kind(op).is_some())
+        && width >= ABSTRACTION_WIDTH)
+        || (matches!(kind, IrKind::BitVector(BvKind::Urem | BvKind::Udiv)) && width >= 32)
 }
 
 fn integer(word: &Word) -> rug::Integer {
@@ -61,6 +64,7 @@ pub(super) struct Violation {
     operands: [Word; 2],
     result: Word,
     expected: Word,
+    order_peer: Option<IrId>,
 }
 
 /// The abstracted operations whose candidate result differs from the operator applied to its operands.
@@ -98,6 +102,7 @@ pub(super) fn violations(
         }
     };
     let mut violations = Vec::new();
+    let mut quotients = Vec::new();
     for (index, application) in reduced.arithmetic.iter().enumerate() {
         control.poll().map_err(Error::Stopped)?;
         let Some(result) = candidate.get(&application.result) else {
@@ -112,13 +117,38 @@ pub(super) fn violations(
             &operands[1],
         )
         .ok_or(Error::InvalidCandidate(application.source))?;
+        if application.kind == BvKind::Udiv {
+            quotients.push((
+                right,
+                integer(&operands[0]),
+                std::cmp::Reverse(integer(&result)),
+                application.source,
+                (result != expected).then_some(violations.len()),
+            ));
+        }
         if result != expected {
             violations.push(Violation {
                 index,
                 operands,
                 result,
                 expected,
+                order_peer: None,
             });
+        }
+    }
+    // Adjacent inversions suffice to find a violated order relation.
+    // Sort ties in descending result order to expose unequal quotients
+    // for equal dividends. At least one side must be a violation.
+    quotients.sort_unstable();
+    for pair in quotients.windows(2) {
+        control.poll().map_err(Error::Stopped)?;
+        let (a, b) = (&pair[0], &pair[1]);
+        if a.0 == b.0 && a.2 < b.2 {
+            if let Some(i) = a.4 {
+                violations[i].order_peer = Some(b.3);
+            } else if let Some(i) = b.4 {
+                violations[i].order_peer = Some(a.3);
+            }
         }
     }
     Ok(violations)
@@ -130,7 +160,7 @@ pub(super) struct State {
     pub(super) lemmas: Vec<ArithmeticLemma<IrId>>,
     accepted: usize,
     gates: usize,
-    installed: HashSet<(usize, ArithmeticSchema)>,
+    installed: HashSet<(usize, ArithmeticSchema<IrId>)>,
     values: HashMap<usize, u32>,
     prefixes: HashMap<usize, u32>,
     narrowed: HashSet<usize>,
@@ -138,16 +168,75 @@ pub(super) struct State {
 }
 
 impl State {
+    // Only select this guarded lemma for a literal divisor. Its guard
+    // then holds in every round, so it counts as an exact expansion.
+    fn literal_split(arena: &IrArena, application: &Application) -> Option<ArithmeticSchema<IrId>> {
+        if !matches!(application.kind, BvKind::Udiv | BvKind::Urem) {
+            return None;
+        }
+        let bits = arena.bv_constant_bits(application.arguments[1]).ok()?;
+        let shift = bits.iter().position(|&bit| bit)?;
+        if shift == 0 || bits[shift + 1..].contains(&true) {
+            return None;
+        }
+        Some(ArithmeticSchema::UnsignedSplit {
+            shift: u32::try_from(shift).ok()?,
+        })
+    }
+
+    pub(super) fn seed_splits(
+        &mut self,
+        context: &mut Context,
+        arena: &mut IrArena,
+        reduced: &Reduced,
+        control: &CheckControl,
+        remaining: usize,
+    ) -> Result<(), Error> {
+        for application in &reduced.arithmetic {
+            control.poll().map_err(Error::Stopped)?;
+            if self.lemmas.len() == remaining {
+                break;
+            }
+            if let Some(schema) = Self::literal_split(arena, application) {
+                let node = lemma_node(context, arena, application, &reduced.map, &schema)?;
+                self.lemmas.push(ArithmeticLemma {
+                    source: application.source,
+                    schema,
+                    node,
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// The next schema for a violated operation: a unit or divisor shortcut, a bounded number of value
     /// lemmas, one low-bit or narrowing step, then the exact operation.
     fn select(
         &self,
         application: &Application,
         violation: &Violation,
-    ) -> Result<ArithmeticSchema, Error> {
+    ) -> Result<ArithmeticSchema<IrId>, Error> {
         let index = violation.index;
         let w = application.width;
         let [left, right] = &violation.operands;
+        if application.kind == BvKind::Urem
+            && !self
+                .installed
+                .contains(&(index, ArithmeticSchema::RemainderBounds))
+        {
+            return Ok(ArithmeticSchema::RemainderBounds);
+        }
+        if application.kind == BvKind::Urem
+            && !self
+                .installed
+                .contains(&(index, ArithmeticSchema::RemainderStep))
+        {
+            let divisor = integer(right);
+            let rest = integer(left) - &divisor;
+            if rest >= 0 && (rest < divisor || integer(&violation.result) > rest) {
+                return Ok(ArithmeticSchema::RemainderStep);
+            }
+        }
         if application.kind == BvKind::Multiply {
             for (side, operand) in violation.operands.iter().enumerate() {
                 let value = integer(operand);
@@ -165,6 +254,25 @@ impl State {
                     return Ok(schema);
                 }
             }
+        }
+        if let Some(peer) = violation.order_peer {
+            return Ok(ArithmeticSchema::QuotientOrder { peer });
+        }
+        if application.kind == BvKind::Udiv
+            && (integer(&violation.result) == 0) != (integer(&violation.expected) == 0)
+            && !self
+                .installed
+                .contains(&(index, ArithmeticSchema::QuotientZero))
+        {
+            return Ok(ArithmeticSchema::QuotientZero);
+        }
+        if application.kind == BvKind::Udiv
+            && integer(&violation.result).get_bit(w - 1)
+            && !self
+                .installed
+                .contains(&(index, ArithmeticSchema::QuotientSign))
+        {
+            return Ok(ArithmeticSchema::QuotientSign);
         }
         let schema = ArithmeticSchema::Value {
             left: left.clone(),
@@ -200,7 +308,7 @@ impl State {
         self.exact(index)
     }
 
-    fn exact(&self, index: usize) -> Result<ArithmeticSchema, Error> {
+    fn exact(&self, index: usize) -> Result<ArithmeticSchema<IrId>, Error> {
         if self.exact.contains(&index) {
             return Err(Error::NoProgress);
         }
@@ -214,7 +322,7 @@ impl State {
         applications: &[Application],
         violations: &[Violation],
         control: &CheckControl,
-    ) -> Result<Vec<(usize, ArithmeticSchema)>, Error> {
+    ) -> Result<Vec<(usize, ArithmeticSchema<IrId>)>, Error> {
         if self.gates <= CHEAP_ROUND_GATES {
             return violations
                 .iter()
@@ -302,10 +410,15 @@ impl State {
                 ArithmeticSchema::UnsignedNarrow { .. } => {
                     self.narrowed.insert(index);
                 }
-                ArithmeticSchema::Exact => {
+                ArithmeticSchema::Exact | ArithmeticSchema::UnsignedSplit { .. } => {
                     self.exact.insert(index);
                 }
                 ArithmeticSchema::MultiplyUnit { .. }
+                | ArithmeticSchema::QuotientSign
+                | ArithmeticSchema::QuotientZero
+                | ArithmeticSchema::QuotientOrder { .. }
+                | ArithmeticSchema::RemainderBounds
+                | ArithmeticSchema::RemainderStep
                 | ArithmeticSchema::One
                 | ArithmeticSchema::Zero => {}
             }
@@ -337,7 +450,7 @@ pub(super) fn lemma_node(
     arena: &mut IrArena,
     application: &Application,
     mapping: &HashMap<IrId, IrId>,
-    schema: &ArithmeticSchema,
+    schema: &ArithmeticSchema<IrId>,
 ) -> Result<IrId, Error> {
     let boolean = context.bool_sort();
     let [left, right] = application.arguments;
@@ -387,6 +500,62 @@ pub(super) fn lemma_node(
                     operands[1 - side]
                 },
             )
+        }
+        ArithmeticSchema::QuotientSign => {
+            use crate::engine::ir::BvComparison::Ult;
+            let large = arena.intern_bv_compare(Ult, one, right)?;
+            let sign = arena.intern_bv_bit_select(result, width - 1)?;
+            let nonnegative = arena.intern_ground(Operator::Not, boolean, &[sign])?;
+            return Ok(arena.intern_ground(Operator::Implies, boolean, &[large, nonnegative])?);
+        }
+        ArithmeticSchema::QuotientZero => {
+            let small =
+                arena.intern_bv_compare(crate::engine::ir::BvComparison::Ult, left, right)?;
+            let empty = equal(arena, result, zero)?;
+            return equal(arena, small, empty);
+        }
+        ArithmeticSchema::QuotientOrder { peer } => {
+            use crate::engine::ir::BvComparison::Ule;
+            let dividend = mapped(
+                arena
+                    .view(*peer)?
+                    .arguments()
+                    .next()
+                    .ok_or(Error::InvalidOriginal(*peer))?,
+            )?;
+            let quotient = mapped(*peer)?;
+            let mut relation = |x, u, z, v| -> Result<IrId, Error> {
+                let guard = arena.intern_bv_compare(Ule, x, u)?;
+                let ordered = arena.intern_bv_compare(Ule, z, v)?;
+                Ok(arena.intern_ground(Operator::Implies, boolean, &[guard, ordered])?)
+            };
+            let forward = relation(left, dividend, result, quotient)?;
+            let reverse = relation(dividend, left, quotient, result)?;
+            return conjunction(arena, forward, reverse);
+        }
+        ArithmeticSchema::RemainderBounds => {
+            use crate::engine::ir::BvComparison::{Ule, Ult};
+            let is_zero = equal(arena, right, zero)?;
+            let unchanged = equal(arena, result, left)?;
+            let below = arena.intern_bv_compare(Ult, result, right)?;
+            let range =
+                arena.intern_ground(Operator::Ite, boolean, &[is_zero, unchanged, below])?;
+            let cap = arena.intern_bv_compare(Ule, result, left)?;
+            let small = arena.intern_bv_compare(Ult, left, right)?;
+            let identity = arena.intern_ground(Operator::Implies, boolean, &[small, unchanged])?;
+            let limits = conjunction(arena, cap, identity)?;
+            return conjunction(arena, range, limits);
+        }
+        ArithmeticSchema::RemainderStep => {
+            use crate::engine::ir::BvComparison::{Ule, Ult};
+            let fits = arena.intern_bv_compare(Ule, right, left)?;
+            let rest = arena.intern_bv_subtract(left, right)?;
+            let cap = arena.intern_bv_compare(Ule, result, rest)?;
+            let reduced = arena.intern_bv_compare(Ult, rest, right)?;
+            let done = equal(arena, result, rest)?;
+            let identity = arena.intern_ground(Operator::Implies, boolean, &[reduced, done])?;
+            let limits = conjunction(arena, cap, identity)?;
+            return Ok(arena.intern_ground(Operator::Implies, boolean, &[fits, limits])?);
         }
         ArithmeticSchema::One => (
             Some(equal(arena, right, one)?),
@@ -438,6 +607,23 @@ pub(super) fn lemma_node(
             let expected = arena.intern_bv_zero_extend(context, exact, width - small)?;
             (Some(guard), expected)
         }
+        ArithmeticSchema::UnsignedSplit { shift } => {
+            let k = *shift;
+            if k == 0 || k >= width {
+                return Err(Error::InvalidOriginal(application.source));
+            }
+            let mut bits = vec![false; width as usize];
+            bits[k as usize] = true;
+            let divisor = arena.intern_bv_constant(sort, &bits)?;
+            let (high, low, padding) = match application.kind {
+                BvKind::Udiv => (width - 1, k, k),
+                BvKind::Urem => (k - 1, 0, width - k),
+                _ => return Err(Error::InvalidOriginal(application.source)),
+            };
+            let part = arena.intern_bv_extract(context, left, high, low)?;
+            let extended = arena.intern_bv_zero_extend(context, part, padding)?;
+            (Some(equal(arena, right, divisor)?), extended)
+        }
         ArithmeticSchema::Exact => (None, operation(arena, application.kind, left, right)?),
     };
     let conclusion = equal(arena, result, expected)?;
@@ -476,6 +662,7 @@ mod tests {
             operands: [Word::from_u64(64, left), Word::from_u64(64, right)],
             result: Word::from_u64(64, 0),
             expected: Word::from_u64(64, left.wrapping_mul(right)),
+            order_peer: None,
         }
     }
 

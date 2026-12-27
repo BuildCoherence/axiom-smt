@@ -12,6 +12,9 @@ const MAX_ANALYSIS_WORK: usize = 32768;
 const MAX_DEPTH: usize = 128;
 
 pub(crate) mod abstraction;
+pub(crate) mod affine;
+pub(crate) mod interval;
+mod lookup;
 mod sampling;
 pub(crate) mod unused;
 
@@ -124,7 +127,7 @@ struct Analysis<'a> {
     control: &'a CheckControl,
 }
 
-fn default_value(sort: Sort) -> Value {
+pub(super) fn default_value(sort: Sort) -> Value {
     match sort {
         Sort::Bool => Value::Boolean(false),
         Sort::Bits(width) => Value::Bits(width, Integer::new()),
@@ -226,6 +229,72 @@ impl<'a> Analysis<'a> {
             }
         }
         Ok(analysis)
+    }
+
+    // Use an empty evaluator: the analysis environment contains arbitrary
+    // defaults for enumeration. Only an asserted SMT equality fixes a
+    // variable. In particular fp.eq does not fix the sign of zero.
+    fn forced_conflict(&self) -> Option<()> {
+        if !self.env.functions.is_empty()
+            || self.assertions.len() > 256
+            || !self
+                .declarations
+                .iter()
+                .any(|(_, s)| matches!(s, Sort::Float(_)))
+            || self.declarations.iter().any(|(name, sort)| {
+                matches!(name.as_str(), "true" | "false")
+                    || crate::term::floating_point::rounding(name).is_some()
+                    || !matches!(
+                        sort,
+                        Sort::Float(_) | Sort::Rounding | Sort::Bits(_) | Sort::Bool
+                    )
+            })
+        {
+            return None;
+        }
+        let env = Environment::default();
+        let mut known = HashMap::new();
+        let mut equations = Vec::new();
+        for &assertion in &self.assertions {
+            let Ok([eq, a, b]) = items(assertion) else {
+                continue;
+            };
+            if atom(eq) != Some("=") {
+                continue;
+            }
+            for (var, rhs) in [(a, b), (b, a)] {
+                if let Some(name) = atom(var) {
+                    if let Some(value) = self.env.values.get(name) {
+                        equations.push((name, value.sort(), rhs));
+                    }
+                }
+            }
+        }
+        loop {
+            let before = known.len();
+            for &(name, sort, rhs) in &equations {
+                self.control.poll().ok()?;
+                if !known.contains_key(name) {
+                    if let Ok(value) = env.eval(rhs, &known, self.control) {
+                        if value.sort() == sort {
+                            known.insert(name.to_owned(), value);
+                        }
+                    }
+                }
+            }
+            if known.len() == before {
+                break;
+            }
+        }
+        if !known.is_empty() {
+            for &assertion in &self.assertions {
+                self.control.poll().ok()?;
+                if let Ok(Value::Boolean(false)) = env.eval(assertion, &known, self.control) {
+                    return Some(());
+                }
+            }
+        }
+        None
     }
 
     fn expression(
@@ -525,7 +594,15 @@ pub(crate) fn check(
     let mut support = HashSet::new();
     let mut bounds = Vec::new();
     for assertion in &analysis.assertions {
-        let expression = analysis.expression(assertion, &HashMap::new(), 0)?;
+        let expression = match analysis.expression(assertion, &HashMap::new(), 0) {
+            Ok(expression) => expression,
+            Err(reason) => {
+                if lookup::conflict(analysis, control).is_some() {
+                    return Ok(Some(Outcome::Unsat));
+                }
+                return Err(reason);
+            }
+        };
         for leaf in &expression.support {
             analysis_control
                 .poll()
@@ -540,6 +617,9 @@ pub(crate) fn check(
         }
     }
     let Some(domains) = domains(&support, bounds, control)? else {
+        if analysis.forced_conflict().is_some() {
+            return Ok(Some(Outcome::Unsat));
+        }
         return sampling::check(commands, control);
     };
     let count = domains

@@ -113,7 +113,7 @@ fn nested_sort(expr: &SExpr) -> Option<(u32, u32, &SExpr)> {
 }
 
 /// Whether an expression contains an array sort whose element sort is an array sort.
-fn mentions_nested(expr: &SExpr) -> bool {
+pub(crate) fn mentions_nested(expr: &SExpr) -> bool {
     let mut pending = vec![expr];
     while let Some(expr) = pending.pop() {
         if let SExprKind::List(children) = &expr.kind {

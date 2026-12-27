@@ -14,6 +14,7 @@ const DOMAIN_PLANES: usize = 32;
 
 enum Strategy {
     General,
+    Combinations,
     /// The general strategy's rounds without a round or branch limit; its time bounds them.
     Escalated,
     NarrowPlanes,
@@ -58,10 +59,13 @@ pub(super) fn check(
         Strategy::MonotonicPlanes,
         Strategy::MagnitudePlanes,
         Strategy::CornerPlanes,
+        Strategy::Combinations,
         Strategy::Models,
     ] {
         let work = if matches!(strategy, Strategy::Models) {
             Limits::corpus().work
+        } else if matches!(strategy, Strategy::Combinations) {
+            WORK * 4
         } else {
             WORK
         };
@@ -162,6 +166,13 @@ fn check_with_strategy(
     if initial.is_empty() && !models {
         return unknown("no binary integer products");
     }
+    if matches!(strategy, Strategy::Combinations) {
+        let Some(extra) = combinations::generate(&originals, &abstraction, &reachable, &mut meter)
+        else {
+            return unknown("no product combinations");
+        };
+        initial.extend(extra);
+    }
     let narrow = if matches!(
         strategy,
         Strategy::NarrowPlanes | Strategy::NarrowPlanesAndOrder
@@ -200,6 +211,8 @@ fn check_with_strategy(
     let mut preparation = int_lowering::IncrementalPreparation::new();
     let rounds = if models || matches!(strategy, Strategy::Escalated) {
         usize::MAX
+    } else if matches!(strategy, Strategy::Combinations) {
+        1
     } else {
         CHECKED_REFINEMENT_ROUNDS
     };
@@ -226,7 +239,7 @@ fn check_with_strategy(
                 &mut source,
                 &originals,
                 &claims,
-                if models {
+                if models || matches!(strategy, Strategy::Combinations) {
                     Rc::clone(&control)
                 } else {
                     Rc::new(control.within_work(work / 8))
@@ -239,6 +252,9 @@ fn check_with_strategy(
                 return unknown(format!("integer refinement: {reason:?}"));
             }
             return (ScriptAnswer::Unsat, None);
+        }
+        if matches!(strategy, Strategy::Combinations) {
+            return unknown("no product combination conflict");
         }
         // Integral abstraction points can need cuts even when the Real relaxation
         // already has a model. Use the checked integer point before a rational proposal.
@@ -678,6 +694,9 @@ fn guided(
     }
     Ok(lemmas)
 }
+
+#[path = "nonlinear_integer_combinations.rs"]
+mod combinations;
 
 #[path = "nonlinear_integer_refinement_bounds.rs"]
 pub(super) mod bounds;

@@ -79,6 +79,89 @@ fn model(source: &BvProblem) -> Candidate {
 }
 
 #[test]
+fn complementary_slices_preserve_models_and_bind_refutations() {
+    let control = control();
+    let budget = AigBudget::CONTROLLED;
+    let limits = ComposeLimits::for_budget(&budget);
+    for (expected, unsat) in [("#xb", false), ("#xd", true)] {
+        let source = problem(&format!(
+            "(assert (= #b011 ((_ extract 2 0) x)))
+             (assert (= ((_ extract 3 3) x) #b1))
+             (assert (not (distinct x {expected})))"
+        ));
+        let checked = prepare(&source, &control, MAX_WORK).unwrap().unwrap();
+        assert_eq!(checked.proof_words.len(), 1);
+        assert_eq!(checked.problem().roots().len(), 3);
+        let (outcome, _) = crate::engine::bv_preprocess::decide_preprocessed_certified_with_limits(
+            &source, &budget, &limits, &control,
+        )
+        .unwrap();
+        match outcome {
+            CertifiedBvOutcome::Satisfiable(model) if !unsat => assert!(matches!(
+                crate::engine::bv_preprocess::guard(&source, &model, &control),
+                crate::engine::bv_preprocess::GuardOutcome::Accepted
+            )),
+            CertifiedBvOutcome::Unsatisfiable(receipt) if unsat => {
+                assert!(receipt.matches(&source))
+            }
+            _ => panic!("wrong reconstructed word"),
+        }
+    }
+}
+
+#[test]
+fn checker_requires_the_exact_two_asserted_slices() {
+    let control = control();
+    for (hi, low, valid) in [
+        ("3 2", "(= ((_ extract 1 0) x) #b01)", true),
+        ("3 2", "(= ((_ extract 1 0) x) #b10)", false),
+        ("3 2", "(not (= ((_ extract 1 0) x) #b01))", false),
+        ("2 1", "(= ((_ extract 1 0) x) #b01)", false),
+    ] {
+        let source = problem(&format!(
+            "(assert (= ((_ extract {hi}) x) #b10))
+             (assert {low})
+             (assert (distinct x (concat #b10 #b01)))"
+        ));
+        let mut work = Work::new(&control, MAX_WORK);
+        let positions = positions(&source, &mut work).unwrap();
+        let last = &source.nodes()[positions[&source.roots()[2].node]];
+        let pair = (last.arguments[0], last.arguments[1]);
+        let mut redirects = FxHashMap::default();
+        redirects.insert(pair.0, pair.1);
+        let (target, image) = source
+            .bounded_substitute(&redirects, &FxHashSet::default(), &mut work)
+            .unwrap();
+        let roots: Vec<_> = source
+            .roots()
+            .iter()
+            .map(|r| Root {
+                ordinal: r.ordinal,
+                node: r.node,
+            })
+            .collect();
+        let group = SubstitutionGroup {
+            epoch: source.epoch(),
+            roots: &roots,
+            definitions: &[],
+            word_redirects: &[pair],
+            image: &image,
+        };
+        assert_eq!(
+            bv_rewrite::check_substitution(
+                View(&source),
+                View(&target),
+                &group,
+                &control,
+                MAX_WORK
+            )
+            .is_ok(),
+            valid
+        );
+    }
+}
+
+#[test]
 fn acyclic_definitions_in_both_orientations_restore_the_original_model() {
     let source = problem(SAT);
     let control = control();

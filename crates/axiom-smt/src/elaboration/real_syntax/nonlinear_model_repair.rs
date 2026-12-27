@@ -779,6 +779,45 @@ pub(in super::super) fn covered(
     None
 }
 
+/// Try a single point before splitting high fan-out products into cases.
+/// Setting a covering symbol to one identifies each product with its other
+/// factor. Only a model of the original nonlinear assertions may escape.
+pub(super) fn unit_cover(
+    originals: &Originals,
+    roots: &RealRoots,
+    control: &CheckControl,
+) -> Option<RealModel> {
+    let limits = Limits::corpus();
+    let active = Rc::new(control.within_work(limits.work / 4));
+    let mut meter = Meter {
+        control: &active,
+        used: 0,
+        bound: limits.work / 4,
+        bits: limits.bits,
+    };
+    let view = linearized(originals, &mut meter)?;
+    let factors = cover(originals, &view.monomials, &mut meter)?;
+    if factors.is_empty() || factors.len() * 4 > view.monomials.len() {
+        return None;
+    }
+    let mut query = view.text;
+    for factor in factors {
+        meter.take(1 + factor.monomials.len()).ok()?;
+        writeln!(query, "(assert (= v{} 1))", factor.symbol).ok()?;
+        for (i, other) in factor.monomials {
+            writeln!(query, "(assert (= {} v{other}))", view.monomials[i].0).ok()?;
+        }
+    }
+    query.push_str("(check-sat)\n");
+    let (Decision::CheckedSat, Some(model)) =
+        super::super::lowering::propose_model(&mut query.as_bytes(), active, limits.pivots)
+    else {
+        return None;
+    };
+    let proposed = candidate(originals, &model);
+    satisfies(originals, roots, &proposed, &limits, control).then_some(proposed)
+}
+
 #[cfg(test)]
 #[path = "nonlinear_model_repair_tests.rs"]
 mod tests;

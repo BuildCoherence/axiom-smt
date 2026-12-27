@@ -382,13 +382,13 @@ impl ArithmeticScript {
     }
 
     fn live_reaching(&self, lemmas: &[Vec<SExpr>]) -> String {
-        self.live_reaching_with(lemmas, |script, _| script)
+        self.live_reaching_with(lemmas, |script, _, _| script)
     }
 
     fn live_reaching_with<T>(
         &self,
         lemmas: &[Vec<SExpr>],
-        finish: impl FnOnce(String, &HashSet<&str>) -> T,
+        finish: impl FnOnce(String, &HashSet<&str>, bool) -> T,
     ) -> T {
         let mut lemma_names = Vec::new();
         for form in lemmas.iter().flatten() {
@@ -403,11 +403,13 @@ impl ArithmeticScript {
             .collect();
         named.extend(lemma_names.iter().map(String::as_str));
         let mut needed = vec![false; kept.len()];
+        let mut has_declarations = false;
         for (index, command) in kept.iter().enumerate().rev() {
             if let Some(name) = &command.declares {
                 let mut introduced = std::iter::once(name).chain(&command.labels);
                 if introduced.any(|symbol| named.contains(symbol.as_str())) {
                     needed[index] = true;
+                    has_declarations = true;
                     named.extend(command.names.iter().map(String::as_str));
                 }
             }
@@ -420,7 +422,7 @@ impl ArithmeticScript {
             script.push('\n');
         }
         script.push_str("(check-sat)\n");
-        finish(script, &named)
+        finish(script, &named, has_declarations)
     }
 
     /// Decides the live script.
@@ -461,13 +463,14 @@ impl ArithmeticScript {
         limits: Limits,
         preparation: Option<&mut int_lowering::IncrementalPreparation>,
     ) -> (ScriptAnswer, Option<ScriptModel>) {
-        let (script, rewrite_session) = match self.rewrite_session.as_deref() {
-            Some(session) if !session.disabled() => self
-                .live_reaching_with(&[], |script, names| {
-                    (script, names.contains("ite").then_some(session))
-                }),
-            _ => (self.live(), None),
-        };
+        let (script, rewrite_session, has_declarations) =
+            self.live_reaching_with(&[], |script, names, has_declarations| {
+                let session = self
+                    .rewrite_session
+                    .as_deref()
+                    .filter(|session| !session.disabled() && names.contains("ite"));
+                (script, session, has_declarations)
+            });
         if self.uf || (self.quantified && super::quantified::has_quantifiers(&script)) {
             let checked = self
                 .check_closed_quantified(&script, &control, CLOSED_QUANTIFIED_WORK)
@@ -476,7 +479,7 @@ impl ArithmeticScript {
                     if let Some(answer) = closed_candidate_tests::fallback() {
                         return answer;
                     }
-                    self.check_quantified(&script, control)
+                    self.check_quantified(&script, has_declarations, control)
                 });
             return (checked.answer, checked.model);
         }
@@ -833,7 +836,8 @@ impl ArithmeticScript {
     }
 
     fn check_core(&self, control: Rc<CheckControl>, observe_support: bool) -> ScriptCoreAnswer {
-        let script = self.live();
+        let (script, has_declarations) =
+            self.live_reaching_with(&[], |script, _, declared| (script, declared));
         if self.uf || (self.quantified && super::quantified::has_quantifiers(&script)) {
             return self
                 .check_closed_quantified(&script, &control, CLOSED_QUANTIFIED_WORK)
@@ -842,7 +846,7 @@ impl ArithmeticScript {
                     if let Some(answer) = closed_candidate_tests::fallback() {
                         return answer;
                     }
-                    self.check_quantified(&script, control)
+                    self.check_quantified(&script, has_declarations, control)
                 });
         }
         match self.lane {
@@ -996,6 +1000,7 @@ impl ArithmeticScript {
         &self,
         source: &str,
         control: &Rc<CheckControl>,
+        per_assertion: usize,
     ) -> Option<ScriptCoreAnswer> {
         let assertions = self
             .levels
@@ -1007,7 +1012,7 @@ impl ArithmeticScript {
         if assertions > super::quantified::INSTANCE_LIMIT {
             return None;
         }
-        let work = CLOSED_QUANTIFIED_WORK.checked_mul(assertions)?;
+        let work = per_assertion.checked_mul(assertions)?;
         let child = Rc::new(control.within_work(work));
         let eliminated =
             super::quantified::checker::elimination::check(source, &self.logic, Rc::clone(&child));
@@ -1029,16 +1034,48 @@ impl ArithmeticScript {
         })
     }
 
-    fn check_quantified(&self, source: &str, control: Rc<CheckControl>) -> ScriptCoreAnswer {
-        if self.lane == Lane::Real && !self.uf && source.len() <= CLOSED_QUANTIFIED_SOURCE_BYTES {
-            let closed = super::lowering::pipe::read_integer(
-                &mut source.as_bytes(),
-                &control,
-                RealSyntaxLogic::QfLra,
-            )
-            .is_ok_and(|parsed| parsed.environment().symbols.is_empty());
-            if closed {
-                if let Some(answer) = self.eliminate_quantified(source, &control) {
+    fn check_quantified(
+        &self,
+        source: &str,
+        has_declarations: bool,
+        control: Rc<CheckControl>,
+    ) -> ScriptCoreAnswer {
+        // Closed real prefixes can require several independently checked
+        // projections. Give them the same allowance as integer residue cases.
+        let projection_work = if matches!(self.logic.as_str(), "QF_LIA" | "QF_NIA")
+            || (self.logic == "QF_LRA" && !has_declarations)
+        {
+            super::quantified::checker::elimination::ELIMINATION_WORK
+        } else {
+            CLOSED_QUANTIFIED_WORK
+        };
+        if self.lane == Lane::Real && !self.uf {
+            // As on the integer lane, prefer instantiation for a single
+            // binder with free parameters. Project closed formulas early.
+            let mut project = !has_declarations;
+            if has_declarations && source.len() <= CLOSED_QUANTIFIED_SOURCE_BYTES {
+                if let Ok(parsed) = super::lowering::pipe::read_integer(
+                    &mut source.as_bytes(),
+                    &control,
+                    RealSyntaxLogic::QfLra,
+                ) {
+                    project = parsed.environment().symbols.is_empty()
+                        || super::quantified::has_binders(source, 2);
+                    if let Some(model) =
+                        super::quantified::checker::elimination::uniform_model(&parsed, &control)
+                            .and_then(|model| model.complete(&self.declared_constants()).ok())
+                    {
+                        return ScriptCoreAnswer {
+                            answer: ScriptAnswer::Sat,
+                            model: Some(model),
+                            seed: None,
+                            checked_unsat: false,
+                        };
+                    }
+                }
+            }
+            if project {
+                if let Some(answer) = self.eliminate_quantified(source, &control, projection_work) {
                     return answer;
                 }
             }
@@ -1069,8 +1106,23 @@ impl ArithmeticScript {
                 },
             };
         }
-        if self.logic == "QF_NIA" {
-            if let Some(answer) = self.eliminate_quantified(source, &control) {
+        // Concrete counterexamples can exclude whole assignments to Boolean
+        // parameters without first projecting a large integer block.
+        let boolean_parameters = self.logic == "QF_LIA"
+            && has_declarations
+            && self
+                .levels
+                .iter()
+                .flatten()
+                .filter(|c| c.declares.is_some())
+                .all(|c| matches!(&c.constant, Some((_, "Bool"))));
+        if !self.uf
+            && (matches!(self.logic.as_str(), "QF_NIA" | "QF_NRA")
+                || (self.logic == "QF_LIA"
+                    && !boolean_parameters
+                    && super::quantified::has_binders(source, 2)))
+        {
+            if let Some(answer) = self.eliminate_quantified(source, &control, projection_work) {
                 return answer;
             }
         }
@@ -1111,7 +1163,7 @@ impl ArithmeticScript {
             }
         }
         if !checked_unsat && no_candidate && !self.uf {
-            if let Some(answer) = self.eliminate_quantified(source, &control) {
+            if let Some(answer) = self.eliminate_quantified(source, &control, projection_work) {
                 return answer;
             }
         }

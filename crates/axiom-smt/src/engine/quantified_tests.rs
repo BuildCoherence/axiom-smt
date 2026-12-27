@@ -1,5 +1,5 @@
 use super::solve::{
-    check_refutation, GroundView, LoopBudget, LoopOutcome, LoopUnknown, QuantifiedSolve,
+    check_refutation, GroundView, LoopBudget, LoopOutcome, LoopUnknown, QuantifiedSolve, Selection,
 };
 use super::{Formula, Incomplete, Lowering};
 use crate::certify::quantified::{
@@ -943,6 +943,322 @@ fn a_refuted_query_is_unsat_with_the_checkers_artifact() {
         other => panic!("not refuted: {other:?}"),
     }
     assert_eq!(solve.rounds(), 2);
+}
+
+#[test]
+fn trigger_definitions_expose_nested_witnesses_without_identifying_constants() {
+    for (definition, contradiction) in [("(= a (f a))", true), ("(= (f b) a)", false)] {
+        let query = read(
+            &format!(
+                "(set-logic UF)
+                 (declare-sort U 0)
+                 (declare-fun a () U)
+                 (declare-fun b () U)
+                 (declare-fun f (U) U)
+                 (declare-fun p (U U U) Bool)
+                 (declare-fun q (U U) Bool)
+                 (declare-fun r (U) Bool)
+                 (assert {definition})
+                 (assert (p a b b))
+                 (assert (forall ((x U) (y U) (z U))
+                     (=> (p (f x) y z) (exists ((w U)) (q x w)))))
+                 (assert (forall ((x U) (w U)) (=> (q x w) (r x))))
+                 (assert (not (r a)))
+                 (check-sat)"
+            ),
+            false,
+        )
+        .unwrap();
+        let proposal = QuantifiedSolve::definition_search(&query.snapshot, &control());
+        if !contradiction {
+            assert!(proposal.is_none());
+            continue;
+        }
+        let steps = proposal.unwrap().steps().unwrap();
+        match check_refutation(&query.snapshot, steps, &control()) {
+            LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+            other => panic!("not refuted: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn compound_terms_can_expose_nested_universals_without_assuming_the_guard() {
+    for (premise, contradiction) in [
+        ("(assert (forall ((i I)) (p (pair a (embed i)))))", true),
+        ("", false),
+    ] {
+        let query = read(
+            &format!(
+                "(set-logic UF)
+                 (declare-sort I 0)
+                 (declare-sort S 0)
+                 (declare-sort T 0)
+                 (declare-fun c () I)
+                 (declare-fun a () S)
+                 (declare-fun embed (I) S)
+                 (declare-fun pair (S S) T)
+                 (declare-fun p (T) Bool)
+                 (declare-fun q (I) Bool)
+                 {premise}
+                 (assert (forall ((t T)) (=> (p t) (forall ((i I)) (q i)))))
+                 (assert (not (q c)))
+                 (check-sat)"
+            ),
+            false,
+        )
+        .unwrap();
+        let mut solve = QuantifiedSolve::new(
+            &query.snapshot,
+            LoopBudget {
+                rounds: 2,
+                lemmas: 64,
+            },
+        )
+        .unwrap();
+        match solve.run(&control()) {
+            LoopOutcome::Unsat(proof) if contradiction => assert!(proof.refutes(&query.snapshot)),
+            LoopOutcome::Unknown(_) if !contradiction => {}
+            other => panic!("unexpected result: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn constant_tuples_refute_only_what_the_original_scope_implies() {
+    for (alias, contradiction) in [("(assert (= a b))", true), ("", false)] {
+        let query = read(
+            &format!(
+                "(set-logic UF)
+                 (declare-sort U 0)
+                 (declare-fun a () U)
+                 (declare-fun b () U)
+                 (declare-fun c () U)
+                 (declare-fun P (U U) Bool)
+                 (declare-fun R (U U) Bool)
+                 {alias}
+                 (assert (P a c))
+                 (assert (not (R c b)))
+                 (assert (forall ((x U) (y U)) (=> (P x y) (R y x))))
+                 (check-sat)"
+            ),
+            false,
+        )
+        .unwrap();
+        let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+        let narrowed = solve.constant_search(&control());
+        if !contradiction {
+            assert!(narrowed.is_none());
+            continue;
+        }
+        let steps = narrowed.unwrap().steps().unwrap();
+        match check_refutation(&query.snapshot, steps, &control()) {
+            LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+            other => panic!("not refuted: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn ground_goal_uses_a_relation_from_a_fact_and_checks_the_full_scope() {
+    let query = read(
+        &format!(
+            "(set-logic UF)
+             (declare-sort U 0)
+             (declare-fun a () U)
+             (declare-fun b () U)
+             (declare-fun f (U) U)
+             (declare-fun P (U U) Bool)
+             (declare-fun Other (U) Bool)
+             {}
+             (assert (forall ((x U) (y U)) (=> (P x y) (= (f x) y))))
+             (assert (P a b))
+             (assert (not (= (f a) b)))
+             (check-sat)",
+            "(assert (forall ((v U)) (Other v)))".repeat(64)
+        ),
+        false,
+    )
+    .unwrap();
+    let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+    let reduced = solve.goal_search(&control()).unwrap();
+    match check_refutation(&query.snapshot, reduced.steps().unwrap(), &control()) {
+        LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+        other => panic!("not refuted: {other:?}"),
+    }
+}
+
+#[test]
+fn witness_rules_refute_a_denied_existential_in_the_original_scope() {
+    let query = read(
+        &format!(
+            "(set-logic UF)
+             (declare-sort U 0)
+             (declare-fun a () U)
+             (declare-fun P (U) Bool)
+             (declare-fun R (U U) Bool)
+             (declare-fun Other (U) Bool)
+             {}
+             (assert (forall ((x U)) (=> (P x) (exists ((y U)) (R x y)))))
+             (assert (P a))
+             (assert (not (exists ((z U)) (R a z))))
+             (check-sat)",
+            "(assert (forall ((v U)) (Other v)))".repeat(64)
+        ),
+        false,
+    )
+    .unwrap();
+    let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+    let reduced = solve.witness_search(&control()).unwrap();
+    match check_refutation(&query.snapshot, reduced.steps().unwrap(), &control()) {
+        LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+        other => panic!("not refuted: {other:?}"),
+    }
+}
+
+#[test]
+fn negated_seed_proves_a_goal_with_an_unrelated_positive_fact() {
+    let query = read(
+        "(set-logic UF)
+         (declare-sort U 0)
+         (declare-fun a () U)
+         (declare-fun P (U) Bool)
+         (declare-fun Other (U) Bool)
+         (assert (Other a))
+         (assert (forall ((x U)) (P x)))
+         (assert (not (P a)))
+         (check-sat)",
+        false,
+    )
+    .unwrap();
+    let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+    let reduced = solve
+        .relevant_search(&control(), Selection::Negated)
+        .unwrap();
+    match check_refutation(&query.snapshot, reduced.steps().unwrap(), &control()) {
+        LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+        other => panic!("not refuted: {other:?}"),
+    }
+}
+
+#[test]
+fn rare_goal_constants_connect_an_existential_witness_to_its_consequence() {
+    let query = read(
+        "(set-logic UF)
+         (declare-sort U 0)
+         (declare-fun a () U)
+         (declare-fun b () U)
+         (declare-fun P (U) Bool)
+         (declare-fun Other (U) Bool)
+         (assert (forall ((x U)) (Other x)))
+         (assert (exists ((x U)) (P x)))
+         (assert (forall ((x U)) (=> (P x) (= a b))))
+         (assert (not (= a b)))
+         (check-sat)",
+        false,
+    )
+    .unwrap();
+    let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+    let reduced = solve
+        .relevant_search(&control(), Selection::RareConstants)
+        .unwrap();
+    match check_refutation(&query.snapshot, reduced.steps().unwrap(), &control()) {
+        LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+        other => panic!("not refuted: {other:?}"),
+    }
+}
+
+#[test]
+fn a_negated_universal_can_use_a_function_outside_its_vocabulary() {
+    let query = read(
+        "(set-logic UF)
+         (declare-sort U 0)
+         (declare-fun a () U)
+         (declare-fun P (U) Bool)
+         (declare-fun Q (U) Bool)
+         (declare-fun R (U) Bool)
+         (assert (exists ((x U)) (= x a)))
+         (assert (forall ((x U)) (=> (P x) (R x))))
+         (assert (forall ((x U)) (=> (R x) (Q x))))
+         (assert (not (forall ((x U)) (=> (P x) (Q x)))))
+         (check-sat)",
+        false,
+    )
+    .unwrap();
+    let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+    let reduced = solve
+        .relevant_search(&control(), Selection::Conjecture)
+        .unwrap();
+    match check_refutation(&query.snapshot, reduced.steps().unwrap(), &control()) {
+        LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+        other => panic!("not refuted: {other:?}"),
+    }
+}
+
+#[test]
+fn rare_predicates_can_bridge_two_goal_facts_through_a_fresh_symbol() {
+    let query = read(
+        "(set-logic UF)
+         (declare-sort U 0)
+         (declare-fun a () U)
+         (declare-fun P (U) Bool)
+         (declare-fun R (U) Bool)
+         (declare-fun Q (U) Bool)
+         (declare-fun Unused (U) Bool)
+         (assert (forall ((x U)) (Unused x)))
+         (assert (forall ((x U)) (=> (P x) (R x))))
+         (assert (forall ((x U)) (=> (R x) (Q x))))
+         (assert (P a))
+         (assert (not (Q a)))
+         (check-sat)",
+        false,
+    )
+    .unwrap();
+    let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+    assert!(solve
+        .relevant_search(&control(), Selection::Local)
+        .is_none());
+    assert!(solve
+        .relevant_search(&control(), Selection::Negated)
+        .is_none());
+    let reduced = solve.relevant_search(&control(), Selection::Rare).unwrap();
+    match check_refutation(&query.snapshot, reduced.steps().unwrap(), &control()) {
+        LoopOutcome::Unsat(proof) => assert!(proof.refutes(&query.snapshot)),
+        other => panic!("not refuted: {other:?}"),
+    }
+}
+
+#[test]
+fn a_proof_from_selected_axioms_checks_against_every_original() {
+    let query = read(
+        "(set-logic UF)
+         (declare-sort U 0)
+         (declare-fun a () U)
+         (declare-fun P (U) Bool)
+         (declare-fun Q (U) Bool)
+         (assert (forall ((x U)) (Q x)))
+         (assert (forall ((x U)) (=> (= x a) (P x))))
+         (assert (not (P a)))
+         (check-sat)",
+        false,
+    )
+    .unwrap();
+    let solve = QuantifiedSolve::new(&query.snapshot, LoopBudget::default()).unwrap();
+    let probe = control().within_work(0);
+    assert!(solve.relevant_search(&probe, Selection::Local).is_none());
+    let reduced = solve.relevant_search(&control(), Selection::Local).unwrap();
+    let steps = reduced.steps().unwrap();
+    assert_eq!(
+        steps
+            .iter()
+            .filter(|step| matches!(step, QuantifiedStep::Original(_)))
+            .count(),
+        3
+    );
+    match check_refutation(&query.snapshot, steps, &control()) {
+        LoopOutcome::Unsat(refutation) => assert!(refutation.refutes(&query.snapshot)),
+        other => panic!("not refuted: {other:?}"),
+    }
 }
 
 #[test]

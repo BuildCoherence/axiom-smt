@@ -170,6 +170,8 @@ Numeric combination queries may retain immutable arithmetic columns, matching at
 preparation owner. Each query rebuilds interfaces, integer membership, Boolean roots, solver state and evidence owners.
 Stopped, inconclusive or invalid queries discard preparation; retained arenas obey the integer preparation size bound.
 Predicate combination queries prepare fresh input and declarations.
+Both combination paths defer a disequality split until the arithmetic model takes its excluded value.
+Final checks revisit the active disequalities, and the original model judge still validates any candidate.
 
 Before an ordinary SAT decision, an enabled arithmetic plugin may supply a phase through the selected variable’s
 existing alias bindings. The query reads one inequality’s maintained symbolic value and translates its physical
@@ -206,6 +208,19 @@ The native ground UFIDL round selects the Full integer join. Its consumer admits
 arithmetic explanations before allocating accepted identities, checks ordered RUP and retains immutable parent ancestry
 through deletion. Only an accepted full-scope empty clause produces a receipt. The join preserves that receipt and
 checks the caller's control before returning. The separate Lemma specialization retains no Boolean proof history.
+
+For integer problems with finite value lists and pairwise exclusions, the arithmetic checker can find a
+contradiction before search. It reads the lists and exclusions from original assertion roots and checks that a
+clique has more variables than the union of their possible values. Every list and every required edge contributes
+a premise. Full mode requires live units for those premises and derives the empty clause by ordered RUP against
+their checked exclusion clause. An unsuccessful clique search leaves the ordinary solver in charge.
+
+The arithmetic checker also expands asserted binary sum equations with total one when every variable has an
+asserted nonnegative lower bound. Any subset of distinct leaves in one expansion sums to at most one. A leaf
+forced to one excludes its siblings, and a sole remaining leaf must equal one. The checker combines these bounds
+with the Boolean assertion structure, retaining a requirement from a disjunction only when the other alternative
+is impossible. A contradiction uses all assertion roots as premises under the same unit and ordered RUP checks in
+Full mode. Incomplete expansion or inconclusive bounds leave the ordinary search available.
 
 `QF_LRA` callers select a least-fill attempt whose work allowance scales quadratically with the lowered input size. Its
 pivot allowance is divided by the widest input form, counting both sides. The join retries typed pivot exhaustion with

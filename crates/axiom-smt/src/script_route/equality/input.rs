@@ -9,6 +9,11 @@ use super::{poll, Result};
 
 mod operations;
 
+#[cfg(feature = "certify")]
+mod fragment;
+#[cfg(feature = "certify")]
+pub(super) use fragment::Family;
+
 const MAX_DEPTH: usize = 176;
 
 type Scope = Vec<(String, Meaning)>;

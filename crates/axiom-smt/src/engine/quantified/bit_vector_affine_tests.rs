@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn nested_equalities_must_keep_inner_dependencies() {
+    use crate::session::CheckStatus;
+    for (offset, answer) in [("(bvneg z)", CheckStatus::Unsat), ("#x0", CheckStatus::Sat)] {
+        let source = format!(
+            "(declare-const t (_ BitVec 4))
+             (declare-const u (_ BitVec 4))
+             (assert (distinct t u))
+             (assert (forall ((x (_ BitVec 4)))
+                (or (forall ((y (_ BitVec 4)))
+                        (= (bvadd x #x3 y (bvneg y)) u))
+                    (exists ((z (_ BitVec 4)))
+                        (distinct (bvadd x z #x3 {offset}) t)))))
+             (check-sat)"
+        );
+        assert_eq!(tests::run(&source).1, [answer], "{source}");
+    }
+}
+
+#[test]
 fn affine_instances_reach_the_captured_bv_pipeline() {
     let (mut session, _) = tests::run(
         "(declare-const t (_ BitVec 32))
@@ -31,6 +50,9 @@ fn refuted(source: &str) -> bool {
     let mut lowering = Lowering::of_query(&snapshot).unwrap();
     lowering.limit_lemmas(LEMMAS);
     let mut instances = comparison::Instances::default();
+    instances
+        .seed_balanced(&mut snapshot, &mut lowering, LEMMAS, &control)
+        .unwrap();
     instances
         .extend_affine(&mut snapshot, &mut lowering, LEMMAS, &control)
         .unwrap();
@@ -95,6 +117,21 @@ fn affine_instances_combine_correlated_witnesses_with_even_coefficients() {
             (not (= (bvadd (bvadd (bvmul #x00000004 a) (bvmul #x00000008 b))
                 (bvmul #x0000000c c)) t)))))"
     ));
+}
+
+#[test]
+fn equal_weight_transfers_preserve_the_full_antecedent() {
+    for (extra, contradictory) in [("#x00", true), ("(bvmul #x04 z)", false)] {
+        let source = format!(
+            "(declare-const t (_ BitVec 8))
+             (assert (exists ((a (_ BitVec 8)) (b (_ BitVec 8)))
+                (= (bvadd (bvmul #x04 a) (bvmul #x08 b)) t)))
+             (assert (forall ((x (_ BitVec 8)) (y (_ BitVec 8)) (z (_ BitVec 8)))
+                (or (distinct (bvadd (bvmul #x04 x) (bvmul #x08 y) (bvmul #x04 z)) t)
+                    (= (bvadd (bvmul #x04 x) (bvmul #x08 y) {extra}) t))))"
+        );
+        assert_eq!(refuted(&source), contradictory, "{source}");
+    }
 }
 
 #[test]

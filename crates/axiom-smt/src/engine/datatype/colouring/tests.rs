@@ -83,6 +83,37 @@ fn colours_the_term_with_fewest_colours_left_first() {
 }
 
 #[test]
+fn repairs_a_greedy_dead_end_with_three_colours() {
+    // Every edge crosses residue classes modulo three. Most-constrained
+    // first can still leave the last vertex adjacent to all three colours.
+    let edges = [
+        (4, 6),
+        (2, 4),
+        (2, 3),
+        (1, 3),
+        (3, 5),
+        (5, 6),
+        (0, 2),
+        (4, 5),
+        (1, 6),
+        (0, 4),
+        (0, 1),
+    ];
+    let mut source = String::from(UNIT3);
+    for v in 0..7 {
+        source.push_str(&format!(" (declare-const v{v} Unit)"));
+    }
+    for (a, b) in edges {
+        source.push_str(&format!(" (assert (distinct v{a} v{b}))"));
+    }
+    let found = colours(&source);
+    assert_eq!(found.len(), 7);
+    for (a, b) in edges {
+        assert_ne!(of(&found, &format!("v{a}")), of(&found, &format!("v{b}")));
+    }
+}
+
+#[test]
 fn leaves_a_sort_uncoloured_when_a_term_has_no_colour_left() {
     let found = colours(&format!(
         "{UNIT3} (declare-const a Unit) (declare-const b Unit) (declare-const c Unit) \

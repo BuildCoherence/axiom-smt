@@ -30,8 +30,8 @@ The engine core turns captured `QF_UF` and bounded `QF_BV` queries into checked 
 ```mermaid
 flowchart LR
     S -->|"quantified::finite_model::find_model, quantified::finite_model::WORK_LIMIT"| C
-    S["src/session.rs, src/session and src/script_route"]:::neighbour -->|"encode::bv_terminal::Reason, encode::bv_terminal::Elimination, bv_query::lower, bv_query::LoweredQuery, bv_query::Error, bv_query::lower_private_arrays, bv_query::check_binding_arrays, bv_query::BindingError, bv_query::CapturedArray, uf_bv::solve_certified_with_arrays, uf_bv::Limits, uf_bv::Original, uf_bv::Source, uf_bv::CertifiedOutcome, uf_bv::AcceptedUfUnsat, uf_bv::AcceptedUfUnsat::matches, uf_bv::AcceptedUfUnsat::validates, uf_bv::Stats, uf_bv::Error, ir::IrKind, aig::AigBudget, aig::AigBudget::CONTROLLED, aig::AigError, bv_compose::BvOutcome, bv_compose::Candidate, bv_compose::bridge_with, bv_compose::ComposeError, bv_compose::ComposeLimits, bv_compose::root_hint, bv_compose::HintLimits, bv_compose::Metrics, bv_preprocess::decide_preprocessed_checked_with_remains, bv_local_search::search, bv_local_search::Outcome, array::ArrayRoles, array::admit::admit_live, array::AdmittedShape, array::ArrayBudget, array::ArrayBound, array::ArrayRefusal, array::reduce::reduce_with, array::reduce::WitnessCache, array::reduce::ArrayReduction, array::lift::lift, array::lift::LiftInput, array::lift::LiftBudget, array::lift::LiftRefusal, array::lift::LiftedModel, encode::solve, encode::solve_checked, quantified::bit_vector::solve, quantified::bit_vector::Outcome, quantified::QuantifiedSolve, quantified::QuantifiedSolve::prefer_constructor_triggers, quantified::QuantifiedSolve::prefer_observed_candidates, quantified::check_refutation, quantified::LoopOutcome, quantified::LoopBudget, encode::EngineAnswer, reconstruct::EngineCandidate, encode::EngineStats, hash::FxHashMap, hash::FxHashSet, ir::IrId, ir::IrArena, ir::IrArena::epoch, ir::IrArena::reclaim_check_remains, ir::IrArena::park_check_remains, ir::IrError, ir::IrSyntaxId, ir::StringSyntaxBatch, ir::StringSyntaxCommit, ir::StringSyntaxSnapshot, artifact::ArtifactError, artifact::CheckedArtifactLedger, unsat_core::shrink::shrink_guarded, unsat_core::shrink::shrink_until_deadline, unsat_core::shrink::PassLimits, unsat_core::shrink::ShrinkAnswer, unsat_core::shrink::ShrinkStatus, unsat_core::selfcheck::self_check, unsat_core::selfcheck::resolve_subset, unsat_core::selfcheck::SelfCheckOutcome, unsat_core::selfcheck::IsolatedAnswer, unsat_core::selfcheck::replay_form, datatype::solve_script, datatype::Run, datatype::bridge::Script, datatype::check::Receipt, strings::StringScript, strings::ScriptAnswer, nfa::NfaError, datatype::solve_script_core, datatype::CoreRun, datatype::Accepted, datatype::print::Names, datatype::print::model, datatype::print::values, datatype::slots::solve, datatype::slots::Slotted, datatype::slots::SlotBound, uf_bv::refuting_roots, aig, bitblast, bv_query::MAX_BV_WIDTH, quantified::check_refutation_with_support, uf_bv::AcceptedUfUnsat::refuting_problem, ir::BvProblem"| C
-    E["src/elaboration"]:::neighbour -->|"bv_compose::compile_bv, ir::MAX_STRING_CODE_POINT, ir::PreparedStringId, ir::StringSyntaxBatch, ir::StringSyntaxCommit, ir::StringSyntaxFragment, ir::StringSyntaxFragmentKind, ir::SyntaxContext, ir::parse_regex_index, num::resultant, quantified::Lowering, quantified::Lowering::certificate_with, quantified::Lowering::match_closed_triggers, quantified::Formula, quantified::Formula::copy_with, quantified::Formula::replace_witness_with, quantified::AtomId, quantified::AtomEntry, quantified::Incomplete, quantified::substitute_with, quantified::MAX_DEPTH"| C
+    S["src/session.rs, src/session and src/script_route"]:::neighbour -->|"encode::bv_terminal::Reason, encode::bv_terminal::Elimination, bv_query::lower, bv_query::LoweredQuery, bv_query::Error, bv_query::lower_private_arrays, bv_query::check_binding_arrays, bv_query::BindingError, bv_query::CapturedArray, uf_bv::solve_certified_with_arrays, uf_bv::Limits, uf_bv::Original, uf_bv::Source, uf_bv::CertifiedOutcome, uf_bv::AcceptedUfUnsat, uf_bv::AcceptedUfUnsat::matches, uf_bv::AcceptedUfUnsat::validates, uf_bv::Stats, uf_bv::Error, ir::IrKind, aig::AigBudget, aig::AigBudget::CONTROLLED, aig::AigError, bv_compose::BvOutcome, bv_compose::Candidate, bv_compose::bridge_with, bv_compose::ComposeError, bv_compose::ComposeLimits, bv_compose::root_hint, bv_compose::HintLimits, bv_compose::Metrics, bv_preprocess::decide_preprocessed_checked_with_remains, bv_local_search::search, bv_local_search::Outcome, array::ArrayRoles, array::admit::admit_live, array::AdmittedShape, array::ArrayBudget, array::ArrayBound, array::ArrayRefusal, array::reduce::reduce_with, array::reduce::WitnessCache, array::reduce::ArrayReduction, array::lift::lift, array::lift::LiftInput, array::lift::LiftBudget, array::lift::LiftRefusal, array::lift::LiftedModel, encode::solve, encode::solve_checked, quantified::bit_vector::solve, quantified::bit_vector::Outcome, quantified::QuantifiedSolve, quantified::QuantifiedSolve::definition_search, quantified::QuantifiedSolve::prefer_constructor_triggers, quantified::QuantifiedSolve::prefer_observed_candidates, quantified::check_refutation, quantified::LoopOutcome, quantified::LoopBudget, encode::EngineAnswer, reconstruct::EngineCandidate, encode::EngineStats, hash::FxHashMap, hash::FxHashSet, ir::IrId, ir::IrArena, ir::IrArena::epoch, ir::IrArena::reclaim_check_remains, ir::IrArena::park_check_remains, ir::IrError, ir::IrSyntaxId, ir::StringSyntaxBatch, ir::StringSyntaxCommit, ir::StringSyntaxSnapshot, artifact::ArtifactError, artifact::CheckedArtifactLedger, unsat_core::shrink::shrink_guarded, unsat_core::shrink::shrink_until_deadline, unsat_core::shrink::PassLimits, unsat_core::shrink::ShrinkAnswer, unsat_core::shrink::ShrinkStatus, unsat_core::selfcheck::self_check, unsat_core::selfcheck::resolve_subset, unsat_core::selfcheck::SelfCheckOutcome, unsat_core::selfcheck::IsolatedAnswer, unsat_core::selfcheck::replay_form, datatype::solve_script, datatype::Run, datatype::bridge::Script, datatype::check::Receipt, strings::StringScript, strings::ScriptAnswer, nfa::NfaError, datatype::solve_script_core, datatype::CoreRun, datatype::Accepted, datatype::print::Names, datatype::print::model, datatype::print::values, datatype::slots::solve, datatype::slots::Slotted, datatype::slots::SlotBound, uf_bv::refuting_roots, aig, bitblast, bv_query::MAX_BV_WIDTH, quantified::check_refutation_with_support, uf_bv::AcceptedUfUnsat::refuting_problem, ir::BvProblem"| C
+    E["src/elaboration"]:::neighbour -->|"bv_compose::compile_bv, ir::MAX_STRING_CODE_POINT, ir::PreparedStringId, ir::StringSyntaxBatch, ir::StringSyntaxCommit, ir::StringSyntaxFragment, ir::StringSyntaxFragmentKind, ir::SyntaxContext, ir::parse_regex_index, num::resultant, quantified::Lowering, quantified::Lowering::certificate_with, quantified::Lowering::skolem_lemmas, quantified::Lowering::has_instance, quantified::Lowering::match_closed_triggers, quantified::Formula, quantified::Formula::copy_with, quantified::Formula::replace_witness_with, quantified::AtomId, quantified::AtomEntry, quantified::Incomplete, quantified::substitute_with, quantified::MAX_DEPTH"| C
     M["src/model.rs and src/model"]:::neighbour -->|"bv_compose::Candidate, bv_query::MAX_BV_WIDTH, bv_query::CapturedArray, array::ArrayRoles, ir::IrId, reconstruct::AnswerArtifacts, hash::FxHashMap, hash::FxHashSet"| C
     Q["src/query.rs"]:::neighbour -->|"hash::FxHashMap, hash::FxHashSet, ir::IrArena, ir::IrArena::epoch, ir::IrArena::intern_bit_vector_descriptor, ir::IrArena::intern_captured, ir::IrArena::reserve_capture, ir::IrError, ir::IrId, ir::IrKind, ir::IrIdList, ir::IrIdPrefix"| C
     V["src/model_eval.rs"]:::neighbour -->|"hash::FxHashMap, hash::FxHashSet"| C
@@ -134,6 +134,8 @@ tuple selection only; independent instance checking remains authoritative.
 | `search_trace::restart`                                    | SAT core                                                                                                                                                                                                                                           | axiom-smt-sat                                                                                  | Mixes one event into the live trace in call order. The budget conflict writes the `budget` end row and ends recording. A failed write ends recording. Recording never changes search, answers, stdout, or stderr.                                                                                                                                                                                                                                                                                                                                                                                                |
 | `quantified::Lowering::certificate_with`                   | `crates/axiom-smt/src/elaboration/real_syntax/quantified/search.rs`                                                                                                                                                                                | unowned                                                                                        | Copies source-bound steps under check control and a caller-supplied ground-fact allowance. Each claim has its own expansion allowance. Only original and assumption claims and lemma clauses spend the cumulative ground-fact allowance. Evidence-only lemma bodies and vectors do not.                                                                                                                                                                                                                                                                                                                          |
 | `quantified::Lowering`                                     | `crates/axiom-smt/src/elaboration/real_syntax/quantified/search.rs`                                                                                                                                                                                | unowned                                                                                        | Exposes typed roots, closed ground terms by source sort, read-only atoms and witnesses, bounded instance selection, and structural certificate production. Original lowering, abstraction, term collection, trigger matching, instance construction, and certificate production share caller control. Initial assertion and assumption lowering shares one owned expansion bound, `MAX_OWNED_NODES`. Certificate proposals bound owned claim expansion by the same limit. Allocation refusal and expansion exhaustion stop the check for memory.                                                                 |
+| `quantified::Lowering::skolem_lemmas`                      | `crates/axiom-smt/src/elaboration/real_syntax/quantified/search/selection.rs`                                                                                                                                                                      | unowned                                                                                        | Iterates over Skolem lemmas to propose affine instances.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `quantified::Lowering::has_instance`                       | `crates/axiom-smt/src/elaboration/real_syntax/quantified/search/selection.rs`                                                                                                                                                                      | unowned                                                                                        | Tests whether an atom already has the proposed tuple.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `quantified::Lowering::match_closed_triggers`              | `crates/axiom-smt/src/elaboration/real_syntax/quantified/search.rs`                                                                                                                                                                                | unowned                                                                                        | Proposes ordinary instances from existing closed applications under caller control and a cumulative instance ceiling. The pass introduces no Skolem witnesses and confers no answer authority.                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `quantified::Formula`                                      | `crates/axiom-smt/src/elaboration/real_syntax/quantified/search.rs`                                                                                                                                                                                | unowned                                                                                        | Describes closed atoms, typed binder blocks, exact ground operations, and fresh witness identities.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `quantified::Formula::copy_with`                           | `crates/axiom-smt/src/elaboration/real_syntax/quantified/search.rs`, `crates/axiom-smt/src/elaboration/real_syntax/quantified/search/selection.rs`                                                                                                 | unowned, unowned                                                                               | Copies an owned quantified formula under caller control, preserving typed structure and binder indices. Each copy bounds owned expansion by `MAX_OWNED_NODES`. Allocation refusal and expansion exhaustion stop the check for memory; traversal stops retain their typed causes.                                                                                                                                                                                                                                                                                                                                 |
@@ -183,7 +185,7 @@ tuple selection only; independent instance checking remains authoritative.
 | `bv_query::lower`                                          | `crates/axiom-smt/src/session/bit_vector_solve.rs`                                                                                                                                                                                                 | unowned                                                                                        | Lowers original terms and ordered assertion and assumption occurrences, preserving stops and checking index capacity and fallible storage reservations.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `bv_query::LoweredQuery`                                   | `crates/axiom-smt/src/session/bit_vector_solve.rs`                                                                                                                                                                                                 | unowned                                                                                        | Owns the frozen problem and the exact original-term mapping used for independent model checking.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `bv_query::Error`                                          | `crates/axiom-smt/src/session/bit_vector_solve.rs`                                                                                                                                                                                                 | unowned                                                                                        | Distinguishes a stop, an unsupported bounded shape, and an invalid captured descriptor.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `bv_query::lower_private_arrays`                           | `crates/axiom-smt/src/session/uf_bit_vector.rs`, `crates/axiom-smt/src/session/quantified_bv_ground.rs`                                                                                                                                            | unowned, unowned                                                                               | Lowers a QF_UFBV, QF_ABV or QF_AUFBV capture into a private context. Each live declaration and array sort gets a private image; other uninterpreted sorts are refused.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `bv_query::lower_private_arrays`                           | `crates/axiom-smt/src/session/uf_bit_vector.rs`, `crates/axiom-smt/src/session/quantified_bv_ground.rs`                                                                                                                                            | unowned, unowned                                                                               | Lowers a private QF_BV round or a QF_UFBV, QF_ABV or QF_AUFBV capture into a private context. Each live declaration and array sort gets a private image; other uninterpreted sorts are refused.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `bv_query::check_binding_arrays`                           | `crates/axiom-smt/src/session/uf_bit_vector.rs`, `crates/axiom-smt/src/session/quantified_bv_ground.rs`                                                                                                                                            | unowned, unowned                                                                               | Binds every lowered node to its captured term by sort descriptor, function, operator, literal bits and child order. It binds the roots and each private roles row.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `bv_query::BindingError`                                   | `crates/axiom-smt/src/session/uf_bit_vector.rs`, `crates/axiom-smt/src/session/quantified_bv_ground.rs`                                                                                                                                            | unowned, unowned                                                                               | Names a stop, a declaration map mismatch, a node mismatch, or a root mismatch.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `bv_query::CapturedArray`                                  | `crates/axiom-smt/src/session/uf_bit_vector.rs`, `crates/axiom-smt/src/session/array_syntax.rs`, `crates/axiom-smt/src/model/bit_vector.rs`, `crates/axiom-smt/src/model/bit_vector/uf.rs`, `crates/axiom-smt/src/session/quantified_bv_ground.rs` | unowned, unowned, unowned, unowned, unowned                                                    | Carries a live array sort's roles with its index and element sort descriptors, read from the session at capture.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -243,6 +245,7 @@ tuple selection only; independent instance checking remains authoritative.
 | `ir::IrArena::intern_bit_vector_descriptor`                | `crates/axiom-smt/src/query/quantified.rs`                                                                                                                                                                                                         | unowned                                                                                        | Authenticates the source descriptor and preserves its handle after exact argument and result sort checks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `quantified::bit_vector::refute`                           | `crates/axiom-smt/src/certify/quantified_eval/bit_vector/symbolic.rs`                                                                                                                                                                              | unowned                                                                                        | Searches an independently rebuilt, fixed-model negation using existing composite BV refutations. Refutation-only mode disables symbolic model validation transitively.                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `quantified::QuantifiedSolve`                              | `crates/axiom-smt/src/session.rs`, `crates/axiom-smt/src/script_route/equality/native.rs`                                                                                                                                                          | unowned, unowned                                                                               | Searches one quantified capture under `certify` through controlled lowering and lemma rounds over a private ground view. Refutation-step construction shares caller control and bounds owned claim expansion. Stops retain their typed causes.                                                                                                                                                                                                                                                                                                                                                                   |
+| `quantified::QuantifiedSolve::definition_search`           | `crates/axiom-smt/src/session.rs`                                                                                                                                                                                                                  | unowned                                                                                        | Tries closed trigger matches through asserted definitions before finite enumeration. Returns a refuted ground search for ordinary quantified replay.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `quantified::QuantifiedSolve::prefer_constructor_triggers` | `crates/axiom-smt/src/script_route/equality/native.rs`                                                                                                                                                                                             | unowned                                                                                        | Prioritizes inferred trigger groups containing hinted constructor applications within existing instance and pass limits. Hints authorize no proof fact.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `quantified::QuantifiedSolve::prefer_observed_candidates`  | `crates/axiom-smt/src/script_route/equality/native.rs`                                                                                                                                                                                             | unowned                                                                                        | Restricts one solve to source-ordered observed operands and quantifier-free units. Later solves retain fresh operands and nested-unit proposals.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `quantified::check_refutation`                             | `crates/axiom-smt/src/session.rs`                                                                                                                                                                                                                  | unowned                                                                                        | Accepts UNSAT only when the independent quantified checker accepts every refutation step and the Full-evidence ground decision.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -356,7 +359,7 @@ tuple selection only; independent instance checking remains authoritative.
 binary bit-vector equalities from opcodes and binds their exact Boolean-true target. Both builds consume only accepted
 targets or the bound unfolded input. |
 
-| `certify::bv_rewrite::{RewriteView, SubstitutionDefinition, SubstitutionGroup, check_substitution}` |
+| `certify::bv_rewrite::{RewriteView, SubstitutionDefinition, SubstitutionGroup, check_concats, check_substitution}` |
 `crates/axiom-smt/src/engine/bv_preprocess/substitution.rs` | unowned | Both builds check asserted word definitions, redirected
 acyclicity, the complete node image, and exact surviving roots. |
 
@@ -368,14 +371,34 @@ acyclicity, the complete node image, and exact surviving roots. |
 
 ## 3. Operational shape
 
-The certify build first searches finite models for explicitly selected source `UF` sessions. The bounded producer
+For explicitly selected source `UF` sessions the certify build can first try a bounded refutation on small
+queries with multi-variable blocks. A trigger requiring an application can look through an asserted definition
+of a constant. Each expansion consumes a pattern level. Up to four passes match closed applications, including
+those introduced by witnesses for newly exposed blocks. Only a refuted ground search proceeds to the ordinary
+quantified checker, including assertion support when requested.
+See test:trigger_definitions_expose_nested_witnesses_without_identifying_constants.
+
+An inconclusive search leaves finite-model search available under the session's check control. The bounded producer
 enumerates nonempty uninterpreted domains, expands quantifiers over their full products, and proposes total function
-tables from private ground search. Bool uses exactly false and true. Fixed-cardinality refutations establish no source
-answer. Mandatory ground disequalities first seed a mixed domain vector; other uninterpreted sorts remain singleton.
+tables from private ground search. Bool uses exactly false and true. When every domain has at most two elements,
+the private search represents ordinals by Boolean values and selects table rows with conditional expressions.
+Singleton results are always false. Model extraction restores each ordinal to its source sort before independent
+evaluation. Larger domains use ground applications and equality constraints. Fixed-cardinality refutations establish
+no source answer. Mandatory ground disequalities first seed a mixed domain vector. Other sorts remain singleton.
 After singleton failure, a second seed counts ground UF terms for sorts with compound applications, retaining explicit
-minima. These counts guide one candidate and establish no cardinality bound. Structural seed refusal or rejection
-resumes the ordinary cardinality order, excluding exact duplicates. Fixed search uses half the polling allowance.
-Coupled search uses the other half for upper bounds two through four. Private presence flags select nonempty domain
+minima. These counts guide one candidate and establish no cardinality bound.
+
+With at least sixteen uninterpreted sorts, fixed search can also try up to
+sixteen rounds of private range probes. Each round bounds observed applications by result sort, allowing
+representatives to coincide. For a trial size of k, up to k source constants stay in range throughout the round.
+The selector solver removes disjoint conflicts involving at most 64 named bounds and restores bounds greedily.
+The remaining relaxed bounds suggest which domains to enlarge. A successful probe requests a separate search
+for complete tables within those sizes. Probe answers carry no authority over the source query.
+Ordinary cardinality enumeration resumes on rejection if work remains. Fixed search uses half the polling allowance.
+Coupled search uses the other half for upper bounds two through four. After the binary trial, signatures of the form
+`F × D → D` can suggest one mixed trial. Counts of constants and functions producing operations suggest domain
+sizes. Operands feeding explicit disequalities also get room for two values. This trial requires fewer ordered
+same-sort pairs overall than a uniform two-element proposal. Private presence flags select nonempty domain
 prefixes within each bound. Active function arguments require active results. Universal instances imply their bodies
 from active binder tuples; existential instances conjoin both. Extraction discards inactive domain tails and function
 rows before reconstruction. The separate finite evaluator checks every captured original assertion and ordered
@@ -385,7 +408,9 @@ Internal erased sessions cannot publish finite-model SAT. Reader, definition and
 original IR capture are the shared trusted base. Candidate search and original evaluation are separate consumers of that
 capture.
 
-Finite search bounds cardinalities at four. Each candidate allows 65,536 table cells and 65,536 cumulative quantifier
+Ordinary trials bound cardinalities at four. Range probes can grow a sort to sixteen if it occurs in no
+quantifier binder, since that increases table sizes without multiplying the binder tuples.
+Each candidate allows 65,536 table cells and 65,536 cumulative quantifier
 instances. One child control allows 4,194,304 polls across cardinalities. Evaluation allows 262,144 assignments and
 4,194,304 node visits. Each finite storage phase allows 32 MiB of fallible allocations; runtime pressure and parent
 timeout or cancellation remain active. These ceilings bound speculative work before the existing checked refutation
@@ -476,17 +501,27 @@ Residual refutations exclude other original assertions; sampled candidates retai
 13. The public bit-vector path lowers captured original descriptors and ordered assumptions into bounded typed input in
     both builds. Before compilation, propagation-based local search may propose node values within fixed move and
     evaluation budgets; only original model certification publishes them, and a failed search changes nothing
-    downstream. Compilation checks root normalization, payload lowering, source bindings, and operation cuts before SAT
+    downstream. When at least 16 unsigned divisions of width 16 or more with nonliteral dividends share
+    a divisor and constitute a majority of all unsigned divisions of that minimum width, a bounded model search may set the divisor
+    to two. It restricts a single 2–64 bit input, optionally zero-extended, in a private copy with the same
+    node identities. The search supplies only a candidate for evaluation against the original capture.
+    Failure resumes unrestricted solving under the same control. Compilation checks root normalization, payload lowering, source bindings, and operation cuts before SAT
     clause admission. The root check binds original occurrences and conjunction paths to an accepted target with
     unchanged tables, epoch, and Boolean sort identity. An optional word-definition stage checks direct asserted BV
-    equalities, redirected acyclicity, a complete node image, and exact surviving roots in both builds. A private
+    equalities, redirected acyclicity, a complete node image, and exact surviving roots in both builds.
+    Two asserted equalities on complementary slices can also define a word. The checker binds the unchanged
+    source prefix, roots and tables before accepting appended concatenations. It checks the exact high and low
+    operands against asserted extracts that cover the word without overlap. Both premises remain in the target.
+    Model reconstruction returns only the original nodes. A private
     wrapper owns its admitted problem and map for one check. General acyclic definitions include ordinary additive
     definitions without requiring a product opcode or reachable product fold. Selected asserted equalities also yield
     checked common-addend definitions after earlier checked aliases. A left shift by literal one supplies two equal
     addends; the derivation does not divide by an even factor. Cyclic definitions remain constraints;
     independent acyclic definitions remain eligible. Rejection or local exhaustion runs the bound source's product stage.
-    The producer charges preparation and a reserved model lift against one local allowance. An optional product stage then proves selected binary BV equalities using modular multiplication,
+    The producer charges preparation and a reserved model lift against one local allowance. An optional algebra stage then proves selected binary BV equalities using modular multiplication,
     negation, shift factors and ordered congruence. Typed bitwise factors share representatives after commutative operand ordering.
+    For a nonzero literal power of two, the stage also checks unsigned remainder against a mask on the same dividend.
+    The mask must be the literal low bits or the same divisor minus literal one.
     The independent checker binds exact current roots and epoch,
     unchanged node identities and a rebuilt atom table in both builds. Only proved equalities become Boolean true. The
     terminal consumes the accepted target; complete rejection or local exhaustion keeps the unfolded bound input. SAT
@@ -514,7 +549,17 @@ Residual refutations exclude other original assertions; sampled candidates retai
     FP-origin array rounds bind the direct checked terminal to their frozen original round and retain original node identities.
     QF_ABV and QF_AUFBV take the same route, abstracting selects and array equalities to
     fresh constants refined by checked read and extensionality lemmas. Wide multiply, divide and remainder results
-    become fresh constants. Candidate violations add re-derived guarded lemmas; after a large round, unguarded exact
+    become fresh constants. Unsigned quotient and remainder abstraction starts at 32 bits. Outside array and
+    FP-origin rounds, a literal divisor equal to two to a positive power can seed a lemma before the first search.
+    The quotient takes the high dividend bits and the remainder takes the low bits, zero-extended to the
+    original width. A divisor above one
+    clears the sign bit of an unsigned quotient. The quotient is zero exactly when the dividend is smaller than
+    the divisor. Quotients with the same divisor preserve unsigned dividend order,
+    including the all-ones result at divisor zero. A remainder range lemma bounds the result
+    by the dividend and strictly below a nonzero divisor. It preserves the dividend for zero or larger divisors.
+    When the divisor fits, a further lemma bounds the remainder by the difference and equates them if the
+    difference falls below the divisor.
+    Candidate violations add re-derived guarded lemmas. After a large round, unguarded exact
     lemmas also cover satisfied operations. Each round after the first searches one payload kept, appending only its new
     nodes, wires, definition clauses and root units without elimination. A satisfying candidate refines or, after
     original evaluation, answers `sat`. Refinement continues on lemma growth under the check control. A refuted round
@@ -545,9 +590,36 @@ Residual refutations exclude other original assertions; sampled candidates retai
     Single-claim expansion, lowering and checker budgets remain independent. Consumer allowance exhaustion refuses the
     originals without latching memory pressure. A stopped assembly drops partial steps. A private probe may use
     source-ordered observed operands and quantifier-free unit clauses. This policy proposes no fresh operands,
-    nested-unit instances, or E-matched instances. Full solves retain selective joins and both proposal classes. UFDT rounds with constructor
+    nested-unit instances, or E-matched instances. Full solves retain selective joins and both proposal classes.
+    For UF queries without assumptions and at least 64 assertions, a negated existential
+    can trigger a bounded search before the first ordinary round. It keeps non-universal
+    assertions and universal implications with existential conclusions. As with later
+    selections, the checker still receives the complete original assertion sequence.
+    After three unsuccessful passes, a UF query with fewer than 64 roots can try a fresh
+    ground search over tuples of source constants, including both Boolean values. Direct
+    asserted equalities can remove redundant constants from the inventory. The search
+    admits at most 8,192 instances and can supply only a refutation for checking.
+    For UF queries without assumptions and 64 to 255
+    assertions and a top-level existential, a search starts from existential, ground and negated assertions
+    and adds axioms mentioning a seed constant occurring in at most four assertions. With 256 or more assertions,
+    a search can include axioms with a goal symbol among their least frequent symbols, counted by assertions.
+    That search tries negated roots alone first, then includes all ground facts within the same work allowance.
+    When both a top-level existential and an explicitly negated universal occur, the fourth unsuccessful pass
+    can retry from explicit negations alone, excluding axioms that introduce new constants.
+    After five unsuccessful passes a UF query with at least 64 assertions and no assumptions
+    can try a search over at most 64 roots. It keeps every ground fact and limits axioms
+    to a vocabulary of at most 16 symbols drawn from negated ground goals and facts
+    sharing at least two distinct symbols with those goals.
+    After six unsuccessful passes without constructor hints, another search can use
+    just the goal assertions and axioms over their symbols mentioning a goal constant. Only a
+    refuted search supplies lemmas. Certificate assembly retains every original assertion in source order.
+    UFDT rounds with constructor
     hints prioritize inferred trigger groups containing those applications. Constructor batches precede model guidance
-    and share its instance allowance and guided-pass ceiling. Other native UF rounds first propose false instances
+    and share its instance allowance and guided-pass ceiling. Without constructor hints, a full UF search with
+    fewer than 64 roots and at most 64 declarations can start its first lemma round with up to eight instances
+    of asserted single-binder implications with universal conclusions. It builds binary applications over
+    constants and unary images across distinct sorts, then Skolemizes the exposed atoms. These guarded
+    instances use the ordinary lemma budget and substitution checker. Other native UF rounds first propose false instances
     from the saved ground model. When none is false, one guided pass proposes unit-propagating instances and
     E-matched instances, each up to the pass allowance. E-matching matches the inferred trigger groups of each atom
     true in the model against the model's application rows modulo its classes; a variable binds the class it meets
@@ -570,7 +642,19 @@ Residual refutations exclude other original assertions; sampled candidates retai
     fresh operand becomes eligible. Non-UF pattern arguments require modeled values. Arbitrary domain completion does
     not enable this path. Argument joins preserve ordinary completion work through `evidence::WORK_PARTS`. Interpreted
     models and depth-limited bodies retain the existing eligibility checks. The phase uses unchanged Instance admission
-    and independent checking, and never publishes SAT. After the first satisfiable ground round, BV closed terms seed at
+    and independent checking, and never publishes SAT. In the initial BV round, a universal signed lower bound
+    on a product of one binder and a closed factor can use each power of two in place of the ground-term prefix
+    (width at most 128, at most 256 such instances per query). For any nonzero factor one shift puts its lowest
+    set bit at the sign bit and discards all higher bits. For two word binders with unsigned lower and strict
+    upper bounds, a comparison on a compound expression can supply an interior point. The first eligible
+    flat BV atom of width at most 128 receives up to twelve pairs of endpoints, extrema and interior points.
+    Every pair instantiates the complete body. With at most 16 atoms, a negative-only witness block can seed
+    one positive disjunction or implication whose two affine equalities share variables. For at most 16
+    binders of one word sort up to 128 bits, match witness coefficients to the shared slots and move one
+    unit between equal weights. This proposes a tuple for the full body, with no assumption that either
+    equality holds. On flat quantified UF or array word queries, corresponding
+    operands of equalities can propose a joint tuple of declared constants. Swapped arguments affect selection only.
+    The original body in its original order supplies the instance. After the first satisfiable ground round, BV closed terms seed at
     most 32 diagonal instances per uniform-sort binder block. New singleton word atoms receive bounded symbolic
     comparison-boundary instances after ground SAT, appending bounded genuine query-local negation when absent. Single-variable paths invert bitwise
     operations, shifts, and positive power-of-two divisors; under an order comparison, shifts and remainders also take
@@ -586,9 +670,12 @@ Residual refutations exclude other original assertions; sampled candidates retai
     constants and builds residual logical shifts using genuine query-local descriptors. Both builds admit these tuples
     through unchanged Instance checking. Shared selection work includes word-width charges, and per-atom proposal and
     lemma ceilings remain active. The stage represents modular minus-one inverses with genuine query-local negation
-    operators. Guarded and remainder preimages retain checked instance admission.
-    Typed extract, extension, and concat preimages append authenticated projection descriptors under the shared selection allowance. A later stage combines same-sort Skolem terms across word binders, setting direct shift-amount binders to
-    zero. The stage closes other binders before reusing single-variable preimages. Each new eligible atom is visited
+    operators. With a bound divisor and a closed dividend, the solver can propose a divisor attaining the largest
+    proper remainder of a nonzero dividend. Guarded and remainder preimages retain checked instance admission.
+    Typed extract, extension, and concat preimages append authenticated projection descriptors under the shared selection allowance.
+    A later stage sets direct shift-amount binders to zero and can fill the remaining word binders with a
+    same-sort constant from the equality being tested. It also combines same-sort Skolem terms across word binders,
+    closing other binders before reusing single-variable preimages. Each new eligible atom is visited
     once. A counterexample's binder that its lowered query no longer mentions takes zero. When a quantified atom nests
     quantifiers in its body, BV rounds instead check the atoms that must hold: those
     occurring positively in a root or in a lemma that matters, unless the candidate makes them false. Each root is
@@ -596,10 +683,17 @@ Residual refutations exclude other original assertions; sampled candidates retai
     matters. An atom whose body nests quantifiers takes its
     counterexample from a recursive round loop on the closed query `exists xs. not body` under the candidate; that loop
     reports an unchecked refuted ground search as the atom holding, and its constants only name an instance. These
-    rounds add only the counterexamples and, at the top level, the comparison preimages of atoms that must hold, each
-    atom visited once. They return the first candidate under which no atom that must hold has a counterexample and
+    rounds add counterexamples and, at the top level, comparison preimages of atoms that must hold, each
+    atom visited once. Before the first pure BV ground round, an inner equality whose local variables cancel
+    can suggest a value for a single outer binder. The solver instantiates the complete body and admits
+    zero instances and fresh Skolem lemmas for the exposed inner atoms through the usual checks.
+    After Skolemization the top-level BV loop may also sample one newly exposed universal
+    implication at small adjacent words and across the signed boundary. Its guard selects tuples for ordinary
+    instantiation of the complete implication. The rounds return the first candidate under which no atom that must hold has a counterexample and
     every atom is Skolemized, for the ordinary model certifier to judge. BV instance rounds poll the check control and retain the `LEMMAS` growth ceiling. Every pending batch reaches
-    checked ground solving before a growth stop returns unknown. Pure BV rounds search one kept ground payload,
+    checked ground solving before a growth stop returns unknown. A pure BV ground round with an unsigned quotient or remainder
+    of at least 32 bits takes the checked function route with an empty function table. Its private binding check
+    and fresh refutation retain the same captured roots. Other pure BV rounds search one kept ground payload,
     appending only each round's new nodes and roots without elimination. Source declarations, fresh symbols and
     canonical quantified claims give private-capture nodes stable identities across rounds. The first round that fails
     to extend the kept payload, and every later round, decides fresh. A kept round whose model adds no new instance
@@ -628,8 +722,20 @@ Residual refutations exclude other original assertions; sampled candidates retai
     ground arithmetic in both builds. → I-44
 17. The datatype slot stage admits a bounded list transition system, then solves its QF_UF slot reduction under the
     checking certificate. Admission records either equality orientation for every transition leaf. Binding re-derives
-    those records and matches each original operand position. It publishes UNSAT only after the validator binds the
-    exact refuted query to the originals. → I-30, I-35
+    those records and matches each original operand position. For triples of stacks, admission can additionally
+    establish fixed field routing, at most one transfer per step, and literal endpoints with the same distinct
+    elements. A common bottom suffix can stay in place. Other elements need at least two moves except for direct
+    transfers, whose order reverses between the two stacks. Direct transfers follow a strict order of stack
+    clearance times. The slot query can exclude the six endpoint equalities together when this bound exceeds
+    the chain length or a bounded search proves the same exclusion. Binding reconstructs the chain and checks
+    the bound independently by common subsequences and all six orders. For a search proof it also checks that
+    one endpoint has the full budget, the other is absent and every possible transfer stays covered at the
+    decreased budget or fails the independent distance bound. Ignoring guards makes each transfer reversible,
+    so either search direction suffices. It publishes UNSAT only after the validator binds the
+    exact refuted query to the originals. When an abstract path uses every step, a bounded SAT probe can
+    assume the intermediate stack heights. Only a candidate model can leave that probe, subject to the same
+    reduced query check and evaluation on all originals. A failed probe leaves the unrestricted solve intact.
+    → I-30, I-35
 18. For logics admitted by both script routes, ordinary checks select UF/array arithmetic. Core-enabled checks select
     UF/array arithmetic when that route serves cores. Other core-enabled overlap checks select equality abstraction in
     certify builds. The equality script route captures typed originals. Both readers independently normalize n-ary
@@ -663,6 +769,11 @@ control; the refutation-only entry skips proposals.
 
 ### Shared universal refutations
 
+Before proposing a function model on a small UF+BV query, the engine may follow equalities in a universal
+implication's premise to obtain a complete scalar tuple. Unresolved dependencies skip the proposal. The ordinary
+quantified checker replays the full instance, including the premise, and requires a checked ground refutation.
+See test:guarded_function_instances_keep_the_complete_premise.
+
 When a scalar BV universal model proposal yields no candidate, the engine may submit typed zero, one, and maximum
 instances to the independent quantified checker. This path admits only source-bound root universal blocks with scalar
 binders, scalar nullary globals, and quantifier-free bodies. Each claim identifies its captured assertion and binder
@@ -677,11 +788,22 @@ checker need not copy every original assertion or expand the source DAG into own
 unknown, malformed claims, exhausted work, and stale facts supply no source answer and leave the existing lowering path
 available under the same control. This path supplies no SAT authority and the refutation-only entry remains unchanged.
 
+For quantified AUFBV, a fresh checker can instead rebuild captured assertions directly from the original DAG before
+owned lowering. It replaces each maximal universal `Q` by `p AND body[0]`, with a fresh Boolean `p` per block and a
+typed zero or false for each scalar binder. Every source model extends to this query by assigning `p` the truth of
+`Q`, including in negative contexts. The checker reuses the frozen array roles and private declaration map across
+assertions, isolates each substitution's term cache, and declines existential or nested blocks. Only a matching
+checked ground refutation reaches publication. See test:zero_guards_bind_the_capture_and_respect_negative_occurrences.
+
 ### Closed witness validation
 
 Before instance search, the quantified engine asks `quantified_eval::bit_vector::validate_closed_points` for a closed-query model proposal.
 The validator admits outer existential binders followed by universal binders and a body with no quantifier.
-The validator tries uniform typed one and zero existential values.
+The validator tries uniform typed one and zero existential values. If an existential word is wider than one bit, it also tries all-ones words (signed −1) with true Booleans.
+For a single closed universal-existential implication, it can instead match equalities linking the two
+blocks and follow their definitions to propose witnesses. Matching considers up to 256 binders and
+8,192 source visits. Each witness copies an earlier universal of the same sort or uses zero or true.
+The proposal leaves the entire implication in the ground check, including all alternative branches.
 Fresh nullary constants represent distinct universal binders across every original root.
 The validator rebuilds all original assertions and assumptions, then negates their conjunction.
 `CheckedQuantifiedBvGround::check` checks the private ground capture and binds its refutation receipt through `matches`.
@@ -690,6 +812,14 @@ The original model validator independently validates the candidate before SAT pu
 The `refute` entry skips witness proposals.
 Inconclusive guesses return to existing search under the same check control.
 The original model validator shares its source-node allowance across guesses and its existing fallback.
+
+After finite evaluation exhausts its budget in the first nested BV round, a scalar candidate can also
+try an existential witness drawn from the nearest enclosing binder of the same sort. This check descends
+through positive conjunctions, disjunctions and quantifiers only. Each universal introduces a distinct
+arbitrary constant. Other subtrees must rebuild without quantifiers. A checked ground refutation of the
+negated conjunction of all strengthened assertions and assumptions suffices for this proposal.
+The witness search is limited to 128 source visits and a bounded ground check. Model certification repeats
+the check from the originals and charges the visits to its remaining source allowance.
 
 ### Bounded integer model proposals
 
@@ -843,6 +973,10 @@ The shared list-colouring operation orders finite domains by remaining colours a
 assignments under caller control. The session mask proposer uses it to choose one-hot word values for disjoint masks
 and nonzero projections. Datatype, integer function, and mask callers validate candidates independently; exhausted
 lists supply no refutation. Failed mask proposals resume ordinary bit-vector solving.
+
+When greedy colouring fails on an enumeration graph, the datatype plugin can use bounded tabu search to
+recolour vertices on conflicting edges within their allowed lists. A conflict-free colouring supplies tester
+decision hints. Exhaustion leaves the decisions to SAT.
 
 Parsed datatype roots undergo declaration and scope binding before native encoding or slot reduction. The datatype
 binding compares model spellings with parsed declarations before translation returns. Native gates, literal bindings,
@@ -1150,14 +1284,19 @@ refutations additionally require paired receipts under I-42.
 Guard: test:one_fresh_variable_over_products_of_different_compound_factors_is_refused,
 test:constants_of_one_value_share_a_class_and_n_ary_subtraction_folds_left. See: I-29.
 
-### I-39. The reduction checker accepts an arithmetic lemma only as its schema re-derived from the original operation.
+### I-39. The reduction checker accepts an arithmetic lemma only as its schema re-derived from the original operations.
 
-The checker reads the operator, width and ordered operands from the original node and rebuilds the whole formula. It
+The checker reads the operator, width and ordered operands from each original node and rebuilds the whole formula.
+Quotient order requires two unsigned divisions of equal width sharing the same mapped divisor. A power-of-two
+split requires an unsigned operation, a divisor guard matching the split point strictly inside the word,
+and the corresponding extraction and zero extension. The checker
 computes value-lemma results with the independent evaluator. A dropped guard, a swapped operand or another operation's
 result could refute a satisfiable query.
 
 Guard: test:arithmetic_value_requires_both_operands_and_ordered_constants,
-test:arithmetic_unsigned_narrow_requires_each_guard_and_refuses_signed_operations. See:
+test:quotient_order_requires_two_divisions_by_the_same_divisor, test:quotient_sign_requires_a_divisor_above_one,
+test:arithmetic_unsigned_narrow_requires_each_guard_and_refuses_signed_operations,
+test:remainder_step_requires_a_divisor_that_fits, test:unsigned_split_requires_the_matching_divisor_and_slice. See:
 test:arithmetic_authorization_refuses_sibling_query_and_changed_mapping, I-29, § 3 "The public bit-vector path".
 
 ### I-40. A function-route UNSAT publishes only with the accepted empty-clause receipt of its refuting round.
@@ -1266,13 +1405,14 @@ Guard: test:independently_bound_extended_closures_require_a_checked_basis,
 test:regular_language_reduction_preserves_a_replayed_fold_terminal. See: test:a_checked_pin_closure_is_unsat, I-26,
 I-51, I-52.
 
-### I-55. Product folds require checked identities over the current bound query in both builds.
+### I-55. Algebra folds require checked identities over the current bound query in both builds.
 
 Every folded equality requires an opcode-based proof over the current epoch and exact roots in both builds. Only proved
 binary BV equalities become Boolean true. Exact node identities, widths, child edges and surviving atoms bind the
 terminal target. Rejection or exhaustion retains the unfolded bound target.
 
-Guard: test:forged_groups_and_bound_targets_are_rejected,
+Guard: test:power_of_two_remainders_require_exact_low_bit_masks,
+test:forged_groups_and_bound_targets_are_rejected,
 test:nonidentities_and_out_of_rule_identities_refuse_before_the_terminal. See:
 test:seven_product_identities_reach_the_public_checked_terminal, § 3 "The public bit-vector path".
 
@@ -1382,8 +1522,12 @@ Guard: type:CertifiedFiniteCandidate. See: § 3 "Pipeline".
   heuristic terms decide for queries near the limit; Skolem-function synthesis, which needs its own term enumeration
   and certification.
 
-- **The public UF-BV route seeds congruence eagerly only up to a thousand pairs.** Larger forecasts start lazy and
-  install the pairs each candidate violates, since every eager lemma compares whole argument tuples. Rejected: the
+- **The public UF-BV route seeds function congruence eagerly only up to a thousand pairs.** Larger forecasts start lazy and
+  install the pairs each candidate violates, since every eager lemma compares whole argument tuples. For arrays, a
+  direct read collision in the fourth refinement round can trigger a bounded batch of checked congruences between
+  symbolic and literal indices on the same dense table. This avoids rediscovering one cell per model. Ordinary BV
+  arrays keep products by powers of two through 128 bits in the circuit. Known low index bits filter speculative
+  pairs in the batch, and every actual collision remains eligible for ordinary refinement. Rejected: the
   internal 4096-pair seed, which built millions of gates for wide Certora queries before the first search; seeding by
   forecast bits, which split neither way on measured files; always refining lazily, which lost queries whose few
   wide pairs refute in one eager round.

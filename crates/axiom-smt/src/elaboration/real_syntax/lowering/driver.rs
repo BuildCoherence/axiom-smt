@@ -15,7 +15,7 @@ use crate::elaboration::real_syntax::RealSyntaxSort;
 use crate::engine::theory::lra::join::{self, Decision, Declared, Phase};
 
 /// The node budget of the reader's preparation and of the lowering.
-pub(crate) const NODE_BUDGET: usize = 1_000_000;
+pub(crate) const NODE_BUDGET: usize = 2_000_000;
 
 fn decision_from_pipe(error: PipeFailure, phase: Phase) -> Decision {
     match error {
@@ -315,10 +315,42 @@ fn decide_within_observed_budget(
     // search still selects the checked difference graph when the atoms' profile admits it.
     let difference_logic =
         parsed.environment().logic == super::super::RealSyntaxLogic::QfRdl && relaxation.is_none();
+    if difference_logic {
+        if let Some(model) = super::schedule::candidate(
+            &arena,
+            context.bool_sort(),
+            &lowered.roots,
+            &declared,
+            &control,
+        ) {
+            let (decision, model) = judged(&bound, &parsed, Decision::CheckedSat, Some(model));
+            return (decision, model, None);
+        }
+    }
     let native_real = matches!(
         parsed.environment().logic,
         super::super::RealSyntaxLogic::QfLra | super::super::RealSyntaxLogic::QfRdl
     ) && relaxation.is_none();
+    // Projection calls propose_model on a smaller query. That route uses
+    // lazy disequalities and must never start another projection.
+    if native_real
+        && !difference_logic
+        && !lazy_disequalities
+        && (128..=131_072).contains(&declared.len())
+        && lowered.roots.len() >= 4
+    {
+        if let Some(model) = super::candidate::checked(
+            &arena,
+            context.bool_sort(),
+            &lowered.roots,
+            &declared,
+            &control,
+            |original| super::projection::propose(original, &control, pivot_budget),
+        ) {
+            let (decision, model) = judged(&bound, &parsed, Decision::CheckedSat, Some(model));
+            return (decision, model, None);
+        }
+    }
     let attempt_allowance = match first_attempt_allowance {
         FirstAttempt::InputSize => Some(problem.nodes().len().max(1).saturating_pow(2)),
         #[cfg(test)]
@@ -719,6 +751,64 @@ mod tests {
     }
 
     #[test]
+    fn disjunctive_chains_require_a_checked_schedule_or_a_join_refutation() {
+        for route in [Route::Certified, Route::Uncertified] {
+            for (conflicts, optimum) in [
+                (
+                    "(or (>= (- d a) 2) (>= (- a d) 2))
+                  (or (>= (- b c) 3) (>= (- c b) 3))",
+                    6,
+                ),
+                // Both jobs go through the same two machines in order.
+                (
+                    "(or (>= (- c a) 2) (>= (- a c) 3))
+                  (or (>= (- b d) 2) (>= (- d b) 3))",
+                    7,
+                ),
+            ] {
+                for limit in [optimum, optimum - 1] {
+                    let script = format!(
+                        "(set-logic QF_RDL)
+                    (declare-const a Real)(declare-const b Real)
+                    (declare-const c Real)(declare-const d Real)
+                    (declare-const s Real)(declare-const t Real)
+                    (assert (and (>= (- a s) 0) (>= (- c s) 0)
+                        (>= (- b a) 2) (>= (- d c) 3)
+                        (>= (- t b) 3) (>= (- t d) 2)
+                        {conflicts}))
+                    (assert (<= (- t s) {limit}))(check-sat)"
+                    );
+                    let (decision, model) = decide_within_model(
+                        &mut script.as_bytes(),
+                        Rc::new(super::super::tests::control()),
+                        usize::MAX,
+                        route,
+                        NODE_BUDGET,
+                    );
+                    if limit == optimum {
+                        assert!(matches!(decision, Decision::CheckedSat), "{decision:?}");
+                        assert_eq!(
+                            real_value(&model.unwrap(), 5),
+                            crate::certify::real_eval::RealRational::parse(&optimum.to_string())
+                                .unwrap()
+                        );
+                    } else {
+                        assert!(model.is_none());
+                        assert!(
+                            matches!(
+                                (route, &decision),
+                                (Route::Certified, Decision::CheckedUnsat)
+                                    | (Route::Uncertified, Decision::UncertifiedUnsat)
+                            ),
+                            "{decision:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn model_phases_are_enabled_only_for_direct_lra_and_rdl_searches() {
         for route in [Route::Certified, Route::Uncertified] {
             for logic in ["QF_LRA", "QF_RDL"] {
@@ -1020,6 +1110,50 @@ mod tests {
             );
             assert!(matches!(decision, Decision::CheckedSat));
             assert!(model.is_some());
+        }
+    }
+
+    #[test]
+    fn unary_minus_of_a_constant_defined_function_folds_by_its_summary() {
+        // `f` has a constant summary (-3) but lowers by expanding a body
+        // that is arithmetic over another defined function, whose
+        // template-mode nodes carry no constant: the expansion is a
+        // non-constant `Add` node. Negating `f` must use the prepared
+        // constant, not the lowered form.
+        for route in [Route::Certified, Route::Uncertified] {
+            let sat = "(set-logic QF_LRA)\
+                (define-fun g () Real (- 2.0 6.0))\
+                (define-fun f () Real (+ g 1.0))\
+                (assert (= (- f) 3.0))";
+            assert!(
+                matches!(
+                    decide_on(
+                        &mut sat.as_bytes(),
+                        Rc::new(super::super::tests::control()),
+                        usize::MAX,
+                        route
+                    ),
+                    Decision::CheckedSat
+                ),
+                "{route:?} sat"
+            );
+            let unsat = "(set-logic QF_LRA)\
+                (define-fun g () Real (- 2.0 6.0))\
+                (define-fun f () Real (+ g 1.0))\
+                (assert (= (- f) (- 3.0)))";
+            let unsat_decision = decide_on(
+                &mut unsat.as_bytes(),
+                Rc::new(super::super::tests::control()),
+                usize::MAX,
+                route,
+            );
+            assert!(
+                matches!(
+                    unsat_decision,
+                    Decision::CheckedUnsat | Decision::UncertifiedUnsat
+                ),
+                "{route:?} unsat: {unsat_decision:?}"
+            );
         }
     }
 }

@@ -21,6 +21,7 @@ pub(crate) mod bv_algebra;
 pub(crate) mod bv_eval;
 pub(crate) mod bv_rewrite;
 pub(crate) mod bv_roots;
+pub(crate) mod bv_slices;
 pub(crate) mod candidate;
 mod checker;
 mod conjunct;

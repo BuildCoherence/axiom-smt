@@ -35,6 +35,287 @@ fn no_search() -> Limits {
 }
 
 #[test]
+fn shared_min_plus_inputs_obey_the_original_comparisons() {
+    let mut script = ArithmeticScript::new("QF_LIA").unwrap();
+    keep(
+        &mut script,
+        "(declare-const a Int)(declare-const b Int)(declare-const c Int)(declare-const d Int)
+         (declare-const p Bool)(declare-const q Bool)(declare-const r Bool)(declare-const s Bool)
+         (assert (and (>= a 0) (>= b 0)))
+         (assert (= r (or p q)))(assert (= (and p r) s))
+         (assert (or (= c (+ a b)) r))
+         (assert (or (and (= d a) (not p)) s (and (not r) (= c d))))
+         (assert (or r s (<= d c)))(assert (or s (>= a d) p))
+         (assert (or (and (not p) (>= a 0)) (and (not q) (>= b 0))))
+         (assert (or r (and (not p) (>= c a))))
+         (assert (or (or r (and (not p) (> c a)))
+                     (or s (and (not q) (< b d)))))",
+    );
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert!(model.is_some());
+    script.push(1);
+    keep(&mut script, "(assert (<= a (- 1)))");
+    assert_eq!(script.check(control()), ScriptAnswer::Unsat);
+    script.pop(1).unwrap();
+    assert_eq!(script.check(control()), ScriptAnswer::Sat);
+}
+
+#[test]
+fn bounded_sums_recover_shared_digits_and_check_remaining_constraints() {
+    let mut script = ArithmeticScript::new("QF_LIA").unwrap();
+    keep(
+        &mut script,
+        "(declare-const x Int)(declare-const y Int)(declare-const shared Int)
+         (declare-const z Int)(declare-const carry Int)
+         (assert (and (>= x 0) (<= x 6) (<= 0 y) (< y 5) (>= carry 0) (<= carry 1)))
+         (assert (= shared y))
+         (assert (= 26 (+ x (* 7 y) (* 36893488147419103232 carry))))
+         (assert (= (+ (* shared 11) x) z))",
+    );
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let model = model.unwrap();
+    assert_eq!(model.value("x"), Some("5"));
+    assert_eq!(model.value("shared"), Some("3"));
+    assert_eq!(model.value("z"), Some("38"));
+    script.push(1);
+    keep(&mut script, "(assert (or (= z 37) (= z 39)))");
+    assert_ne!(script.check(control()), ScriptAnswer::Sat);
+    script.pop(1).unwrap();
+    assert_eq!(script.check(control()), ScriptAnswer::Sat);
+}
+
+#[test]
+fn unit_totals_share_forced_leaves_and_fill_uncovered_sums() {
+    let mut script = ArithmeticScript::new("QF_LIA").unwrap();
+    keep(
+        &mut script,
+        "(declare-const a Int)(declare-const b Int)(declare-const c Int)
+         (declare-const x Int)(declare-const y Int)(declare-const z Int)
+         (declare-const w Int)
+         (assert (= a (+ x y)))(assert (= (+ z x) b))(assert (= c (+ z w)))
+         (assert (= 1 a))(assert (= b 1))(assert (= c 1))
+         (assert (not (or (not (>= x 1)) (> y 0))))
+         (assert (and (>= y 0) (>= z 0) (>= w 0)))",
+    );
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let model = model.unwrap();
+    assert_eq!(model.value("x"), Some("1"));
+    assert_eq!(model.value("y"), Some("0"));
+    assert_eq!(model.value("z"), Some("0"));
+    assert_eq!(model.value("w"), Some("1"));
+    keep(&mut script, "(assert (distinct w 1))");
+    assert_eq!(script.check(control()), ScriptAnswer::Unsat);
+}
+
+#[test]
+fn dense_inequalities_propose_a_checked_point_on_a_line() {
+    let mut script = ArithmeticScript::new("QF_LIA").unwrap();
+    // Adding the first two inequalities forces equality in the third.
+    // Every solution is (1, -2, 0) plus a common integer offset.
+    keep(
+        &mut script,
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)
+         (assert (>= (+ x y) (- (* 2 z) 1)))
+         (assert (> (* 2 x) (+ y z 3)))
+         (assert (<= (* 3 x) (+ (* 3 z) 3)))",
+    );
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert!(model.is_some());
+    keep(&mut script, "(assert (< x (+ z 1)))");
+    assert_eq!(script.check(control()), ScriptAnswer::Unsat);
+}
+
+#[test]
+fn dense_seed_finds_an_integer_line_inside_a_slanted_strip() {
+    let mut script = ArithmeticScript::new("QF_LIA").unwrap();
+    // The middle two rows fix y-z = 3(x-z)+10. The outside rows
+    // then give -11/3 <= x-z <= -3, with just one integer choice.
+    keep(
+        &mut script,
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)
+         (assert (>= (+ (* 8 x) 29) (+ (* 5 y) (* 3 z))))
+         (assert (>= (+ (* 2 y) (* 4 z)) (+ (* 6 x) 20)))
+         (assert (>= (+ (* 3 x) 10) (+ y (* 2 z))))
+         (assert (>= (+ (* 3 x) y 12) (* 4 z)))",
+    );
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert!(model.is_some());
+    keep(&mut script, "(assert (distinct y (+ z 1)))");
+    assert_eq!(script.check(control()), ScriptAnswer::Unsat);
+}
+
+#[test]
+fn two_stages_can_overload_an_early_tick_despite_enough_total_time() {
+    for (last_start, expected) in [(1, ScriptAnswer::Unsat), (2, ScriptAnswer::Sat)] {
+        let mut script = ArithmeticScript::new("QF_IDL").unwrap();
+        keep(&mut script, "(declare-const s Int)");
+        for i in 0..4 {
+            for stage in ["a", "b"] {
+                keep(
+                    &mut script,
+                    &format!(
+                        "(declare-const {stage}{i} Int)(declare-const m{stage}{i} Int)
+                     (assert (>= (- m{stage}{i} s) 0))(assert (<= (- m{stage}{i} s) 1))"
+                    ),
+                );
+                for j in 0..i {
+                    keep(
+                        &mut script,
+                        &format!(
+                            "(assert (or (not (= (- m{stage}{i} m{stage}{j}) 0))
+                                     (>= (- {stage}{i} {stage}{j}) 1)
+                                     (>= (- {stage}{j} {stage}{i}) 1)))"
+                        ),
+                    );
+                }
+            }
+            keep(
+                &mut script,
+                &format!(
+                    "(assert (>= (- a{i} s) 0))(assert (>= (- b{i} a{i}) 1))
+                 (assert (<= (- b{i} s) {last_start}))"
+                ),
+            );
+        }
+        let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+        assert_eq!(answer, expected);
+        assert_eq!(model.is_some(), last_start == 2);
+    }
+}
+
+#[test]
+fn capacity_requires_disjointness_and_a_common_window() {
+    // Four unit intervals on three machines at a single tick. Removing
+    // any one of these four premises permits a schedule.
+    for omit in ["none", "pair", "release", "deadline", "selector"] {
+        let mut script = ArithmeticScript::new("QF_IDL").unwrap();
+        keep(&mut script, "(declare-const s Int)");
+        for i in 0..4 {
+            keep(
+                &mut script,
+                &format!(
+                    "(declare-const t{i} Int)(declare-const m{i} Int)
+                 (assert (>= (- m{i} s) 0))"
+                ),
+            );
+            for (kind, clause) in [
+                ("release", format!("(>= (- t{i} s) 0)")),
+                ("deadline", format!("(<= (- t{i} s) 0)")),
+                ("selector", format!("(<= (- m{i} s) 2)")),
+            ] {
+                if i != 0 || kind != omit {
+                    keep(&mut script, &format!("(assert {clause})"));
+                }
+            }
+            for j in 0..i {
+                if omit == "pair" && (i, j) == (1, 0) {
+                    continue;
+                }
+                keep(
+                    &mut script,
+                    &format!(
+                        "(assert (or (not (= (- m{i} m{j}) 0))
+                                 (>= (- t{i} t{j}) 1) (>= (- t{j} t{i}) 1)))"
+                    ),
+                );
+            }
+        }
+        if omit == "none" {
+            let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+            assert_eq!(answer, ScriptAnswer::Unsat);
+            assert!(model.is_none());
+        } else {
+            assert_eq!(script.check(control()), ScriptAnswer::Sat, "{omit}");
+        }
+    }
+}
+
+#[test]
+fn simultaneous_jobs_choose_machines_and_respect_the_deadline() {
+    let mut script = ArithmeticScript::new("QF_IDL").unwrap();
+    keep(&mut script, "(declare-const s Int)");
+    for i in 0..4 {
+        keep(
+            &mut script,
+            &format!(
+                "(declare-const t{i} Int)(declare-const m{i} Int)
+             (assert (>= (- t{i} s) 0))(assert (<= (- t{i} s) 1))
+             (assert (>= (- m{i} s) 0))(assert (<= (- m{i} s) 1))"
+            ),
+        );
+        for j in 0..i {
+            keep(
+                &mut script,
+                &format!(
+                    "(assert (or (>= (- t{i} t{j}) 1) (not (= (- m{j} m{i}) 0))
+                             (>= (- t{j} t{i}) 1)))"
+                ),
+            );
+        }
+    }
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert!(model.is_some());
+    for i in 0..4 {
+        keep(&mut script, &format!("(assert (<= (- t{i} s) 0))"));
+    }
+    assert_eq!(script.check(control()), ScriptAnswer::Unsat);
+}
+
+#[test]
+fn unit_exclusions_allow_a_checked_cyclic_labelling() {
+    let mut script = ArithmeticScript::new("QF_IDL").unwrap();
+    keep(&mut script, "(declare-const unused Int)");
+    for i in 0..5 {
+        keep(&mut script, &format!("(declare-const x{i} Int)"));
+    }
+    for i in 0..5 {
+        let j = (i + 1) % 5;
+        keep(
+            &mut script,
+            &format!(
+                "(assert (>= x{i} 0))(assert (<= x{i} 4))
+             (assert (not (= (- x{i} x{j}) 1)))
+             (assert (not (= (- x{j} x{i}) 1)))"
+            ),
+        );
+        for k in 0..i {
+            keep(&mut script, &format!("(assert (distinct x{i} x{k}))"));
+        }
+    }
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    assert!(model.is_some());
+    keep(&mut script, "(assert (= x0 x1))");
+    assert_eq!(script.check(control()), ScriptAnswer::Unsat);
+}
+
+#[test]
+fn difference_logic_lists_propose_a_checked_assignment() {
+    let mut script = ArithmeticScript::new("QF_IDL").unwrap();
+    keep(
+        &mut script,
+        "(declare-const x Int)(declare-const y Int)(declare-const z Int)
+        (assert (= 0 x))
+        (assert (or (= y 0) (= y 1)))(assert (or (= 1 z) (= 2 z)))
+        (assert (distinct x y))(assert (distinct y z))",
+    );
+    let (answer, model) = script.check_model_with_integer_limits(control(), no_search());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let model = model.unwrap();
+    assert_eq!(model.value("x"), Some("0"));
+    assert_eq!(model.value("y"), Some("1"));
+    assert_eq!(model.value("z"), Some("2"));
+    keep(&mut script, "(assert (distinct z 2))");
+    assert_eq!(script.check(control()), ScriptAnswer::Unsat);
+}
+
+#[test]
 fn prior_values_follow_names_when_current_symbol_indices_change() {
     let mut script =
         seeded("(declare-const x Int)(declare-const y Int)(assert (= x 3))(assert (= y 7))");

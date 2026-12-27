@@ -37,6 +37,7 @@ const DIVISIONS: &str = concat!(
 
 /// The logics admitted without equality abstraction.
 const SUPPORTED_LOGICS: &[&str] = &[
+    "ABVFP",
     "ALIA",
     "ANIA",
     "AUFBV",
@@ -109,7 +110,6 @@ const SUPPORTED_LOGICS: &[&str] = &[
 /// The file cross-check keeps both lists in lockstep with the divisions file.
 const UNSUPPORTED_LOGICS: &[&str] = &[
     "ABV",
-    "ABVFP",
     "ABVFPLRA",
     "AUFBVDTLIA",
     "AUFBVDTNIA",

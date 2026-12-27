@@ -11,6 +11,7 @@ use crate::term::{Declaration, Operator, Sort};
 mod symbolic;
 pub(crate) use symbolic::propose_universal;
 pub(crate) use symbolic::validate as validate_symbolically;
+pub(crate) use symbolic::validate_projections;
 
 /// Validates constant witnesses for closed quantified formulas.
 pub(crate) fn validate_closed_points(

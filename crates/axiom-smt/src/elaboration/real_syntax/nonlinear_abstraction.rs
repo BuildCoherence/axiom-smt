@@ -435,6 +435,29 @@ fn initial_point(
         })
         .collect::<Option<Vec<_>>>()?;
     let preferred = model_of(originals, values);
+    if sorts.iter().all(|sort| *sort == RealSort::Real) {
+        let trial = active.within(PROPOSAL_TIME);
+        let accept = |values: &[RealEvalValue]| {
+            satisfies(
+                originals,
+                roots,
+                &model_of(originals, values.to_vec()),
+                limits,
+                &trial,
+            )
+        };
+        if let Some(point) = search::independent_cells(
+            &originals.nodes,
+            &originals.roots,
+            sorts.len(),
+            limits.bits,
+            &accept,
+            &trial,
+        ) {
+            control.poll().ok()?;
+            return Some((model_of(originals, point), None));
+        }
+    }
     if search::substitution::has_nonlinear_definition(&originals.nodes, &originals.roots, &active) {
         // Leave the initial algebraic construction a chance when rational substitution stalls.
         let substitution = active.within(PROPOSAL_TIME);
@@ -686,7 +709,7 @@ fn algebraic_attempt(
         pin.as_ref(),
         control,
     )?;
-    let mut values = search::search(
+    let values = search::search(
         &relaxed,
         &originals.roots,
         sorts,
@@ -695,7 +718,15 @@ fn algebraic_attempt(
         &accept,
         control,
     )?;
-    let root = found.into_inner()?;
+    with_root(originals, values, found.into_inner()?, control)
+}
+
+fn with_root(
+    originals: &Originals,
+    mut values: Vec<RealEvalValue>,
+    root: algebraic::Root,
+    control: &CheckControl,
+) -> Option<(Vec<RealEvalValue>, Printed)> {
     let text = algebraic::printed(&root.value, control)?;
     let symbol = usize::try_from(root.symbol).ok()?;
     let name = originals.symbols.get(symbol)?.name.clone();
@@ -1224,8 +1255,15 @@ fn decide(
     if let Err(reason) = source.matches(&originals, &control) {
         return unknown(format!("source binding: {reason:?}"));
     }
-    if interval_proposal::refutes(&mut source, &originals, &control) {
+    if !logic.is_integer() && source.positive_contradiction(&control) {
         return (ScriptAnswer::Unsat, None);
+    }
+    let refuted = interval_proposal::refutes(&mut source, &originals, &control);
+    if refuted {
+        return (ScriptAnswer::Unsat, None);
+    }
+    if let Err(reason) = control.poll() {
+        return unknown(format!("{reason:?}"));
     }
     let roots = RealRoots {
         assertions: source.originals.roots.clone().into(),
@@ -1236,6 +1274,15 @@ fn decide(
         Err(reason) => return unknown(reason),
     };
     if !logic.is_integer() {
+        if let Some((values, root)) = subtropical::point(&source.originals, &control) {
+            *printed = Some(root);
+            return (ScriptAnswer::Sat, Some(model_of(&source.originals, values)));
+        }
+        if (128..=8192).contains(&source.originals.symbols.len()) {
+            if let Some(model) = repair::unit_cover(&source.originals, &roots, &control) {
+                return (ScriptAnswer::Sat, Some(model));
+            }
+        }
         match eager_check(&originals, &abstraction, &limits, &control) {
             EagerOutcome::Unsat => {
                 if let Err(reason) = control.poll() {
@@ -1567,6 +1614,8 @@ pub(super) use separable::search as separable_integer_model;
 
 #[path = "nonlinear_algebraic.rs"]
 mod algebraic;
+#[path = "nonlinear_subtropical.rs"]
+mod subtropical;
 
 #[cfg(test)]
 #[path = "nonlinear_abstraction_tests.rs"]

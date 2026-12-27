@@ -38,7 +38,7 @@ fn fp_fma_route_models_values_and_checked_unsat() {
 
 #[test]
 fn quantified_fp_witnesses_models_values_and_scopes() {
-    for logic in ["FP", "BVFP", "BVFPLRA", "FPLRA"] {
+    for logic in ["FP", "BVFP", "ABVFP", "BVFPLRA", "FPLRA"] {
         let out = run(&format!("(set-option :produce-models true)(set-logic {logic})(define-sort F () (_ FloatingPoint 3 3))(declare-const |@fp-witness0| Bool)(declare-const y F)(assert (not |@fp-witness0|))(assert (exists ((x F)) (and (fp.isZero x) (= y x))))(check-sat)(get-model)(get-value (y |@fp-witness0|))(push 1)(assert (forall ((x F)) (fp.isZero x)))(check-sat)(pop 1)(check-sat)"), &[]);
         let text = String::from_utf8(out.stdout).unwrap();
         assert!(out.status.success(), "{text}");
@@ -259,6 +259,37 @@ fn bit_vector_array_scripts_hand_nested_arrays_to_the_fp_route() {
     );
     assert!(out.status.success(), "{out:?}");
     assert_eq!(out.stdout, b"unsat\n");
+}
+
+#[test]
+fn quantified_nested_arrays_restore_rows_and_hide_witnesses() {
+    let nested = "(Array (_ BitVec 4) (Array (_ BitVec 4) (_ BitVec 8)))";
+    let out = run(
+        &format!(
+            "(set-option :produce-models true)
+            (set-logic ABVFP)
+            (declare-const m {nested})
+            (assert (exists ((i (_ BitVec 4)))
+              (and (= i #x5) (= (select (select m i) #x1) #x07)
+                   (fp.isSubnormal ((_ to_fp 3 5) (select (select m i) #x1))))))
+            (check-sat)(get-model)(get-value ((select (select m #x5) #x1)))
+            (push 1)(assert false)(check-sat)(pop 1)(check-sat)"
+        ),
+        &[],
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(text.starts_with("sat\n"), "{text}");
+    assert_eq!(text.matches("define-fun").count(), 1, "{text}");
+    assert!(
+        text.contains(&format!("(define-fun |m| () {nested}")),
+        "{text}"
+    );
+    assert!(
+        text.contains("((select (select m #x5) #x1) (_ bv7 8))"),
+        "{text}"
+    );
+    assert!(text.ends_with("unsat\nsat\n"), "{text}");
 }
 
 #[test]

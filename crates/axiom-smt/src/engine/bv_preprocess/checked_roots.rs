@@ -79,6 +79,9 @@ impl crate::certify::bv_algebra::AlgebraView for View<'_> {
             Some(IrKind::BitVector(BvKind::Multiply)) => Opcode::Multiply,
             Some(IrKind::BitVector(BvKind::Negate)) => Opcode::Negate,
             Some(IrKind::BitVector(BvKind::Shl)) => Opcode::Shl,
+            Some(IrKind::BitVector(BvKind::Subtract)) => Opcode::Subtract,
+            Some(IrKind::BitVector(BvKind::Urem)) => Opcode::Urem,
+            Some(IrKind::BitVector(BvKind::Constant(_))) => Opcode::Constant,
             Some(IrKind::BitVector(BvKind::And)) => Opcode::AndBits,
             Some(IrKind::BitVector(BvKind::Or)) => Opcode::OrBits,
             Some(IrKind::BitVector(BvKind::Xor)) => Opcode::XorBits,
@@ -118,6 +121,8 @@ impl crate::certify::bv_rewrite::RewriteView for View<'_> {
             Some(IrKind::BitVector(BvKind::Multiply)) => WordOpcode::Multiply,
             Some(IrKind::BitVector(BvKind::Constant(_))) => WordOpcode::Constant,
             Some(IrKind::BitVector(BvKind::Shl)) => WordOpcode::Shl,
+            Some(IrKind::BitVector(BvKind::Concat)) => WordOpcode::Concat,
+            Some(IrKind::BitVector(BvKind::Extract(h, l))) => WordOpcode::Extract(h, l),
             _ => WordOpcode::Other,
         }
     }

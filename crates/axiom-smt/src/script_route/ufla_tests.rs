@@ -145,6 +145,93 @@ fn arrays_are_refined_to_a_judged_model() {
 }
 
 #[test]
+fn conditional_writes_restore_aliases_and_keep_earlier_choices_available() {
+    let source = "(declare-fun a () (Array Int Int))(declare-fun b () (Array Int Int))
+        (declare-fun c () (Array Int Int))(declare-fun i () Int)(declare-fun j () Int)
+        (assert (= (select a 0) 3))(assert (= i 1))
+        (assert (or (and (= a b) (= i j)) (and (= b (store a 0 5)) (= j 1))))
+        (assert (or (= b c) (= c (store b j 8))))
+        (assert (= (select c 1) 8))";
+    for (value, expected) in [(3, Decision::Sat), (5, Decision::Sat), (4, Decision::Unsat)] {
+        let query = format!("{source}(assert (= (select c 0) {value}))");
+        let (decision, driver) = decide("QF_ALIA", &query);
+        assert_eq!(decision, expected, "{:?}", driver.reason());
+        if decision == Decision::Sat {
+            let model = driver
+                .model(&CheckControl::new(&CheckLimits::default()))
+                .unwrap();
+            judge::judge(&driver.levels.iter().flatten().collect::<Vec<_>>(), &model).unwrap();
+        }
+    }
+}
+
+#[test]
+fn conditional_array_cycles_can_overlap_or_follow_different_paths() {
+    let mut source = String::from(
+        "(declare-const a0 (Array Int Int))
+        (declare-const x Int)(declare-const y Int)(assert (not (= x y)))
+        (declare-const p Int)(declare-const q Int)(declare-const r Int)(declare-const s Int)
+        (assert (= p (select a0 x)))(assert (= (select a0 x) q))
+        (assert (= s (+ 1 r)))(assert (= (+ q 2) r))
+        (assert (= p 1))(assert (= (select a0 y) 1))",
+    );
+    for i in 0..3 {
+        let j = i + 1;
+        source.push_str(&format!(
+            "(declare-const a{j} (Array Int Int))
+            (declare-const k{i} Int)(declare-const op{i} Int)(declare-const old{i} Int)
+            (assert (= old{i} (select a{i} k{i})))
+            (assert (or (and (= op{i} 7) (= a{i} a{j}))
+                (and (= 5 op{i}) (= old{i} 2) (= (store a{i} k{i} 1) a{j}))
+                (and (= op{i} 3) (= 1 old{i}) (= a{j} (store a{i} k{i} 2)))))"
+        ));
+    }
+    for (left, right, expected) in [
+        (1, 2, Decision::Sat),
+        (2, 2, Decision::Sat),
+        (3, 1, Decision::Unsat),
+    ] {
+        let query =
+            format!("{source}(assert (= (select a3 x) {left}))(assert (= (select a3 y) {right}))");
+        let (decision, driver) = decide("QF_ALIA", &query);
+        assert_eq!(decision, expected, "{:?}", driver.reason());
+        if expected == Decision::Sat {
+            let model = driver
+                .model(&CheckControl::new(&CheckLimits::default()))
+                .unwrap();
+            judge::judge(&driver.levels.iter().flatten().collect::<Vec<_>>(), &model).unwrap();
+        }
+    }
+}
+
+#[test]
+fn numbered_array_steps_allow_other_paths_and_repeated_actions() {
+    let source = "(declare-fun a () (Array Int Int))(declare-fun b () (Array Int Int))
+        (declare-fun c () (Array Int Int))(declare-fun d () (Array Int Int))
+        (declare-fun i () Int)(declare-fun j () Int)(declare-fun k () Int)
+        (assert (= (select a 0) 0))
+        (assert (or (and (= 9 k) (= c d)) (and (= k 2) (= d (store c 0 3)))))
+        (assert (or (and (= b (store a 0 1)) (= 2 i)) (and (= i 9) (= a b))))
+        (assert (or (and (= b c) (= j 9)) (and (= 2 j) (= (store b 0 2) c))))";
+    for value in 0..=4 {
+        let query = format!("{source}(assert (= (select d 0) {value}))");
+        let (decision, driver) = decide("QF_ALIA", &query);
+        let expected = if value == 4 {
+            Decision::Unsat
+        } else {
+            Decision::Sat
+        };
+        assert_eq!(decision, expected, "{:?}", driver.reason());
+        if decision == Decision::Sat {
+            let model = driver
+                .model(&CheckControl::new(&CheckLimits::default()))
+                .unwrap();
+            judge::judge(&driver.levels.iter().flatten().collect::<Vec<_>>(), &model).unwrap();
+        }
+    }
+}
+
+#[test]
 fn boolean_array_models_are_judged() {
     for logic in ["QF_ALIA", "QF_ANIA"] {
         for script in [

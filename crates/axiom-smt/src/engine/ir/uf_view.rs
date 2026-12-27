@@ -43,6 +43,9 @@ impl ReductionView for IrArena {
         use crate::certify::bv_eval::{BvKind as K, BvPayload as P, Word};
         let shape = match self.view(id)?.kind {
             IrKind::BitVector(kind) => match kind {
+                BvKind::Compare(super::BvComparison::Ult) => (K::BvUlt, P::None),
+                BvKind::Compare(super::BvComparison::Ule) => (K::BvUle, P::None),
+                BvKind::Subtract => (K::BvSub, P::None),
                 BvKind::Multiply => (K::BvMul, P::None),
                 BvKind::Udiv => (K::BvUdiv, P::None),
                 BvKind::Urem => (K::BvUrem, P::None),

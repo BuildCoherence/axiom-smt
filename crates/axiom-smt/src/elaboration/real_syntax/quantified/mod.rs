@@ -25,7 +25,7 @@ mod search;
 pub(crate) use search::check;
 #[cfg(any(test, feature = "certify"))]
 pub(crate) use search::Accepted;
-pub(crate) use search::{check_with_model, has_quantifiers};
+pub(crate) use search::{check_with_model, has_binders, has_quantifiers};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Meaning {

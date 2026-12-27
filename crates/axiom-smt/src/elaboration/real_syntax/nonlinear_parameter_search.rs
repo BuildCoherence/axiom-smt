@@ -459,4 +459,4 @@ pub(super) fn samples(
 }
 
 #[path = "nonlinear_model_bounds.rs"]
-mod bounds;
+pub(super) mod bounds;

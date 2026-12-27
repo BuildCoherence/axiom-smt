@@ -2,7 +2,7 @@ use super::*;
 
 const BOUND_REFINEMENTS: u32 = 8;
 
-pub(super) fn comparisons(
+pub(in super::super) fn comparisons(
     nodes: &[RealNode],
     clauses: &[usize],
     comparisons: &[(usize, Vec<Polynomial>)],

@@ -1,6 +1,5 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[cfg(test)]
 use super::super::judge;
 use super::super::{
     atom, finite, items, judge_with_samples, model_values, parse, printed_model, reserved, symbol,
@@ -18,6 +17,11 @@ const MAX_ASSIGNMENTS: usize = 4096;
 const MAX_SAMPLES: usize = 32;
 const MAX_BINDERS: usize = 32;
 const MAX_PREPARATION: usize = 131072;
+
+mod rows;
+mod sparse;
+mod uniform;
+mod unit;
 
 fn validate_environment(env: &Environment, control: &CheckControl) -> Result<(), String> {
     for name in env.values.keys().chain(env.functions.keys()) {
@@ -69,6 +73,49 @@ fn domain(sort: Sort, count: usize) -> Vec<Value> {
             _ => unreachable!("finite scalar domain"),
         })
         .collect()
+}
+
+/// Exhaust a small free float using the original quantified evaluator.
+/// Every encoding, including both zeroes and every NaN payload, must
+/// give a definite false. An evaluation error cannot close the search.
+pub(super) fn refute_small(commands: &[&SExpr], control: &CheckControl) -> Result<bool, String> {
+    let mut definitions = Vec::new();
+    let mut variable = None;
+    let mut assertion = None;
+    for &command in commands {
+        control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        let xs = items(command)?;
+        match (xs.first().and_then(atom), xs.len()) {
+            (Some("define-sort" | "define-fun"), _) => definitions.push(command),
+            (Some("declare-const"), 3) | (Some("declare-fun"), 4)
+                if variable.is_none() && (xs.len() == 3 || items(&xs[2])?.is_empty()) =>
+            {
+                variable = Some((symbol(&xs[1])?, &xs[xs.len() - 1]));
+            }
+            (Some("assert"), 2) if assertion.is_none() => assertion = Some(&xs[1]),
+            _ => return Ok(false),
+        }
+    }
+    let (Some((name, ty)), Some(body)) = (variable, assertion) else {
+        return Ok(false);
+    };
+    let mut env = judge(&definitions, "()", control)?;
+    let sort = env.read_sort(ty)?;
+    let Some(size) = count(sort) else {
+        return Ok(false);
+    };
+    if !matches!(sort, Sort::Float(_)) || size > 256 || !has_quantifier(body, control)? {
+        return Ok(false);
+    }
+    let locals = HashMap::new();
+    for value in domain(sort, size) {
+        env.values.insert(name.to_owned(), value);
+        if env.eval(body, &locals, control)? != Value::Boolean(false) {
+            return Ok(false);
+        }
+    }
+    control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+    Ok(true)
 }
 
 fn samples(
@@ -139,8 +186,19 @@ fn fixed_commands(
     }
     let mut values = env.values.iter().collect::<Vec<_>>();
     values.sort_by(|a, b| a.0.cmp(b.0));
+    // An unrelated array need not be expressible in the scalar checker.
+    // Only prune with no model functions that could refer to it indirectly.
+    let skip_arrays = env.functions.is_empty()
+        && env
+            .values
+            .values()
+            .any(|v| matches!(v, Value::Array(_) | Value::Nested(_)))
+        && uniform::mentions_array(&[template], &env.values, control) == Some(false);
     for (name, value) in values {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+        if skip_arrays && matches!(value, Value::Array(_) | Value::Nested(_)) {
+            continue;
+        }
         if value.sort().array_parts().is_some() {
             return Err("quantified FP array model closure is unavailable".into());
         }
@@ -211,13 +269,23 @@ pub(crate) fn evaluate(
             return Err("invalid quantified FP model binder".into());
         }
         let sort = env.read_sort(&pair[1])?;
-        literal_choices(sort)?;
         binders.push((symbol(&pair[0])?.to_owned(), sort));
     }
     if binders.is_empty() {
         return Err("empty quantified FP model block".into());
     }
+    if existential && locals.is_empty() && binders.iter().all(|(_, s)| s.array_parts().is_some()) {
+        return rows::evaluate(env, &binders, &xs[2], control)
+            .ok_or_else(|| "unproved quantified array update".into());
+    }
+    for (_, sort) in &binders {
+        literal_choices(*sort)?;
+    }
     if has_quantifier(&xs[2], control)? {
+        if locals.is_empty() && uniform::nested_witness(env, &binders, &xs[2], existential, control)
+        {
+            return Ok(existential);
+        }
         let preparation = control.within_work(MAX_PREPARATION);
         let (mut declarations, body) = substitute(env, expr, locals, &[], &preparation)?;
         let mut commands = fixed_commands(env, expr, &preparation)?;
@@ -258,10 +326,17 @@ pub(crate) fn evaluate(
             }
         })
         .collect::<Result<Vec<_>, String>>()?;
+    // A lexicographic prefix can leave the first variables fixed throughout
+    // the trial. Visit the small Cartesian product first when it fits.
+    // Exhaustive enumeration always uses the full domains in order.
+    let staged = exhaustive.is_none()
+        && (2..=5).contains(&domains.len())
+        && binders.iter().all(|(_, s)| matches!(s, Sort::Float(_)));
+    let mut small = staged;
     let limit = exhaustive.unwrap_or(MAX_SAMPLES);
     let mut indices = vec![0; binders.len()];
     let mut complete = true;
-    for _ in 0..limit {
+    'samples: for _ in 0..limit {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let mut inner = locals.clone();
         for (((name, _), values), index) in binders.iter().zip(&domains).zip(&indices) {
@@ -276,21 +351,40 @@ pub(crate) fn evaluate(
                 complete = false;
             }
         }
-        let mut position = indices.len();
         loop {
-            if position == 0 {
+            for position in (0..indices.len()).rev() {
+                indices[position] += 1;
+                if indices[position] < domains[position].len() && (!small || indices[position] < 2)
+                {
+                    break;
+                }
+                indices[position] = 0;
+            }
+            if indices.iter().all(|&i| i == 0) {
+                if !small {
+                    break 'samples;
+                }
+                small = false;
+            } else if small || !staged || indices.iter().any(|&i| i >= 2) {
                 break;
             }
-            position -= 1;
-            indices[position] += 1;
-            if indices[position] < domains[position].len() {
-                break;
-            }
-            indices[position] = 0;
         }
     }
     if exhaustive.is_some() && complete {
         return Ok(!existential);
+    }
+    // Substitution above closes the captured locals and freshens every
+    // remaining binder before checking independence of the selected term.
+    if complete {
+        if let Some(truth) = uniform::guard(env, &declarations, &body, existential, control) {
+            return Ok(truth);
+        }
+        if locals.is_empty()
+            && unit::refutes_counterexample(env, &xs[2], &binders, existential, control).is_some()
+        {
+            control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+            return Ok(!existential);
+        }
     }
     let mut commands = fixed_commands(env, expr, &preparation)?;
     commands.append(&mut declarations);
@@ -315,13 +409,18 @@ pub(crate) fn evaluate(
     Err("quantified FP model truth is unproved".into())
 }
 
-// A false necessary bound only prioritizes refinement; original assertions
+struct GroundBounds<'a> {
+    env: Environment,
+    comparisons: Vec<&'a SExpr>,
+}
+
+// A false necessary bound only prioritizes refinement. Original assertions
 // remain the authority for every accepted model.
-fn coarse_bound_is_false(
-    commands: &[&SExpr],
+fn violated_bounds<'a>(
+    commands: &[&'a SExpr],
     printed: &str,
     control: &CheckControl,
-) -> Result<bool, String> {
+) -> Result<Option<GroundBounds<'a>>, String> {
     let bounded = control.within_work(MAX_PREPARATION);
     let mut declarations = Vec::new();
     let mut names = HashSet::new();
@@ -337,7 +436,7 @@ fn coarse_bound_is_false(
             if matches!(head, Some("declare-const" | "declare-fun" | "define-fun"))
                 && xs.get(1).is_some_and(|n| symbol(n).ok() == Some("and"))
             {
-                return Ok(false);
+                return Ok(None);
             }
             if matches!(head, Some("declare-const" | "declare-fun")) {
                 names.insert(symbol(&xs[1])?.to_owned());
@@ -364,28 +463,111 @@ fn coarse_bound_is_false(
         }
     }
     if bounds.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
     let values = model_values(printed, &bounded)?
         .into_iter()
         .filter(|(name, _)| names.contains(name))
         .collect();
     let env = super::super::judge(&declarations, &printed_model(values), &bounded)?;
-    for bound in bounds {
+    for bound in &bounds {
         if matches!(
             env.eval(bound, &HashMap::new(), &bounded),
             Ok(Value::Boolean(false))
         ) {
-            return Ok(true);
+            return Ok(Some(GroundBounds {
+                env,
+                comparisons: bounds,
+            }));
         }
     }
-    Ok(false)
+    Ok(None)
+}
+
+fn apply_nan_repair(values: &mut HashMap<String, Value>, keep: impl Fn(&str) -> bool) -> bool {
+    let mut changed = false;
+    for (name, value) in values {
+        if keep(name) {
+            continue;
+        }
+        if let Value::Float(f, bits) = value {
+            let nan = (((1u128 << f.exponent) - 1) << (f.precision - 1)) | 1;
+            changed |= *bits != nan;
+            *bits = nan;
+        }
+    }
+    changed
+}
+
+// Try one NaN repair before refining every instance of the quantified body.
+// Direct operands of true ordered comparisons cannot be NaN. Keep their
+// coarse values when possible and try the existing scalar samples otherwise.
+fn try_bounded_nan(
+    GroundBounds {
+        mut env,
+        comparisons,
+    }: GroundBounds<'_>,
+    commands: &[&SExpr],
+    prepared: &[&SExpr],
+    control: &CheckControl,
+) -> Option<(String, Environment)> {
+    let bounded = control.within_work(MAX_PREPARATION);
+    let mut by_name = BTreeMap::new();
+    for comparison in &comparisons {
+        bounded.poll().ok()?;
+        for name in items(comparison).ok()?[1..].iter().filter_map(atom) {
+            by_name
+                .entry(name)
+                .or_insert_with(Vec::new)
+                .push(*comparison);
+        }
+    }
+    let protected = protected_globals(prepared, &env.values, &bounded).ok()?;
+    if !apply_nan_repair(&mut env.values, |name| {
+        by_name.contains_key(name) || protected.contains(name)
+    }) {
+        return None;
+    }
+    let empty = HashMap::new();
+    let holds = |env: &Environment, b: &SExpr| {
+        matches!(env.eval(b, &empty, &bounded), Ok(Value::Boolean(true)))
+    };
+    for (name, bounds) in by_name {
+        let Some(value @ Value::Float(_, _)) = env.values.get(name) else {
+            continue;
+        };
+        if protected.contains(name) || bounds.iter().all(|b| holds(&env, b)) {
+            continue;
+        }
+        for choice in literal_choices(value.sort()).ok()? {
+            bounded.poll().ok()?;
+            env.values.insert(name.to_owned(), choice);
+            if bounds.iter().all(|b| holds(&env, b)) {
+                break;
+            }
+        }
+    }
+    // A later assignment can invalidate a comparison between two globals.
+    if !comparisons.iter().all(|b| holds(&env, b)) {
+        return None;
+    }
+    // Keep time for the full projection if the originals reject this proposal.
+    let trial = control.remaining().map(|time| control.within(time / 2));
+    let printed = printed_model(env.values);
+    let checked =
+        super::super::judge(commands, &printed, trial.as_ref().unwrap_or(control)).ok()?;
+    Some((printed, checked))
 }
 
 pub(crate) fn check_model(
     commands: &[&SExpr],
     control: &CheckControl,
 ) -> Result<Option<(String, Environment)>, String> {
+    if let Some(model) =
+        uniform::propose(commands, control).or_else(|| unit::propose(commands, control))
+    {
+        return Ok(Some(model));
+    }
     let preparation = control.within_work(MAX_PREPARATION);
     let mut refined_tried = [false; 2];
     for (carriers, refined_only) in [(false, false), (true, false), (false, true), (true, true)] {
@@ -403,8 +585,15 @@ pub(crate) fn check_model(
         };
         let refs = prepared.iter().collect::<Vec<_>>();
         for printed in finite::abstraction::propose(&refs, control, refined_only)? {
-            if !refined_only && coarse_bound_is_false(commands, &printed, control).unwrap_or(false)
-            {
+            let violated = if refined_only {
+                None
+            } else {
+                violated_bounds(commands, &printed, control).unwrap_or(None)
+            };
+            if let Some(bounds) = violated {
+                if let Some(model) = try_bounded_nan(bounds, commands, &refs, control) {
+                    return Ok(Some(model));
+                }
                 if let Ok(candidates) = finite::abstraction::propose(&refs, control, true) {
                     refined_tried[mode] = true;
                     for refined in candidates {
@@ -578,21 +767,40 @@ fn judge_candidate(
         .collect::<Vec<_>>();
     let protection_control = control.within_work(MAX_PREPARATION);
     let protected = protected_globals(prepared, &originals, &protection_control)?;
-    let mut repaired = originals.clone();
-    let mut changed = false;
-    for (name, value) in &mut repaired {
-        if protected.contains(name) {
-            continue;
-        }
-        if let Value::Float(f, bits) = value {
-            let nan = (((1u128 << f.exponent) - 1) << (f.precision - 1)) | 1;
-            changed |= *bits != nan;
-            *bits = nan;
-        }
+    if let Some(model) = unit::operands(
+        commands, prepared, &originals, &protected, &proposals, control,
+    ) {
+        return Ok(Some(model));
     }
+    let mut repaired = originals.clone();
     let mut candidates = Vec::new();
-    if changed {
+    // A finite projection can leave a rounding mode unconstrained even
+    // when a universal compares the result to a nearest-even operation.
+    if originals
+        .values()
+        .any(|v| matches!(v, Value::Rounding(m) if *m != 0))
+    {
+        let mut nearest = originals.clone();
+        for value in nearest.values_mut() {
+            if let Value::Rounding(mode) = value {
+                *mode = 0;
+            }
+        }
+        candidates.push(nearest);
+    }
+    if apply_nan_repair(&mut repaired, |name| protected.contains(name)) {
         candidates.push(repaired);
+    }
+    // Only a projected search needs this extra trial. A common nonzero
+    // subnormal preserves aliases and can be missing from a rounded image.
+    if !auxiliaries.is_empty() && originals.values().any(|v| matches!(v, Value::Float(..))) {
+        let mut tiny = originals.clone();
+        for value in tiny.values_mut() {
+            if let Value::Float(_, bits) = value {
+                *bits = 1;
+            }
+        }
+        candidates.push(tiny);
     }
     let mut individual = originals
         .iter()

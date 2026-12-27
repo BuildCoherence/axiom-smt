@@ -79,6 +79,60 @@ fn nonlinear_interval_refutations_cross_the_source_and_publication_boundaries() 
 }
 
 #[test]
+fn guarded_remainders_require_both_branches_and_the_same_modulus() {
+    let body = |rhs: &str| format!("(assert (distinct (ite (= x 0) y (mod y x)) {rhs}))");
+    let (text, logic) = script(
+        true,
+        &body("(ite (= 0 x) (+ y (* x z)) (mod (+ (* x z) (ite (= x 0) y (mod y x))) x))"),
+    );
+    let original = capture(&text, logic);
+    let proof = interval_proposal::propose(&original, &control()).unwrap();
+    let mut source = NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+    assert!(source.check_interval_proof(&original, &proof, &control()));
+
+    for rhs in [
+        "(ite (= x 0) (+ y 1) (mod y x))",
+        "(ite (= x 0) y (mod (+ y 1) x))",
+        "(ite (= x 0) y (mod y z))",
+        "(ite (= z 0) y (mod y x))",
+        "(ite (= x 0) y (mod (ite (= z 0) y (mod y z)) x))",
+        "(ite (= x 0) y (mod (div y 2) x))",
+        "(+ y x)",
+    ] {
+        let (other, logic) = script(true, &body(rhs));
+        let original = capture(&other, logic);
+        let mut source =
+            NonlinearSource::read(&other, logic, &original.symbols, &control()).unwrap();
+        assert!(
+            !source.check_interval_proof(&original, &proof, &control()),
+            "{rhs}"
+        );
+        assert!(
+            interval_proposal::propose(&original, &control()).is_none(),
+            "{rhs}"
+        );
+    }
+}
+
+#[test]
+fn nonlinear_interval_split_search_refutes_unbounded_product() {
+    // z = x*y, x + y = 1, z = 2 has no real solution, but seed propagation
+    // leaves every domain unbounded; only splitting x refutes each branch.
+    let (text, logic) = script(
+        false,
+        "(assert (= z (* x y)))(assert (= (+ x y) 1))(assert (= z 2))",
+    );
+    let original = capture(&text, logic);
+    let proof = interval_proposal::propose(&original, &control()).expect("split search refutes");
+    let mut source = NonlinearSource::read(&text, logic, &original.symbols, &control()).unwrap();
+    assert!(source.check_interval_proof(&original, &proof, &control()));
+    assert_eq!(
+        nonlinear_abstraction::check(&text, logic, Rc::new(control())).0,
+        ScriptAnswer::Unsat
+    );
+}
+
+#[test]
 fn nonlinear_interval_proofs_reject_planted_faults_and_other_sources() {
     let (text, logic) = script(false, "(assert (> x 1))(assert (<= x 1))");
     let original = capture(&text, logic);
@@ -598,6 +652,7 @@ fn nonlinear_interval_ignores_detached_nodes_when_replaying_a_bound_source() {
             node,
             rule: Rule::Forward,
             value: Domain::Empty,
+            split: None,
         }];
         assert!(!source.check_interval_proof(&original, &forged, &control()));
     }

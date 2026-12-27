@@ -134,11 +134,56 @@ impl Build<'_> {
             constant(q(if v { 0 } else { 1 })),
         )
     }
-    fn number(&mut self, id: Id) -> Result<Expression, String> {
-        self.control.poll().map_err(|e| format!("{e:?}"))?;
-        if let Some(e) = self.numbers.get(&id) {
-            return Ok(e.clone());
+    // A sequence of shallow definitions can encode a very deep DAG.
+    // Schedule both sorts together since a numeric ite reads a Boolean
+    // condition and a comparison reads numbers. UF arguments are handled
+    // by the interface pass, separately from the application result.
+    fn lower(&mut self, root: Id) -> Result<(), String> {
+        let mut stack = vec![(root, false)];
+        while let Some((id, ready)) = stack.pop() {
+            self.control.poll().map_err(|e| format!("{e:?}"))?;
+            let boolean = self.script.arena.sort(id) == &Sort::Bool;
+            let lowered = if boolean {
+                self.booleans.contains_key(&id)
+            } else {
+                self.numbers.contains_key(&id)
+            };
+            if lowered {
+                continue;
+            }
+            if !ready {
+                if let Node::App(head, args) = self.script.arena.node(id) {
+                    if !self.script.functions.contains_key(head.as_str()) {
+                        stack.push((id, true));
+                        stack.extend(args.iter().rev().map(|&arg| (arg, false)));
+                        continue;
+                    }
+                }
+            }
+            if boolean {
+                self.emit_boolean(id)?;
+            } else {
+                self.emit_number(id)?;
+            }
         }
+        Ok(())
+    }
+
+    fn number(&self, id: Id) -> Result<Expression, String> {
+        self.numbers
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| "missing numeric operand".into())
+    }
+
+    fn boolean(&self, id: Id) -> Result<usize, String> {
+        self.booleans
+            .get(&id)
+            .copied()
+            .ok_or_else(|| "missing Boolean operand".into())
+    }
+
+    fn emit_number(&mut self, id: Id) -> Result<(), String> {
         let node = self.script.arena.node(id).clone();
         let e = match node {
             Node::Number(n) => {
@@ -220,14 +265,10 @@ impl Build<'_> {
             },
             _ => return Err("non-numeric term".into()),
         };
-        self.numbers.insert(id, e.clone());
-        Ok(e)
+        self.numbers.insert(id, e);
+        Ok(())
     }
-    fn boolean(&mut self, id: Id) -> Result<usize, String> {
-        self.control.poll().map_err(|e| format!("{e:?}"))?;
-        if let Some(&n) = self.booleans.get(&id) {
-            return Ok(n);
-        }
+    fn emit_boolean(&mut self, id: Id) -> Result<(), String> {
         let node = self.script.arena.node(id).clone();
         let n = match node {
             Node::Bool(v) => self.truth(v),
@@ -256,7 +297,8 @@ impl Build<'_> {
                         }
                         b
                     } else {
-                        let mut b = self.truth(head == "and");
+                        let mut v = v.into_iter();
+                        let mut b = v.next().unwrap_or_else(|| self.truth(head == "and"));
                         for a in v {
                             b = self.gate(match head.as_str() {
                                 "and" => B::And(b, a),
@@ -326,7 +368,7 @@ impl Build<'_> {
             _ => return Err("Boolean form".into()),
         };
         self.booleans.insert(id, n);
-        Ok(n)
+        Ok(())
     }
 }
 
@@ -446,6 +488,7 @@ fn solve_with_preparation(
         let mut functions = HashMap::new();
         let mut fresh = 0;
         for &id in &ids {
+            build.lower(id)?;
             let e = build.number(id)?;
             let primitive = matches!(script.arena.node(id), Node::Var(_))
                 || matches!(script.arena.node(id),Node::App(head,_) if script.functions.contains_key(head.as_str()));
@@ -488,13 +531,14 @@ fn solve_with_preparation(
             });
         }
         for &root in &script.roots {
+            build.lower(root)?;
             let b = build.boolean(root)?;
             build.problem.assertions.push(b);
         }
         let mut predicates = Vec::with_capacity(predicate_ids.len());
         for id in predicate_ids {
             control.poll().map_err(|e| format!("{e:?}"))?;
-            build.boolean(id)?;
+            build.lower(id)?;
             let Node::App(head, args) = script.arena.node(id) else {
                 return Err("predicate application".into());
             };

@@ -430,6 +430,31 @@ fn equal_root_units_are_each_matched_once() {
     ));
 }
 #[test]
+fn constant_and_repeated_roots_require_every_nontrivial_row() {
+    let mut payload = small_honest();
+    payload.roots.extend([
+        BitRoot::True,
+        BitRoot::False,
+        BitRoot::Wire(wire_ref(2, false)),
+        BitRoot::True,
+    ]);
+    payload.clauses.push(vec![]);
+    payload.clauses.push(vec![pos(2)]);
+    assert!(check_bit_blast(&payload).is_ok());
+    let mut changed = payload.clone();
+    changed.clauses.replace(4, vec![pos(2)]);
+    assert!(matches!(
+        check_bit_blast(&changed),
+        Err(BitBlastError::DuplicateClause { .. })
+    ));
+    payload.clauses.remove(5);
+    assert!(matches!(
+        check_bit_blast(&payload),
+        Err(BitBlastError::MissingRootUnit { root: 3 })
+    ));
+}
+
+#[test]
 fn allocation_checker_storage_returns_memory_stop() {
     use crate::check_control::{CheckControl, ProducerFailure, ResourceKind, StopReason};
     let payload = BitBlast {

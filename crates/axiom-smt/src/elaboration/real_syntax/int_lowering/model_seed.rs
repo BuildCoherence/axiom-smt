@@ -7,6 +7,14 @@ use crate::certify::real_eval::{RealEvalValue, RealModel, RealSort};
 use crate::elaboration::real_syntax::lowering::pipe::Parsed;
 use crate::elaboration::real_syntax::lowering::Bound;
 
+pub(super) mod colouring;
+pub(super) mod cyclic;
+pub(super) mod dense;
+pub(super) mod digits;
+pub(super) mod parallel;
+pub(super) mod sums;
+pub(super) mod tropical;
+
 fn proposal(
     originals: &Originals,
     previous: &RealModel,

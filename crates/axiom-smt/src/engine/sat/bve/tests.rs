@@ -215,6 +215,7 @@ fn bve_gate_scans_stop_locally_before_any_mutation() {
             &[0, 1, 2],
             &[3, 4, 5],
             pivot,
+            false,
             &control,
             &mut effort
         )

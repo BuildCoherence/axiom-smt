@@ -115,12 +115,12 @@ impl BoundPropagation {
         }
     }
 
-    fn spend(&mut self, work: usize, control: &CheckControl) -> bool {
-        if work > self.remaining {
-            self.remaining = 0;
+    fn spend(remaining: &mut usize, work: usize, control: &CheckControl) -> bool {
+        if work > *remaining {
+            *remaining = 0;
             return false;
         }
-        self.remaining -= work;
+        *remaining -= work;
         control.account_work(work);
         true
     }
@@ -144,7 +144,7 @@ impl BoundPropagation {
             control.poll()?;
             let tag = u32::try_from(self.indexed).expect("bound capacity");
             let bound = table.bound(tag).expect("indexed bound");
-            if !self.spend(bound.terms.len() + 1, control) {
+            if !Self::spend(&mut self.remaining, bound.terms.len() + 1, control) {
                 return Ok(Vec::new());
             }
             self.indexed += 1;
@@ -163,16 +163,17 @@ impl BoundPropagation {
         while self.cursor < solver.assertion_order().len() {
             let literal = solver.assertion_order()[self.cursor];
             self.cursor += 1;
-            let tags = self.by_literal.get(&literal.0).cloned().unwrap_or_default();
-            for tag in tags {
+            let Some(tags) = self.by_literal.get(&literal.0) else {
+                continue;
+            };
+            for &tag in tags {
                 let premise = table.bound(tag).expect("premise bound");
                 let Some(variable) = premise.variable else {
                     continue;
                 };
-                for index in 0..self.by_variable[&variable].len() {
-                    let other = self.by_variable[&variable][index];
+                for &other in &self.by_variable[&variable] {
                     control.poll()?;
-                    if !self.spend(1, control) {
+                    if !Self::spend(&mut self.remaining, 1, control) {
                         return Ok(proposals);
                     }
                     let negated = table.bound(other).expect("target bound");
@@ -369,7 +370,7 @@ impl LraPlugin {
                 }
             }
             assert!(!antecedents.contains(&target) && !antecedents.contains(&!target));
-            if !state.spend(cost, cx.check_control()) {
+            if !BoundPropagation::spend(&mut state.remaining, cost, cx.check_control()) {
                 break;
             }
             let physical: Vec<_> = std::iter::once(target)

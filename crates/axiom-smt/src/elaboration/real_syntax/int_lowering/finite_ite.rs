@@ -11,7 +11,9 @@ use crate::exact::ExactInteger;
 
 #[cfg(test)]
 mod tests;
-use crate::certify::real_rewrite::{CheckedRewrite, Mapping, RewriteError, Rewritten, Rule, Step};
+use crate::certify::real_rewrite::{
+    Cases, CheckedRewrite, Mapping, RewriteError, Rewritten, Rule, Step,
+};
 
 #[derive(Clone)]
 enum Leaves {
@@ -192,6 +194,7 @@ fn intersection(
 }
 
 struct Builder {
+    cases: Cases,
     arena: Vec<RealNode>,
     leaves: Vec<Leaves>,
     leaf_values: usize,
@@ -417,10 +420,10 @@ impl Builder {
         let node = self.node(raw)?;
         let kind = node.kind;
         let sort = node.sort;
-        let args = copy(&node.args, meter)?;
+        let args = node.args.as_ref();
         let result = match kind {
             K::Not if args.len() == 1 => {
-                let &[argument] = args.as_slice() else {
+                let &[argument] = args else {
                     return Err(invalid());
                 };
                 if let Some(value) = self.literal(argument) {
@@ -438,7 +441,7 @@ impl Builder {
                 let conjunction = kind == K::And;
                 let mut terms = Vec::new();
                 let mut absorbing = false;
-                for a in args {
+                for &a in args {
                     meter.take(1)?;
                     match self.literal(a) {
                         Some(value) if value != conjunction => {
@@ -477,7 +480,7 @@ impl Builder {
                 }
             }
             K::Itte if args.len() == 3 => {
-                let &[c, t, e] = args.as_slice() else {
+                let &[c, t, e] = args else {
                     return Err(invalid());
                 };
                 if let Some(condition) = self.literal(c) {
@@ -566,14 +569,17 @@ impl Builder {
     fn equality(&mut self, a: u32, b: u32, meter: &mut Meter<'_>) -> Result<u32, Failure> {
         enum Frame {
             Visit((u32, u32)),
+            Reuse((u32, u32), (u32, u32)),
             Branch {
                 pair: (u32, u32),
-                tree: u32,
+                raw: u32,
+                condition: u32,
                 left: (u32, u32),
                 right: (u32, u32),
             },
             Trees {
                 pair: (u32, u32),
+                raw: u32,
                 terms: Vec<((u32, u32), (u32, u32))>,
             },
         }
@@ -582,19 +588,25 @@ impl Builder {
         push(&mut work, Frame::Visit(root), meter)?;
         while let Some(frame) = work.pop() {
             meter.take(1)?;
-            let (current, result, rule) = match frame {
+            let (current, result) = match frame {
                 Frame::Visit(current) => {
                     if self.pairs.contains_key(&current) {
                         continue;
                     }
                     let (a, b) = current;
+                    // Intern the comparison before its children. Its arena
+                    // ID remains valid when the proof step is emitted.
                     let raw = self.eq_raw(a, b, meter)?;
                     if a == b {
-                        (current, self.boolean(true, meter)?, Some(Rule::Equality))
+                        let result = self.boolean(true, meter)?;
+                        self.step(raw, result, Rule::Equality, meter)?;
+                        (current, result)
                     } else if let (Some(a), Some(b)) =
                         (number(self.node(a)?), number(self.node(b)?))
                     {
-                        (current, self.boolean(a == b, meter)?, Some(Rule::Equality))
+                        let result = self.boolean(a == b, meter)?;
+                        self.step(raw, result, Rule::Equality, meter)?;
+                        (current, result)
                     } else {
                         if !self.finite(a)? || !self.finite(b)? {
                             self.pairs.try_reserve(1).map_err(|_| memory())?;
@@ -605,11 +617,21 @@ impl Builder {
                         let numeral_b = number(self.node(b)?);
                         if numeral_a.is_some() || numeral_b.is_some() {
                             let (tree, value) = if numeral_a.is_some() { (b, a) } else { (a, b) };
-                            let args = copy(&self.node(tree)?.args, meter)?;
-                            if self.node(tree)?.kind != K::Itte || args.len() != 3 {
-                                return Err(invalid());
+                            let suffix = self
+                                .cases
+                                .suffix(&self.arena, tree, value, |n| meter.take(n))?;
+                            if suffix != tree {
+                                let target = self.eq_raw(suffix, value, meter)?;
+                                self.step(raw, target, Rule::Bypass, meter)?;
+                                let child = pair(suffix, value);
+                                push(&mut work, Frame::Reuse(current, child), meter)?;
+                                push(&mut work, Frame::Visit(child), meter)?;
+                                continue;
                             }
-                            let &[_, positive, negative] = args.as_slice() else {
+                            let node = self.node(tree)?;
+                            let (K::Itte, &[condition, positive, negative]) =
+                                (node.kind, node.args.as_ref())
+                            else {
                                 return Err(invalid());
                             };
                             let left = pair(positive, value);
@@ -618,7 +640,8 @@ impl Builder {
                                 &mut work,
                                 Frame::Branch {
                                     pair: current,
-                                    tree,
+                                    raw,
+                                    condition,
                                     left,
                                     right,
                                 },
@@ -647,6 +670,7 @@ impl Builder {
                                 &mut work,
                                 Frame::Trees {
                                     pair: current,
+                                    raw,
                                     terms,
                                 },
                                 meter,
@@ -659,15 +683,16 @@ impl Builder {
                         }
                     }
                 }
+                Frame::Reuse(current, child) => {
+                    (current, *self.pairs.get(&child).ok_or_else(invalid)?)
+                }
                 Frame::Branch {
                     pair: current,
-                    tree,
+                    raw,
+                    condition,
                     left,
                     right,
                 } => {
-                    let &[condition, _, _] = self.node(tree)?.args.as_ref() else {
-                        return Err(invalid());
-                    };
                     let positive = *self.pairs.get(&left).ok_or_else(invalid)?;
                     let negative = *self.pairs.get(&right).ok_or_else(invalid)?;
                     let target = self.raw(
@@ -677,13 +702,13 @@ impl Builder {
                         meter,
                     )?;
                     self.changed = true;
-                    let raw = self.eq_raw(current.0, current.1, meter)?;
                     self.step(raw, target, Rule::TreeValue, meter)?;
                     let result = self.simplify_boolean(target, meter)?;
-                    (current, result, None)
+                    (current, result)
                 }
                 Frame::Trees {
                     pair: current,
+                    raw,
                     terms,
                 } => {
                     let mut clauses = Vec::new();
@@ -702,16 +727,11 @@ impl Builder {
                     }
                     let target = self.raw(K::Or, S::Boolean, clauses, meter)?;
                     self.changed = true;
-                    let raw = self.eq_raw(current.0, current.1, meter)?;
                     self.step(raw, target, Rule::TreeTree { conjunctions }, meter)?;
                     let result = self.simplify_boolean(target, meter)?;
-                    (current, result, None)
+                    (current, result)
                 }
             };
-            let raw = self.eq_raw(current.0, current.1, meter)?;
-            if let Some(rule) = rule {
-                self.step(raw, result, rule, meter)?;
-            }
             self.pairs.try_reserve(1).map_err(|_| memory())?;
             self.pairs.insert(current, result);
         }
@@ -764,6 +784,7 @@ pub(super) fn rewrite(
         leaf_limit = leaf_limit.checked_add(node.args.len()).ok_or_else(memory)?;
     }
     let mut builder = Builder {
+        cases: Cases::default(),
         arena: Vec::new(),
         leaves: Vec::new(),
         leaf_values: 0,
@@ -814,6 +835,18 @@ pub(super) fn rewrite(
             meter,
         )?;
         let result = builder.simplify(raw, meter)?;
+        if node.kind == K::Itte && node.sort == S::Int && raw == result {
+            let condition = *node.args.first().ok_or_else(invalid)?;
+            let guard = mapped.get(index(condition)?).ok_or_else(invalid)?;
+            if guard.raw != guard.result
+                && builder
+                    .cases
+                    .record(&builder.arena, raw, guard.result, guard.raw)
+                    .is_some()
+            {
+                builder.step(guard.raw, guard.result, Rule::Guard { tree: raw }, meter)?;
+            }
+        }
         let finite_tree = node.kind == K::Itte && node.sort == S::Int && builder.finite(result)?;
         mapped.push(Mapping { raw, result });
         finite_trees.push(finite_tree);

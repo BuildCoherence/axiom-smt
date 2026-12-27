@@ -1269,6 +1269,9 @@ enum FactFormula {
     /// A sampled universal instance: the values are closed by construction, so
     /// no claimed tree carries them.
     Sampled(SampledInstanceClaim),
+    /// A captured AUFBV assertion with each maximal universal abstracted by
+    /// a private Boolean guarded by its all-zero instance.
+    ZeroAssertion(OriginalFormulaRef),
 }
 
 #[derive(Debug)]
@@ -1495,7 +1498,9 @@ impl<'s> QuantifiedChecker<'s> {
     fn live_fact(&self, id: FactId) -> Result<&ClaimNode, Verdict> {
         match self.live_formula(id)? {
             FactFormula::Owned(formula) => Ok(formula),
-            FactFormula::Sampled(_) => Err(Verdict::Refused(Refusal::IllFormedFact)),
+            FactFormula::Sampled(_) | FactFormula::ZeroAssertion(_) => {
+                Err(Verdict::Refused(Refusal::IllFormedFact))
+            }
         }
     }
 

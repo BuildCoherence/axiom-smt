@@ -6,6 +6,9 @@ use super::term::{atom, list, reserved};
 use super::{judge, CheckControl, Decision, Driver, PrintedModel, ScriptDriver};
 use crate::reader::{FormReader, ReadOutcome, SExpr, SExprKind, Token, TokenKind};
 
+pub(super) mod array_instances;
+mod refutation;
+
 struct Witnesses {
     position: usize,
     symbols: Vec<String>,
@@ -30,7 +33,7 @@ fn token(template: &SExpr, kind: TokenKind, text: &str) -> SExpr {
 }
 
 fn application(template: &SExpr, head: &str, arguments: Vec<SExpr>) -> SExpr {
-    let kind = if head == "not" {
+    let kind = if matches!(head, "not" | "select" | "or" | "and" | "distinct") {
         TokenKind::SimpleSymbol
     } else {
         TokenKind::Reserved
@@ -193,6 +196,26 @@ fn model(
     (values.len() == names.len()).then_some((public, values))
 }
 
+fn counterexample(command: &SExpr) -> Option<(&[SExpr], &SExpr)> {
+    let [head, assertion] = list(command)? else {
+        return None;
+    };
+    let [negation, quantified] = list(assertion)? else {
+        return None;
+    };
+    let [quantifier, bindings, body] = list(quantified)? else {
+        return None;
+    };
+    if reserved(head) != Some("assert")
+        || !matches!(&negation.kind, SExprKind::Atom(t)
+            if t.kind == TokenKind::SimpleSymbol && t.text == "not")
+        || reserved(quantifier) != Some("forall")
+    {
+        return None;
+    }
+    Some((list(bindings)?, body))
+}
+
 fn checked(
     levels: &[Vec<SExpr>],
     witnesses: &[Witnesses],
@@ -217,23 +240,7 @@ fn checked(
     for witness in witnesses {
         control.poll().ok()?;
         let command = *original.get(witness.position)?;
-        let [head, assertion] = list(command)? else {
-            return None;
-        };
-        let [negation, quantified] = list(assertion)? else {
-            return None;
-        };
-        let [quantifier, bindings, body] = list(quantified)? else {
-            return None;
-        };
-        if reserved(head) != Some("assert")
-            || !matches!(&negation.kind, SExprKind::Atom(t)
-                if t.kind == TokenKind::SimpleSymbol && t.text == "not")
-            || reserved(quantifier) != Some("forall")
-        {
-            return None;
-        }
-        let bindings = list(bindings)?;
+        let (bindings, body) = counterexample(command)?;
         if bindings.len() != witness.symbols.len() {
             return None;
         }
@@ -263,27 +270,30 @@ fn checked(
             concrete.push(sequence(binding, vec![name.clone(), term]));
         }
         let bound = application(
-            quantified,
+            command,
             "let",
-            vec![sequence(quantified, concrete), body.clone()],
+            vec![sequence(command, concrete), body.clone()],
         );
-        let assertion = application(assertion, "not", vec![bound]);
+        let assertion = application(command, "not", vec![bound]);
         checked[witness.position] = application(command, "assert", vec![assertion]);
     }
     let commands: Vec<_> = checked.iter().collect();
     judge::judge(&commands, printed).ok()
 }
 
-pub(super) fn candidate(source: &Driver, control: &Rc<CheckControl>) -> Option<PrintedModel> {
+pub(super) fn candidate(
+    source: &Driver,
+    control: &Rc<CheckControl>,
+) -> Option<Result<PrintedModel, super::UnsatEvidenceLevel>> {
     let (mut driver, witnesses) = lower(source, control)?;
     if !matches!(driver.check(control.clone()).ok()?, Decision::Sat) {
-        return None;
+        return refutation::prove(source, &witnesses, control).map(Err);
     }
     let (printed, mut constants) = driver.model.take()?;
     let (printed, values) = model(&printed, &witnesses, control)?;
     checked(&source.levels, &witnesses, &values, &printed, control)?;
     constants.retain(|(name, _)| !values.contains_key(name));
-    Some((printed, constants))
+    Some(Ok((printed, constants)))
 }
 
 #[cfg(test)]

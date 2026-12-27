@@ -64,6 +64,34 @@ fn products(width: u32) -> String {
 }
 
 #[test]
+fn shared_divisor_guess_preserves_values_and_cannot_refute_another_divisor() {
+    for (width, divisor) in [(8, "((_ zero_extend 8) d)"), (16, "d")] {
+        let mut session = session();
+        let mut script = format!("(declare-const d (_ BitVec {width}))(declare-const x (_ BitVec 16))(assert (= x #x0000))");
+        for i in 1..=20 {
+            script.push_str(&format!(
+                "(declare-const q{i} (_ BitVec 16))
+                 (assert (= q{i} (bvudiv (bvadd x (_ bv{i} 16)) {divisor})))"
+            ));
+        }
+        script.push_str("(push 1)(assert (= q4 #x0002))(check-sat)");
+        assert_eq!(run(&mut session, &script), [CheckStatus::Sat]);
+        assert_eq!(value(&mut session, "d"), format!("#b{:0width$b}", 2));
+        assert_eq!(value(&mut session, "q17"), "#b0000000000001000");
+        assert_eq!(
+            run(&mut session, "(pop 1)(assert (= q6 #x0002))(check-sat)"),
+            [CheckStatus::Sat]
+        );
+        assert_eq!(value(&mut session, "d"), format!("#b{:0width$b}", 3));
+        assert_eq!(value(&mut session, "q17"), "#b0000000000000101");
+        assert_eq!(
+            run(&mut session, "(assert (= q4 #x0002))(check-sat)"),
+            [CheckStatus::Unsat]
+        );
+    }
+}
+
+#[test]
 fn definitions_expose_nested_product_equalities_on_the_public_route() {
     for width in [1, 4, 65] {
         let mut session = session();

@@ -37,6 +37,38 @@ fn guarded(body: &str, accept: &dyn Fn(&[RealEvalValue]) -> bool) -> Option<Vec<
 }
 
 #[test]
+fn a_shared_linear_equation_exposes_a_quadratic_sample() {
+    let body = "(declare-const g Bool)(declare-const x Real)(declare-const y Real)
+        (declare-const z Real)(assert g)
+        (assert (=> g (and (= z (* x x)) (= y (- (* 3.0 x) 2.0)))))
+        (assert (or (< z 0.0) (and (>= y 0.0) (<= y 0.0))))";
+    assert!(guarded(body, &|_| true).is_some());
+    assert!(guarded(body, &|_| false).is_none());
+}
+
+#[test]
+fn a_variable_coefficient_can_make_a_quadratic_root_rational() {
+    let body = "(declare-const g Bool)(declare-const k Real)(declare-const x Real)
+        (declare-const y Real)(assert g)(assert (>= k 2.0))(assert (<= k 3.0))
+        (assert (or (not g) (and (= y 6.0) (= (* k x x) y) (> x 0.0))))";
+    assert!(guarded(body, &|_| true).is_some());
+    let impossible = format!("{body}(assert (< x 1.0))");
+    assert!(guarded(&impossible, &|_| true).is_none());
+}
+
+#[test]
+fn a_guarded_chain_can_require_the_second_rational_root() {
+    let body = "(declare-const g Bool)(declare-const a Real)(declare-const b Real)
+        (declare-const c Real)(declare-const d Real)(assert g)
+        (assert (=> g (and (= a 4.0) (= (* b b 9.0) a)
+            (= c (+ b 1.0)) (= (* d d) (* c 3.0)) (> d 0.0))))";
+    let query = format!("{body}(assert (< b 0.0))");
+    assert!(guarded(&query, &|_| true).is_some());
+    assert!(guarded(&query, &|_| false).is_none());
+    assert!(guarded(&format!("{query}(assert (> d 2.0))"), &|_| true).is_none());
+}
+
+#[test]
 fn a_boolean_guard_exposes_nonlinear_completion_and_bounds() {
     let body = "(declare-const active Bool)(declare-const x Real)(declare-const y Real)\
         (assert active)(assert (or (not active) (> x 10.0)))\

@@ -162,6 +162,17 @@ fn search_stages(
     #[allow(clippy::disallowed_methods, reason = "R B072")]
     let elapsed = || started.elapsed();
     let remaining = || share.saturating_sub(elapsed());
+    // Probe the three-coordinate table before a cover or refinement can
+    // exhaust the search share. Every proposal still passes publication.
+    let separable = control.within(NUMERAL_PROBE_TIME.min(remaining() / 2));
+    if let Some(model) =
+        super::nonlinear_abstraction::separable_integer_model(&source.originals, &separable)
+    {
+        if let Some(model) = published(&source.originals, model, control) {
+            return Some(Bounded::Model(model));
+        }
+    }
+    control.poll().ok()?;
     // An exact linearization under small factor domains answers template-coefficient queries
     // before uniform-width encodings, which cannot hold their large linear values.
     let covering = control.within(INTEGER_COVER_TIME.min(remaining()));
@@ -189,15 +200,6 @@ fn search_stages(
         }
         control.poll().ok()?;
     }
-    let separable = control.within(NUMERAL_PROBE_TIME.min(remaining()));
-    if let Some(model) =
-        super::nonlinear_abstraction::separable_integer_model(&source.originals, &separable)
-    {
-        if let Some(model) = published(&source.originals, model, control) {
-            return Some(Bounded::Model(model));
-        }
-    }
-    control.poll().ok()?;
     if let Some(model) = numeral_probe(&originals, remaining(), control) {
         if let Some(model) = published(&source.originals, model, control) {
             return Some(Bounded::Model(model));

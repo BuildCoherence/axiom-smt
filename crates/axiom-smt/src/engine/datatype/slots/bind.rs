@@ -5,7 +5,7 @@
 //! The snapshot must hold no assumption, no definition and no sort, declare exactly the
 //! reference's symbols (each a nullary Boolean, one declaration per name), and assert
 //! the reference's wellformedness constraints in order, then the translation of each original
-//! assertion in order.
+//! assertion in order, then any independently established endpoint exclusion.
 
 use std::collections::HashMap;
 
@@ -42,6 +42,7 @@ pub(crate) fn check(
     source: &bridge::Input,
     admitted: &Admitted,
     snapshot: &QuerySnapshot,
+    cut: Option<&super::TransferCut>,
     control: &CheckControl,
 ) -> Result<(), Refused> {
     let verified = super::admit(
@@ -76,7 +77,124 @@ pub(crate) fn check(
             _ => return Err(Refused::Internal("slot reference assertion".into())),
         }
     }
+    if let Some(pair) = verified.transfers.as_ref() {
+        if let Some(states) = cut {
+            check_cut(states, &pair.start, &pair.goal, pair.steps, control)?;
+        }
+        if cut.is_some() || incompatible(&pair.start, &pair.goal, pair.steps) {
+            let mut endpoints = Vec::new();
+            for eq in pair.equalities {
+                let Some(Value::Bool(term)) = values.get(&eq) else {
+                    return Err(unbound("non-Boolean endpoint"));
+                };
+                endpoints.push(*term);
+            }
+            let both = reference.all(endpoints).map_err(Refused::Internal)?;
+            expected.push(reference.negate(both).map_err(Refused::Internal)?);
+        }
+    } else if cut.is_some() {
+        return Err(unbound("transfer proof without endpoints"));
+    }
     reference.compare(snapshot, &expected, control)
+}
+
+// Induct on the number of moves left. No recorded state is the goal.
+// For any positive budget covered by an entry, stuttering stays covered,
+// and each transfer must lead to another covered state or a proved bound.
+pub(super) fn check_cut(
+    states: &super::TransferCut,
+    start: &super::Stacks,
+    goal: &super::Stacks,
+    steps: usize,
+    control: &CheckControl,
+) -> Result<(), Refused> {
+    // Ignoring guards permits every inverse move too. A cut from
+    // either endpoint therefore excludes a path in the original direction.
+    let (start, goal) = if states.contains_key(start) {
+        (start, goal)
+    } else {
+        (goal, start)
+    };
+    if states.len() > super::MAX_CUT_STATES
+        || states.get(start) != Some(&steps)
+        || states.contains_key(goal)
+    {
+        return Err(unbound("transfer proof endpoints"));
+    }
+    for (state, &budget) in states {
+        control.poll().map_err(Refused::Stopped)?;
+        if budget > steps || state.iter().map(Vec::len).sum::<usize>() > 64 {
+            return Err(unbound("transfer proof limits"));
+        }
+        if budget == 0 {
+            continue;
+        }
+        for i in 0..3 {
+            for j in 0..3 {
+                if i == j || state[i].is_empty() {
+                    continue;
+                }
+                let mut successor = state.clone();
+                let top = successor[i].remove(0);
+                successor[j].insert(0, top);
+                if states.get(&successor).is_none_or(|&left| left < budget - 1)
+                    && !incompatible(&successor, goal, budget - 1)
+                {
+                    return Err(unbound("uncovered transfer"));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+// Check the move bound by a common-subsequence table and all six
+// topological orders of direct transfers. The shape pass re-established
+// unique identities, literal endpoints, and every step's transfer rule.
+pub(super) fn incompatible(
+    start: &[Vec<Declaration>; 3],
+    goal: &[Vec<Declaration>; 3],
+    steps: usize,
+) -> bool {
+    let mut cost = 0;
+    let mut direct = [[0; 3]; 3];
+    for (i, stack) in start.iter().enumerate() {
+        let mut moved = stack.len();
+        let mut end = goal[i].len();
+        while moved > 0 && end > 0 && stack[moved - 1] == goal[i][end - 1] {
+            moved -= 1;
+            end -= 1;
+        }
+        cost += 2 * moved;
+        for (j, target) in goal.iter().enumerate() {
+            let mut lengths = vec![0; target.len() + 1];
+            for item in &stack[..moved] {
+                let mut diagonal = 0;
+                for (k, other) in target.iter().rev().enumerate() {
+                    let old = lengths[k + 1];
+                    lengths[k + 1] = if item == other {
+                        diagonal + 1
+                    } else {
+                        old.max(lengths[k])
+                    };
+                    diagonal = old;
+                }
+            }
+            direct[i][j] = lengths[target.len()];
+        }
+    }
+    for i in 0..3 {
+        for j in 0..3 {
+            if i == j {
+                continue;
+            }
+            let k = 3 - i - j;
+            if steps + direct[i][j] + direct[i][k] + direct[j][k] >= cost {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 pub(super) fn check_leaf_binding(

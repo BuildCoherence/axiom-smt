@@ -17,6 +17,8 @@ mod conflict;
 mod selection;
 mod vacuous;
 const ENUMERATION_LIMIT: usize = 256;
+// The first UF model tries conflict instances before this closed-trigger fallback.
+const EARLY_TRIGGER_DELTA: usize = 8;
 
 #[cfg(test)]
 std::thread_local! {
@@ -68,6 +70,10 @@ impl Accepted {
 }
 
 pub(crate) fn has_quantifiers(source: &str) -> bool {
+    has_binders(source, 1)
+}
+
+pub(crate) fn has_binders(source: &str, mut remaining: usize) -> bool {
     let Ok(forms) = read(source) else {
         return false;
     };
@@ -79,7 +85,12 @@ pub(crate) fn has_quantifiers(source: &str) -> bool {
                 .and_then(atom)
                 .is_some_and(|h| matches!(h, "forall" | "exists"))
             {
-                return true;
+                if let Some(SExprKind::List(binders)) = children.get(1).map(|v| &v.kind) {
+                    remaining = remaining.saturating_sub(binders.len());
+                    if remaining == 0 {
+                        return true;
+                    }
+                }
             }
             todo.extend(children);
         }
@@ -178,9 +189,13 @@ fn charge(budget: &mut usize, count: usize) -> bool {
     }
 }
 
-fn trigger_round(lowering: &mut Lowering, control: &CheckControl) -> Result<usize, String> {
+fn trigger_round(
+    lowering: &mut Lowering,
+    control: &CheckControl,
+    delta: usize,
+) -> Result<usize, String> {
     let before = lowering.lemmas().len();
-    let ceiling = before.saturating_add(ENUMERATION_LIMIT).min(INSTANCE_LIMIT);
+    let ceiling = before.saturating_add(delta).min(INSTANCE_LIMIT);
     match lowering.match_closed_triggers(ceiling, control) {
         Ok(_) | Err(Incomplete::Budget) => {}
         Err(error) => return Err(format!("{error:?}")),
@@ -339,7 +354,7 @@ fn search(
         let previous_atoms = lowering.atom_count();
         let before = lowering.lemmas().len();
         if uf && force_triggers {
-            let added = trigger_round(lowering, control)?;
+            let added = trigger_round(lowering, control, ENUMERATION_LIMIT)?;
             if !charge(budget, added) {
                 return finish(transport, lowering, integer, control);
             }
@@ -385,9 +400,10 @@ fn search(
             Ok::<_, String>((query, representatives, probes))
         };
         let (mut text, mut representatives, mut probes) = prepare(lowering)?;
+        let early = !force_triggers && uf && rounds == 0 && !text.requires_refinement();
         if !force_triggers && ((match_nonlinear_terms && rounds == 0) || text.requires_refinement())
         {
-            let added = trigger_round(lowering, control)?;
+            let added = trigger_round(lowering, control, ENUMERATION_LIMIT)?;
             if !charge(budget, added) {
                 return finish(transport, lowering, integer, control);
             }
@@ -422,6 +438,9 @@ fn search(
                         control,
                     )
                     .map_err(|e| format!("{e:?}"))?;
+            }
+            if early && lowering.lemmas().len() == old {
+                trigger_round(lowering, control, EARLY_TRIGGER_DELTA)?;
             }
             let added = lowering.lemmas().len() - old;
             if !charge(budget, added) {
@@ -543,8 +562,16 @@ fn search(
                     }
                 };
                 validated = false;
-                let selected =
-                    selection::tuple(transport, &instance, &binders, start, &values, control);
+                let selected = selection::tuple(
+                    transport,
+                    lowering,
+                    AtomId(index as u32),
+                    &instance,
+                    &binders,
+                    start,
+                    &values,
+                    control,
+                );
                 #[cfg(test)]
                 let selected = if take_producer_failure(1) {
                     Err("unsupported selected term".into())
@@ -1110,6 +1137,17 @@ fn term(
     bound: &mut Vec<String>,
     control: &CheckControl,
 ) -> Result<String, String> {
+    term_under(transport, formula, depth, bound, &mut Vec::new(), control)
+}
+
+fn term_under(
+    transport: &Transport,
+    formula: &Formula,
+    depth: usize,
+    bound: &mut Vec<String>,
+    guards: &mut Vec<(u32, bool)>,
+    control: &CheckControl,
+) -> Result<String, String> {
     control.poll().map_err(|e| format!("{e:?}"))?;
     if depth > MAX_DEPTH {
         return Err("ground arithmetic depth".into());
@@ -1120,6 +1158,30 @@ fn term(
             arguments,
             ..
         } => {
+            // A witness keeps the same identity in both branches and under
+            // binders. Discard unreachable arms before arithmetic lowering.
+            if let (Operator::Ite, [Formula::Witness { symbol, .. }, yes, no]) =
+                (operator, arguments.as_ref())
+            {
+                if let Some(&(_, value)) = guards.iter().rev().find(|(id, _)| id == symbol) {
+                    return term_under(
+                        transport,
+                        if value { yes } else { no },
+                        depth + 1,
+                        bound,
+                        guards,
+                        control,
+                    );
+                }
+                reserve(guards, 1, control)?;
+                guards.push((*symbol, true));
+                let left = term_under(transport, yes, depth + 1, bound, guards, control)?;
+                guards.pop();
+                guards.push((*symbol, false));
+                let right = term_under(transport, no, depth + 1, bound, guards, control)?;
+                guards.pop();
+                return Ok(format!("(ite k{symbol} {left} {right})"));
+            }
             let head = match operator {
                 Operator::BoolConst(value) => return Ok(value.to_string()),
                 Operator::Apply(declaration) => match transport
@@ -1146,7 +1208,14 @@ fn term(
             for argument in arguments {
                 control.poll().map_err(|e| format!("{e:?}"))?;
                 text.push(' ');
-                text.push_str(&term(transport, argument, depth + 1, bound, control)?);
+                text.push_str(&term_under(
+                    transport,
+                    argument,
+                    depth + 1,
+                    bound,
+                    guards,
+                    control,
+                )?);
             }
             text.push(')');
             Ok(text)
@@ -1170,7 +1239,14 @@ fn term(
                 bound.push(name);
             }
             text.push_str(") ");
-            text.push_str(&term(transport, body, depth + 1, bound, control)?);
+            text.push_str(&term_under(
+                transport,
+                body,
+                depth + 1,
+                bound,
+                guards,
+                control,
+            )?);
             bound.truncate(start);
             text.push(')');
             Ok(text)
@@ -1499,6 +1575,29 @@ mod tests {
     }
 
     #[test]
+    fn integer_counterexamples_cover_both_guard_values_and_unused_binders() {
+        let query = |low: &str| {
+            format!(
+                "(set-logic QF_LIA)(declare-const p Bool)\
+             (assert (forall ((x Int) (b Bool) (unused Int))\
+             (or (not (= b p)) (ite b (ite b (< x 2) true) (ite b false {low})))))"
+            )
+        };
+        let control = || Rc::new(CheckControl::new(&CheckLimits::default()));
+        let impossible = query("(> x (- 3))");
+        let receipt = check(&impossible, true, control()).unwrap().unwrap();
+        assert!(receipt.matches(&impossible));
+        let possible = query("(<= x x)");
+        assert!(!receipt.matches(&possible));
+        let (proof, model) = check_with_model(&possible, true, control()).unwrap();
+        assert!(proof.is_none());
+        let model = model.unwrap();
+        assert_eq!(model.value("v0"), Some("false"));
+        assert!(checker::sat::check(&possible, true, model, control())
+            .is_some_and(|checked| checked.matches(&possible)));
+    }
+
+    #[test]
     fn model_cubes_produce_checked_instances_for_both_arithmetic_sorts() {
         for (integer, logic, sort, gap) in [
             (true, "QF_LIA", "Int", "2"),
@@ -1574,9 +1673,17 @@ mod tests {
                 names: None,
                 literals: Vec::new(),
             };
-            let (_, symbolic) =
-                selection::tuple(&mut transport, &body, &entry.binders, 0, &model, &control)
-                    .unwrap();
+            let (_, symbolic) = selection::tuple(
+                &mut transport,
+                &lowering,
+                AtomId(0),
+                &body,
+                &entry.binders,
+                0,
+                &model,
+                &control,
+            )
+            .unwrap();
             assert_eq!(symbolic, expected, "{source}, fallback={fallback}");
         }
     }
@@ -1661,9 +1768,17 @@ mod tests {
                 names: None,
                 literals: Vec::new(),
             };
-            let (tuple, _) =
-                selection::tuple(&mut transport, &body, &entry.binders, 0, &model, &control)
-                    .unwrap();
+            let (tuple, _) = selection::tuple(
+                &mut transport,
+                &lowering,
+                AtomId(0),
+                &body,
+                &entry.binders,
+                0,
+                &model,
+                &control,
+            )
+            .unwrap();
             let selected = term(&transport, &tuple[0], 0, &mut Vec::new(), &control).unwrap();
             let query = format!(
                 "(set-logic QF_LRA)(declare-const v0 Real)(assert (not (= {selected} v0)))"

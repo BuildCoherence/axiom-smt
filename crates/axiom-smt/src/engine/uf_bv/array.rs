@@ -94,6 +94,51 @@ fn fresh(
     Ok(arena.intern_application(declaration, &[], sort, &[])?)
 }
 
+fn low_word(arena: &IrArena, node: IrId) -> Option<u64> {
+    let bits = arena.bv_constant_bits(node).ok()?;
+    Some(
+        bits.iter()
+            .take(64)
+            .rev()
+            .fold(0, |n, &bit| (n << 1) | u64::from(bit)),
+    )
+}
+
+// Filter speculative congruences by the low bits fixed by a stride and
+// constant offsets. All actual clashes still go through ordinary refinement.
+fn alignment(arena: &IrArena, mut node: IrId) -> Option<(u64, u64)> {
+    use crate::engine::ir::{BvKind, IrKind};
+    let mut offset = 0u64;
+    for _ in 0..8 {
+        let view = arena.view(node).ok()?;
+        let mut args = view.arguments();
+        let a = args.next()?;
+        if matches!(view.kind, IrKind::BitVector(BvKind::Extract(_, 0))) {
+            node = a;
+            continue;
+        }
+        let b = args.next()?;
+        if args.next().is_some() {
+            return None;
+        }
+        let (factor, other) = low_word(arena, a)
+            .map(|k| (k, b))
+            .or_else(|| low_word(arena, b).map(|k| (k, a)))?;
+        match view.kind {
+            IrKind::BitVector(BvKind::Add) => {
+                offset = offset.wrapping_add(factor);
+                node = other;
+            }
+            IrKind::BitVector(BvKind::Multiply) => {
+                let mask = (factor & factor.wrapping_neg()).wrapping_sub(1);
+                return Some((mask, offset & mask));
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 impl Abstraction {
     pub(super) fn role(&self, sort: Sort) -> Option<ArrayRole> {
         self.roles.iter().copied().find(|role| role.sort == sort)
@@ -410,6 +455,74 @@ impl Abstraction {
         seeds
     }
 
+    // A symbolic read can collide with a different literal cell in every
+    // model. For a dense table with few symbolic reads, cover that small
+    // cross product once. Literal pairs cannot need an index search.
+    pub(super) fn batch_cells(
+        &self,
+        arena: &IrArena,
+        violations: &mut Vec<Schema<IrId>>,
+        control: &CheckControl,
+    ) -> Result<(), Error> {
+        let mut tables = FxHashSet::default();
+        for (i, schema) in violations.iter().enumerate() {
+            poll_count(control, i)?;
+            if let Schema::Congruence { reads, paths } = schema {
+                if paths.iter().all(Vec::is_empty) {
+                    if let Some(info) = self.info(reads[0]) {
+                        tables.insert(info.base);
+                    }
+                }
+            }
+        }
+        if tables.is_empty() {
+            return Ok(());
+        }
+        let mut cells = FxHashMap::<IrId, Vec<(Read<IrId>, u64)>>::default();
+        let mut symbolic = Vec::new();
+        for (i, info) in self.reads.iter().enumerate() {
+            poll_count(control, i)?;
+            if !tables.contains(&info.base) || !matches!(info.read, Read::Select(_)) {
+                continue;
+            }
+            if let Some(word) = low_word(arena, info.image) {
+                cells.entry(info.base).or_default().push((info.read, word));
+            } else {
+                symbolic.push(info);
+            }
+        }
+        let mut remaining = 1usize << 20;
+        for info in symbolic {
+            control.poll().map_err(Error::Stopped)?;
+            let Some(entries) = cells.get(&info.base).filter(|v| v.len() >= 128) else {
+                continue;
+            };
+            let Ok(width) = arena.bv_width(info.image) else {
+                continue;
+            };
+            let Ok(element) = arena.bv_width(info.result) else {
+                continue;
+            };
+            let bits = width.get() as usize + element.get() as usize;
+            let Some(left) = remaining.checked_sub(entries.len().saturating_mul(bits)) else {
+                break;
+            };
+            remaining = left;
+            let (mask, residue) = alignment(arena, info.image).unwrap_or_default();
+            for (i, &(cell, word)) in entries.iter().enumerate() {
+                poll_count(control, i)?;
+                if word & mask != residue {
+                    continue;
+                }
+                violations.push(Schema::Congruence {
+                    reads: [cell, info.read],
+                    paths: Default::default(),
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// A congruence between a select off an equality's sides and a select of one side, both
     /// paths through the equality's leaf.
     #[cfg(test)]
@@ -580,7 +693,16 @@ pub(super) fn check(
                     Step::IteElse(node)
                 });
             }
-            for &parent in abstraction.parents.get(&node).into_iter().flatten() {
+            // With stores alone each read follows one chain to either
+            // its last matching write or a base cell. Every other read
+            // sharing that cell reaches it independently. Walking up to
+            // unrelated stores would repeat whole subtrees per index.
+            let parents = if abstraction.equalities.is_empty() && abstraction.ites.is_empty() {
+                None
+            } else {
+                abstraction.parents.get(&node)
+            };
+            for &parent in parents.into_iter().flatten() {
                 if let Some(&[array, written, _]) = abstraction.stores.get(&parent) {
                     if array == node && values.original(written)? != &index {
                         edges.push(Step::StoreUp(parent));

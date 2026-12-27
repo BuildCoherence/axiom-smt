@@ -410,7 +410,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 let id = self
                     .proof_clauses
                     .root(|| (lit, self.reasons[lit.var().index()].artifact()));
-                bind_clause(&self.certificate, &mut self.proof_clauses, id, || vec![lit]);
+                bind_clause(&self.certificate, &mut self.proof_clauses, id, || [lit]);
             }
         }
         self.qhead = propagation.qhead;

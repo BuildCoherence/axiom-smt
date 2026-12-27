@@ -1,4 +1,6 @@
-//! Integer function models from finite lists and disequalities, with original evaluation authoritative.
+//! Integer function models and checked case splits from finite lists.
+
+pub(super) mod cases;
 
 use std::collections::{BTreeSet, HashMap};
 

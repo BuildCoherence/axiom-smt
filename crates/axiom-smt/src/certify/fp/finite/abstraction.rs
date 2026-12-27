@@ -64,6 +64,8 @@ struct Projection<'a> {
     exact: bool,
     applications: HashMap<(String, Vec<(Sort, Term)>), Typed>,
     origins: Option<HashMap<(Format, Term), Origin>>,
+    additions: HashMap<Term, (u8, Typed, Typed)>,
+    subtracted_from_zero: HashMap<(Format, Term), Typed>,
 }
 
 impl<'a> Projection<'a> {
@@ -99,6 +101,8 @@ impl<'a> Projection<'a> {
             exact: false,
             applications: HashMap::new(),
             origins: None,
+            additions: HashMap::new(),
+            subtracted_from_zero: HashMap::new(),
         };
         for (name, sort) in &source.declarations {
             let value = result.fresh(*sort)?;
@@ -896,6 +900,11 @@ impl<'a> Projection<'a> {
             return Ok(value.clone());
         }
         let value = self.apply_inner(name, args)?;
+        if name == "fp.add" && !self.exact {
+            self.remember_add(args, &value);
+        } else if name == "fp.sub" && !self.exact {
+            self.relate_subtraction(args, &value)?;
+        }
         self.applications.insert(key, value.clone());
         Ok(value)
     }
@@ -1176,6 +1185,13 @@ impl<'a> Projection<'a> {
                         let equal = self.equal(a, b, true)?;
                         term = self.op(Op::Or, &[term, equal])?;
                     }
+                    match name {
+                        "fp.leq" => self.directed_order(f, a, b, false, term)?,
+                        "fp.geq" => self.directed_order(f, b, a, false, term)?,
+                        "fp.gt" => self.directed_order(f, a, b, true, term)?,
+                        "fp.lt" => self.directed_order(f, b, a, true, term)?,
+                        _ => unreachable!(),
+                    }
                     return Ok(Typed {
                         sort: Sort::Bool,
                         term: Some(term),
@@ -1440,6 +1456,7 @@ impl Projection<'_> {
 }
 
 mod bounded;
+mod directed;
 mod exact;
 
 #[cfg(test)]

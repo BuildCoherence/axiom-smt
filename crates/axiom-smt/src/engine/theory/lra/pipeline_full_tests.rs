@@ -23,6 +23,10 @@ impl ProofPolicy for BrokenFull {
 }
 
 impl Mode for BrokenFull {
+    fn refute_assertions(&mut self) -> Result<bool, RealArithmeticRefusal> {
+        self.full.refute_assertions()
+    }
+
     fn context_mut(&mut self) -> &mut RealArithmeticContext {
         self.full.context_mut()
     }
@@ -238,6 +242,56 @@ fn full_unsat(line: &str) -> Run {
     assert_eq!(run.stats.rejected, 0);
     assert!(run.reason.is_none(), "{run:?}");
     run
+}
+
+#[test]
+fn full_list_conflict_requires_every_domain_and_exclusion() {
+    // Each of three variables must choose 0 or 1 and differ from both
+    // others. Extending just one list or dropping one edge restores SAT.
+    let line = concat!(
+        "lists\tboolean\t3\t",
+        "E:1,0,0:0:0,0,0:0;E:1,0,0:0:0,0,0:1;",
+        "E:0,1,0:0:0,0,0:0;E:0,1,0:0:0,0,0:1;",
+        "E:0,0,1:0:0,0,0:0;E:0,0,1:0:0,0,0:1;",
+        "D:1,0,0:0:0,1,0:0;D:1,0,0:0:0,0,1:0;D:0,1,0:0:0,0,1:0\t",
+        "a,0;a,1;a,2;a,3;a,4;a,5;a,6;a,7;a,8;|,0,1;|,2,3;|,4,5\t",
+        "9,10,11,6,7,8\tunsat"
+    );
+    let run = full_unsat(line);
+    assert_eq!(run.support, Some(vec![0, 1, 2, 3, 4, 5]));
+    for sat in [
+        line.replace("E:0,0,1:0:0,0,0:1", "E:0,0,1:0:0,0,0:2"),
+        line.replace("11,6,7,8", "11,6,7"),
+        line.replace("D:1,0,0:0:0,1,0:0", "D:1,0,0:0:0,1,0:1"),
+    ] {
+        let (run, _, _) = full_run(&sat.replace("\tunsat", "\tsat"));
+        assert!(matches!(run.answer, Answer::CheckedSat(_)), "{run:?}");
+    }
+}
+
+#[test]
+fn full_sum_conflict_checks_signs_multiplicity_and_boolean_choices() {
+    // a = b + c = b + d + e = 1 makes b + d >= 2 impossible.
+    let line = concat!(
+        "sums\tboolean\t5\t",
+        "G:1,0,0,0,0:0:0,0,0,0,0:0;G:0,1,0,0,0:0:0,0,0,0,0:0;",
+        "G:0,0,1,0,0:0:0,0,0,0,0:0;G:0,0,0,1,0:0:0,0,0,0,0:0;",
+        "G:0,0,0,0,1:0:0,0,0,0,0:0;E:1,0,0,0,0:0:0,0,0,0,0:1;",
+        "E:1,0,0,0,0:0:0,1,1,0,0:0;E:0,0,0,1,1:0:0,0,1,0,0:0;",
+        "G:0,1,0,1,0:0:0,0,0,0,0:2;G:0,1,0,0,0:0:0,0,0,0,0:1\t",
+        "a,0;a,1;a,2;a,3;a,4;a,5;a,6;a,7;a,8;a,9;|,8,9\t",
+        "0,1,2,3,4,5,6,7,8\tunsat"
+    );
+    let run = full_unsat(line);
+    assert_eq!(run.support, Some((0..9).collect()));
+    for sat in [
+        line.replace("3,4,5,6", "3,5,6"),
+        line.replace("G:0,1,0,1,0", "G:0,2,0,1,0"),
+        line.replace("6,7,8\t", "6,7,10\t"),
+    ] {
+        let (run, _, _) = full_run(&sat.replace("\tunsat", "\tsat"));
+        assert!(matches!(run.answer, Answer::CheckedSat(_)), "{run:?}");
+    }
 }
 
 #[test]

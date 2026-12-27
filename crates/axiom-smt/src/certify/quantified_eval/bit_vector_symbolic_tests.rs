@@ -509,6 +509,27 @@ fn wide_closed_exists_forall_sat_with_witness_one() {
 }
 
 #[test]
+fn negative_unit_witness_respects_signed_wraparound() {
+    for (limit, valid) in [("(_ bv6 8)", true), ("(_ bv127 8)", false)] {
+        let source = format!(
+            "(assert (exists ((k (_ BitVec 8))) (forall ((x (_ BitVec 8)))
+             (=> (bvslt x {limit})
+               (bvsgt (bvmul ((_ sign_extend 8) x) ((_ sign_extend 8) k))
+                      (bvmul ((_ sign_extend 8) k) ((_ sign_extend 8) (bvadd x (_ bv2 8)))))))))"
+        );
+        let (_session, snapshot) = capture(&source);
+        let outcome = try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+        )
+        .unwrap();
+        assert_eq!(outcome.is_some(), valid, "{source}");
+    }
+}
+
+#[test]
 fn closed_exists_forall_zero_only_witness_remains_recoverable() {
     let source = "(assert (exists ((x (_ BitVec 32)))
         (forall ((y (_ BitVec 16))) (= x (_ bv0 32)))))";
@@ -580,7 +601,7 @@ fn closed_exists_forall_retains_the_side_false_assertion() {
 }
 
 #[test]
-fn closed_exists_forall_requiring_a_later_witness_declines_both_guesses() {
+fn closed_exists_forall_requiring_a_nonunit_witness_declines_unit_guesses() {
     let source = "(assert (exists ((x (_ BitVec 32)))
         (forall ((y (_ BitVec 16))) (= x (_ bv2 32)))))";
     let (_session, snapshot) = capture(source);
@@ -593,7 +614,7 @@ fn closed_exists_forall_requiring_a_later_witness_declines_both_guesses() {
     .unwrap();
     assert!(
         outcome.is_none(),
-        "{source}: both guesses must decline while a later witness exists"
+        "{source}: all guesses must decline while a later witness exists"
     );
 }
 
@@ -624,6 +645,71 @@ fn closed_exists_forall_obeys_source_node_budget_and_cancellation() {
         ),
         Err(Failure::Stopped(_))
     ));
+}
+
+#[test]
+fn projected_witnesses_preserve_polarity_scope_and_all_roots() {
+    let valid = "(assert (forall ((x (_ BitVec 32)))
+        (or (forall ((y (_ BitVec 32))) (= (bvadd x y) y))
+            (exists ((z (_ BitVec 32))) (and (= x z) (distinct z #x00000000))))))";
+    let project = |source: &str| {
+        let (_session, snapshot) = capture(source);
+        validate_projections(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            &mut 4096,
+        )
+        .unwrap()
+    };
+    assert_eq!(project(valid).unwrap().roots, [true]);
+    assert!(project(&format!("{valid}(assert false)")).is_none());
+    for invalid in [
+        "(assert (forall ((x (_ BitVec 32)))
+            (not (exists ((y (_ BitVec 32))) (distinct x y)))))",
+        "(assert (forall ((x (_ BitVec 32)) (y (_ BitVec 32)))
+            (exists ((z (_ BitVec 32))) (and (= x z) (= y z)))))",
+        "(assert (exists ((x (_ BitVec 32)))
+            (forall ((y (_ BitVec 32))) (= x y))))",
+        "(assert (forall ((x (_ BitVec 32)))
+            (and (exists ((z (_ BitVec 32))) (= x z))
+                 (forall ((z (_ BitVec 32))) (= x z)))))",
+    ] {
+        assert!(project(invalid).is_none(), "{invalid}");
+    }
+}
+
+#[test]
+fn closed_projections_match_definitions_but_check_the_whole_implication() {
+    let check = |text: &str| {
+        let (_session, snapshot) = capture(text);
+        try_closed_points(
+            &snapshot,
+            &Interpretation::default(),
+            &CheckControl::new(&CheckLimits::default()),
+            1_000_000,
+        )
+        .unwrap()
+    };
+    let formula = "(assert (forall ((x (_ BitVec 4)) (y (_ BitVec 4)) (z (_ BitVec 4)))
+        (exists ((a (_ BitVec 4)) (b (_ BitVec 4)) (c (_ BitVec 4)))
+          (=> (= z (bvadd x y))
+              (and (= c (bvadd b a))
+                   (or (or (and (= x a) (= z c) (= y b)) (= y c)) (= x c)))))))";
+    assert_eq!(check(formula).unwrap().roots, [true]);
+    assert_eq!(
+        check(&formula.replace("bvadd", "bvand")).unwrap().roots,
+        [true]
+    );
+    assert!(check(&format!("{formula}(assert false)")).is_none());
+    // A guessed substitution for the linked equalities still has to meet
+    // the additional output constraint for all x, y, z.
+    assert!(check(&formula.replace("(and (= c", "(and (= c #x0) (= c")).is_none());
+    assert!(check(
+        "(assert (forall ((x Bool)) (exists ((a Bool)) (forall ((y Bool))
+        (=> (= x y) (or (= a x) (= a y)))))))"
+    )
+    .is_none());
 }
 
 #[test]

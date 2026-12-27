@@ -13,8 +13,12 @@ const MIXED_ASSERT: &str =
     "(assert (forall ((b Bool) (x (_ BitVec 65))) (= (ite b x (_ bv0 65)) x)))";
 
 fn capture(input: &str) -> (Session, QuerySnapshot) {
+    capture_in(input, Logic::Bv)
+}
+
+fn capture_in(input: &str, logic: Logic) -> (Session, QuerySnapshot) {
     let mut session = Session::try_with_config(SessionConfig {
-        logic: Logic::Bv,
+        logic,
         ..Default::default()
     })
     .unwrap();
@@ -26,6 +30,35 @@ fn capture(input: &str) -> (Session, QuerySnapshot) {
     }
     let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
     (session, snapshot)
+}
+
+#[test]
+fn zero_guards_bind_the_capture_and_respect_negative_occurrences() {
+    let input = "(declare-const a (Array (_ BitVec 4) (_ BitVec 8)))
+                 (declare-fun f ((_ BitVec 8)) (_ BitVec 8))
+                 (assert (= (f (select a #x0)) #x12))
+                 (assert (or (forall ((x (_ BitVec 4)) (b Bool))
+                    (or b (distinct (f (select a x)) #x12)))
+                    (forall ((x (_ BitVec 8))) (distinct x #x00))))";
+    let (_session, snapshot) = capture_in(input, Logic::Aufbv);
+    let control = CheckControl::new(&CheckLimits::default());
+    let budget = InstanceBudget::default();
+    let proof = QuantifiedChecker::refute_at_zero(&snapshot, &budget, &control).unwrap();
+    assert!(proof.has_bv_receipt() && proof.refutes(&snapshot));
+    let (_other, copy) = capture_in(input, Logic::Aufbv);
+    assert!(!proof.refutes(&copy));
+    assert!(
+        QuantifiedChecker::refute_at_zero(&copy, &InstanceBudget { nodes: 1 }, &control).is_none()
+    );
+    for source in [
+        "(assert (not (forall ((x (_ BitVec 4))) (= x #x0))))",
+        "(assert (forall ((x (_ BitVec 4))) (= x x)))
+         (assert (not (forall ((x (_ BitVec 4))) (= x #x0))))",
+        "(assert (forall ((x (_ BitVec 4))) (exists ((y (_ BitVec 4))) (= x y))))",
+    ] {
+        let (_session, snapshot) = capture_in(source, Logic::Aufbv);
+        assert!(QuantifiedChecker::refute_at_zero(&snapshot, &budget, &control).is_none());
+    }
 }
 
 fn claim_for(snapshot: &QuerySnapshot, values: Vec<Value>) -> SampledInstanceClaim {

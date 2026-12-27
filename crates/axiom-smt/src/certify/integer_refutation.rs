@@ -216,6 +216,50 @@ impl IntegerRefutation {
         self.live.get(&key)?.last().copied()
     }
 
+    /// The arithmetic checker derives the exclusion clause from original
+    /// roots. The Boolean proof must still have every premise as a live
+    /// unit and derive the empty clause by ordered RUP.
+    pub(crate) fn refute_assertions(&mut self) -> Result<bool, CertificateError> {
+        self.guard()?;
+        let Some(units) = self.context.conflict_premises() else {
+            return Ok(false);
+        };
+        let mut hints = Vec::new();
+        let mut negated = Vec::new();
+        let mut seen = BTreeSet::new();
+        for unit in units {
+            if !seen.insert(unit.variable) {
+                return Ok(false);
+            }
+            let Some(id) = self.accepted_clause(&[unit]) else {
+                return Ok(false);
+            };
+            hints.push(id);
+            negated.push(SatLiteral {
+                positive: !unit.positive,
+                ..unit
+            });
+        }
+        if self.accepted_clause(&negated).is_none() {
+            let conflict: Clause = negated
+                .iter()
+                .map(|lit| super::Literal {
+                    atom: AtomRef::SatVariable(lit.variable),
+                    positive: lit.positive,
+                })
+                .collect();
+            let clauses = std::slice::from_ref(&conflict);
+            let prepared = self.lrat.prepare_clauses(clauses)?;
+            self.register(clauses, prepared, Box::new([]), None)?;
+        }
+        hints.push(
+            self.accepted_clause(&negated)
+                .ok_or(CertificateError::InvalidTheoryLemma)?,
+        );
+        self.rup(&Box::default(), &hints)?;
+        Ok(true)
+    }
+
     pub(crate) fn rup(
         &mut self,
         clause: &Clause,

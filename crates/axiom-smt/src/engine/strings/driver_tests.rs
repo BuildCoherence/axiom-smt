@@ -35,6 +35,22 @@ fn a_word_equation_is_sat() {
 }
 
 #[test]
+fn equal_length_prefixes_must_have_matching_literal_counts() {
+    assert_eq!(
+        answer(r#"(assert (= (str.++ x "a") (str.++ "b" x)))"#),
+        ScriptAnswer::Unsat
+    );
+    assert_eq!(
+        answer(r#"(assert (= (str.++ x "ba" y "cc") (str.++ "ab" y x "d")))"#),
+        ScriptAnswer::Unsat
+    );
+    assert_eq!(
+        answer(r#"(assert (= (str.++ x "ba" y) (str.++ "ab" x y)))"#),
+        ScriptAnswer::Sat
+    );
+}
+
+#[test]
 fn counted_regex_candidates_are_judged_on_the_originals() {
     let text = r#"(set-logic QF_SLIA)(declare-const x String)
         (assert (str.in_re x ((_ re.loop 5000 5000) (str.to_re "a"))))
@@ -171,7 +187,9 @@ fn regular_language_models_keep_definition_time_globals() {
 
 #[test]
 fn non_chain_free_candidate_failure_does_not_publish_a_refutation() {
-    let result = answer("(assert (= (str.++ x \"a\") (str.++ \"b\" x)))");
+    // The counts agree, so there is no prefix refutation. Failure to
+    // construct a word still cannot establish a contradiction.
+    let result = answer(r#"(assert (= (str.++ x "aabb") (str.++ "abab" x)))"#);
     assert!(matches!(result, ScriptAnswer::Unknown(_)), "{result:?}");
 }
 

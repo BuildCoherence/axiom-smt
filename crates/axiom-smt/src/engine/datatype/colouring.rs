@@ -2,13 +2,16 @@
 //! search can decide it. Such a script asserts only `distinct`s and negated equalities between
 //! terms of sorts with nullary constructors, pins of a term to a constructor, and disjunctions of
 //! one term's pins. A DSATUR pass (Brélaz 1979) colours the terms, the one with the fewest colours
-//! left first. Nothing rests on the colouring: SAT still waits for the evaluator.
+//! left first. A bounded tabu search can repair a failed greedy attempt. SAT still
+//! waits for the evaluator.
 
 use super::Input;
 use crate::check_control::{CheckControl, StopReason};
 use crate::engine::hash::FxHashMap;
 use crate::engine::ir::IrId;
 use crate::term::Operator;
+
+mod tabu;
 
 /// The constrained terms of one enumeration sort.
 struct Graph {
@@ -64,12 +67,16 @@ impl Graph {
     /// Each vertex with its colour, in the order the pass coloured them, or `None` when the pass
     /// leaves a vertex no colour.
     fn colour(&self, control: &CheckControl) -> Result<Option<Vec<(usize, usize)>>, StopReason> {
-        super::super::list_colouring::colour(
+        let greedy = super::super::list_colouring::colour(
             &self.neighbours,
             &self.allowed,
             self.constructors,
             control,
-        )
+        )?;
+        if greedy.is_some() {
+            return Ok(greedy);
+        }
+        self.recolour(control)
     }
 }
 

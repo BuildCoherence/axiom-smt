@@ -34,6 +34,39 @@ fn copy_nodes(
 }
 
 impl BvProblem {
+    /// A private restriction for model search. Preserve every node identity
+    /// so its values can be evaluated directly on the unrestricted query.
+    pub(in crate::engine) fn with_divisor_two(
+        &self,
+        i: usize,
+        control: &CheckControl,
+    ) -> Result<Option<Self>, StopReason> {
+        let mut walk = Walk::new(control);
+        let mut next = 0;
+        for node in &self.nodes {
+            walk.visit()?;
+            if let IrKind::BitVector(BvKind::Constant(id)) = node.kind {
+                next = next.max(id.0.saturating_add(1));
+            }
+        }
+        let node = &self.nodes[i];
+        if !matches!(node.kind, IrKind::Ground(Operator::Apply(_)))
+            || !node.arguments.is_empty()
+            || next == u32::MAX
+        {
+            return Ok(None);
+        }
+        let Some(width) = node.width.filter(|w| (2..=64).contains(&w.get())) else {
+            return Ok(None);
+        };
+        let mut bits = vec![false; width.get() as usize];
+        bits[1] = true;
+        let mut copy = self.with_roots(walk.copy(&self.roots)?, control)?;
+        copy.nodes[i].kind = IrKind::BitVector(BvKind::Constant(BvValueId(next)));
+        copy.nodes[i].constant = Some(bits.into());
+        Ok(Some(copy))
+    }
+
     #[cfg(test)]
     pub(crate) fn algebra_test_nodes(&mut self) -> &mut [BvSourceNode] {
         &mut self.nodes

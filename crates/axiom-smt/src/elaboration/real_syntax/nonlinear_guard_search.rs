@@ -1,4 +1,6 @@
 use super::*;
+#[path = "nonlinear_quadratic_chain.rs"]
+mod quadratic;
 use crate::query::{CheckLimits, Logic, SessionConfig};
 use crate::session::{CheckStatus, Session};
 use crate::term::{Operator as B, Term};
@@ -537,7 +539,7 @@ pub(in super::super) fn search(
     if boolean == 0
         || boolean > GUARD_SYMBOLS
         || numeric == 0
-        || numeric > parameter::PARAMETER_SYMBOLS
+        || numeric > 96
         || boolean + numeric != sorts.len()
         || preferred.len() != sorts.len()
         || nodes.len() > GUARD_NODES
@@ -573,6 +575,20 @@ pub(in super::super) fn search(
         }
         let numeric_sorts = vec![RealSort::Real; real.len()];
         let lifted = |values: &[RealEvalValue]| accept(&restore(values));
+        if let Some(found) = quadratic::search(
+            &nodes,
+            &roots,
+            real.len(),
+            &lifted,
+            &active.within_work(50_000),
+        ) {
+            control.poll().ok()?;
+            return Some(restore(&found));
+        }
+        if real.len() > parameter::PARAMETER_SYMBOLS {
+            skeleton.advance(&context, control)?;
+            continue;
+        }
         let substituted = substitution::search_affine_bounds(
             &nodes,
             &roots,

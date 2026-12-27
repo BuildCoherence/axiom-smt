@@ -9,7 +9,9 @@
 
 use std::time::{Duration, Instant};
 
+mod accepted;
 mod core_support;
+use accepted::{ClauseKey, Handles};
 
 #[cfg(test)]
 mod provenance_cost_tests;
@@ -454,8 +456,8 @@ checking_certificate_struct! {
     lemmas: S,
     roots: Vec<AcceptedStepId>,
     evidence_level: UnsatEvidenceLevel,
-    accepted_clauses: FxHashMap<Vec<Lit>, Vec<AcceptedClauseId>>,
-    accepted_clause_keys: FxHashMap<AcceptedClauseId, Vec<Lit>>,
+    accepted_clauses: FxHashMap<ClauseKey, Handles>,
+    accepted_clause_keys: FxHashMap<AcceptedClauseId, ClauseKey>,
     terminal: Option<AcceptedStepId>,
     core_support: Option<core_support::CoreSupport>,
     equality_lits: FxHashMap<(TermRef, TermRef), Lit>,
@@ -965,11 +967,11 @@ checking_certificate_methods! {
         }
     }
     fn remember_clause(&mut self, clause: &[Lit], handle: AcceptedClauseId) {
-        let key = canonical_clause(clause);
+        let key = ClauseKey::new(clause.iter().copied());
         self.accepted_clauses
             .entry(key.clone())
-            .or_default()
-            .push(handle);
+            .and_modify(|handles| handles.push(handle))
+            .or_insert(Handles::One(handle));
         self.accepted_clause_keys.insert(handle, key);
     }
     fn submit_clauses(
@@ -1190,8 +1192,7 @@ checking_certificate_sink! {
                 for &handle in &clauses {
                     if let Some(key) = self.accepted_clause_keys.remove(&handle) {
                         let handles = self.accepted_clauses.get_mut(&key).unwrap();
-                        handles.retain(|&other| other != handle);
-                        if handles.is_empty() {
+                        if !handles.remove(handle) {
                             self.accepted_clauses.remove(&key);
                         }
                     }
@@ -1343,13 +1344,8 @@ checking_certificate_sink! {
     }
 
     fn accepted_clause(&self, clause: &[SatLiteral]) -> Option<AcceptedClauseId> {
-        let lits: Vec<_> = clause
-            .iter()
-            .map(|lit| Var(lit.variable).lit(!lit.positive))
-            .collect();
-        self.accepted_clauses
-            .get(&canonical_clause(&lits))
-            .and_then(|handles| handles.last().copied())
+        let key = ClauseKey::new(clause.iter().map(|lit| Var(lit.variable).lit(!lit.positive)));
+        self.accepted_clauses.get(&key).and_then(Handles::latest)
     }
 }
 
@@ -2209,13 +2205,6 @@ checking_certificate_emission! {
         }
         accepted
     }
-}
-
-fn canonical_clause(clause: &[Lit]) -> Vec<Lit> {
-    let mut clause = clause.to_vec();
-    clause.sort_unstable();
-    clause.dedup();
-    clause
 }
 
 fn sat_clause(clause: &[Lit]) -> SatClause {
@@ -7822,6 +7811,10 @@ mod lrat_tests {
         let handle = certificate
             .accepted_clause(&sat_clause(&[lit]))
             .expect("live input unit");
+        assert_eq!(
+            certificate.accepted_clause(&sat_clause(&[lit; 7])),
+            Some(handle)
+        );
         certificate
             .check_transient(crate::certify::TransientEvidence {
                 site: crate::certify::TransientSite::RootExplanation,

@@ -95,6 +95,11 @@ impl<'a> CanonicalTable<'a> {
         work.reserve(payload.wires.len())?;
         let mut memo = work.filled(payload.wires.len(), None)?;
         let mut pairs = HashMap::default();
+        // Three rows per gate, at most one per root. Compact graphs
+        // generally have a distinct pair per gate. True roots can make
+        // this estimate low, so keep fallible growth on insertion.
+        let gates = payload.clauses.len().saturating_sub(payload.roots.len()) / 3;
+        work.map(&mut pairs, gates)?;
         let mut stack = Vec::new();
         for start in 0..payload.wires.len() {
             work.grow(&mut stack, 1)?;

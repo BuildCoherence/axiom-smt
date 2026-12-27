@@ -1716,8 +1716,9 @@ pub(crate) fn bridge_with(
             lowered.clauses().literal_count(),
             &work,
         )?;
+        let writer = clauses.writer(&mut work)?;
         for clause in lowered.clauses() {
-            clauses.append_mapped(clause, |&literal| SatLiteral::from(literal), &mut work)?;
+            writer.append_mapped(clause, |&literal| SatLiteral::from(literal), &mut work)?;
         }
         work.poll()?;
         Ok(BitBlast {

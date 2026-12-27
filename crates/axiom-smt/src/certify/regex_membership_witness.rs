@@ -354,6 +354,41 @@ fn room(used: usize, pending: usize, children: usize, cuts: usize, limit: usize)
         .is_some_and(|n| n <= limit)
 }
 
+// The builder uses equal-width pieces for a long counted repeat. If
+// assigning it all the slack would fail that check, try a short Boolean
+// expression whose minimum is only a lower bound. Its assigned slice is
+// checked exactly.
+fn elastic_child(
+    re: &Re,
+    children: &[u32],
+    properties: &[Facts],
+    slack: usize,
+    exact_length: usize,
+) -> Option<usize> {
+    let (index, &longest) = children
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, c)| properties[**c as usize].minimum)?;
+    let width = properties[longest as usize].minimum + slack;
+    if slack == 0 || width <= exact_length {
+        return Some(index);
+    }
+    let count = match &re.nodes[longest as usize] {
+        Node::Pow(_, n) | Node::Loop(_, n, _) => n.as_small().and_then(|n| usize::try_from(n).ok()),
+        _ => None,
+    };
+    if count.is_some_and(|k| k > 1 && !width.is_multiple_of(k)) {
+        return children.iter().position(|&child| {
+            properties[child as usize].minimum + slack <= exact_length
+                && matches!(
+                    re.nodes[child as usize],
+                    Node::Inter(_) | Node::Diff(..) | Node::Comp(_)
+                )
+        });
+    }
+    Some(index)
+}
+
 fn build(
     re: &Re,
     root: u32,
@@ -446,11 +481,8 @@ fn build(
                     let Some(sum) = sum.filter(|&n| n <= span) else {
                         return Ok(None);
                     };
-                    let Some(elastic) = children
-                        .iter()
-                        .enumerate()
-                        .max_by_key(|(_, c)| properties[**c as usize].minimum)
-                        .map(|(i, _)| i)
+                    let Some(elastic) =
+                        elastic_child(re, children, properties, span - sum, options.exact_length)
                     else {
                         return Ok(None);
                     };

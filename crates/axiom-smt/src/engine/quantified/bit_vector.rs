@@ -1087,6 +1087,62 @@ fn inversions(
     Ok(tuples)
 }
 
+// A universal signed lower bound on x*s can be challenged at the
+// signed minimum. For nonzero s, shifting its least set bit into the
+// sign bit produces exactly that minimum, modulo the word width.
+// For zero s every product is zero. The checker sees ordinary instances.
+fn signed_product_bound(
+    snapshot: &QuerySnapshot,
+    body: &Formula,
+    control: &CheckControl,
+) -> Result<bool, Incomplete> {
+    use crate::term::BitVectorOperator as O;
+    let (comparison, negated) = match body {
+        Formula::Ground {
+            operator: Operator::Not,
+            arguments,
+            ..
+        } => (&arguments[0], true),
+        _ => (body, false),
+    };
+    let Formula::Ground {
+        operator: Operator::BitVector(op),
+        arguments,
+        ..
+    } = comparison
+    else {
+        return Ok(false);
+    };
+    let product = match snapshot.bit_vector_descriptor(*op).and_then(|d| d.operator) {
+        Some(O::Sgt | O::Sge) => usize::from(negated),
+        Some(O::Slt | O::Sle) => usize::from(!negated),
+        _ => return Ok(false),
+    };
+    let Formula::Ground {
+        operator: Operator::BitVector(mul),
+        arguments: factors,
+        ..
+    } = &arguments[product]
+    else {
+        return Ok(false);
+    };
+    if snapshot
+        .bit_vector_descriptor(*mul)
+        .and_then(|d| d.operator)
+        != Some(O::Multiply)
+    {
+        return Ok(false);
+    }
+    let other = match factors.as_ref() {
+        [Formula::Bound { index: 0, .. }, s] | [s, Formula::Bound { index: 0, .. }] => s,
+        _ => return Ok(false),
+    };
+    Ok(
+        super::closed_with(other, control)?
+            && super::closed_with(&arguments[1 - product], control)?,
+    )
+}
+
 fn diagonal_instances(
     lowering: &mut Lowering,
     lemma_budget: usize,
@@ -1297,8 +1353,8 @@ enum Rounds {
 
 /// The round loop. With `nesting`, the loop only proposes a counterexample to an enclosing atom,
 /// and reports a refuted ground search without replaying it. With nested quantifiers, the loop
-/// instantiates only counterexamples, and at the top level the comparison preimages of atoms that
-/// must hold, and returns its first candidate under which every atom that must hold has none.
+/// instantiates counterexamples, with additional top-level comparison preimages and guarded
+/// samples. It returns its first candidate under which no atom that must hold has a counterexample.
 fn rounds(
     snapshot: &QuerySnapshot,
     control: &CheckControl,
@@ -1309,6 +1365,19 @@ fn rounds(
     nesting: Option<usize>,
 ) -> Result<Rounds, Incomplete> {
     let mut snapshot = snapshot.clone();
+    if symbolic
+        && nesting.is_none()
+        && alter.is_none()
+        && matches!(snapshot.config().logic, Logic::Aufbv | Logic::QfAufbv)
+    {
+        let budget = InstanceBudget {
+            nodes: InstanceBudget::DEFAULT_NODES.min(ground_nodes),
+        };
+        if let Some(proof) = QuantifiedChecker::refute_at_zero(&snapshot, &budget, control) {
+            return Ok(Rounds::Decided(Outcome::Unsat(proof)));
+        }
+        control.poll().map_err(Incomplete::Stopped)?;
+    }
     if symbolic
         && matches!(
             snapshot.config().logic,
@@ -1322,6 +1391,22 @@ fn rounds(
                 .live_declarations()
                 .any(|(_, signature)| !signature.arguments.is_empty());
         if preflight.may_help() || uf_constant_probe {
+            if uf_constant_probe && preflight.cost <= 8192 && nesting.is_none() && alter.is_none() {
+                let probe = control.within_work(1 << 19);
+                let proof = samples::defined_refutation(
+                    &snapshot,
+                    &probe,
+                    control,
+                    lemma_budget,
+                    ground_nodes,
+                );
+                control
+                    .propagate_stop(&probe)
+                    .map_err(Incomplete::Stopped)?;
+                if let Some(proof) = proof {
+                    return Ok(Rounds::Decided(Outcome::Unsat(proof)));
+                }
+            }
             let propose_rounds = if preflight.may_help() {
                 lemma_budget
             } else {
@@ -1354,9 +1439,8 @@ fn rounds(
             evaluator::sort(&snapshot, sort).map_err(|_| Incomplete::Originals)?;
         }
     }
-    // Under nested quantifiers every round checks the atoms that must hold, recursively, so the
-    // instances are the counterexamples and the comparison preimages of atoms that must hold: the
-    // other heuristic instances only grow the ground search.
+    // Under nested quantifiers every round checks the atoms that must hold recursively.
+    // Keep speculative instances out of those recursive searches.
     let pure = nesting.is_some() || lowering.atoms.iter().any(|entry| has_nested(&entry.body));
     if symbolic {
         if let Ok(Some(evaluation)) =
@@ -1387,12 +1471,57 @@ fn rounds(
     }
     let terms =
         lowering.ground_term_prefixes_with(&initial_sorts, INITIAL_TERMS_PER_SORT, control)?;
+    let mut comparison_instances = comparison::Instances::default();
     let mut batch = (|| {
         if pure {
+            if nesting.is_none() && !uf_arrays {
+                comparison_instances.nested_affine(
+                    &mut snapshot,
+                    &mut lowering,
+                    lemma_budget,
+                    control,
+                )?;
+            }
             return Ok(());
         }
+        if !uf_arrays {
+            comparison_instances.seed_balanced(
+                &mut snapshot,
+                &mut lowering,
+                lemma_budget,
+                control,
+            )?;
+            comparison_instances.range_pairs(
+                &mut snapshot,
+                &mut lowering,
+                lemma_budget,
+                control,
+            )?;
+        }
+        let mut powers_left = 256usize;
         for index in 0..lowering.atoms.len() {
             if let &[sort] = lowering.atoms[index].binders.as_ref() {
+                if let Some(width) = snapshot.bit_vector_width(sort) {
+                    if width <= 128
+                        && width as usize
+                            <= powers_left.min(lemma_budget.saturating_sub(lowering.lemmas.len()))
+                        && signed_product_bound(&snapshot, &lowering.atoms[index].body, control)?
+                    {
+                        powers_left -= width as usize;
+                        for bit in 0..width {
+                            let word = Word::try_from_int(width, Integer::from(1) << bit)
+                                .map_err(|_| Incomplete::Originals)?;
+                            let term = literal(&mut snapshot, sort, &Value::Word(word))?;
+                            lowering.instantiate_with(
+                                AtomId(index as u32),
+                                &[term],
+                                lemma_budget,
+                                control,
+                            )?;
+                        }
+                        continue;
+                    }
+                }
                 for term in terms
                     .get(&sort)
                     .into_iter()
@@ -1409,12 +1538,29 @@ fn rounds(
             }
         }
         if uf_arrays {
+            let probe = control.within_work(1 << 16);
+            for index in 0..lowering.atoms.len() {
+                if probe.poll().is_err() || lowering.instances >= lemma_budget {
+                    break;
+                }
+                if let Some(tuple) = samples::aligned(&lowering.atoms[index], &probe) {
+                    lowering.instantiate_with(
+                        AtomId(index as u32),
+                        &tuple,
+                        lemma_budget,
+                        control,
+                    )?;
+                }
+            }
+            control
+                .propagate_stop(&probe)
+                .map_err(Incomplete::Stopped)?;
             constant_product_instances(&mut lowering, lemma_budget, control)?;
         }
         Ok(())
     })();
     let mut ground_rounds = GroundRounds::new(nesting.is_some(), control);
-    let mut comparison_instances = comparison::Instances::default();
+    let mut sampled_guard = false;
     let mut first_round = true;
     loop {
         control.poll().map_err(Incomplete::Stopped)?;
@@ -1446,7 +1592,13 @@ fn rounds(
                 control,
             )
             .map_err(|_| Incomplete::Originals)?;
-        let private = if uf_arrays {
+        let private = if uf_arrays
+            || crate::session::CheckedQuantifiedBvGround::wide_unsigned_division(
+                ground.snapshot(),
+                control,
+            )
+            .map_err(Incomplete::Stopped)?
+        {
             match crate::session::decide_quantified_bv_ground(ground.snapshot(), control) {
                 Some(QuantifiedBvGroundOutcome::Sat(interpretation)) => Some(interpretation),
                 Some(QuantifiedBvGroundOutcome::Unsat(_)) => None,
@@ -1549,9 +1701,22 @@ fn rounds(
             EVALUATION_NODES,
             &tuples,
         );
+        let mut projection_budget = EVALUATION_NODES;
         if evaluation
             .as_ref()
             .is_ok_and(|evaluation| evaluation.roots.iter().all(|value| *value))
+            || (symbolic
+                && pure
+                && first_round
+                && !uf_arrays
+                && matches!(evaluation, Err(evaluator::Failure::Budget))
+                && evaluator::validate_projections(
+                    &snapshot,
+                    &interpretation,
+                    control,
+                    &mut projection_budget,
+                )
+                .is_ok_and(|result| result.is_some()))
         {
             return Ok(Rounds::Decided(Outcome::Candidate {
                 interpretation,
@@ -1668,7 +1833,20 @@ fn rounds(
                         Err(error) => return Err(error),
                     }
                 }
+                let start = lowering.atoms.len();
                 lowering.skolemize_all(control)?;
+                if !sampled_guard
+                    && nesting.is_none()
+                    && matches!(snapshot.config().logic, Logic::Bv | Logic::QfBv)
+                {
+                    sampled_guard = samples::guarded(
+                        &mut snapshot,
+                        &mut lowering,
+                        start,
+                        lemma_budget,
+                        control,
+                    )?;
+                }
                 for (atom, values) in proposed {
                     let binders = &lowering.atoms[atom.0 as usize].binders;
                     let tuple = values

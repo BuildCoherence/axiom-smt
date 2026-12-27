@@ -165,7 +165,7 @@ fn driver(logic: &str) -> Option<Box<dyn ScriptDriver>> {
             ufla::Driver::new("QF_UFBVDT").map(|driver| Box::new(driver) as Box<dyn ScriptDriver>)
         }
         "BVFPLRA" | "FPLRA" => Some(Box::new(fp::Driver::with_quantifiers(true))),
-        "BVFP" | "FP" => Some(Box::new(fp::Driver::with_quantifiers(false))),
+        "ABVFP" | "BVFP" | "FP" => Some(Box::new(fp::Driver::with_quantifiers(false))),
         "QF_FPLRA" | "QF_BVFPLRA" | "QF_ABVFPLRA" | "QF_UFFPDTNIRA" => {
             Some(Box::new(fp::Driver::with_reals()))
         }
@@ -880,6 +880,7 @@ fn serve_inner(
                         | NESTED_ARRAY_LOGIC
                         | "QF_FPLRA"
                         | "QF_BVFPLRA"
+                        | "ABVFP"
                         | "BVFP"
                         | "BVFPLRA"
                         | "FPLRA"

@@ -270,8 +270,57 @@ fn negated_distinct_with_equivalent_products_is_satisfiable() {
 }
 
 #[test]
-fn problems_without_product_opcodes_skip_fold_allocations() {
-    for formula in ["(= a b)", "(= a a)", "(= (bvadd a b) (bvadd b a))"] {
+fn power_of_two_remainders_require_exact_low_bit_masks() {
+    for (width, shift) in [(1, 0), (4, 2), (8, 7), (65, 64)] {
+        let divisor = 1u128 << shift;
+        let d = format!("(_ bv{divisor} {width})");
+        let mask = format!("(_ bv{} {width})", divisor - 1);
+        for formula in [
+            format!("(= (bvurem a {d}) (bvand a {mask}))"),
+            format!("(= (bvand (bvsub {d} (_ bv1 {width})) a) (bvurem a {d}))"),
+        ] {
+            let source = problem(&formula, width);
+            let id = equality(&source);
+            assert!(
+                accepted(&source, &group(&source, id), target(&source, &[id])),
+                "{formula}"
+            );
+            let mut session = session(&format!("(not {formula})"), width);
+            assert_eq!(
+                session.check(&[], CheckLimits::default()).unwrap(),
+                CheckStatus::Unsat
+            );
+        }
+    }
+    for formula in [
+        "(= (bvurem a #x0) (bvand a #x0))",
+        "(= (bvurem a #x6) (bvand a #x5))",
+        "(= (bvurem a #x4) (bvand a #xb))",
+        "(= (bvurem a #x4) (bvand b #x3))",
+        "(= (bvurem a #x4) (bvand a (bvsub #x4 #x2)))",
+        "(= (bvurem a #x4) (bvand a (bvsub #x8 #x1)))",
+        "(= (bvurem a b) (bvand a (bvsub b #x1)))",
+        "(= (bvsrem a #x4) (bvand a #x3))",
+    ] {
+        refuse(formula, 4);
+        let mut session = session(&format!("(not {formula})"), 4);
+        assert_eq!(
+            session.check(&[], CheckLimits::default()).unwrap(),
+            CheckStatus::Sat,
+            "{formula}"
+        );
+    }
+}
+
+#[test]
+fn problems_without_identity_candidates_skip_fold_allocations() {
+    for formula in [
+        "(= a b)",
+        "(= a a)",
+        "(= (bvadd a b) (bvadd b a))",
+        "(= (bvurem a b) c)",
+        "(= (bvand a b) c)",
+    ] {
         let source = problem(formula, 4);
         let control = control();
         let allocations = crate::engine::sat::tests::measured_allocations(|| {

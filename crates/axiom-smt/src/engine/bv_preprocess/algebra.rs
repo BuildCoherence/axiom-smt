@@ -42,18 +42,22 @@ fn attempt<'a>(
 ) -> Result<Option<CheckedTarget<'a>>, Error> {
     let mut work = Work::new(control, limit);
     work.charge(0)?;
-    let mut has_product = false;
+    let mut has_identity_candidate = false;
+    let (mut remainder, mut mask) = (false, false);
     for node in source.nodes() {
         work.charge(1)?;
+        remainder |= matches!(node.kind, IrKind::BitVector(BvKind::Urem));
+        mask |= matches!(node.kind, IrKind::BitVector(BvKind::And));
         if matches!(
             node.kind,
             IrKind::BitVector(BvKind::Multiply | BvKind::Negate | BvKind::Shl)
-        ) {
-            has_product = true;
+        ) || (remainder && mask)
+        {
+            has_identity_candidate = true;
             break;
         }
     }
-    if !has_product {
+    if !has_identity_candidate {
         return Ok(None);
     }
     work.charge(source.roots().len())?;

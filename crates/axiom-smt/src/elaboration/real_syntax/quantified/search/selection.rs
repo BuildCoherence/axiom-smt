@@ -789,14 +789,515 @@ fn replace(
         .map_err(|e| format!("{e:?}"))
 }
 
+/// A `mod`/`div` atom `(= (op linear modulus) rhs)` occurring at positive
+/// polarity, with the linear argument kept as a formula.
+struct ResidueAtom {
+    op: Op,
+    modulus: Rational,
+    rhs: Rational,
+    linear: Formula,
+}
+
+fn residue_atom(
+    transport: &Transport,
+    formula: &Formula,
+    control: &CheckControl,
+    depth: usize,
+) -> Option<ResidueAtom> {
+    poll(control, depth).ok()?;
+    let Formula::Ground {
+        arguments,
+        operator,
+        ..
+    } = formula
+    else {
+        return None;
+    };
+    if !matches!(operator, Operator::Equal) || arguments.len() != 2 {
+        return None;
+    }
+    let (call, rhs) = if matches!(
+        operation(transport, &arguments[0]),
+        Some(Op::Mod | Op::IntegerDiv)
+    ) {
+        (&arguments[0], &arguments[1])
+    } else if matches!(
+        operation(transport, &arguments[1]),
+        Some(Op::Mod | Op::IntegerDiv)
+    ) {
+        (&arguments[1], &arguments[0])
+    } else {
+        return None;
+    };
+    let Formula::Ground {
+        arguments: call_arguments,
+        ..
+    } = call
+    else {
+        return None;
+    };
+    if call_arguments.len() != 2 {
+        return None;
+    }
+    let modulus = number(&call_arguments[1], transport, None, control, depth + 1)?;
+    let rhs = number(rhs, transport, None, control, depth + 1)?;
+    Some(ResidueAtom {
+        op: operation(transport, call)?,
+        modulus,
+        rhs,
+        linear: call_arguments[0].copy_with(control).ok()?,
+    })
+}
+
+fn residue_atoms(
+    transport: &Transport,
+    formula: &Formula,
+    positive: bool,
+    control: &CheckControl,
+    depth: usize,
+) -> Option<Vec<ResidueAtom>> {
+    poll(control, depth).ok()?;
+    let mut result = Vec::new();
+    if positive {
+        if let Some(atom) = residue_atom(transport, formula, control, depth) {
+            result.push(atom);
+        }
+    }
+    let Formula::Ground { arguments, .. } = formula else {
+        return Some(result);
+    };
+    let op = operation(transport, formula)?;
+    if !matches!(op, Op::Not | Op::And | Op::Or) {
+        return Some(result);
+    }
+    for argument in arguments {
+        let child_positive = positive != (op == Op::Not);
+        result.extend(residue_atoms(
+            transport,
+            argument,
+            child_positive,
+            control,
+            depth + 1,
+        )?);
+    }
+    Some(result)
+}
+
+fn integral(value: &Rational) -> bool {
+    value.denom() == &1
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum LeafKey {
+    Witness(u32),
+    Variable(usize),
+}
+
+/// Leaf of a linear form: a witness symbol or a declared variable.
+fn leaf_kind(transport: &Transport, formula: &Formula) -> Option<LeafKey> {
+    match formula {
+        Formula::Witness { symbol, .. } => Some(LeafKey::Witness(*symbol)),
+        Formula::Ground {
+            operator: Operator::Apply(d),
+            arguments,
+            ..
+        } if arguments.is_empty() => match transport.meanings.get(d)? {
+            Meaning::Variable(id, _) => Some(LeafKey::Variable(*id)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn decompose(transport: &Transport, formula: &Formula, control: &CheckControl) -> Option<Sum> {
+    let mut sum = Sum::default();
+    sum.collect(transport, formula, Rational::from(1), control, 0)
+        .ok()?;
+    if !integral(&sum.constant) || sum.terms.iter().any(|(_, c)| !integral(c)) {
+        return None;
+    }
+    if sum
+        .terms
+        .iter()
+        .any(|(term, _)| leaf_kind(transport, term).is_none())
+    {
+        return None;
+    }
+    Some(sum)
+}
+
+/// Choose binder terms so the target residue form becomes the source form:
+/// for every source witness coefficient and for the constant difference,
+/// assign the quotient to the first binder whose coefficient divides it.
+fn match_residue(
+    transport: &mut Transport,
+    binders: &[Sort],
+    start: usize,
+    target: &ResidueAtom,
+    source: &ResidueAtom,
+    control: &CheckControl,
+) -> Option<Vec<Formula>> {
+    if target.op != source.op || target.modulus != source.modulus || target.rhs != source.rhs {
+        return None;
+    }
+    let target_sum = decompose(transport, &target.linear, control)?;
+    let source_sum = decompose(transport, &source.linear, control)?;
+    let binder_count = binders.len();
+    let mut binder_coeff = vec![Rational::from(0); binder_count];
+    let mut fixed: std::collections::HashMap<LeafKey, Rational> = Default::default();
+    for (term, coefficient) in &target_sum.terms {
+        let kind = leaf_kind(transport, term)?;
+        if let LeafKey::Witness(symbol) = kind {
+            if let Some(index) = symbol
+                .checked_sub(start as u32)
+                .and_then(|offset| usize::try_from(offset).ok())
+            {
+                if index < binder_count {
+                    binder_coeff[index] += coefficient;
+                    continue;
+                }
+            }
+        }
+        fixed.insert(kind, coefficient.clone());
+    }
+    let mut contributions: Vec<Vec<(Formula, Rational)>> = vec![Vec::new(); binder_count];
+    let mut constant = vec![Rational::from(0); binder_count];
+    let mut consumed_fixed: std::collections::HashSet<LeafKey> = Default::default();
+    for (term, coefficient) in &source_sum.terms {
+        let kind = leaf_kind(transport, term)?;
+        if let Some(expected) = fixed.get(&kind) {
+            if expected != coefficient {
+                return None;
+            }
+            consumed_fixed.insert(kind);
+            continue;
+        }
+        if matches!(kind, LeafKey::Witness(symbol) if symbol >= start as u32) {
+            return None;
+        }
+        let binder = binder_coeff.iter().position(|c| {
+            if *c == 0 {
+                return false;
+            }
+            let quotient: Rational = (coefficient / c).into();
+            integral(&quotient)
+        })?;
+        let quotient: Rational = (coefficient / &binder_coeff[binder]).into();
+        contributions[binder].push((term.copy_with(control).ok()?, quotient));
+    }
+    if fixed.len() != consumed_fixed.len() {
+        return None;
+    }
+    let difference = source_sum.constant.clone() - target_sum.constant.clone();
+    if difference != 0 {
+        let binder = binder_coeff.iter().position(|c| {
+            if *c == 0 {
+                return false;
+            }
+            let quotient = difference.clone() / c;
+            integral(&quotient)
+        })?;
+        let quotient = difference / &binder_coeff[binder];
+        constant[binder] = quotient;
+    }
+    let mut tuple = Vec::new();
+    for (i, &sort) in binders.iter().enumerate() {
+        if transport.ty(sort).ok()? != Ty::Integer {
+            return None;
+        }
+        let mut sum = Sum {
+            constant: constant[i].clone(),
+            indices: Default::default(),
+            terms: contributions[i].clone(),
+        };
+        // Drop zero coefficients; Sum::term skips them anyway.
+        sum.terms.retain(|(_, c)| *c != 0);
+        tuple.push(sum.term(transport, sort, control).ok()?);
+    }
+    Some(tuple)
+}
+
+/// Try to pick a symbolic tuple for a residue atom by matching a residue
+/// atom already forced by the current lemmas. Returns `None` to fall back
+/// to the ordinary per-binder selection.
+fn match_residue_tuple(
+    transport: &mut Transport,
+    lowering: &Lowering,
+    negated: &Formula,
+    binders: &[Sort],
+    start: usize,
+    control: &CheckControl,
+) -> Option<Vec<Formula>> {
+    if binders.is_empty() {
+        return None;
+    }
+    for sort in binders {
+        if transport.ty(*sort).ok()? != Ty::Integer {
+            return None;
+        }
+    }
+    let targets = residue_atoms(transport, negated, true, control, 0)?;
+    if targets.is_empty() {
+        return None;
+    }
+    let mut sources = Vec::new();
+    for lemma in lowering.lemmas() {
+        if let Some(mut found) = residue_atoms(transport, lemma, true, control, 0) {
+            sources.append(&mut found);
+        }
+    }
+    for target in &targets {
+        for source in &sources {
+            if let Some(tuple) = match_residue(transport, binders, start, target, source, control) {
+                return Some(tuple);
+            }
+        }
+    }
+    None
+}
+
+/// An equality atom `(= lhs rhs)` at any polarity, sides kept as formulas.
+struct AffineAtom {
+    lhs: Formula,
+    rhs: Formula,
+}
+
+/// Collect equality atoms anywhere in `formula` (any polarity).
+fn affine_atoms(
+    formula: &Formula,
+    control: &CheckControl,
+    depth: usize,
+) -> Option<Vec<AffineAtom>> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    poll(control, depth).ok()?;
+    let mut found = Vec::new();
+    if let Formula::Ground {
+        operator: Operator::Equal,
+        arguments,
+        ..
+    } = formula
+    {
+        if arguments.len() == 2 {
+            found.push(AffineAtom {
+                lhs: arguments[0].copy_with(control).ok()?,
+                rhs: arguments[1].copy_with(control).ok()?,
+            });
+        }
+    }
+    if let Formula::Ground { arguments, .. } = formula {
+        for argument in arguments.iter() {
+            found.extend(affine_atoms(argument, control, depth + 1)?);
+        }
+    }
+    Some(found)
+}
+
+/// Decompose `lhs - rhs` into an integral affine form whose leaves are
+/// witness symbols or declared variables; `None` if not affine/integral.
+fn decompose_diff(
+    transport: &Transport,
+    lhs: &Formula,
+    rhs: &Formula,
+    control: &CheckControl,
+) -> Option<Sum> {
+    let mut sum = Sum::default();
+    sum.collect(transport, lhs, Rational::from(1), control, 0)
+        .ok()?;
+    sum.collect(transport, rhs, Rational::from(-1), control, 0)
+        .ok()?;
+    if !integral(&sum.constant) || sum.terms.iter().any(|(_, c)| !integral(c)) {
+        return None;
+    }
+    if sum
+        .terms
+        .iter()
+        .any(|(term, _)| leaf_kind(transport, term).is_none())
+    {
+        return None;
+    }
+    Some(sum)
+}
+
+/// Choose binder terms so the target difference becomes the source
+/// difference (up to sign): fixed leaves must agree, and each source
+/// witness/variable coefficient is assigned to the first binder whose
+/// coefficient divides it. Sound for any tuple; matching only helps
+/// convergence when the source form is forced by a lemma.
+fn match_affine(
+    transport: &mut Transport,
+    binders: &[Sort],
+    start: usize,
+    target: &AffineAtom,
+    source: &AffineAtom,
+    control: &CheckControl,
+) -> Option<Vec<Formula>> {
+    let target_sum = decompose_diff(transport, &target.lhs, &target.rhs, control)?;
+    let source_sum = decompose_diff(transport, &source.lhs, &source.rhs, control)?;
+    let binder_count = binders.len();
+    let mut binder_coeff = vec![Rational::from(0); binder_count];
+    let mut fixed: std::collections::HashMap<LeafKey, Rational> = Default::default();
+    for (term, coefficient) in &target_sum.terms {
+        let kind = leaf_kind(transport, term)?;
+        if let LeafKey::Witness(symbol) = kind {
+            if let Some(index) = symbol
+                .checked_sub(start as u32)
+                .and_then(|offset| usize::try_from(offset).ok())
+            {
+                if index < binder_count {
+                    binder_coeff[index] += coefficient;
+                    continue;
+                }
+            }
+        }
+        fixed.insert(kind, coefficient.clone());
+    }
+    if binder_coeff.iter().all(|c| *c == 0) {
+        return None;
+    }
+    for sign in [Rational::from(1), Rational::from(-1)] {
+        let mut contributions: Vec<Vec<(Formula, Rational)>> = vec![Vec::new(); binder_count];
+        let mut constant = vec![Rational::from(0); binder_count];
+        let mut consumed: std::collections::HashSet<LeafKey> = Default::default();
+        let mut ok = true;
+        for (term, coefficient) in &source_sum.terms {
+            let kind = leaf_kind(transport, term)?;
+            if let Some(expected) = fixed.get(&kind) {
+                let want = sign.clone() * expected.clone();
+                if want != *coefficient {
+                    ok = false;
+                    break;
+                }
+                consumed.insert(kind);
+                continue;
+            }
+            if matches!(kind, LeafKey::Witness(symbol) if symbol >= start as u32) {
+                ok = false;
+                break;
+            }
+            let wanted = sign.clone() * coefficient.clone();
+            let binder = binder_coeff.iter().position(|c| {
+                if *c == 0 {
+                    return false;
+                }
+                let quotient = wanted.clone() / c;
+                integral(&quotient)
+            });
+            let Some(binder) = binder else {
+                ok = false;
+                break;
+            };
+            let quotient = wanted / &binder_coeff[binder];
+            contributions[binder].push((term.copy_with(control).ok()?, quotient));
+        }
+        if !ok || consumed.len() != fixed.len() || contributions.iter().all(Vec::is_empty) {
+            continue;
+        }
+        let needed = sign.clone() * source_sum.constant.clone() - target_sum.constant.clone();
+        if needed != 0 {
+            let binder = binder_coeff.iter().position(|c| {
+                if *c == 0 {
+                    return false;
+                }
+                let quotient = needed.clone() / c;
+                integral(&quotient)
+            })?;
+            let quotient = needed / &binder_coeff[binder];
+            constant[binder] = quotient;
+        }
+        let mut tuple = Vec::new();
+        for (i, &sort) in binders.iter().enumerate() {
+            if transport.ty(sort).ok()? != Ty::Integer {
+                return None;
+            }
+            let mut sum = Sum {
+                constant: constant[i].clone(),
+                indices: Default::default(),
+                terms: contributions[i].clone(),
+            };
+            sum.terms.retain(|(_, c)| *c != 0);
+            tuple.push(sum.term(transport, sort, control).ok()?);
+        }
+        return Some(tuple);
+    }
+    None
+}
+
+/// Try a symbolic tuple by matching an affine equality in the negated
+/// body against an affine equality already present in the lemmas.
+fn match_affine_tuple(
+    transport: &mut Transport,
+    lowering: &Lowering,
+    negated: &Formula,
+    binders: &[Sort],
+    start: usize,
+    control: &CheckControl,
+) -> Option<Vec<Formula>> {
+    if binders.is_empty() {
+        return None;
+    }
+    for sort in binders {
+        if transport.ty(*sort).ok()? != Ty::Integer {
+            return None;
+        }
+    }
+    let targets = affine_atoms(negated, control, 0)?;
+    if targets.is_empty() {
+        return None;
+    }
+    let mut sources = Vec::new();
+    for lemma in lowering.skolem_lemmas() {
+        sources.extend(affine_atoms(lemma, control, 0)?);
+    }
+    for target in &targets {
+        for source in &sources {
+            if let Some(tuple) = match_affine(transport, binders, start, target, source, control) {
+                return Some(tuple);
+            }
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn tuple(
     transport: &mut Transport,
+    lowering: &Lowering,
+    atom: AtomId,
     body: &Formula,
     binders: &[Sort],
     start: usize,
     model: &Counterexample,
     control: &CheckControl,
 ) -> Result<(Vec<Formula>, bool), String> {
+    // With only Boolean parameters, a concrete counterexample can rule
+    // out a guard assignment without constructing symbolic integer bounds.
+    let env = transport.parsed.environment();
+    if env.logic == RealSyntaxLogic::QfLia
+        && !env.symbols.is_empty()
+        && env.symbols.iter().all(|s| s.result_sort == Ty::Boolean)
+        && model.names.is_none()
+    {
+        let mut values = Vec::new();
+        reserve(&mut values, binders.len(), control)?;
+        for (index, &sort) in binders.iter().enumerate() {
+            control.poll().map_err(|e| format!("{e:?}"))?;
+            let value = model.value(&format!("k{}", start + index));
+            values.push(if transport.ty(sort)? == Ty::Boolean {
+                Formula::Ground {
+                    operator: Operator::BoolConst(value == Some("true")),
+                    sort,
+                    arguments: Box::new([]),
+                }
+            } else {
+                transport.number(parse_number(value.unwrap_or("0"))?, sort)?
+            });
+        }
+        if !lowering.has_instance(atom, &values) {
+            return Ok((values, false));
+        }
+    }
     let negated = Formula::Ground {
         operator: Operator::Not,
         sort: transport.session.bool_sort(),
@@ -806,6 +1307,18 @@ pub(super) fn tuple(
         )?
         .into(),
     };
+    if let Some(tuple) = match_affine_tuple(transport, lowering, &negated, binders, start, control)
+    {
+        if tuple.len() == binders.len() && !lowering.has_instance(atom, &tuple) {
+            return Ok((tuple, true));
+        }
+    }
+    if let Some(tuple) = match_residue_tuple(transport, lowering, &negated, binders, start, control)
+    {
+        if tuple.len() == binders.len() && !lowering.has_instance(atom, &tuple) {
+            return Ok((tuple, true));
+        }
+    }
     let arguments = copied_formulas(
         model.literals.iter().chain(std::iter::once(&negated)),
         control,
@@ -964,6 +1477,7 @@ mod tests {
             &control,
         )
         .unwrap();
+        let lowering = Lowering::of_query(&transport.snapshot).unwrap();
         let (_, model) = decide(
             "(set-logic QF_LIA)(declare-const a Int)(assert (= a 0))",
             true,
@@ -988,7 +1502,16 @@ mod tests {
         };
         let result =
             crate::check_control::test_allocations::refusing_allocations_from(4096, || {
-                tuple(&mut transport, &truth, &[boolean], 0, &values, &control)
+                tuple(
+                    &mut transport,
+                    &lowering,
+                    AtomId(0),
+                    &truth,
+                    &[boolean],
+                    0,
+                    &values,
+                    &control,
+                )
             });
         assert!(result.is_err());
         assert_eq!(
@@ -1003,7 +1526,17 @@ mod tests {
             cancellation: Some(token),
             ..Default::default()
         });
-        assert!(tuple(&mut transport, &truth, &[boolean], 0, &values, &stopped).is_err());
+        assert!(tuple(
+            &mut transport,
+            &lowering,
+            AtomId(0),
+            &truth,
+            &[boolean],
+            0,
+            &values,
+            &stopped
+        )
+        .is_err());
         assert_eq!(
             stopped.poll(),
             Err(crate::check_control::StopReason::Cancelled)

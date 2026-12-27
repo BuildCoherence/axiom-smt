@@ -11,7 +11,9 @@ const MAX_BLOCKS: usize = 32;
 const MAX_INSTANCES: usize = 32;
 const MAX_PREPARATION: usize = 131072;
 
+mod applications;
 mod terms;
+pub(super) use terms::collect as instance_terms;
 
 pub(super) fn copy(expr: &SExpr, control: &CheckControl) -> Result<SExpr, String> {
     let mut pending = vec![expr];
@@ -54,6 +56,24 @@ struct FlatTemplate {
     remaining: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Instances {
+    Witnesses,
+    WordTuples,
+    Applications,
+    Samples,
+    Reflected,
+    Shared,
+}
+
+struct WordBlock {
+    proxy: SExpr,
+    existential: bool,
+    sort: Sort,
+    names: Vec<String>,
+    body: SExpr,
+}
+
 struct Builder<'a> {
     control: &'a CheckControl,
     env: Environment,
@@ -61,11 +81,13 @@ struct Builder<'a> {
     candidates: HashMap<Sort, Vec<SExpr>>,
     terms: HashMap<Sort, Vec<SExpr>>,
     carriers: bool,
-    reflected: bool,
+    instances: Instances,
     generated: Vec<SExpr>,
     ordinal: usize,
     blocks: usize,
     flat: Vec<FlatTemplate>,
+    words: Vec<WordBlock>,
+    applications: applications::Applications,
 }
 
 pub(super) fn node(template: &SExpr, text: &str, kind: TokenKind) -> SExpr {
@@ -93,6 +115,14 @@ pub(super) fn call(template: &SExpr, name: &str, arguments: Vec<SExpr>) -> SExpr
 }
 
 pub(super) fn has_quantifier(expr: &SExpr, control: &CheckControl) -> Result<bool, String> {
+    contains_blocks(expr, 1, control)
+}
+
+fn contains_blocks(
+    expr: &SExpr,
+    mut needed: usize,
+    control: &CheckControl,
+) -> Result<bool, String> {
     let mut pending = vec![expr];
     while let Some(expr) = pending.pop() {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
@@ -101,7 +131,10 @@ pub(super) fn has_quantifier(expr: &SExpr, control: &CheckControl) -> Result<boo
                 .first()
                 .is_some_and(|h| reserved(h, "forall") || reserved(h, "exists"))
             {
-                return Ok(true);
+                needed -= 1;
+                if needed == 0 {
+                    return Ok(true);
+                }
             }
             pending.extend(xs);
         }
@@ -110,7 +143,7 @@ pub(super) fn has_quantifier(expr: &SExpr, control: &CheckControl) -> Result<boo
 }
 
 pub(super) fn prepare(commands: &[&SExpr], control: &CheckControl) -> Result<Vec<SExpr>, String> {
-    prepare_inner(commands, control, None, false)
+    prepare_inner(commands, control, None, Instances::Samples)
 }
 
 pub(super) fn prepare_with_carriers(
@@ -121,21 +154,21 @@ pub(super) fn prepare_with_carriers(
     if terms.is_empty() {
         return Ok(None);
     }
-    prepare_inner(commands, control, Some(terms), false).map(Some)
+    prepare_inner(commands, control, Some(terms), Instances::Samples).map(Some)
 }
 
 pub(super) fn prepare_with_reflected(
     commands: &[&SExpr],
     control: &CheckControl,
 ) -> Result<Option<Vec<SExpr>>, String> {
-    prepare_inner(commands, control, None, true).map(Some)
+    prepare_inner(commands, control, None, Instances::Reflected).map(Some)
 }
 
 fn prepare_inner(
     commands: &[&SExpr],
     control: &CheckControl,
     terms: Option<HashMap<Sort, Vec<SExpr>>>,
-    reflected: bool,
+    instances: Instances,
 ) -> Result<Vec<SExpr>, String> {
     let mut builder = Builder {
         control,
@@ -143,12 +176,14 @@ fn prepare_inner(
         used: HashSet::new(),
         candidates: HashMap::new(),
         carriers: terms.is_some(),
-        reflected,
+        instances,
         terms: terms.unwrap_or_default(),
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
         flat: Vec::new(),
+        words: Vec::new(),
+        applications: Default::default(),
     };
     let mut pending = commands.to_vec();
     let mut quantified = false;
@@ -162,10 +197,11 @@ fn prepare_inner(
         }
         quantified |= matches!(&expr.kind, SExprKind::List(xs) if xs.first().is_some_and(|head| reserved(head, "forall") || reserved(head, "exists")));
     }
-    if !quantified {
+    if !quantified && instances != Instances::Applications {
         return Ok(commands.iter().map(|command| (*command).clone()).collect());
     }
     let mut result = Vec::new();
+    let mut axioms = Vec::new();
     for command in commands {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let xs = items(command)?;
@@ -178,6 +214,13 @@ fn prepare_inner(
                 if generated_name(symbol(&xs[1])?) {
                     return Err("quantified FP connective shadowing".into());
                 }
+                if instances == Instances::Applications
+                    && xs.len() == 4
+                    && !items(&xs[2])?.is_empty()
+                {
+                    builder.declare_application(xs)?;
+                    continue;
+                }
                 if xs.len() == 3 || items(&xs[2])?.is_empty() {
                     let sort = builder.env.read_sort(xs.last().unwrap())?;
                     builder
@@ -185,7 +228,7 @@ fn prepare_inner(
                         .entry(sort)
                         .or_default()
                         .push(xs[1].clone());
-                    if builder.reflected && matches!(sort, Sort::Float(_)) {
+                    if builder.instances == Instances::Reflected && matches!(sort, Sort::Float(_)) {
                         let pool = builder.terms.entry(sort).or_default();
                         pool.insert(0, call(command, "fp.neg", vec![xs[1].clone()]));
                         pool.truncate(MAX_INSTANCES);
@@ -225,6 +268,12 @@ fn prepare_inner(
                 }
             }
             (Some("assert"), 2) => {
+                if instances == Instances::Applications
+                    && matches!(items(&xs[1]), Ok([head, _, _]) if reserved(head, "forall"))
+                {
+                    axioms.push(&xs[1]);
+                    continue;
+                }
                 let body = builder.term(&xs[1], &HashMap::new(), 0)?;
                 result.append(&mut builder.generated);
                 result.push(list(command, vec![xs[0].clone(), body]));
@@ -233,6 +282,14 @@ fn prepare_inner(
             _ => {}
         }
         result.push((*command).clone());
+    }
+    if instances == Instances::Applications {
+        builder.instantiate_applications(&axioms)?;
+        result.append(&mut builder.generated);
+    }
+    if instances == Instances::WordTuples {
+        builder.instantiate_words()?;
+        result.append(&mut builder.generated);
     }
     Ok(result)
 }
@@ -324,22 +381,79 @@ impl Builder<'_> {
             let mut inner = locals.clone();
             for (name, sort, _) in &binders {
                 let value = self.fresh(expr, *sort)?;
-                if self.reflected && matches!(sort, Sort::Float(_)) {
+                if self.instances == Instances::Applications && matches!(sort, Sort::Float(_)) {
+                    self.applications
+                        .witnesses
+                        .insert(symbol(&value)?.to_owned(), *sort);
+                }
+                if matches!(self.instances, Instances::Reflected | Instances::Shared)
+                    && matches!(sort, Sort::Float(_))
+                {
                     // Later blocks may instantiate at earlier witnesses; these
                     // are ground terms, not equalities between the witnesses.
-                    let negation = call(expr, "fp.neg", vec![value.clone()]);
-                    {
-                        let pool = self.candidates.entry(*sort).or_default();
-                        pool.push(value.clone());
-                        pool.push(negation.clone());
+                    self.candidates
+                        .entry(*sort)
+                        .or_default()
+                        .push(value.clone());
+                    if self.instances == Instances::Reflected {
+                        let negation = call(expr, "fp.neg", vec![value.clone()]);
+                        self.candidates
+                            .entry(*sort)
+                            .or_default()
+                            .push(negation.clone());
+                        self.backfill_at(expr, *sort, &negation)?;
                     }
-                    self.backfill_at(expr, *sort, &negation)?;
                     self.backfill_at(expr, *sort, &value)?;
                 }
                 inner.insert(name.clone(), Rc::new(value));
             }
+            // Each sample repeats every inner block, in addition to the witness
+            // copy. When even that lower bound exceeds the remaining allowance,
+            // keep only the guarded outer witness and instantiate inner blocks
+            // at one another's witnesses. All witnesses remain independent.
+            let copies = 1 + binders[0].2.len();
+            let share = self.instances == Instances::Samples
+                && matches!(binders[0].1, Sort::Float(_))
+                && contains_blocks(
+                    &xs[2],
+                    1 + (MAX_BLOCKS - self.blocks) / copies,
+                    self.control,
+                )?;
+            let mode = self.instances;
+            if share {
+                self.instances = Instances::Shared;
+            }
+            if mode == Instances::WordTuples
+                && (has_quantifier(&xs[2], self.control)?
+                    || !matches!(binders[0].1, Sort::Bits(_))
+                    || binders.iter().any(|b| b.1 != binders[0].1))
+            {
+                return Err("expected a flat word block".into());
+            }
             let body = self.term(&xs[2], &inner, depth + 1)?;
+            self.instances = mode;
             let existential = reserved(head, "exists");
+            if mode == Instances::WordTuples {
+                let sort = binders[0].1;
+                if binders.len() == 1 {
+                    self.terms
+                        .entry(sort)
+                        .or_default()
+                        .push((*inner[&binders[0].0]).clone());
+                } else if binders.len() <= 4 {
+                    let names = binders
+                        .iter()
+                        .map(|(name, _, _)| symbol(&inner[name]).map(str::to_owned))
+                        .collect::<Result<_, _>>()?;
+                    self.words.push(WordBlock {
+                        proxy: proxy.clone(),
+                        existential,
+                        sort,
+                        names,
+                        body: copy(&body, self.control)?,
+                    });
+                }
+            }
             let (premise, consequence) = if existential {
                 (proxy.clone(), body)
             } else {
@@ -349,8 +463,19 @@ impl Builder<'_> {
                 )
             };
             self.assert(expr, call(expr, "=>", vec![premise, consequence]));
+            if share
+                || matches!(
+                    self.instances,
+                    Instances::Witnesses | Instances::Applications | Instances::WordTuples
+                )
+            {
+                // A true existential or false universal supplies a witness.
+                // Dropping the reverse constraints weakens the query even
+                // when the proxy occurs in both polarities.
+                return Ok(proxy);
+            }
             let mut flat_index = None;
-            if self.reflected
+            if matches!(self.instances, Instances::Reflected | Instances::Shared)
                 && binders.len() == 1
                 && matches!(binders[0].1, Sort::Float(_))
                 && !has_quantifier(&xs[2], self.control)?
@@ -426,7 +551,70 @@ impl Builder<'_> {
         for child in xs.iter().skip(1) {
             children.push(self.term(child, locals, depth + 1)?);
         }
+        if self.instances == Instances::Applications {
+            if let Some(name) =
+                atom(head).filter(|name| self.applications.functions.contains_key(*name))
+            {
+                return self.application(expr, name, &children[1..]);
+            }
+        }
         Ok(list(expr, children))
+    }
+
+    // Visit blocks after all fresh declarations, so a tuple may use witnesses
+    // from later assertions. The pool order and the choice of permutations
+    // affect coverage only. Each generated implication is a ground instance.
+    fn instantiate_words(&mut self) -> Result<(), String> {
+        let mut added = 0;
+        for block in std::mem::take(&mut self.words) {
+            let Some(singles) = self.terms.get(&block.sort) else {
+                continue;
+            };
+            let arity = block.names.len();
+            let mut pool = singles.iter().take(4).cloned().collect::<Vec<_>>();
+            if pool.len() < arity {
+                pool.extend(
+                    self.candidates
+                        .get(&block.sort)
+                        .into_iter()
+                        .flatten()
+                        .take(4 - pool.len())
+                        .cloned(),
+                );
+            }
+            if pool.len() < arity {
+                continue;
+            }
+            'tuples: for mut index in 0..pool.len().pow(arity as u32) {
+                self.control.poll().map_err(|e| format!("stopped: {e:?}"))?;
+                let mut used = 0u8;
+                let mut locals = HashMap::new();
+                for name in &block.names {
+                    let slot = index % pool.len();
+                    index /= pool.len();
+                    if used & (1 << slot) != 0 {
+                        continue 'tuples;
+                    }
+                    used |= 1 << slot;
+                    locals.insert(name.clone(), Rc::new(pool[slot].clone()));
+                }
+                let body = self.term(&block.body, &locals, 0)?;
+                let args = if block.existential {
+                    vec![body, block.proxy.clone()]
+                } else {
+                    vec![block.proxy.clone(), body]
+                };
+                self.assert(&block.proxy, call(&block.proxy, "=>", args));
+                added += 1;
+                if added == MAX_INSTANCES {
+                    return Ok(());
+                }
+            }
+        }
+        if added == 0 {
+            return Err("no word tuples".into());
+        }
+        Ok(())
     }
 
     // Flat bodies create no fresh witnesses while adding these ground instances.
@@ -533,11 +721,13 @@ pub(super) fn substitute(
         candidates: HashMap::new(),
         terms: HashMap::new(),
         carriers: false,
-        reflected: false,
+        instances: Instances::Samples,
         generated: Vec::new(),
         ordinal: 0,
         blocks: 0,
         flat: Vec::new(),
+        words: Vec::new(),
+        applications: Default::default(),
     };
     let mut replacements = locals
         .iter()
@@ -552,11 +742,69 @@ pub(super) fn substitute(
     Ok((builder.generated, body))
 }
 
+#[cfg(feature = "certify")]
+pub(crate) fn refute_witnesses(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<bool, String> {
+    refute_ground_instances(commands, control, Instances::Witnesses)
+}
+
+#[cfg(feature = "certify")]
+pub(crate) fn refute_applications(
+    commands: &[&SExpr],
+    control: &CheckControl,
+) -> Result<bool, String> {
+    refute_ground_instances(commands, control, Instances::Applications)
+}
+
+#[cfg(feature = "certify")]
+fn refute_ground_instances(
+    commands: &[&SExpr],
+    control: &CheckControl,
+    instances: Instances,
+) -> Result<bool, String> {
+    let prepared = prepare_inner(
+        commands,
+        &control.within_work(MAX_PREPARATION),
+        None,
+        instances,
+    )?;
+    let refs = prepared.iter().collect::<Vec<_>>();
+    if matches!(
+        finite::interval::check(&refs, control),
+        Some(finite::Outcome::Unsat)
+    ) {
+        return Ok(true);
+    }
+    Ok(matches!(
+        finite::abstraction::check_complete(&refs, control)?,
+        Some(finite::Outcome::Unsat)
+    ))
+}
+
 pub(crate) fn refute(
     commands: &[&SExpr],
     control: &CheckControl,
     exact: bool,
 ) -> Result<bool, String> {
+    if exact && super::model::refute_small(commands, &control.within_work(1 << 22)).unwrap_or(false)
+    {
+        return Ok(true);
+    }
+    if exact {
+        if let Ok(words) = prepare_inner(
+            commands,
+            &control.within_work(MAX_PREPARATION),
+            None,
+            Instances::WordTuples,
+        ) {
+            let refs = words.iter().collect::<Vec<_>>();
+            if finite::abstraction::refute_exact(&refs, control).unwrap_or(false) {
+                return Ok(true);
+            }
+        }
+    }
     let preparation = control.within_work(MAX_PREPARATION);
     let prepared = prepare(commands, &preparation)?;
     let refs = prepared.iter().collect::<Vec<_>>();

@@ -10,7 +10,9 @@ use crate::query::CheckLimits;
 use crate::reader::{Node, NodeKind, SExpr, SExprKind, Syntax, TokenKind};
 use crate::session::CheckStatus;
 
+mod affine;
 mod existential;
+mod propagation;
 mod retained;
 
 #[cfg(test)]
@@ -49,6 +51,8 @@ pub(super) struct Driver {
     levels: Vec<Vec<SExpr>>,
     reals: bool,
     quantified: bool,
+    #[cfg(feature = "certify")]
+    ground_checks: bool,
     model: Option<(String, Environment)>,
     reason: Option<String>,
     retained: Option<retained::Prepared>,
@@ -60,6 +64,8 @@ impl Default for Driver {
             levels: vec![Vec::new()],
             reals: false,
             quantified: false,
+            #[cfg(feature = "certify")]
+            ground_checks: false,
             model: None,
             reason: None,
             retained: None,
@@ -116,10 +122,27 @@ impl Driver {
 
     fn projected_witnesses(
         &self,
-        control: &CheckControl,
+        control: &Rc<CheckControl>,
     ) -> Result<Option<(String, Environment)>, String> {
         let commands = self.levels.iter().flatten().collect::<Vec<_>>();
         let prepared = existential::prepare(&commands, control)?;
+        if !self.reals && commands.iter().any(|c| fp::nested::mentions_nested(c)) {
+            // The ground driver flattens rows and restores the nested model.
+            // Recheck the original query with the restored arrays and witnesses.
+            let (ground, names) = match prepared {
+                Some(p) => (p.commands, p.names),
+                None => (commands.iter().copied().cloned().collect(), Vec::new()),
+            };
+            let mut search = Self {
+                levels: vec![ground],
+                ..Self::default()
+            };
+            if !matches!(search.check(Rc::clone(control))?, Decision::Sat) {
+                return Ok(None);
+            }
+            let (text, _) = search.model.ok_or("missing nested FP candidate")?;
+            return fp::judge_projected_witnesses(&commands, &text, &names, control).map(Some);
+        }
         let lowered = prepared
             .as_ref()
             .map(|p| p.commands.iter().collect::<Vec<_>>());
@@ -333,6 +356,11 @@ impl Driver {
 }
 
 impl ScriptDriver for Driver {
+    #[cfg(feature = "certify")]
+    fn set_ground_checks(&mut self, enabled: bool) {
+        self.ground_checks = enabled;
+    }
+
     fn command(&mut self, form: Node<'_>, _: &CheckControl) -> Result<(), String> {
         self.model = None;
         let command = form.to_sexpr();
@@ -398,6 +426,27 @@ impl ScriptDriver for Driver {
                 return Ok(Decision::Unknown);
             }
         }
+        if self.levels.iter().map(Vec::len).sum::<usize>() <= 256 {
+            #[cfg(feature = "certify")]
+            if self.ground_checks
+                && self.reals
+                && !self.quantified
+                && super::equality::float_model::satisfies(&self.levels, &control).is_some()
+            {
+                return Ok(Decision::Sat);
+            }
+            let commands = self.levels.iter().flatten().collect::<Vec<_>>();
+            if !self.quantified {
+                if let Some((text, env)) = fp::constant_functions::propose(&commands, &control) {
+                    return Ok(self.accept_model(text, env, &control));
+                }
+            }
+            if let Some(fp::finite::Outcome::Sat(text, env)) =
+                fp::finite::interval::boundary::search(&commands, &control)
+            {
+                return Ok(self.accept_model(text, *env, &control));
+            }
+        }
         let mut exact_first = false;
         let flattened = if self.quantified {
             None
@@ -416,6 +465,23 @@ impl ScriptDriver for Driver {
                 Some(flattened) => flattened.commands.iter().collect::<Vec<_>>(),
                 None => self.levels.iter().flatten().collect::<Vec<_>>(),
             };
+            match affine::check(&commands, &control) {
+                Some(fp::finite::Outcome::Sat(text, env)) => {
+                    return Ok(self.accept_search_model(text, *env, flattened.as_ref(), &control))
+                }
+                Some(fp::finite::Outcome::Unsat) => return Ok(Decision::Unsat),
+                None => {}
+            }
+            if let Some((text, env)) = propagation::propose(&commands, &control) {
+                return Ok(self.accept_search_model(text, env, flattened.as_ref(), &control));
+            }
+            match fp::finite::interval::check(&commands, &control) {
+                Some(fp::finite::Outcome::Unsat) => return Ok(Decision::Unsat),
+                Some(fp::finite::Outcome::Sat(text, env)) => {
+                    return Ok(self.accept_search_model(text, *env, flattened.as_ref(), &control))
+                }
+                None => {}
+            }
             let finite_control = match control.remaining() {
                 Some(left) => control.within(left / 4),
                 None => control.within_work(1_048_576),
@@ -492,7 +558,7 @@ impl ScriptDriver for Driver {
                 Some(left) => control.within(left / 4),
                 None => control.within(std::time::Duration::from_secs(1)),
             };
-            if let Ok(Some((text, env))) = self.projected_witnesses(&candidate_control) {
+            if let Ok(Some((text, env))) = self.projected_witnesses(&Rc::new(candidate_control)) {
                 return Ok(self.accept_model(text, env, &control));
             }
             #[allow(

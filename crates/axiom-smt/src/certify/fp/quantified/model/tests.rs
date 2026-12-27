@@ -17,6 +17,462 @@ fn accepts(source: &str, printed: &str) -> bool {
 }
 
 #[test]
+fn strict_float_bounds_and_universal_rounding_require_the_same_model() {
+    for (bound, threshold, y) in [
+        ("fp.gt", "((_ to_fp 8 24) m 4)", "y"),
+        ("fp.lt", "(fp.neg ((_ to_fp 8 24) m 4))", "(fp.neg y)"),
+    ] {
+        let source = format!(
+            "(declare-const m RoundingMode)
+            (declare-const y Float32)
+            (assert ({bound} y {threshold}))
+            (assert (forall ((a Float32))
+                (let ((unit ((_ to_fp 8 24) m 1)))
+                    (or (not (fp.leq a unit)) (not (fp.geq a (fp.neg unit)))
+                        (fp.lt (fp.add m {y} a) ((_ to_fp 8 24) m 6))))))"
+        );
+        let query = parse(&source).unwrap();
+        let control = CheckControl::new(&CheckLimits::default());
+        let (printed, _) = check_model(&query.iter().collect::<Vec<_>>(), &control)
+            .unwrap()
+            .unwrap();
+        assert!(accepts(&source, &printed));
+        assert!(!accepts(&source.replace("m 6", "m 5"), &printed));
+    }
+}
+
+#[test]
+fn quantified_quotients_keep_the_word_guard_and_the_operand_constraints() {
+    let source = "(declare-const a Float32)
+        (declare-const b Float32)
+        (declare-const q Float32)
+        (declare-const m RoundingMode)
+        (assert (= q (fp.div m a (fp.add m a b))))
+        (assert (exists ((word (_ BitVec 32)))
+          (and (= q ((_ to_fp 8 24) word))
+               (bvult #x3e800000 word)
+               (bvult word #x3ee00000))))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let (model, _) = check_model(&refs, &control).unwrap().unwrap();
+    assert!(accepts(source, &model));
+    assert!(!accepts(&format!("{source}(assert (= a b))"), &model));
+    assert!(!accepts(
+        &source.replace("#x3ee00000", "#x3e800000"),
+        &model
+    ));
+}
+
+#[test]
+fn a_projected_rounding_mode_must_also_satisfy_universal_comparisons() {
+    let source = "(declare-const m RoundingMode)
+        (assert (forall ((x Float32) (y Float32))
+          (or (not (fp.eq (fp.add m x y) ((_ to_fp 8 24) #x3f800001)))
+              (fp.eq (fp.add RNE y x) ((_ to_fp 8 24) #x3f800001)))))";
+    let toward_zero = "((define-fun m () RoundingMode RTZ))";
+    let control = CheckControl::new(&CheckLimits::default());
+    let trial = |script: &str| {
+        let query = parse(script).unwrap();
+        let originals = query.iter().collect::<Vec<_>>();
+        let projection = prepare(&originals, &control).unwrap();
+        let ground = projection.iter().collect::<Vec<_>>();
+        judge_candidate(&originals, &ground, toward_zero, &control).unwrap()
+    };
+    let (model, _) = trial(source).unwrap();
+    assert!(accepts(source, &model));
+    assert!(!accepts(&format!("{source}(assert (= m RTZ))"), &model));
+    assert!(trial(&format!("{source}(assert (= m RTZ))")).is_none());
+}
+
+#[test]
+fn mixed_word_and_float_models_vary_the_leading_witness() {
+    let source = "(declare-const flag (_ BitVec 8))
+        (declare-const y Float32)
+        (declare-const z Float32)
+        (declare-const lo Float32)
+        (declare-const hi Float32)
+        (assert (= flag #x01))
+        (assert (= y ((_ to_fp 8 24) RNE 1)))
+        (assert (= z (_ +zero 8 24)))
+        (assert (exists ((a Float32) (b Float32) (c Float32))
+          (and (= a y) (= b z) (= c y) (= (fp.add RNE a b) c))))
+        (assert (forall ((a Float32)) (or (not (fp.leq a z)) (fp.lt a y))))";
+    let query = parse(source).unwrap();
+    let control = CheckControl::new(&CheckLimits::default());
+    let (printed, _) = check_model(&query.iter().collect::<Vec<_>>(), &control)
+        .unwrap()
+        .unwrap();
+    assert!(accepts(source, &printed));
+    assert!(!accepts(&source.replace("#x01", "#x02"), &printed));
+    assert!(!accepts(&source.replace("(= c y)", "(= c z)"), &printed));
+    assert!(!accepts(
+        &source.replace("(fp.lt a y)", "(fp.lt a z)"),
+        &printed
+    ));
+}
+
+#[test]
+fn free_float_search_checks_unsampled_inputs_and_ground_constraints() {
+    let source = "(declare-const mode RoundingMode)
+        (declare-const y Float32)
+        (assert (fp.gt y (_ +zero 8 24)))
+        (assert (not (forall ((x Float32)) (fp.leq (fp.add mode y y) x))))
+        (assert (forall ((x Float32))
+            (or (not (fp.leq x y)) (fp.leq x ((_ to_fp 8 24) mode 1)))))";
+    let commands = parse(source).unwrap();
+    let refs = commands.iter().collect::<Vec<_>>();
+    let control = CheckControl::new(&CheckLimits::default());
+    let (printed, _) = check_model(&refs, &control).unwrap().unwrap();
+    assert!(accepts(source, &printed));
+    for conflict in [
+        "(assert (fp.isZero y))",
+        "(assert (forall ((x Float32)) (not (= x ((_ to_fp 8 24) #x3f123456)))))",
+    ] {
+        let query = format!("{source}{conflict}");
+        assert!(!accepts(&query, &printed));
+        let commands = parse(&query).unwrap();
+        assert!(check_model(&commands.iter().collect::<Vec<_>>(), &control)
+            .unwrap()
+            .is_none());
+    }
+}
+
+#[test]
+fn rounded_doubling_skips_odd_subnormals_but_preserves_adjacent_outputs() {
+    for (sort, e, p, width) in [("Float32", 8, 24, 8), ("Float64", 11, 53, 16)] {
+        let formula = format!(
+            "(declare-const y {sort})
+             (assert (not (exists ((x {sort}))
+               (and (fp.leq (fp.neg ((_ to_fp {e} {p}) RNE 1)) x)
+                    (fp.leq x ((_ to_fp {e} {p}) RNE 1))
+                    (= y (fp.add RNE x x))))))"
+        );
+        for sign in [0, 1u64 << (width * 4 - 1)] {
+            for bits in 0..=3 {
+                let word = sign | bits;
+                let model =
+                    format!("((define-fun y () {sort} ((_ to_fp {e} {p}) #x{word:0width$x})))");
+                assert_eq!(accepts(&formula, &model), bits % 2 == 1, "{model}");
+            }
+        }
+    }
+}
+
+#[test]
+fn quantified_row_models_satisfy_the_original_scalar_assertions() {
+    let source = "(declare-const m (Array (_ BitVec 32) (Array (_ BitVec 4) (_ BitVec 32))))
+        (declare-const x Float32)
+        (assert (fp.isZero x))
+        (assert (not (exists ((i (_ BitVec 32)) (j (_ BitVec 4)))
+          (let ((row (select m i)))
+            (and (= ((_ to_fp 8 24) (select row #x2)) x) (= j #x2))))))";
+    let control = CheckControl::new(&CheckLimits::default());
+    let query = parse(source).unwrap();
+    let refs = query.iter().collect::<Vec<_>>();
+    let (text, _) = check_model(&refs, &control).unwrap().unwrap();
+    assert!(accepts(source, &text));
+    assert!(!accepts(&format!("{source}(assert (fp.isNaN x))"), &text));
+}
+
+#[test]
+fn constant_array_guards_cover_wide_indices_but_refuse_exceptions() {
+    let sort = "(Array (_ BitVec 32) Bool)";
+    let uniform = format!("((as const {sort}) true)");
+    let exception = format!("(store {uniform} #x12003456 false)");
+    for claim in [
+        "(forall ((i (_ BitVec 32))) (or (select a i) (= i #x00000000)))",
+        "(not (exists ((i (_ BitVec 32))) (let ((p (select a i))) (and (not p) (distinct i #x00000000)))))",
+    ] {
+        let source = format!("(declare-const a {sort})(assert {claim})");
+        let model = |value: &str| format!("((define-fun a () {sort} {value}))");
+        assert!(accepts(&source, &model(&uniform)));
+        assert!(!accepts(&source, &model(&exception)));
+    }
+    // A read alone is invariant. A comparison that also uses the index is not.
+    let dependent = format!("(declare-const a {sort})(assert (forall ((i (_ BitVec 32))) (or (= (select a i) (distinct i #x12003456)) false)))");
+    assert!(!accepts(
+        &dependent,
+        &format!("((define-fun a () {sort} {uniform}))")
+    ));
+}
+
+#[test]
+fn sparse_indices_only_force_reads_when_all_other_rows_are_excluded() {
+    let row = "(Array (_ BitVec 8) (_ BitVec 8))";
+    let sort = format!("(Array (_ BitVec 8) {row})");
+    let flag = "(Array (_ BitVec 8) Bool)";
+    let zero = format!("((as const {row}) #x00)");
+    let one = format!("((as const {row}) #x01)");
+    let grid = format!("(store ((as const {sort}) {one}) #x20 {zero})");
+    let flags = format!("(store ((as const {flag}) true) #x20 false)");
+    let model =
+        |a: &str, f: &str| format!("((define-fun a () {sort} {a}) (define-fun f () {flag} {f}))");
+    let query = |condition: &str| {
+        format!(
+            "(declare-const a {sort})(declare-const f {flag})
+         (assert (not (exists ((i (_ BitVec 8))(x (_ BitVec 8))(y (_ BitVec 8)))
+         (and {condition}))))"
+        )
+    };
+    let guard = query("(= (select (select a i) #x00) #x00) (distinct i #x20)");
+    assert!(accepts(&guard, &model(&grid, &flags)));
+    assert!(!accepts(
+        &guard,
+        &model(&format!("(store {grid} #x30 {zero})"), &flags)
+    ));
+    let read = query(
+        "(not (select f i))
+         (= x (select (select (store a i (store (select a i) #x00 y)) #x30) #x00))
+         (= x #x00)",
+    );
+    assert!(accepts(&read, &model(&grid, &flags)));
+    assert!(!accepts(
+        &read,
+        &model(&grid, &format!("(store {flags} #x30 false)"))
+    ));
+    assert!(!accepts(
+        &read,
+        &model(
+            &grid,
+            &format!("(store ((as const {flag}) true) #x30 false)")
+        )
+    ));
+}
+
+#[test]
+fn nested_word_witness_requires_uniform_inner_guard() {
+    let row = "(Array (_ BitVec 32) (_ BitVec 32))";
+    let grid = format!("(Array (_ BitVec 32) {row})");
+    let flags = "(Array (_ BitVec 32) Bool)";
+    let source = format!(
+        "(declare-const m {grid})(declare-const a {flags})
+        (assert (not (forall ((i (_ BitVec 32)))
+          (let ((r (select m i)))
+            (or (distinct i #x00000001) (distinct (select r i) #x00000000)
+              (exists ((j (_ BitVec 32)))
+                (and (distinct i j) (not (select a j)))))))))"
+    );
+    let model = |values: &str| {
+        format!(
+            "((define-fun m () {grid} ((as const {grid}) ((as const {row}) #x00000000)))
+          (define-fun a () {flags} {values}))"
+        )
+    };
+    let uniform = format!("((as const {flags}) true)");
+    assert!(accepts(&source, &model(&uniform)));
+    let with_word = format!("(declare-const w (_ BitVec 32)) {source} (assert (= w #x00000001))");
+    for formula in [
+        with_word.clone(),
+        with_word.replace("(not (select a j))", "(select a j)"),
+    ] {
+        let query = parse(&formula).unwrap();
+        let refs = query.iter().collect::<Vec<_>>();
+        let (printed, _) = check_model(&refs, &CheckControl::new(&CheckLimits::default()))
+            .unwrap()
+            .unwrap();
+        assert!(accepts(&formula, &printed));
+    }
+    assert!(!accepts(
+        &source,
+        &model(&format!("(store {uniform} #x12003456 false)"))
+    ));
+    assert!(!accepts(
+        &source
+            .replace("(distinct i j)", "(= i j)")
+            .replace("(not (select a j))", "(select a j)"),
+        &model(&uniform)
+    ));
+}
+
+#[test]
+fn scalar_sign_checks_keep_ground_array_reads_in_the_final_judgment() {
+    let source = "(declare-const a (Array (_ BitVec 8) (Array (_ BitVec 4) (_ BitVec 32))))
+        (declare-const x Float32)
+        (declare-const y Float32)
+        (assert (= x ((_ to_fp 8 24) (select (select a #x80) #x3))))
+        (assert (not (exists ((i (_ BitVec 32)))
+            (= y ((_ to_fp 8 24) (bvand i #x80000000))))))";
+    let query = parse(source).unwrap();
+    let refs = query.iter().collect::<Vec<_>>();
+    let (model, _) = check_model(&refs, &CheckControl::new(&CheckLimits::default()))
+        .unwrap()
+        .unwrap();
+    assert!(accepts(source, &model));
+    assert!(!accepts(&format!("{source}(assert (fp.isZero y))"), &model));
+    assert!(!accepts(
+        &format!(
+            "{source}(assert (forall ((k (_ BitVec 8)))
+        (distinct x ((_ to_fp 8 24) (select (select a k) #x3)))))"
+        ),
+        &model
+    ));
+}
+
+#[test]
+fn word_under_quantifier_can_share_a_boundary_with_a_free_input() {
+    let source = "(declare-const a (Array (_ BitVec 16) (_ BitVec 32)))
+        (declare-const x (_ BitVec 32))
+        (assert (exists ((i (_ BitVec 16)))
+            (and (= x (_ bv37 32)) (fp.isZero ((_ to_fp 8 24) (select a i))))))
+        (assert (not (exists ((j (_ BitVec 32)))
+            (and (= x j) (bvult j (_ bv37 32))))))";
+    let query = parse(source).unwrap();
+    let refs = query.iter().collect::<Vec<_>>();
+    let (model, _) = check_model(&refs, &CheckControl::new(&CheckLimits::default()))
+        .unwrap()
+        .unwrap();
+    assert!(accepts(source, &model));
+    assert!(!accepts(
+        &format!("{source}(assert (distinct x (_ bv37 32)))"),
+        &model
+    ));
+}
+
+#[test]
+fn one_store_needs_an_untouched_index_to_separate_array_defaults() {
+    let sort = "(Array (_ BitVec 1) Bool)";
+    let ones = format!("((as const {sort}) true)");
+    let zeros = format!("((as const {sort}) false)");
+    let model = |b: &str| format!("((define-fun a () {sort} {ones})(define-fun b () {sort} {b}))");
+    for equality in ["(= (store a i false) b)", "(= b (store a i false))"] {
+        let source = format!(
+            "(declare-const a {sort})(declare-const b {sort})
+            (assert (not (exists ((i (_ BitVec 1)) (x (_ BitVec 32)))
+                (and {equality} (= x #x12003456)))))"
+        );
+        assert!(accepts(&source, &model(&zeros)));
+        assert!(!accepts(
+            &source,
+            &model(&format!("(store {zeros} #b0 true)"))
+        ));
+    }
+}
+
+#[test]
+fn ground_array_projection_replays_existential_rows_in_the_nested_model() {
+    let row = "(Array (_ BitVec 4) (_ BitVec 8))";
+    let grid = format!("(Array (_ BitVec 4) {row})");
+    let source = format!(
+        "(declare-const a {grid})(declare-const b {grid})
+         (declare-const i (_ BitVec 4))(declare-const x (_ BitVec 8))
+         (assert (= i #x2))
+         (assert (= (select (select b i) #x3) #x00))
+         (assert (not (exists ((r {row})) (and (= (store a i r) b) (= (select r #x3) x)))))"
+    );
+    let query = parse(&source).unwrap();
+    let refs = query.iter().collect::<Vec<_>>();
+    let (printed, _) = check_model(&refs, &CheckControl::new(&CheckLimits::default()))
+        .unwrap()
+        .unwrap();
+    assert!(accepts(&source, &printed));
+    assert!(!accepts(
+        &format!("{source}(assert (distinct i #x2))"),
+        &printed
+    ));
+}
+
+#[test]
+fn quantified_row_updates_check_the_last_write_at_each_index() {
+    let row = "(Array (_ BitVec 1) Bool)";
+    let grid = format!("(Array (_ BitVec 1) {row})");
+    let source = format!(
+        "(declare-const a {grid})(declare-const b {grid})
+         (declare-const i (_ BitVec 1))(declare-const j (_ BitVec 1))"
+    );
+    let blank = format!("((as const {grid}) ((as const {row}) false))");
+    let model = |j: u8| {
+        format!(
+            "((define-fun a () {grid} {blank})
+          (define-fun b () {grid} (store {blank} #b1 ((as const {row}) true)))
+          (define-fun i () (_ BitVec 1) #b0)
+          (define-fun j () (_ BitVec 1) #b{j}))"
+        )
+    };
+    let writes = format!("(exists ((u {row})(v {row})) (= (store (store a i u) j v) b))");
+    for j in [0, 1] {
+        assert_eq!(
+            accepts(&format!("{source}(assert {writes})"), &model(j)),
+            j == 1
+        );
+        assert_eq!(
+            accepts(&format!("{source}(assert (not {writes}))"), &model(j)),
+            j == 0
+        );
+    }
+    let guarded = format!("(exists ((u {row})) (and (= b (store a j u)) (select u #b1)))");
+    assert!(accepts(&format!("{source}(assert {guarded})"), &model(1)));
+    assert!(!accepts(
+        &format!("{source}(assert (not {guarded}))"),
+        &model(1)
+    ));
+    // The overwritten row is free to satisfy a separate constraint.
+    let hidden = format!(
+        "(exists ((u {row})(v {row})) (and (= a (store (store a i u) i v)) (select u #b1)))"
+    );
+    assert!(!accepts(
+        &format!("{source}(assert (not {hidden}))"),
+        &model(0)
+    ));
+}
+
+#[test]
+fn nested_store_guard_compares_whole_rows_and_rechecks_ground_assertions() {
+    let row = "(Array (_ BitVec 1) Bool)";
+    let sort = format!("(Array (_ BitVec 32) {row})");
+    let source = format!(
+        "(declare-const a {sort})(declare-const b {sort})
+        (assert (not (exists ((i (_ BitVec 32)))
+            (and (= b (store a i (select b i))) (= i #x12003456)))))"
+    );
+    let query = parse(&source).unwrap();
+    let refs = query.iter().collect::<Vec<_>>();
+    let (printed, _) = check_model(&refs, &CheckControl::new(&CheckLimits::default()))
+        .unwrap()
+        .unwrap();
+    assert!(accepts(&source, &printed));
+    assert!(!accepts(&format!("{source}(assert (= a b))"), &printed));
+    let same = format!(
+        "((define-fun a () {sort} ((as const {sort}) ((as const {row}) true)))
+        (define-fun b () {sort} ((as const {sort})
+            (store (store ((as const {row}) false) #b0 true) #b1 true))))"
+    );
+    assert!(!accepts(&source, &same));
+}
+
+#[test]
+fn small_refutations_cover_all_encodings_and_fail_closed() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for (claim, expected) in [
+        ("(exists ((y F)) (fp.isInfinite (fp.rem x y)))", true),
+        ("(forall ((y F)) (not (fp.isNaN (fp.rem x y))))", true),
+        (
+            "(exists ((y F)) (and (fp.isNaN x) (fp.isNaN (fp.rem x y))))",
+            false,
+        ),
+        (
+            "(exists ((y F)) (and (= x (_ -zero 2 3)) (= (fp.rem x y) x)))",
+            false,
+        ),
+        (
+            "(exists ((y F)) (not (= (fp.min (_ +zero 2 3) (_ -zero 2 3)) x)))",
+            false,
+        ),
+    ] {
+        let source =
+            format!("(define-sort F () (_ FloatingPoint 2 3))(declare-const x F)(assert {claim})");
+        let forms = parse(&source).unwrap();
+        let commands = forms.iter().collect::<Vec<_>>();
+        assert_eq!(
+            refute_small(&commands, &control).unwrap_or(false),
+            expected,
+            "{claim}"
+        );
+        assert!(!refute_small(&commands, &control.within_work(1)).unwrap_or(false));
+    }
+}
+
+#[test]
 fn nested_quantified_model_truth_matches_every_boolean_assignment() {
     let control = CheckControl::new(&CheckLimits::default());
     for outer_exists in [false, true] {
@@ -104,6 +560,20 @@ fn nested_quantified_model_truth_requires_checked_evidence_and_live_control() {
             cancellation: Some(cancellation),
         });
         assert!(judge(&commands.iter().collect::<Vec<_>>(), model, &control).is_err());
+    }
+}
+
+#[test]
+fn nested_float_blocks_share_instances_in_either_order() {
+    let universal = "(forall ((y Float32)) (or (not (= y z)) (fp.isZero y)))";
+    let existential = "(exists ((x Float32)) (and (= x z) (not (fp.isZero x))))";
+    for (left, right) in [(universal, existential), (existential, universal)] {
+        let source = format!("(assert (forall ((z Float32)) (or {left} {right})))");
+        assert!(accepts(&source, "()"));
+        finite::abstraction::force_evidence_for_test(UnsatEvidenceLevel::Trusted);
+        assert!(!accepts(&source, "()"));
+        let false_claim = source.replace("(not (fp.isZero x))", "(fp.isZero x)");
+        assert!(!accepts(&false_claim, "()"));
     }
 }
 
@@ -848,4 +1318,36 @@ fn quantified_model_refines_bounded_image_proposals_before_expensive_rechecks() 
         .unwrap()
         .expect("a refined model is checked within the production search window");
     assert!(judge(&refs, &printed, &control).is_ok());
+}
+
+#[test]
+fn bounded_nan_repair_respects_both_bounds_and_the_original_quantifier() {
+    let coarse = "((define-fun x () Float32 (_ +zero 8 24))
+                   (define-fun y () Float32 (_ +zero 8 24)))";
+    let control = CheckControl::new(&CheckLimits::default());
+    for (constraint, accepted) in [("(fp.isNaN y)", true), ("(fp.isZero y)", false)] {
+        let source = format!(
+            "(declare-const x Float32)(declare-const y Float32)
+            (assert (and (fp.gt x (_ +zero 8 24)) (fp.lt x (_ +oo 8 24))))
+            (assert (forall ((z Bool)) (=> z {constraint})))"
+        );
+        let commands = parse(&source).unwrap();
+        let refs = commands.iter().collect::<Vec<_>>();
+        let prepared = prepare(&refs, &control).unwrap();
+        let bounds = violated_bounds(&refs, coarse, &control).unwrap().unwrap();
+        let result = try_bounded_nan(
+            bounds,
+            &refs,
+            &prepared.iter().collect::<Vec<_>>(),
+            &control,
+        );
+        assert_eq!(result.is_some(), accepted);
+        if let Some((printed, _)) = result {
+            assert!(judge(&refs, &printed, &control).is_ok());
+        }
+        let (printed, _) = check_model(&refs, &control)
+            .unwrap()
+            .expect("checked model after repair or fallback");
+        assert!(judge(&refs, &printed, &control).is_ok());
+    }
 }

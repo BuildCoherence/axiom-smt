@@ -9,6 +9,7 @@ use crate::term::floating_point::{
 };
 
 mod array;
+pub(crate) mod constant_functions;
 pub(crate) mod finite;
 pub(crate) mod nested;
 mod number;
@@ -153,7 +154,7 @@ pub(crate) fn unflatten_model(
     Ok(text)
 }
 
-fn parse(text: &str) -> Result<Vec<SExpr>, String> {
+pub(crate) fn parse(text: &str) -> Result<Vec<SExpr>, String> {
     let mut reader = SExprReader::new("fp-model");
     reader
         .feed(text.as_bytes())
@@ -712,6 +713,7 @@ fn apply(n: &str, args: &[Value]) -> Result<Value, String> {
                 "fp.leq" => matches!(cmp, Some(Less | Equal)),
                 "fp.gt" => cmp == Some(Greater),
                 "fp.geq" => matches!(cmp, Some(Greater | Equal)),
+                "fp.rem" => return Ok(Value::Float(*f, a.remainder(b)?.bits)),
                 "fp.min" | "fp.max" => {
                     if a.nan() {
                         return Ok(args[1].clone());
@@ -962,6 +964,14 @@ pub(crate) fn model_values(
     printed: &str,
     control: &CheckControl,
 ) -> Result<HashMap<String, Value>, String> {
+    read_model(printed, None, control)
+}
+
+fn read_model(
+    printed: &str,
+    mut functions: Option<&mut HashMap<String, Function>>,
+    control: &CheckControl,
+) -> Result<HashMap<String, Value>, String> {
     let models = parse(printed)?;
     if models.len() != 1 {
         return Err("missing printed FP model".into());
@@ -971,11 +981,22 @@ pub(crate) fn model_values(
     for form in items(&models[0])? {
         control.poll().map_err(|e| format!("stopped: {e:?}"))?;
         let xs = items(form)?;
-        if xs.len() != 5 || atom(&xs[0]) != Some("define-fun") || !items(&xs[2])?.is_empty() {
+        if xs.len() != 5 || atom(&xs[0]) != Some("define-fun") {
             return Err("invalid FP model definition".into());
         }
         let n = symbol(&xs[1])?.to_owned();
         let expected = empty.read_sort(&xs[3])?;
+        let params = items(&xs[2])?;
+        if !params.is_empty() {
+            let map = functions
+                .as_deref_mut()
+                .ok_or("unexpected FP model function")?;
+            let f = constant_functions::read(params, expected, &xs[4], control)?;
+            if map.insert(n, f).is_some() {
+                return Err("duplicate FP model function".into());
+            }
+            continue;
+        }
         let value = empty.eval(&xs[4], &HashMap::new(), control)?;
         if value.sort() != expected || model.insert(n, value).is_some() {
             return Err("invalid FP model binding".into());
@@ -989,7 +1010,23 @@ pub(crate) fn judge(
     printed: &str,
     control: &CheckControl,
 ) -> Result<Environment, String> {
-    judge_inner(commands, printed, &[], &[], true, control)
+    judge_inner(commands, printed, &[], &[], Evaluation::Model, control)
+}
+
+enum Evaluation {
+    Model,
+    Witnesses,
+    Flat,
+}
+
+/// Eagerly evaluate nullary definitions in declaration order. This avoids
+/// recursively replaying a long definition chain at each assertion.
+pub(crate) fn judge_flat(
+    commands: &[&SExpr],
+    printed: &str,
+    control: &CheckControl,
+) -> Result<Environment, String> {
+    judge_inner(commands, printed, &[], &[], Evaluation::Flat, control)
 }
 
 fn judge_with_samples(
@@ -998,10 +1035,10 @@ fn judge_with_samples(
     samples: &[Value],
     control: &CheckControl,
 ) -> Result<Environment, String> {
-    judge_inner(commands, printed, &[], samples, true, control)
+    judge_inner(commands, printed, &[], samples, Evaluation::Model, control)
 }
 
-fn printed_model(values: HashMap<String, Value>) -> String {
+pub(crate) fn printed_model(values: HashMap<String, Value>) -> String {
     let mut entries = values.into_iter().collect::<Vec<_>>();
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let mut printed = String::from("(");
@@ -1038,7 +1075,14 @@ pub(crate) fn judge_with_witnesses(
     witnesses: &[Value],
     control: &CheckControl,
 ) -> Result<Environment, String> {
-    judge_inner(commands, printed, witnesses, &[], false, control)
+    judge_inner(
+        commands,
+        printed,
+        witnesses,
+        &[],
+        Evaluation::Witnesses,
+        control,
+    )
 }
 
 fn judge_inner(
@@ -1046,12 +1090,17 @@ fn judge_inner(
     printed: &str,
     witnesses: &[Value],
     samples: &[Value],
-    quantified_models: bool,
+    evaluation: Evaluation,
     control: &CheckControl,
 ) -> Result<Environment, String> {
-    let mut model = model_values(printed, control)?;
+    let mut functions = HashMap::new();
+    let mut model = read_model(
+        printed,
+        matches!(evaluation, Evaluation::Model).then_some(&mut functions),
+        control,
+    )?;
     let mut env = Environment {
-        quantified_models,
+        quantified_models: matches!(evaluation, Evaluation::Model),
         quantified_samples: samples.to_vec(),
         ..Environment::default()
     };
@@ -1070,17 +1119,35 @@ fn judge_inner(
                 env.aliases.insert(symbol(&xs[1])?.into(), value);
             }
             ("declare-const", 3) | ("declare-fun", 4) => {
-                if head == "declare-fun" && !items(&xs[2])?.is_empty() {
-                    return Err("original function declaration".into());
-                }
                 let n = symbol(&xs[1])?;
                 let sort = env.read_sort(xs.last().unwrap())?;
+                if env.functions.contains_key(n) || env.values.contains_key(n) {
+                    return Err("duplicate original FP declaration".into());
+                }
+                if head == "declare-fun" && !items(&xs[2])?.is_empty() {
+                    let f = functions.remove(n).ok_or("missing original FP function")?;
+                    let params = items(&xs[2])?;
+                    if sort != f.result || params.len() != f.parameters.len() {
+                        return Err("original FP function signature".into());
+                    }
+                    for (arg, (_, expected)) in params.iter().zip(&f.parameters) {
+                        if env.read_sort(arg)? != *expected {
+                            return Err("original FP function parameter".into());
+                        }
+                    }
+                    env.functions.insert(n.into(), f);
+                    continue;
+                }
                 let value = model.remove(n).ok_or("model missing original constant")?;
                 if value.sort() != sort || env.values.insert(n.into(), value).is_some() {
                     return Err("original model sort mismatch".into());
                 }
             }
             ("define-fun", 5) => {
+                let name = symbol(&xs[1])?;
+                if env.values.contains_key(name) || env.functions.contains_key(name) {
+                    return Err("duplicate original FP definition".into());
+                }
                 let mut parameters = Vec::new();
                 for param in items(&xs[2])? {
                     let pair = items(param)?;
@@ -1090,8 +1157,19 @@ fn judge_inner(
                     parameters.push((symbol(&pair[0])?.into(), env.read_sort(&pair[1])?));
                 }
                 let result = env.read_sort(&xs[3])?;
+                if matches!(evaluation, Evaluation::Flat) {
+                    if !parameters.is_empty() {
+                        return Err("invalid flat FP definition".into());
+                    }
+                    let value = env.eval(&xs[4], &HashMap::new(), control)?;
+                    if value.sort() != result {
+                        return Err("original function result".into());
+                    }
+                    env.values.insert(name.into(), value);
+                    continue;
+                }
                 env.functions.insert(
-                    symbol(&xs[1])?.into(),
+                    name.into(),
                     Function {
                         parameters,
                         result,
@@ -1110,7 +1188,7 @@ fn judge_inner(
             _ => return Err("unsupported original command".into()),
         }
     }
-    if !model.is_empty() {
+    if !model.is_empty() || !functions.is_empty() {
         return Err("extra model constants".into());
     }
     if witnesses.next().is_some() {

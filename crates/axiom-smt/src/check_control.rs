@@ -750,6 +750,14 @@ impl CheckControl {
             .any(|slice| slice.remaining.get() == 0)
     }
 
+    /// The tightest polling-work allowance left across this control's slice chain, or `None`
+    /// when no slice bounds it.
+    pub(crate) fn work_remaining(&self) -> Option<usize> {
+        std::iter::successors(self.work.as_deref(), |slice| slice.parent.as_deref())
+            .map(|slice| slice.remaining.get())
+            .min()
+    }
+
     /// Whether polling work stopped this control after a failed poll.
     pub(crate) fn work_stopped(&self) -> bool {
         self.work_exhausted()

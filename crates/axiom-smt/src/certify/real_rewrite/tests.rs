@@ -95,6 +95,48 @@ fn assert_step(arena: Arena, from: u32, to: u32, rule: Rule, valid: bool) {
 }
 
 #[test]
+fn another_condition_cannot_supply_the_guard_of_a_switch() {
+    let mut a = Arena::new();
+    let b = a.variable(0, S::Boolean);
+    let other = a.variable(1, S::Boolean);
+    let one = a.integer(1);
+    let two = a.integer(2);
+    let input = a.add(K::Itte, S::Int, &[b, one, two]);
+    let test = a.equal(input, one);
+    let tree = a.add(K::Itte, S::Int, &[other, one, input]);
+    assert_step(a, test, test, Rule::Guard { tree }, false);
+}
+
+#[test]
+fn bypass_requires_a_proven_guard_and_excludes_both_arms() {
+    for (target, forged, valid) in [
+        (2, false, true),
+        (2, true, false),
+        (1, false, false),
+        (3, false, false),
+    ] {
+        let mut a = Arena::new();
+        let b = a.variable(0, S::Boolean);
+        let one = a.integer(1);
+        let two = a.integer(2);
+        let three = a.integer(3);
+        let input = a.add(K::Itte, S::Int, &[b, one, two]);
+        let test = a.equal(input, one);
+        let guard = if forged { a.boolean(true) } else { test };
+        let tree = a.add(K::Itte, S::Int, &[guard, three, input]);
+        let k = a.integer(target);
+        let from = a.equal(tree, k);
+        let to = a.equal(input, k);
+        let steps = vec![
+            a.step(test, guard, Rule::Guard { tree }),
+            a.step(from, to, Rule::Bypass),
+        ];
+        let (original, proposal) = fixture(a, steps);
+        assert_eq!(accepted(&original, proposal), valid);
+    }
+}
+
+#[test]
 fn syntax_helpers_distinguish_constants_and_order() {
     let mut a = Arena::new();
     let one = a.integer(1);

@@ -8,6 +8,7 @@ use std::collections::HashMap;
 mod closed_points;
 mod universals;
 pub(crate) use universals::propose as propose_universal;
+pub(crate) use universals::validate_projections;
 
 /// Explicit image of one original global in the private capture.
 ///
@@ -349,6 +350,11 @@ pub(crate) fn validate(
     }
     if let Some(evaluation) =
         universals::validate(snapshot, interpretation, control, remaining_nodes)?
+    {
+        return Ok(evaluation);
+    }
+    if let Some(evaluation) =
+        validate_projections(snapshot, interpretation, control, &mut remaining_nodes)?
     {
         return Ok(evaluation);
     }

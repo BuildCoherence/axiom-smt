@@ -598,6 +598,36 @@ fn swapped_arguments_keep_their_function_meanings() {
 }
 
 #[test]
+fn deep_boolean_definitions_lower_without_recursive_descent() {
+    use std::fmt::Write;
+    let mut source = String::from(
+        "(declare-const a Real)(declare-fun f (Real) Real)\
+         (define-fun p0 () Bool (= (f a) 2))",
+    );
+    for i in 1..=4096 {
+        write!(source, "(define-fun p{i} () Bool (and p{} (> a 0)))", i - 1).unwrap();
+    }
+    source.push_str("(assert p4096)");
+    sat(&source, true);
+}
+
+#[test]
+fn combined_models_respect_exclusions_after_arithmetic_moves() {
+    for sort in ["Int", "Real"] {
+        sat(
+            &format!(
+                "(declare-const a {sort})(declare-fun f ({sort}) {sort})\
+                 (assert (>= a 0))(assert (<= a 3))\
+                 (assert (distinct a 0))(assert (distinct a 1))\
+                 (assert (distinct (f a) (f 2)))\
+                 (assert (or (= a 1) (= a 2) (= a 3)))"
+            ),
+            sort == "Real",
+        );
+    }
+}
+
+#[test]
 fn model_coincidence_proposes_an_equality_without_asserting_it() {
     sat(
         &format!("{DECLARATIONS}(assert (distinct (f a) (f b)))"),

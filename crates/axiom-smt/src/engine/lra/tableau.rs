@@ -589,6 +589,49 @@ struct TrailEntry {
     boundary: u64,
 }
 
+/// Variable IDs are dense. Keep only the indices of nonempty words in the
+/// tree so repeated updates to nearby rows usually touch just a single word.
+#[derive(Clone, Debug, Default)]
+struct PendingBasics {
+    words: Vec<u64>,
+    nonempty: BTreeSet<u32>,
+}
+
+impl PendingBasics {
+    fn insert(&mut self, variable: u32) {
+        let word = variable / u64::BITS;
+        if index(word) >= self.words.len() {
+            self.words.resize(index(word) + 1, 0);
+        }
+        let bits = &mut self.words[index(word)];
+        if *bits == 0 {
+            self.nonempty.insert(word);
+        }
+        *bits |= 1 << (variable % u64::BITS);
+    }
+
+    fn first(&self) -> Option<u32> {
+        let &word = self.nonempty.first()?;
+        Some(word * u64::BITS + self.words[index(word)].trailing_zeros())
+    }
+
+    fn remove(&mut self, variable: u32) {
+        let word = variable / u64::BITS;
+        let bits = &mut self.words[index(word)];
+        *bits &= !(1 << (variable % u64::BITS));
+        if *bits == 0 {
+            self.nonempty.remove(&word);
+        }
+    }
+
+    #[cfg(test)]
+    fn contains(&self, variable: u32) -> bool {
+        self.words
+            .get(index(variable / u64::BITS))
+            .is_some_and(|bits| bits & (1 << (variable % u64::BITS)) != 0)
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Simplex {
     variables: Vec<Variable>,
@@ -612,7 +655,7 @@ pub(crate) struct Simplex {
     /// a basic variable adds it, and an update of a non-basic value adds each basic variable whose row holds it. A
     /// pivot changes no value and a backtrack only loosens bounds; the variable a pivot makes basic has a row holding
     /// the leaving variable, whose update follows.
-    violated: BTreeSet<u32>,
+    violated: PendingBasics,
     #[cfg(test)]
     peak_bits: u32,
     /// Whether this table selects by scanning every variable and row, as the reference run beside a check does.
@@ -849,14 +892,14 @@ impl Simplex {
             return self.violated_by_scan();
         }
         let mut violated = None;
-        while let Some(&variable) = self.violated.first() {
+        while let Some(variable) = self.violated.first() {
             if self.rows[index(variable)].is_some() {
                 if let Some(side) = self.violation(variable) {
                     violated = Some((variable, side));
                     break;
                 }
             }
-            self.violated.remove(&variable);
+            self.violated.remove(variable);
         }
         #[cfg(test)]
         assert_eq!(violated, self.violated_by_scan(), "violated basic variable");
@@ -924,26 +967,26 @@ impl Simplex {
     }
 
     fn pivot(&mut self, leaving: u32, entering: u32) {
-        let mut old = self.rows[index(leaving)].take().expect("basic row");
-        for &variable in old.keys() {
-            self.columns[index(variable)].remove(&leaving);
-        }
-        let inverse = reciprocal(&old.remove(&entering).expect("eligible coefficient"));
-        let mut replacement = Row::default();
-        replacement.insert(leaving, inverse.clone());
+        let mut replacement = self.rows[index(leaving)].take().expect("basic row");
+        let inverse = reciprocal(&replacement.remove(&entering).expect("eligible coefficient"));
         let positive_unit = inverse.is_integer(1);
         let negative_unit = inverse.is_integer(-1);
-        for (variable, coefficient) in old {
-            let factor = if positive_unit {
-                coefficient.neg()
-            } else if negative_unit {
-                coefficient
-            } else {
-                coefficient.mul(&inverse).neg()
-            };
-            replacement.insert(variable, factor);
+        for (&variable, coefficient) in &mut replacement {
+            let column = &mut self.columns[index(variable)];
+            column.remove(&leaving);
+            column.insert(entering);
+            if positive_unit {
+                *coefficient = coefficient.neg();
+            } else if !negative_unit {
+                *coefficient = coefficient.mul(&inverse).neg();
+            }
         }
-        for basic in std::mem::take(&mut self.columns[index(entering)]) {
+        // No row contained the old basic. Its new coefficient in each
+        // affected row is a product of two nonzero factors, so the column
+        // transfers intact except for the pivot row itself.
+        let mut affected = std::mem::take(&mut self.columns[index(entering)]);
+        affected.remove(&leaving);
+        for &basic in &affected {
             let row = self.rows[index(basic)]
                 .as_mut()
                 .expect("a column's basic row");
@@ -960,10 +1003,11 @@ impl Simplex {
                 };
                 accumulate_entry(row, &mut self.columns, basic, variable, product);
             }
+            row.insert(leaving, coefficient.mul(&inverse));
         }
-        for &variable in replacement.keys() {
-            self.columns[index(variable)].insert(entering);
-        }
+        affected.insert(entering);
+        self.columns[index(leaving)] = affected;
+        replacement.insert(leaving, inverse);
         self.rows[index(entering)] = Some(replacement);
     }
 
@@ -1329,7 +1373,7 @@ impl Simplex {
             );
             if self.rows[index(variable)].is_some() && self.violation(variable).is_some() {
                 assert!(
-                    self.violated.contains(&variable),
+                    self.violated.contains(variable),
                     "violated basic variable {variable}"
                 );
             }
@@ -1340,6 +1384,25 @@ impl Simplex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_basics_preserve_order_across_empty_words_and_reinsertions() {
+        let mut pending = PendingBasics::default();
+        for variable in [4096, 64, 63, 0, 63, 127, 129] {
+            pending.insert(variable);
+        }
+        for variable in [0, 63, 64, 127] {
+            assert_eq!(pending.first(), Some(variable));
+            pending.remove(variable);
+        }
+        assert_eq!(pending.first(), Some(129));
+        pending.insert(64);
+        for variable in [64, 129, 4096] {
+            assert_eq!(pending.first(), Some(variable));
+            pending.remove(variable);
+        }
+        assert_eq!(pending.first(), None);
+    }
 
     #[test]
     fn concrete_models_respect_both_epsilon_restricting_sides_after_backtracking() {

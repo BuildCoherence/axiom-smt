@@ -609,6 +609,22 @@ impl PartitionScratch {
 }
 
 impl EqualityPartition {
+    /// Closure and intersection emit at most one class per term. Equal
+    /// keys cannot occur here, so the order is independent of sort stability.
+    fn from_unique(
+        mut entries: Vec<(ordered::TermKey, usize)>,
+        scratch: &PartitionScratch,
+    ) -> Self {
+        if entries.is_empty() {
+            return scratch.empty.clone();
+        }
+        entries.sort_unstable_by_key(|&(term, _)| term);
+        debug_assert!(entries.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        Self {
+            classes: Rc::new(PartitionClasses(entries)),
+        }
+    }
+
     fn class(terms: &[ordered::TermKey]) -> Self {
         if terms[0] == terms[1] {
             return Self::default();
@@ -664,7 +680,7 @@ impl EqualityPartition {
                 }
             }
         }
-        let mut classes = Vec::new();
+        let mut classes = Vec::with_capacity(scratch.indices.len());
         for index in 0..scratch.parents.len() {
             poll_partition(control)?;
             scratch.parents[index] = scratch.find(index, control)?;
@@ -676,9 +692,8 @@ impl EqualityPartition {
                 classes.push((term, root));
             }
         }
-        Ok(Self {
-            classes: Rc::new(classes.into_iter().collect()),
-        })
+        // The indices map has a single entry for each term in the union.
+        Ok(Self::from_unique(classes, scratch))
     }
 
     fn common(
@@ -721,9 +736,9 @@ impl EqualityPartition {
                 }
             }
         }
-        Ok(Self {
-            classes: Rc::new(classes.into_iter().collect()),
-        })
+        // Each left term occurs once. Each deferred first term is emitted
+        // only on the transition to a multi-term class.
+        Ok(Self::from_unique(classes, scratch))
     }
 
     fn common_all<'a>(
@@ -738,10 +753,11 @@ impl EqualityPartition {
         let mut result = first.clone();
         for part in parts {
             poll_partition(control)?;
-            if result.classes.is_empty() {
-                break;
+            // Pull every child even after the intersection empties. The
+            // iterator also records dependencies on normalization choices.
+            if !result.classes.is_empty() {
+                result = result.common(part, scratch, control)?;
             }
-            result = result.common(part, scratch, control)?;
         }
         Ok(result)
     }
@@ -3872,13 +3888,9 @@ impl<'a> CertificateChecker<'a> {
         let arguments = &data.arguments;
         let argument = |index| arguments.get(index).expect("bounded argument index");
         let empty = scratch.empty.clone();
-        let stable = Cell::new(
-            !matches!(data.operator, Operator::And | Operator::Or)
-                || arguments.iter().all(|argument| {
-                    memo.get(&(argument, positive))
-                        .is_none_or(|(_, stable)| *stable)
-                }),
-        );
+        // Both partition folds consume all arguments, so each lookup
+        // contributes to stability without a separate pass over the memo.
+        let stable = Cell::new(true);
         let get = |term, polarity| {
             memo.get(&(term, polarity))
                 .map(|(partition, child_stable)| {

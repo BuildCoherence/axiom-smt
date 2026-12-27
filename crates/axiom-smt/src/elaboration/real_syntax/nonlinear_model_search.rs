@@ -59,15 +59,19 @@ impl Polynomial {
     }
 
     pub(super) fn add(&self, other: &Self, sign: i32) -> Self {
-        let mut terms = self.0.clone();
+        let mut result = self.clone();
+        result.accumulate(other, sign);
+        result
+    }
+
+    fn accumulate(&mut self, other: &Self, sign: i32) {
         for (monomial, coefficient) in &other.0 {
-            let entry = terms.entry(monomial.clone()).or_default();
+            let entry = self.0.entry(monomial.clone()).or_default();
             *entry += Rational::from(coefficient * sign);
             if *entry == 0 {
-                terms.remove(monomial);
+                self.0.remove(monomial);
             }
         }
-        Self(terms)
     }
 
     fn mul(&self, other: &Self) -> Option<Self> {
@@ -237,16 +241,18 @@ fn polynomials_with_integers(
             }
             (K::Add, Some(operands)) => Some(operands.iter().try_fold(
                 Polynomial::default(),
-                |sum, operand| {
+                |mut sum, operand| {
                     control.poll().ok()?;
-                    Some(sum.add(operand, 1))
+                    sum.accumulate(operand, 1);
+                    Some(sum)
                 },
             )?),
             (K::Sub, Some(operands)) => operands.split_first().and_then(|(first, rest)| {
                 rest.iter()
-                    .try_fold(Polynomial::clone(first), |difference, operand| {
+                    .try_fold(Polynomial::clone(first), |mut difference, operand| {
                         control.poll().ok()?;
-                        Some(difference.add(operand, -1))
+                        difference.accumulate(operand, -1);
+                        Some(difference)
                     })
             }),
             (K::Mul, Some(operands)) => operands.iter().try_fold(
@@ -559,6 +565,22 @@ fn cell_samples_inner(
     refinements: usize,
     control: Option<&CheckControl>,
 ) -> Option<Vec<Rational>> {
+    sample_roots(coefficients, bits, Refinement::Shared(refinements), control)
+}
+
+enum Refinement {
+    /// Count these bisections against the isolation budget.
+    Shared(usize),
+    /// Give each isolated root its own bounded sign-based refinement.
+    Separate(usize),
+}
+
+fn sample_roots(
+    coefficients: &[Rational],
+    bits: usize,
+    refinement: Refinement,
+    control: Option<&CheckControl>,
+) -> Option<Vec<Rational>> {
     cell_poll(control)?;
     let p = trimmed(coefficients.to_vec());
     if p.len() <= 1 {
@@ -654,16 +676,30 @@ fn cell_samples_inner(
         }
     }
     let mut samples = Vec::new();
+    let refinements = match refinement {
+        Refinement::Shared(n) | Refinement::Separate(n) => n,
+    };
     if refinements > 0 {
         for (low, high) in &mut isolated {
             for _ in 0..refinements {
                 cell_poll(control)?;
-                halvings += 1;
-                if halvings > SEARCH_HALVINGS {
-                    return None;
-                }
                 let middle = Rational::from(&*low + &*high) / 2u32;
-                if roots_in(low, &middle)? == 1 {
+                let left = match refinement {
+                    Refinement::Shared(_) => {
+                        halvings += 1;
+                        if halvings > SEARCH_HALVINGS {
+                            return None;
+                        }
+                        roots_in(low, &middle)? == 1
+                    }
+                    Refinement::Separate(_) => {
+                        // The square-free p has one simple root in (low, high].
+                        // If high is that root, keep shrinking towards it.
+                        let at = sign_at(&p, &middle);
+                        at.is_eq() || at == sign_at(&p, high)
+                    }
+                };
+                if left {
                     *high = middle;
                 } else {
                     *low = middle;
@@ -1197,36 +1233,156 @@ fn jump(
     }
 }
 
-/// One depth-first pass over the symbols in table order.
+/// Sample univariate atoms separately when multiplying them would
+/// produce a high-degree polynomial. Refined endpoints can expose narrow
+/// gaps between roots of different atoms. We need only proposals here.
+pub(super) fn independent_cells(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    symbols: usize,
+    bits: usize,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    const JOINT_DEGREE: usize = 32;
+    const REFINEMENTS: usize = 64;
+    if !(1..=SEARCH_SYMBOLS).contains(&symbols)
+        || nodes.len() > SEARCH_STEPS
+        || nodes.iter().any(|node| {
+            matches!(
+                node.kind,
+                K::Equal
+                    | K::Distinct
+                    | K::LessThan
+                    | K::LessEqual
+                    | K::GreaterThan
+                    | K::GreaterEqual
+            ) && node.args.len() > 2
+        })
+    {
+        return None;
+    }
+    let mut groups = vec![Vec::new(); symbols];
+    let constraints = parameter::bounds::comparisons(
+        nodes,
+        &clauses(nodes, roots, control)?,
+        &comparisons(nodes, &polynomials(nodes, control)?),
+        control,
+    )?;
+    for (kind, atom) in constraints {
+        control.poll().ok()?;
+        let symbol = atom.last_symbol()?;
+        if let Some(p) = atom.univariate(symbol, &[]) {
+            groups
+                .get_mut(usize::try_from(symbol).ok()?)?
+                .push((kind, primitive(p)));
+        }
+    }
+    if groups.iter().any(Vec::is_empty)
+        || !groups.iter().any(|group| {
+            group
+                .iter()
+                .map(|(_, p)| p.len().saturating_sub(1))
+                .sum::<usize>()
+                > JOINT_DEGREE
+        })
+    {
+        return None;
+    }
+    let mut grid = Vec::new();
+    for group in groups {
+        let mut points = BTreeSet::from([Rational::new(), Rational::from(1), Rational::from(-1)]);
+        for (_, p) in &group {
+            control.poll().ok()?;
+            if let Some(samples) =
+                sample_roots(p, bits, Refinement::Separate(REFINEMENTS), Some(control))
+            {
+                points.extend(samples);
+            }
+        }
+        let edges: Vec<_> = points.into_iter().collect();
+        let mut samples = Vec::new();
+        for pair in edges.windows(2) {
+            let width = Rational::from(&pair[1] - &pair[0]) / 4u32;
+            for i in 0..4u32 {
+                samples.push(&pair[0] + Rational::from(&width * i));
+            }
+        }
+        samples.push(edges.last()?.clone());
+        samples.retain(|point| {
+            control.poll().is_ok()
+                && group
+                    .iter()
+                    .all(|(kind, p)| holds(*kind, sign_at(p, point)) == Some(true))
+        });
+        if samples.is_empty() {
+            return None;
+        }
+        samples.sort_by(|a, b| a.as_abs().cmp(&b.as_abs()));
+        grid.push(
+            samples
+                .into_iter()
+                .map(|point| {
+                    let (n, d) = point.into_numer_denom();
+                    RealEvalValue::Real(RealRational::from_parts(n, d))
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+    walk(
+        nodes,
+        roots,
+        symbols,
+        bits,
+        |level, _| grid[level].clone(),
+        accept,
+        control,
+    )
+}
+
 fn descend(
     space: &Space<'_>,
     widened: bool,
     accept: &dyn Fn(&[RealEvalValue]) -> bool,
     control: &CheckControl,
 ) -> Option<Vec<RealEvalValue>> {
-    let fresh = vec![false; space.nodes.len()];
-    let mut assigned: Vec<RealEvalValue> = Vec::with_capacity(space.sorts.len());
+    walk(
+        space.nodes,
+        space.roots,
+        space.sorts.len(),
+        space.bits,
+        |level, assigned| {
+            space.completion.map_or_else(
+                || candidates(space, level, assigned, widened, control),
+                |completion| {
+                    parameter::candidates(space, completion, level, assigned, widened, control)
+                },
+            )
+        },
+        accept,
+        control,
+    )
+}
+
+/// One depth-first pass over the symbols in table order.
+fn walk(
+    nodes: &[RealNode],
+    roots: &[RealRoot],
+    symbols: usize,
+    bits: usize,
+    choices: impl Fn(usize, &[RealEvalValue]) -> Vec<RealEvalValue>,
+    accept: &dyn Fn(&[RealEvalValue]) -> bool,
+    control: &CheckControl,
+) -> Option<Vec<RealEvalValue>> {
+    let fresh = vec![false; nodes.len()];
+    let mut assigned: Vec<RealEvalValue> = Vec::with_capacity(symbols);
     let mut steps = 0usize;
     let mut stack: Vec<Vec<RealEvalValue>> = Vec::new();
     loop {
         control.poll().ok()?;
         let level = assigned.len();
         if stack.len() == level {
-            stack.push(
-                space
-                    .completion
-                    .map_or_else(
-                        || candidates(space, level, &assigned, widened, control),
-                        |completion| {
-                            parameter::candidates(
-                                space, completion, level, &assigned, widened, control,
-                            )
-                        },
-                    )
-                    .into_iter()
-                    .rev()
-                    .collect(),
-            );
+            stack.push(choices(level, &assigned).into_iter().rev().collect());
         }
         let Some(value) = stack[level].pop() else {
             stack.pop();
@@ -1238,15 +1394,8 @@ fn descend(
             return None;
         }
         assigned.push(value);
-        let truths = values(
-            space.nodes,
-            &[],
-            &fresh,
-            &Default::default(),
-            &assigned,
-            space.bits,
-        );
-        let falsified = space.roots.iter().any(|root| {
+        let truths = values(nodes, &[], &fresh, &Default::default(), &assigned, bits);
+        let falsified = roots.iter().any(|root| {
             usize::try_from(root.node)
                 .ok()
                 .and_then(|node| truths.get(node))
@@ -1254,7 +1403,7 @@ fn descend(
         });
         if falsified {
             assigned.pop();
-        } else if assigned.len() == space.sorts.len() {
+        } else if assigned.len() == symbols {
             if accept(&assigned) {
                 return Some(assigned);
             }

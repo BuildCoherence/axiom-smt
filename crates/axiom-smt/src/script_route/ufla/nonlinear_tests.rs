@@ -26,6 +26,152 @@ fn nonlinear_function_models_are_judged_exactly() {
 }
 
 #[test]
+fn table_candidates_replay_every_write() {
+    let prefix = "(declare-fun i () Int)(declare-fun a () (Array Int (Array Int Int)))\
+        (declare-fun b () (Array Int (Array Int Int)))";
+    let copy = "(assert (= b (let ((r (select a i))) (store a i (store r 0 (select r 1))))))";
+    let free = format!(
+        "{prefix}{copy}(assert (= (select (select b 0) 0) 3))\
+        (assert (= (select (select a 0) 1) 4))"
+    );
+    let (decision, driver) = decide("QF_ANIA", &free);
+    assert_eq!(decision, Decision::Sat, "{:?}", driver.reason());
+    let printed = driver
+        .model(&CheckControl::new(&CheckLimits::default()))
+        .unwrap();
+    judge::judge(
+        &driver.levels.iter().flatten().collect::<Vec<_>>(),
+        &printed,
+    )
+    .unwrap();
+    // Replacing the updated table by its base would satisfy this one.
+    let (decision, _) = decide("QF_ANIA", &format!("{free}(assert (= i 0))"));
+    assert_eq!(decision, Decision::Unsat);
+    // Conversely the update can be necessary for a model to exist.
+    let changed = format!(
+        "{prefix}{copy}(assert (= (select (select a i) 0) 3))\
+        (assert (= (select (select b i) 0) 4))"
+    );
+    let (decision, driver) = decide("QF_ANIA", &changed);
+    assert_eq!(decision, Decision::Sat, "{:?}", driver.reason());
+}
+
+#[test]
+fn complete_table_assignments_restore_written_values() {
+    let prefix = "(declare-fun i () Int)(declare-fun a () (Array Int (Array Int Int)))\
+        (declare-fun b () (Array Int (Array Int Int)))\
+        (assert (= (select (select a 0) 0) 3))";
+    let update = "(let ((r (select a i))) (store a i (store r 0 4)))";
+    for equality in [format!("(= b {update})"), format!("(= {update} b)")] {
+        let source = format!("{prefix}(assert (and {equality} (= 3 (select (select b 0) 0))))");
+        let (decision, driver) = decide("QF_ANIA", &source);
+        assert_eq!(decision, Decision::Sat, "{:?}", driver.reason());
+        let printed = driver
+            .model(&CheckControl::new(&CheckLimits::default()))
+            .unwrap();
+        judge::judge(
+            &driver.levels.iter().flatten().collect::<Vec<_>>(),
+            &printed,
+        )
+        .unwrap();
+        // There is no fresh write location if the other assertions pin i.
+        let (decision, _) = decide("QF_ANIA", &format!("{source}(assert (= i 0))"));
+        assert_eq!(decision, Decision::Unsat);
+    }
+}
+
+#[test]
+fn zero_table_guesses_still_observe_writes_and_arithmetic() {
+    let prefix = "(declare-fun a () (Array Int (Array Int Int)))
+        (declare-fun n () Int)
+        (assert (= (mod (select (select a 1) 2) 7) n))
+        (assert (= n 0))";
+    for (value, expected) in [(0, Decision::Sat), (3, Decision::Unsat)] {
+        let source = format!(
+            "{prefix}(assert (= 0 (select (select
+             (store a 1 (store (select a 1) 2 {value})) 1) 2)))"
+        );
+        let (decision, driver) = decide("QF_ANIA", &source);
+        assert_eq!(decision, expected, "{:?}", driver.reason());
+    }
+    // A scalar refutation using a guessed zero read cannot establish
+    // unsatisfiability of the original query.
+    let nonzero = "(declare-fun a () (Array Int (Array Int Int)))
+        (assert (= (select (select a 1) 2) 3))";
+    assert_eq!(decide("QF_ANIA", nonzero).0, Decision::Sat);
+}
+
+#[test]
+fn table_assignments_propagate_reads_from_previous_updates() {
+    let body = "(declare-fun a () (Array Int (Array Int Int)))
+        (declare-fun b () (Array Int (Array Int Int)))
+        (declare-fun c () (Array Int (Array Int Int)))
+        (declare-fun i () Int)(declare-fun j () Int)(declare-fun k () Int)
+        (assert (= (+ i 1) 0))
+        (assert (= (store b i (store (select b i) 3 k)) c))
+        (assert (= k (+ (select (select b i) 2) 1)))
+        (assert (= b (store a j (store (select a j) 2 7))))
+        (assert (= j i))";
+    for logic in ["QF_ALIA", "QF_ANIA"] {
+        let (answer, driver) = decide(logic, body);
+        assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
+        let printed = driver
+            .model(&CheckControl::new(&CheckLimits::default()))
+            .unwrap();
+        judge::judge(
+            &driver.levels.iter().flatten().collect::<Vec<_>>(),
+            &printed,
+        )
+        .unwrap();
+        let wrong = format!("{body}(assert (= (select (select c i) 3) 7))");
+        assert_eq!(decide(logic, &wrong).0, Decision::Unsat);
+    }
+}
+
+#[test]
+fn bounded_indices_preserve_nested_writes_in_the_judged_model() {
+    let body = "(declare-fun a () (Array Int (Array Int Int)))
+        (declare-fun b () (Array Int (Array Int Int)))
+        (declare-fun i () Int)(declare-fun j () Int)(declare-fun n () Int)
+        (assert (<= j (+ 1 i)))(assert (>= j (+ i 1)))
+        (assert (< (mod j 7) (mod n 7)))
+        (assert (= b (store a i (store (select a i) j 5))))
+        (assert (= 5 (select (select b i) (+ 1 i))))";
+    let (answer, driver) = decide("QF_ANIA", body);
+    assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
+    let printed = driver
+        .model(&CheckControl::new(&CheckLimits::default()))
+        .unwrap();
+    judge::judge(
+        &driver.levels.iter().flatten().collect::<Vec<_>>(),
+        &printed,
+    )
+    .unwrap();
+}
+
+#[test]
+fn negative_indices_and_remainders_have_a_checked_nested_array_model() {
+    let (answer, driver) = decide(
+        "QF_ANIA",
+        "(declare-fun a () (Array Int (Array Int Int)))
+         (declare-fun b () (Array Int (Array Int Int)))
+         (declare-fun k () Int)
+         (assert (not (> 16 (mod k 17))))
+         (assert (= b (store a k (store (select a k) 2 (mod k 5)))))
+         (assert (= 4 (select (select b k) 2)))",
+    );
+    assert_eq!(answer, Decision::Sat, "{:?}", driver.reason());
+    let printed = driver
+        .model(&CheckControl::new(&CheckLimits::default()))
+        .unwrap();
+    judge::judge(
+        &driver.levels.iter().flatten().collect::<Vec<_>>(),
+        &printed,
+    )
+    .unwrap();
+}
+
+#[test]
 fn nonlinear_array_models_are_judged_by_value() {
     for logic in ["QF_ANIA", "QF_AUFNIA", "AUFNIRA"] {
         let (decision, driver) = decide(
@@ -145,6 +291,147 @@ const BOUNDED_PRODUCT: &str = "(declare-fun x () Int)(declare-fun f (Int) Int)\
     (assert (>= x 0))(assert (<= x 1))\
     (assert (>= (f x) 0))(assert (<= (f x) 1))\
     (assert (> (* (f x) x) 1))";
+
+#[test]
+fn quotient_bounds_compare_positive_divisors_and_nonnegative_numerators() {
+    let prefix = "(declare-fun f (Int) Int)(declare-const n Int)(declare-const m Int)
+                  (declare-const d Int)(declare-const e Int)";
+    for contradiction in [
+        "(assert (<= e d))(assert (> (div n d) (div n e)))",
+        "(assert (<= n m))(assert (> (div n d) (div m d)))",
+        "(assert (<= e (div n d)))(assert (> d (div n e)))",
+    ] {
+        let source =
+            format!("{prefix}(assert (<= 0 n))(assert (< 0 d))(assert (< 0 e)){contradiction}");
+        let (decision, driver) = decide("QF_UFNIA", &source);
+        assert_eq!(decision, Decision::Unsat, "{source} {:?}", driver.reason());
+        assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+        assert!(!driver.has_model());
+    }
+    for possible in [
+        "(assert (= d 0))(assert (= (div n d) 3))(assert (= n 0))",
+        "(assert (= d 3))(assert (= e 1))(assert (= n (- 6)))
+         (assert (> (div n d) (div n e)))",
+        "(assert (= d (- 2)))(assert (= n 6))(assert (= (div n d) (- 3)))",
+    ] {
+        let source = format!("{prefix}{possible}");
+        let (decision, driver) = decide("QF_UFNIA", &source);
+        assert_ne!(decision, Decision::Unsat, "{source}");
+        assert_eq!(driver.unsat_level(), None);
+    }
+}
+
+#[test]
+fn nonlinear_dividends_preserve_remainder_bounds_only_for_nonzero_divisors() {
+    let prefix = "(declare-fun f (Int) Int)(declare-const x Int)(declare-const y Int)
+        (define-fun p () Int (* x (f y)))
+        (define-fun r () Int (ite (= 0 (f x)) p (mod p (f x))))
+        (assert (< r 0))";
+    let (decision, driver) = decide("QF_UFNIA", &format!("{prefix}(assert (> (f x) 0))"));
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+    let (decision, driver) = decide(
+        "QF_UFNIA",
+        &format!("{prefix}(assert (= (f x) 0))(assert (= x 1))(assert (= (f y) (- 1)))"),
+    );
+    assert_ne!(decision, Decision::Unsat);
+    assert_eq!(driver.unsat_level(), None);
+}
+
+#[test]
+fn symbolic_remainders_stay_in_range_even_for_negative_dividends() {
+    let (decision, driver) = decide(
+        "QF_UFNIA",
+        "(declare-fun f (Int) Int)(declare-const x Int)
+         (assert (< x 0))(assert (> (f x) 0))
+         (assert (or (< (mod x (f x)) 0) (>= (mod x (f x)) (f x))))",
+    );
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+    assert!(!driver.has_model());
+
+    let (decision, driver) = decide(
+        "QF_UFNIA",
+        "(declare-const x Int)(declare-const d Int)(declare-fun f (Int) Int)
+         (assert (= d 0))(assert (= x 5))(assert (= (mod x d) 7))",
+    );
+    assert_ne!(decision, Decision::Unsat);
+    assert_eq!(driver.unsat_level(), None);
+}
+
+#[test]
+fn wrapped_successor_requires_a_checked_remainder_in_range() {
+    let (decision, driver) = decide(
+        "QF_UFNIA",
+        "(declare-fun f (Int) Int)(declare-const x Int)
+         (assert (<= 0 x))(assert (< x (f x)))
+         (assert (distinct (mod (+ x 1) (f x)) (ite (= (+ x 1) (f x)) 0 (+ x 1))))",
+    );
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn remainder_bounds_do_not_extend_to_other_quotients() {
+    for (dividend, divisor, result) in [
+        ("(+ x 1)", "4", "0"),
+        ("(- x 8)", "4", "3"),
+        ("(+ x 2)", "(- 4)", "1"),
+    ] {
+        let body = format!(
+            "(declare-fun f (Int) Int)(declare-const x Int)
+            (assert (= x 7))(assert (= (f x) {divisor}))
+            (assert (= (mod {dividend} (f x)) {result}))"
+        );
+        let (decision, driver) = decide("QF_UFNIA", &body);
+        assert_eq!(decision, Decision::Sat, "{body} {:?}", driver.reason());
+    }
+}
+
+#[test]
+fn conditional_remainders_require_both_arguments_to_agree() {
+    let body = "(declare-fun f (Int) Int)(declare-const x Int)(declare-const y Int)
+        (define-fun pick ((a Int) (b Int)) Int (ite (< a b) a b))
+        (assert (distinct (mod (pick x y) (f x))
+            (ite (< x y) (mod x (f x)) (mod y (f x)))))";
+    let (decision, driver) = decide("QF_UFNIA", body);
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+    assert!(!driver.has_model());
+
+    let (decision, driver) = decide(
+        "QF_UFNIA",
+        "(declare-const x Int)(declare-const y Int)(declare-fun f (Int) Int)
+         (assert (= x 5))(assert (= y 7))(assert (= (f x) 2))(assert (= (f y) 3))
+         (assert (= (mod y (f x)) 1))
+         (assert (distinct (mod (ite (< x y) x y) (f x)) (mod x (f y))))",
+    );
+    assert_eq!(decision, Decision::Sat, "{:?}", driver.reason());
+}
+
+#[test]
+fn a_satisfiable_congruence_relaxation_cannot_supply_a_remainder_model() {
+    let (decision, driver) = decide(
+        "QF_UFNIA",
+        "(declare-const x Int)(declare-const y Int)(declare-fun f (Int) Int)
+         (assert (= (f x) 2))(assert (= (mod y (f x)) 0))
+         (assert (= (mod (ite (< x y) x y) (f x)) 3))",
+    );
+    assert_ne!(decision, Decision::Sat);
+    assert!(!driver.has_model());
+}
+
+#[test]
+fn guarded_remainders_of_abstract_applications_require_a_checked_round() {
+    let source = "(declare-fun f (Int) Int)(declare-fun x () Int)
+        (define-fun reduce ((a Int)) Int (ite (= 0 (f x)) a (mod a (f x))))
+        (assert (distinct (reduce (+ (reduce x) (f x))) (reduce x)))";
+    let (decision, driver) = decide("QF_UFNIA", source);
+    assert_eq!(decision, Decision::Unsat, "{:?}", driver.reason());
+    assert_eq!(driver.unsat_level(), Some(UnsatEvidenceLevel::Lemma));
+    assert!(!driver.has_model());
+}
 
 #[test]
 fn admitted_round_nia_interval_refutation_publishes_at_lemma() {

@@ -54,17 +54,21 @@ fn mapped_append_preserves_order_and_checks_work() {
     let control = CheckControl::new(&CheckLimits::default());
     let mut work = Work::new(&control, 100).unwrap();
     let mut clauses = Clauses::with_capacity(2, 4, &work).unwrap();
-    clauses
+    let writer = clauses.writer(&mut work).unwrap();
+    writer
         .append_mapped(&[3u32, 2, 1], |value| value * 2, &mut work)
         .unwrap();
-    clauses
+    writer
         .append_mapped::<u32>(&[], |value| *value, &mut work)
         .unwrap();
     assert_eq!(clauses.to_vec(), vec![vec![6, 4, 2], vec![]]);
     assert_eq!(work.spent(), 3);
     let mut limited = Work::new(&control, 1).unwrap();
     assert!(matches!(
-        clauses.append_mapped(&[1, 2], |value| *value, &mut limited),
+        clauses
+            .writer(&mut limited)
+            .unwrap()
+            .append_mapped(&[1, 2], |value| *value, &mut limited),
         Err(WorkError::BudgetExceeded { .. })
     ));
     assert_eq!(clauses.literal_count(), 3);

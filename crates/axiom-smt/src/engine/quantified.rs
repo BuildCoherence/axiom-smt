@@ -186,6 +186,15 @@ impl Lowering {
         nodes: usize,
         control: &CheckControl,
     ) -> Result<Self, Incomplete> {
+        Self::of_selected_query(snapshot, nodes, control, |_| true)
+    }
+
+    fn of_selected_query(
+        snapshot: &QuerySnapshot,
+        nodes: usize,
+        control: &CheckControl,
+        selected: impl Fn(usize) -> bool,
+    ) -> Result<Self, Incomplete> {
         control.poll().map_err(Incomplete::Stopped)?;
         let view = snapshot
             .original_view()
@@ -203,7 +212,10 @@ impl Lowering {
             observed_candidates: false,
             lemma_budget: usize::MAX,
         };
-        for assertion in view.assertions() {
+        for (position, assertion) in view.assertions().enumerate() {
+            if !selected(position) {
+                continue;
+            }
             let formula = match assertion.root {
                 OriginalFormulaRef::Syntax(node) => {
                     lowering.original(&view, node, 0, control, &mut budget)?
@@ -238,6 +250,22 @@ impl Lowering {
 
     pub(crate) fn lemmas(&self) -> &[Formula] {
         &self.lemmas
+    }
+
+    /// The lemmas produced by Skolemization (existential witnesses), in
+    /// insertion order. Instance lemmas are excluded: matching against
+    /// them can re-derive tuples that are already instantiated.
+    pub(crate) fn skolem_lemmas(&self) -> impl Iterator<Item = &Formula> {
+        self.lemmas
+            .iter()
+            .zip(&self.sources)
+            .filter(|(_, source)| source.skolem)
+            .map(|(lemma, _)| lemma)
+    }
+
+    /// Whether `tuple` was already instantiated for `atom`.
+    pub(crate) fn has_instance(&self, atom: AtomId, tuple: &[Formula]) -> bool {
+        self.atoms[index(atom)].instances.contains(tuple)
     }
 
     pub(crate) fn atom_count(&self) -> usize {
@@ -297,7 +325,7 @@ impl Lowering {
         budget: usize,
         control: &CheckControl,
     ) -> Result<usize, Incomplete> {
-        self.match_closed_triggers_filtered(budget, None, control)
+        self.match_closed_triggers_filtered(budget, None, &[], control)
     }
 
     #[cfg(any(test, feature = "certify"))]
@@ -312,13 +340,14 @@ impl Lowering {
             return Ok(0);
         }
         self.skolemize_all(control)?;
-        self.match_closed_triggers_filtered(budget, Some(heads), control)
+        self.match_closed_triggers_filtered(budget, Some(heads), &[], control)
     }
 
     fn match_closed_triggers_filtered(
         &mut self,
         budget: usize,
         heads: Option<&[crate::term::Declaration]>,
+        definitions: &[(crate::term::Declaration, Formula)],
         control: &CheckControl,
     ) -> Result<usize, Incomplete> {
         let before = self.instances;
@@ -374,7 +403,9 @@ impl Lowering {
                     for binding in &bindings {
                         for candidate in candidates {
                             control.poll().map_err(Incomplete::Stopped)?;
-                            if let Some(extended) = matched(pattern, candidate, binding, control)? {
+                            if let Some(extended) =
+                                matched(pattern, candidate, binding, definitions, control)?
+                            {
                                 // A join wider than the instance budget is
                                 // a spent budget.
                                 if joined.len() >= budget {
@@ -1531,6 +1562,7 @@ fn matched(
     pattern: &Formula,
     ground: &Formula,
     binding: &Binding,
+    definitions: &[(crate::term::Declaration, Formula)],
     control: &CheckControl,
 ) -> Result<Option<Binding>, Incomplete> {
     let mut copied = Vec::new();
@@ -1548,6 +1580,22 @@ fn matched(
     stack.push((pattern, ground));
     while let Some((pattern, ground)) = stack.pop() {
         control.poll().map_err(Incomplete::Stopped)?;
+        // Open a constant only where the pattern demands an application.
+        // Each expansion consumes a pattern level even for cyclic definitions.
+        let ground = match (pattern, ground) {
+            (
+                Formula::Ground { arguments, .. },
+                Formula::Ground {
+                    operator: Operator::Apply(d),
+                    arguments: args,
+                    ..
+                },
+            ) if !arguments.is_empty() && args.is_empty() => definitions
+                .iter()
+                .find(|(name, _)| name == d)
+                .map_or(ground, |(_, term)| term),
+            _ => ground,
+        };
         match (pattern, ground) {
             (Formula::Bound { index, .. }, _) => {
                 let Some(slot) = usize::try_from(*index)

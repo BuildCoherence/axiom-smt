@@ -1,8 +1,15 @@
 use std::collections::BTreeMap;
 
+// Local arithmetic checks and residue branches share the caller's work slice.
+pub(crate) const ELIMINATION_WORK: usize = 32 * NODE_BUDGET;
 use super::*;
 
+mod strategy;
 mod verification;
+mod witness;
+
+/// Most cases one projection may split into.
+const RESIDUE_LIMIT: u32 = 64;
 
 pub(super) fn application(op: Op, ty: Ty, args: Vec<Expression>) -> Result<Expression, String> {
     if matches!(op, Op::IntegerDiv | Op::Mod) {
@@ -58,13 +65,24 @@ struct Bound {
     strict: bool,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Clause {
     bounds: Vec<Bound>,
     literals: BTreeMap<String, bool>,
 }
 
 type Dnf = Vec<Clause>;
+
+// Keep filters only while collecting alternatives. Subsequent projection
+// and definition expansion can change the bounds of a returned clause.
+#[derive(Default)]
+struct Alternatives(Vec<(u64, Clause)>);
+
+impl Alternatives {
+    fn finish(self) -> Dnf {
+        self.0.into_iter().map(|(_, clause)| clause).collect()
+    }
+}
 
 #[derive(Clone)]
 struct DivisionRecipe {
@@ -85,9 +103,51 @@ struct Elimination {
     auxiliary: Vec<String>,
     definitions: Vec<Bound>,
     division_recipes: HashMap<Expression, DivisionRecipe>,
+    floors: HashMap<String, (Linear, Rational)>,
+    /// Typed obligations, with variables renamed in first-seen order, already refuted by the solver.
+    refuted: std::collections::HashSet<Expression>,
+}
+
+/// One case `variable = modulus * fresh + residue` of a projection whose quotients mention the variable.
+struct SplitCase {
+    modulus: Rational,
+    residue: Rational,
+    fresh: String,
+    quotients: BTreeMap<String, Linear>,
+    transformed: Clause,
+}
+
+struct Projected {
+    clause: Option<Clause>,
+    split: Option<SplitCase>,
+}
+
+fn integer_value(value: &Rational) -> Option<rug::Integer> {
+    if *value.denom() == 1 {
+        Some(value.numer().clone())
+    } else {
+        None
+    }
 }
 
 impl Elimination {
+    fn new(control: Rc<CheckControl>, integer: bool) -> Self {
+        Self {
+            control,
+            integer,
+            divisions: integer,
+            fresh: 0,
+            remaining: ELIMINATION_WORK,
+            terms: BTreeMap::new(),
+            quotients: HashMap::new(),
+            auxiliary: Vec::new(),
+            definitions: Vec::new(),
+            division_recipes: HashMap::new(),
+            floors: HashMap::new(),
+            refuted: std::collections::HashSet::new(),
+        }
+    }
+
     fn charge(&mut self, depth: usize) -> Result<(), String> {
         tick(&self.control, depth)?;
         self.remaining = self
@@ -420,8 +480,34 @@ impl Elimination {
         Ok(true)
     }
 
-    fn covers(&mut self, weaker: &Clause, stronger: &Clause) -> Result<bool, String> {
+    fn signature(&mut self, clause: &Clause) -> Result<u64, String> {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut mask = 0;
+        for bound in &clause.bounds {
+            self.charge(0)?;
+            // Implication permits different constants and strictness.
+            // Only the normalized coefficient map must match exactly.
+            let mut hash = DefaultHasher::new();
+            bound.value.terms.hash(&mut hash);
+            mask |= 1 << (hash.finish() % 64);
+        }
+        Ok(mask)
+    }
+
+    fn covers(&mut self, weaker: &(u64, Clause), stronger: &(u64, Clause)) -> Result<bool, String> {
         self.charge(0)?;
+        if weaker.0 & !stronger.0 != 0 {
+            return Ok(false);
+        }
+        let (weaker, stronger) = (&weaker.1, &stronger.1);
+        // Simplification keeps at most one bound per direction. Hash
+        // collisions can only send more pairs to the exact checks below.
+        if weaker.bounds.len() > stronger.bounds.len()
+            || weaker.literals.len() > stronger.literals.len()
+        {
+            return Ok(false);
+        }
         for (name, value) in &weaker.literals {
             self.charge(0)?;
             if stronger.literals.get(name) != Some(value) {
@@ -448,10 +534,16 @@ impl Elimination {
         Ok(true)
     }
 
-    fn disjoin(&mut self, result: &mut Dnf, mut clause: Clause) -> Result<(), String> {
+    fn disjoin(
+        &mut self,
+        alternatives: &mut Alternatives,
+        mut clause: Clause,
+    ) -> Result<(), String> {
         if !self.simplify(&mut clause)? {
             return Ok(());
         }
+        let result = &mut alternatives.0;
+        let clause = (self.signature(&clause)?, clause);
         for previous in result.iter() {
             if self.covers(previous, &clause)? {
                 return Ok(());
@@ -473,7 +565,7 @@ impl Elimination {
     }
 
     fn join(&mut self, left: Dnf, right: Dnf) -> Result<Dnf, String> {
-        let mut result = Vec::new();
+        let mut result = Alternatives::default();
         for a in &left {
             for b in &right {
                 self.charge(0)?;
@@ -492,7 +584,7 @@ impl Elimination {
                 self.disjoin(&mut result, clause)?;
             }
         }
-        Ok(result)
+        Ok(result.finish())
     }
 
     fn dnf(
@@ -525,22 +617,64 @@ impl Elimination {
             Op::Not => self.dnf(&args[0], !positive, depth + 1),
             Op::And | Op::Or => {
                 let conjunction = (*op == Op::And) == positive;
-                let mut result = if conjunction {
-                    vec![Clause::default()]
-                } else {
-                    vec![]
-                };
+                let mut alternatives = Alternatives::default();
+                let mut result = vec![Clause::default()];
                 for arg in args {
                     let next = self.dnf(arg, positive, depth + 1)?;
                     if conjunction {
                         result = self.join(result, next)?;
                     } else {
                         for clause in next {
-                            self.disjoin(&mut result, clause)?;
+                            self.disjoin(&mut alternatives, clause)?;
                         }
                     }
                 }
-                Ok(result)
+                Ok(if conjunction {
+                    result
+                } else {
+                    alternatives.finish()
+                })
+            }
+            Op::Ite if args.len() == 3 => {
+                let split = application(
+                    Op::Or,
+                    Ty::Boolean,
+                    vec![
+                        application(Op::And, Ty::Boolean, vec![args[0].clone(), args[1].clone()])?,
+                        application(
+                            Op::And,
+                            Ty::Boolean,
+                            vec![
+                                application(Op::Not, Ty::Boolean, vec![args[0].clone()])?,
+                                args[2].clone(),
+                            ],
+                        )?,
+                    ],
+                )?;
+                self.dnf(&split, positive, depth + 1)
+            }
+            Op::Lt | Op::Leq | Op::Gt | Op::Geq | Op::Equal | Op::Distinct
+                if args.iter().any(contains_ite) =>
+            {
+                let comparison = Expression::Application(*op, Ty::Boolean, args.clone());
+                let (condition, on_true, on_false) = split_first_ite(&comparison)
+                    .ok_or("unsupported elimination Boolean operation")?;
+                let split = application(
+                    Op::Or,
+                    Ty::Boolean,
+                    vec![
+                        application(Op::And, Ty::Boolean, vec![condition.clone(), on_true])?,
+                        application(
+                            Op::And,
+                            Ty::Boolean,
+                            vec![
+                                application(Op::Not, Ty::Boolean, vec![condition])?,
+                                on_false,
+                            ],
+                        )?,
+                    ],
+                )?;
+                self.dnf(&split, positive, depth + 1)
             }
             Op::Implies if args.len() == 2 => {
                 let expression = application(
@@ -565,9 +699,7 @@ impl Elimination {
                     };
                     (i + 1..end).map(move |j| (i, j))
                 });
-                if !positive {
-                    result.clear();
-                }
+                let mut alternatives = Alternatives::default();
                 for (a, b) in pairs {
                     self.charge(depth)?;
                     let mut value = self.numeric(&args[a], depth + 1)?;
@@ -614,11 +746,15 @@ impl Elimination {
                         result = self.join(result, next)?;
                     } else {
                         for clause in next {
-                            self.disjoin(&mut result, clause)?;
+                            self.disjoin(&mut alternatives, clause)?;
                         }
                     }
                 }
-                Ok(result)
+                Ok(if positive {
+                    result
+                } else {
+                    alternatives.finish()
+                })
             }
             _ => Err("unsupported elimination Boolean operation".into()),
         }
@@ -641,6 +777,28 @@ impl Elimination {
                 .is_some_and(|expression| contains(expression, variable))
     }
 
+    fn endpoint_floor(&mut self, mut value: Linear, divisor: Rational) -> Result<Linear, String> {
+        if divisor == 1 {
+            return Ok(value);
+        }
+        // Integer terms with integral scaled coefficients translate the
+        // floor exactly. Keeping them outside div exposes cancellation
+        // before the next variable would need a residue split.
+        let mut integral = Linear::default();
+        self.charge_linear(&value)?;
+        value.terms.retain(|name, coefficient| {
+            let scaled = Rational::from(&*coefficient / &divisor);
+            if *scaled.denom() != 1 {
+                return true;
+            }
+            integral.terms.insert(name.clone(), scaled);
+            false
+        });
+        let residual = self.floor(value, divisor)?;
+        integral.add(&residual, &Rational::from(1));
+        Ok(integral)
+    }
+
     fn floor(&mut self, value: Linear, divisor: Rational) -> Result<Linear, String> {
         if divisor == 1 {
             return Ok(value);
@@ -649,14 +807,18 @@ impl Elimination {
             return Ok(Linear::constant((value.constant / divisor).floor()));
         }
         let numerator = self.expression(&value)?;
-        self.atom(application(
+        let result = self.atom(application(
             Op::IntegerDiv,
             Ty::Integer,
-            vec![numerator, number(divisor, Ty::Integer)?],
-        )?)
+            vec![numerator, number(divisor.clone(), Ty::Integer)?],
+        )?)?;
+        if let Some((key, _)) = result.terms.iter().next() {
+            self.floors.insert(key.clone(), (value, divisor));
+        }
+        Ok(result)
     }
 
-    fn project(&mut self, clause: Clause, variable: &str) -> Result<Option<Clause>, String> {
+    fn project_plain(&mut self, clause: Clause, variable: &str) -> Result<Option<Clause>, String> {
         let mut result = Clause {
             literals: clause.literals,
             ..Clause::default()
@@ -695,12 +857,12 @@ impl Elimination {
                 }
                 if coefficient > 0 {
                     upper.push((
-                        self.floor(bound.value.scaled(&Rational::from(-1)), coefficient)?,
+                        self.endpoint_floor(bound.value.scaled(&Rational::from(-1)), coefficient)?,
                         false,
                     ));
                 } else {
                     lower.push((
-                        self.floor(bound.value.scaled(&Rational::from(-1)), -coefficient)?
+                        self.endpoint_floor(bound.value.scaled(&Rational::from(-1)), -coefficient)?
                             .scaled(&Rational::from(-1)),
                         false,
                     ));
@@ -730,6 +892,162 @@ impl Elimination {
         } else {
             Ok(None)
         }
+    }
+
+    /// Over a multiple of all child periods the numerator changes linearly.
+    /// Require that shift times the quotient slope to be integral as well.
+    fn period(
+        &self,
+        key: &str,
+        variable: &str,
+        memo: &mut HashMap<String, (rug::Integer, rug::Integer)>,
+    ) -> Option<(rug::Integer, rug::Integer)> {
+        if let Some(result) = memo.get(key) {
+            return Some(result.clone());
+        }
+        let (numerator, divisor) = self.floors.get(key)?;
+        let mut period = rug::Integer::from(1);
+        let mut slope = Rational::new();
+        for (name, coefficient) in &numerator.terms {
+            self.control.poll().ok()?;
+            if name == variable {
+                slope += coefficient;
+            } else if self.hidden(name, variable) {
+                let (step, change) = self.period(name, variable, memo)?;
+                period.lcm_mut(&step);
+                if period > RESIDUE_LIMIT {
+                    return None;
+                }
+                slope += coefficient.clone() * Rational::from((change, step));
+            }
+        }
+        slope /= integer_value(divisor).filter(|d| *d > 0)?;
+        period.lcm_mut(slope.denom());
+        if period > RESIDUE_LIMIT {
+            return None;
+        }
+        let result = (period.clone(), integer_value(&(slope * period))?);
+        memo.insert(key.to_owned(), result.clone());
+        Some(result)
+    }
+
+    /// `value` at the case's `variable`, given its quotients there. `None` when a quotient is missing.
+    fn at_residue(&self, value: &Linear, variable: &str, split: &SplitCase) -> Option<Linear> {
+        let mut result = Linear::constant(value.constant.clone());
+        for (name, coefficient) in &value.terms {
+            if name == variable {
+                result.constant += coefficient.clone() * &split.residue;
+                *result.terms.entry(split.fresh.clone()).or_default() +=
+                    coefficient.clone() * &split.modulus;
+            } else if let Some(quotient) = split.quotients.get(name) {
+                result.add(quotient, coefficient);
+            } else if self.hidden(name, variable) {
+                return None;
+            } else {
+                *result.terms.entry(name.clone()).or_default() += coefficient;
+            }
+        }
+        result.terms.retain(|_, coefficient| coefficient != &0);
+        Some(result)
+    }
+
+    /// Records the quotient `key` at the case's `variable`, innermost quotients first.
+    fn split_quotient(
+        &mut self,
+        key: &str,
+        variable: &str,
+        split: &mut SplitCase,
+    ) -> Result<(), String> {
+        const NESTED: &str = "nested integer projection";
+        self.charge(0)?;
+        if split.quotients.contains_key(key) {
+            return Ok(());
+        }
+        let (numerator, divisor) = self.floors.get(key).cloned().ok_or(NESTED)?;
+        for inner in numerator.terms.keys() {
+            if self.hidden(inner, variable) {
+                self.split_quotient(inner, variable, split)?;
+            }
+        }
+        let mut rest = self.at_residue(&numerator, variable, split).ok_or(NESTED)?;
+        let slope = rest.terms.remove(&split.fresh).unwrap_or_default() / &divisor;
+        if *slope.denom() != 1 {
+            return Err(NESTED.into());
+        }
+        let mut quotient = self.floor(rest, divisor)?;
+        if slope != 0 {
+            quotient.terms.insert(split.fresh.clone(), slope);
+        }
+        split.quotients.insert(key.into(), quotient);
+        Ok(())
+    }
+
+    fn project(&mut self, clause: Clause, variable: &str) -> Result<Vec<Projected>, String> {
+        let hidden = clause
+            .bounds
+            .iter()
+            .flat_map(|bound| bound.value.terms.keys())
+            .filter(|key| self.hidden(key, variable))
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
+        if hidden.is_empty() {
+            return Ok(vec![Projected {
+                clause: self.project_plain(clause, variable)?,
+                split: None,
+            }]);
+        }
+        let mut modulus = rug::Integer::from(1);
+        let mut memo = HashMap::new();
+        for key in &hidden {
+            let (period, _) = self
+                .period(key, variable, &mut memo)
+                .ok_or("nested integer projection")?;
+            modulus.lcm_mut(&period);
+        }
+        let modulus = modulus
+            .to_u32()
+            .filter(|modulus| self.integer && *modulus <= RESIDUE_LIMIT)
+            .ok_or("nested integer projection")?;
+        let Expression::Variable(fresh, _) = self.variable(Ty::Integer) else {
+            return Err("residue variable".into());
+        };
+        self.terms.insert(
+            fresh.clone(),
+            Expression::Variable(fresh.clone(), Ty::Integer),
+        );
+        let mut projected = Vec::new();
+        for residue in 0..modulus {
+            self.charge(0)?;
+            let mut split = SplitCase {
+                modulus: Rational::from(modulus),
+                residue: Rational::from(residue),
+                fresh: fresh.clone(),
+                quotients: BTreeMap::new(),
+                transformed: Clause {
+                    literals: clause.literals.clone(),
+                    ..Clause::default()
+                },
+            };
+            for key in &hidden {
+                self.split_quotient(key, variable, &mut split)?;
+            }
+            for bound in &clause.bounds {
+                self.charge_linear(&bound.value)?;
+                let value = self
+                    .at_residue(&bound.value, variable, &split)
+                    .ok_or("nested integer projection")?;
+                split.transformed.bounds.push(Bound {
+                    value,
+                    strict: bound.strict,
+                });
+            }
+            let transformed = self.copy_clause(&split.transformed)?;
+            projected.push(Projected {
+                clause: self.project_plain(transformed, &fresh)?,
+                split: Some(split),
+            });
+        }
+        Ok(projected)
     }
 
     fn render(&mut self, dnf: &[Clause]) -> Result<Expression, String> {
@@ -788,6 +1106,12 @@ impl Elimination {
         depth: usize,
     ) -> Result<Expression, String> {
         self.charge(depth)?;
+        if depth == 0
+            && !self.integer
+            && matches!(expression, Expression::Quantifier(_, Ty::Real, _))
+        {
+            return self.eliminate_prefix(expression);
+        }
         match expression {
             Expression::Bound(index, _) => bound
                 .get(
@@ -799,6 +1123,18 @@ impl Elimination {
                 .cloned()
                 .ok_or_else(|| "elimination binder".into()),
             Expression::Quantifier(universal, sort, body) => {
+                if *sort == Ty::Boolean {
+                    bound.push(application(Op::True, Ty::Boolean, vec![])?);
+                    let on_true = self.eliminate(body, bound, depth + 1)?;
+                    bound.pop();
+                    bound.push(application(Op::False, Ty::Boolean, vec![])?);
+                    let on_false = self.eliminate(body, bound, depth + 1)?;
+                    bound.pop();
+                    return connect(
+                        if *universal { Op::And } else { Op::Or },
+                        vec![on_true, on_false],
+                    );
+                }
                 if !numeric(*sort) {
                     return Err("elimination binder sort".into());
                 }
@@ -807,41 +1143,7 @@ impl Elimination {
                 bound.push(variable);
                 let body = self.eliminate(body, bound, depth + 1)?;
                 bound.pop();
-                self.quotients.clear();
-                self.auxiliary.clear();
-                self.definitions.clear();
-                self.division_recipes.clear();
-                let mut clauses = self.dnf(&body, !*universal, depth + 1)?;
-                self.attach_definitions(&mut clauses)?;
-                let original = if *universal {
-                    application(Op::Not, Ty::Boolean, vec![body])?
-                } else {
-                    body
-                };
-                self.verify_expansion(&original, &clauses)
-                    .map_err(|error| format!("Boolean expansion: {error}"))?;
-                let variables = std::iter::once(name)
-                    .chain(std::mem::take(&mut self.auxiliary))
-                    .collect::<Vec<_>>();
-                for variable in variables {
-                    let mut projected = Vec::new();
-                    for clause in clauses {
-                        let before = self.copy_clause(&clause)?;
-                        let after = self.project(clause, &variable)?;
-                        self.verify_projection(&before, after.as_ref(), &variable)
-                            .map_err(|error| format!("projection {variable}: {error}"))?;
-                        if let Some(after) = after {
-                            projected.push(after);
-                        }
-                    }
-                    clauses = projected;
-                }
-                let result = self.render(&clauses)?;
-                if *universal {
-                    application(Op::Not, Ty::Boolean, vec![result])
-                } else {
-                    Ok(result)
-                }
+                self.eliminate_bound(body, name, *universal, depth)
             }
             Expression::Application(op, sort, args) => {
                 let args = args
@@ -852,6 +1154,162 @@ impl Elimination {
             }
             Expression::Function(..) => Err("elimination function".into()),
             _ => Ok(expression.clone()),
+        }
+    }
+    // Normalize only Boolean connectives. A negative arithmetic atom stays
+    // negated, including the strict boundary of a real inequality.
+    fn normalize_connectives(
+        &mut self,
+        body: Expression,
+        negative: bool,
+        depth: usize,
+    ) -> Result<Expression, String> {
+        self.charge(depth)?;
+        match body {
+            Expression::Application(Op::Not, _, mut args) if args.len() == 1 => {
+                self.normalize_connectives(args.remove(0), !negative, depth + 1)
+            }
+            Expression::Application(op @ (Op::True | Op::False), _, _) => application(
+                if (op == Op::True) != negative {
+                    Op::True
+                } else {
+                    Op::False
+                },
+                Ty::Boolean,
+                vec![],
+            ),
+            Expression::Application(op @ (Op::And | Op::Or), _, args) => {
+                let and = (op == Op::And) != negative;
+                let join = if and { Op::And } else { Op::Or };
+                let mut parts = Vec::new();
+                for arg in args {
+                    match self.normalize_connectives(arg, negative, depth + 1)? {
+                        Expression::Application(inner, _, children) if inner == join => {
+                            parts.extend(children)
+                        }
+                        value @ Expression::Application(k @ (Op::True | Op::False), _, _) => {
+                            if (k == Op::True) != and {
+                                return Ok(value);
+                            }
+                        }
+                        value => parts.push(value),
+                    }
+                }
+                connect(join, parts)
+            }
+            atom if negative => application(Op::Not, Ty::Boolean, vec![atom]),
+            atom => Ok(atom),
+        }
+    }
+
+    // Distribute before expanding a product. Domains are nonempty.
+    // Each dependent leaf still needs both projection implications.
+    fn eliminate_bound(
+        &mut self,
+        body: Expression,
+        name: String,
+        universal: bool,
+        depth: usize,
+    ) -> Result<Expression, String> {
+        self.charge(depth)?;
+        if !self.integer {
+            match self.normalize_connectives(body, false, depth)? {
+                Expression::Application(Op::Not, _, mut args) if args.len() == 1 => {
+                    let reduced =
+                        self.eliminate_bound(args.remove(0), name, !universal, depth + 1)?;
+                    return application(Op::Not, Ty::Boolean, vec![reduced]);
+                }
+                Expression::Application(op @ (Op::And | Op::Or), _, args) => {
+                    let distribute = (op == Op::And) == universal;
+                    let mut parts = Vec::new();
+                    let mut dependent = Vec::new();
+                    for arg in args {
+                        if !self.variables(&arg, false)?.contains(&name) {
+                            parts.push(arg);
+                        } else if distribute {
+                            parts.push(self.eliminate_bound(
+                                arg,
+                                name.clone(),
+                                universal,
+                                depth + 1,
+                            )?);
+                        } else {
+                            dependent.push(arg);
+                        }
+                    }
+                    if !dependent.is_empty() {
+                        let local = connect(op, dependent)?;
+                        parts.push(self.project_body(local, name, universal, depth)?);
+                    }
+                    return connect(op, parts);
+                }
+                atom => return self.project_body(atom, name, universal, depth),
+            }
+        }
+        self.project_body(body, name, universal, depth)
+    }
+
+    fn project_body(
+        &mut self,
+        body: Expression,
+        name: String,
+        universal: bool,
+        depth: usize,
+    ) -> Result<Expression, String> {
+        self.quotients.clear();
+        self.auxiliary.clear();
+        self.definitions.clear();
+        self.division_recipes.clear();
+        let mut clauses = self.dnf(&body, !universal, depth + 1)?;
+        self.attach_definitions(&mut clauses)?;
+        let original = if universal {
+            application(Op::Not, Ty::Boolean, vec![body])?
+        } else {
+            body
+        };
+        self.verify_expansion(&original, &clauses)
+            .map_err(|error| format!("Boolean expansion: {error}"))?;
+        let variables = std::iter::once(name)
+            .chain(std::mem::take(&mut self.auxiliary))
+            .collect::<Vec<_>>();
+        for variable in variables {
+            let mut projected = Alternatives::default();
+            let mut batch: Vec<(Clause, Clause)> = Vec::new();
+            for clause in clauses {
+                let before = self.copy_clause(&clause)?;
+                let entries = self.project(clause, &variable)?;
+                let batched = !self.integer
+                    && entries.len() == 1
+                    && entries[0].split.is_none()
+                    && entries[0]
+                        .clause
+                        .as_ref()
+                        .is_some_and(|after| *after != before);
+                if batched {
+                    let after = entries.into_iter().next().unwrap().clause.unwrap();
+                    batch.push((before, after.clone()));
+                    self.disjoin(&mut projected, after)?;
+                } else {
+                    self.verify_projected(&before, &entries, &variable)
+                        .map_err(|error| format!("projection {variable}: {error}"))?;
+                    for entry in entries {
+                        if let Some(after) = entry.clause {
+                            self.disjoin(&mut projected, after)?;
+                        }
+                    }
+                }
+            }
+            if !batch.is_empty() {
+                self.verify_projected_batch(&batch, &variable)
+                    .map_err(|error| format!("projection {variable}: {error}"))?;
+            }
+            clauses = projected.finish();
+        }
+        let result = self.render(&clauses)?;
+        if universal {
+            application(Op::Not, Ty::Boolean, vec![result])
+        } else {
+            Ok(result)
         }
     }
 }
@@ -866,6 +1324,153 @@ fn connect(op: Op, mut arguments: Vec<Expression>) -> Result<Expression, String>
         1 => Ok(arguments.remove(0)),
         _ => application(op, Ty::Boolean, arguments),
     }
+}
+
+fn contains_ite(expression: &Expression) -> bool {
+    match expression {
+        Expression::Application(Op::Ite, _, _) => true,
+        Expression::Application(_, _, args) | Expression::Function(_, _, args) => {
+            args.iter().any(contains_ite)
+        }
+        _ => false,
+    }
+}
+
+/// The first `ite` in `expression`, with the expression rebuilt using each branch in turn.
+/// Returns `(condition, expression_with_then, expression_with_else)`. Does not descend
+/// into nested quantifiers.
+fn split_first_ite(expression: &Expression) -> Option<(Expression, Expression, Expression)> {
+    if let Expression::Application(Op::Ite, _, args) = expression {
+        if args.len() == 3 {
+            return Some((args[0].clone(), args[1].clone(), args[2].clone()));
+        }
+        return None;
+    }
+    let Expression::Application(op, sort, args) = expression else {
+        return None;
+    };
+    for (index, arg) in args.iter().enumerate() {
+        if let Some((condition, on_true, on_false)) = split_first_ite(arg) {
+            let mut then_args = args.clone();
+            then_args[index] = on_true;
+            let mut else_args = args.clone();
+            else_args[index] = on_false;
+            return Some((
+                condition,
+                Expression::Application(*op, *sort, then_args),
+                Expression::Application(*op, *sort, else_args),
+            ));
+        }
+    }
+    None
+}
+
+/// Whether the source applies `div` or `mod` inside a quantifier body. Linear integer arithmetic has no such
+/// operators to eliminate; the only quotients it may project are the ones the eliminator introduces itself.
+fn quantified_division(expression: &Expression, quantified: bool) -> bool {
+    match expression {
+        Expression::Application(op, _, args) => {
+            (quantified && matches!(op, Op::IntegerDiv | Op::Mod))
+                || args.iter().any(|arg| quantified_division(arg, quantified))
+        }
+        Expression::Function(_, _, args) => {
+            args.iter().any(|arg| quantified_division(arg, quantified))
+        }
+        Expression::Quantifier(_, _, body) => quantified_division(body, true),
+        Expression::Number(..) | Expression::Variable(..) | Expression::Bound(..) => false,
+    }
+}
+
+fn prepare(
+    parsed: &pipe::Parsed,
+    dialect: RealSyntaxLogic,
+    control: &Rc<CheckControl>,
+) -> Option<(Elimination, Vec<Expression>)> {
+    let environment = parsed.environment();
+    if environment.logic != dialect
+        || environment
+            .symbols
+            .iter()
+            .any(|symbol| !symbol.arg_sorts.is_empty())
+    {
+        return None;
+    }
+    let elimination = Elimination::new(Rc::clone(control), dialect.is_integer());
+    let mut originals = Vec::new();
+    for form in parsed.forms() {
+        let expression =
+            source::read_elimination(form, environment, &|id| Ok(format!("v{id}")), control)
+                .ok()?;
+        if dialect == RealSyntaxLogic::QfLia && quantified_division(&expression, false) {
+            return None;
+        }
+        let syntax = Syntax::from_tree(form);
+        let RealSyntaxOutcome::Prepared(graph) =
+            prepare_quantified(syntax.root(), environment, control, NODE_BUDGET)
+        else {
+            return None;
+        };
+        if prepared(
+            &graph,
+            graph.root,
+            &[],
+            0,
+            &|id| Ok(format!("v{id}")),
+            control,
+            0,
+        )
+        .ok()?
+            != expression
+        {
+            return None;
+        }
+        originals.push(expression);
+    }
+    Some((elimination, originals))
+}
+
+/// Pin Boolean guards and real parameters before projection. One is
+/// nonzero and neutral for scaling. This is only a proposal: both source
+/// readings must agree and the original model check must refute its negation.
+pub(crate) fn uniform_model(
+    parsed: &pipe::Parsed,
+    parent: &Rc<CheckControl>,
+) -> Option<ScriptModel> {
+    let symbols = &parsed.environment().symbols;
+    if !symbols.iter().any(|s| s.result_sort == Ty::Real) || parent.has_work_slice() {
+        return None;
+    }
+    let child = Rc::new(parent.within_work(ELIMINATION_WORK));
+    let attempt = || {
+        let (mut elimination, originals) = prepare(parsed, RealSyntaxLogic::QfLra, &child)?;
+        let mut values = Vec::new();
+        let mut names = Vec::new();
+        for (id, symbol) in symbols.iter().enumerate() {
+            child.poll().ok()?;
+            let value = match symbol.result_sort {
+                Ty::Boolean => "false",
+                Ty::Real => "1.0",
+                _ => return None,
+            };
+            names.push(symbol.name.to_string());
+            values.push((
+                format!("v{id}"),
+                sort_name(symbol.result_sort).ok()?,
+                value.to_string(),
+            ));
+        }
+        let model = ScriptModel::from_constants(values);
+        if !check_model(&originals, &model, &mut elimination, Rc::clone(&child)) {
+            return None;
+        }
+        model.renamed_constants(&names)
+    };
+    let model = attempt();
+    parent
+        .propagate_stop(&child)
+        .and_then(|()| parent.poll())
+        .ok()?;
+    model
 }
 
 pub(crate) fn check(
@@ -886,7 +1491,7 @@ pub(crate) fn check(
         if assertions > super::super::INSTANCE_LIMIT {
             return None;
         }
-        let child = Rc::new(control.within_work(NODE_BUDGET.checked_mul(assertions)?));
+        let child = Rc::new(control.within_work(ELIMINATION_WORK.checked_mul(assertions)?));
         let result = check(source, logic, Rc::clone(&child));
         control
             .propagate_stop(&child)
@@ -894,59 +1499,27 @@ pub(crate) fn check(
             .ok()?;
         return result;
     }
+    let (mut elimination, originals) = prepare(&parsed, dialect, &control)?;
     let environment = parsed.environment();
-    if environment.logic != dialect
-        || environment
-            .symbols
-            .iter()
-            .any(|symbol| !symbol.arg_sorts.is_empty())
+    if matches!(dialect, RealSyntaxLogic::QfNra | RealSyntaxLogic::QfNia)
+        && elimination.refutes_instance(&originals).is_some()
     {
-        return None;
+        control.poll().ok()?;
+        return Some((ScriptAnswer::Unsat, None));
     }
-    let mut elimination = Elimination {
-        control: Rc::clone(&control),
-        integer: dialect.is_integer(),
-        divisions: dialect == RealSyntaxLogic::QfNia,
-        fresh: 0,
-        remaining: NODE_BUDGET,
-        terms: BTreeMap::new(),
-        quotients: HashMap::new(),
-        auxiliary: Vec::new(),
-        definitions: Vec::new(),
-        division_recipes: HashMap::new(),
-    };
-    let mut assertions = Vec::new();
-    let mut originals = Vec::new();
-    for form in parsed.forms() {
-        let expression =
-            source::read_elimination(form, environment, &|id| Ok(format!("v{id}")), &control)
-                .ok()?;
-        let syntax = Syntax::from_tree(form);
-        let RealSyntaxOutcome::Prepared(graph) =
-            prepare_quantified(syntax.root(), environment, &control, NODE_BUDGET)
-        else {
-            return None;
-        };
-        if prepared(
-            &graph,
-            graph.root,
-            &[],
-            0,
-            &|id| Ok(format!("v{id}")),
-            &control,
-            0,
-        )
-        .ok()?
-            != expression
-        {
-            return None;
+    if dialect == RealSyntaxLogic::QfLia {
+        if let Some(model) = super::frobenius::model(&originals, environment, &control) {
+            let names = environment
+                .symbols
+                .iter()
+                .map(|symbol| symbol.name.to_string())
+                .collect::<Vec<_>>();
+            return Some((ScriptAnswer::Sat, Some(model.renamed_constants(&names)?)));
         }
-        assertions.push(
-            elimination
-                .eliminate(&expression, &mut Vec::new(), 0)
-                .ok()?,
-        );
-        originals.push(expression);
+    }
+    let mut assertions = Vec::new();
+    for expression in &originals {
+        assertions.push(elimination.eliminate(expression, &mut Vec::new(), 0).ok()?);
     }
     let mut script = ArithmeticScript::new(if dialect.is_integer() {
         "QF_LIA"
@@ -993,6 +1566,50 @@ pub(crate) fn check(
     }
 }
 
+// After pinning, discard decided Boolean branches and neutral factors
+// before building a DNF. Never distribute over unresolved bound terms.
+fn fold_pinned(op: Op, sort: Ty, mut args: Vec<Expression>) -> Option<Expression> {
+    use Expression::{Application, Number};
+    let truth = |yes: bool| {
+        Application(
+            if yes { Op::True } else { Op::False },
+            Ty::Boolean,
+            Vec::new(),
+        )
+    };
+    match (op, args.as_slice()) {
+        (Op::Not, [Application(b @ (Op::True | Op::False), _, _)]) => Some(truth(*b == Op::False)),
+        (Op::And | Op::Or, _) => {
+            let decisive = op == Op::Or;
+            if args.contains(&truth(decisive)) {
+                return Some(truth(decisive));
+            }
+            args.retain(|arg| *arg != truth(!decisive));
+            match args.len() {
+                0 => Some(truth(!decisive)),
+                1 => args.pop(),
+                _ => application(op, sort, args).ok(),
+            }
+        }
+        (Op::Mul, _) if args.iter().any(|a| matches!(a, Number(v, _) if *v == 0)) => {
+            Some(Number(Rational::new(), sort))
+        }
+        (Op::Mul | Op::Add, [Number(a, _), _]) if *a == i32::from(op == Op::Mul) => args.pop(),
+        (Op::Mul | Op::Add, [_, Number(b, _)]) if *b == i32::from(op == Op::Mul) => {
+            Some(args.remove(0))
+        }
+        (Op::Leq | Op::Geq | Op::Gt | Op::Lt, [Number(a, _), Number(b, _)]) => {
+            Some(truth(match op {
+                Op::Leq => a <= b,
+                Op::Geq => a >= b,
+                Op::Gt => a > b,
+                _ => a < b,
+            }))
+        }
+        _ => application(op, sort, args).ok(),
+    }
+}
+
 fn check_model(
     originals: &[Expression],
     model: &ScriptModel,
@@ -1015,14 +1632,13 @@ fn check_model(
                 *sort,
                 Box::new(pin(body, model, control, depth + 1)?),
             ),
-            Expression::Application(op, sort, args) => application(
+            Expression::Application(op, sort, args) => fold_pinned(
                 *op,
                 *sort,
                 args.iter()
                     .map(|arg| pin(arg, model, control, depth + 1))
                     .collect::<Option<Vec<_>>>()?,
-            )
-            .ok()?,
+            )?,
             Expression::Function(..) => return None,
             _ => expression.clone(),
         })

@@ -33,6 +33,18 @@ fn cell_sampler_controlled_covers_each_known_root_cell() {
         ),
     ] {
         let samples = cell_samples_controlled(&coefficients, 4096, &control).unwrap();
+        // Compare against the full Sturm counts, including a repeated
+        // root and exact dyadic endpoints.
+        assert_eq!(
+            sample_roots(
+                &coefficients,
+                4096,
+                Refinement::Separate(20),
+                Some(&control)
+            )
+            .unwrap(),
+            cell_samples_refined(&coefficients, 4096, 20).unwrap()
+        );
         assert!(samples.iter().any(|sample| sample < &roots[0]));
         assert!(samples.iter().any(|sample| sample > roots.last().unwrap()));
         for pair in roots.windows(2) {
@@ -318,6 +330,44 @@ fn accepts_jump(
         &super::super::Limits::corpus(),
         control,
     )
+}
+
+#[test]
+fn separate_roots_expose_a_narrow_rational_gap() {
+    let mut script = String::from(
+        "(declare-const x Real)(assert (> (* x x) 2))(assert (< (* x x) 2.00000000001))",
+    );
+    for limit in 3..36 {
+        script.push_str(&format!("(assert (< (* x x) {limit}))"));
+    }
+    let source = originals(&script);
+    let control = CheckControl::new(&CheckLimits::default());
+    let sample = |active: &CheckControl| {
+        independent_cells(
+            &source.nodes,
+            &source.roots,
+            source.symbols.len(),
+            4096,
+            &|values| accepts_jump(&source, values, active),
+            active,
+        )
+    };
+    assert!(sample(&control.within_work(1)).is_none());
+    let values = sample(&control).expect("a rational between the roots");
+    let x = number(&values[0]).unwrap();
+    let square = x.square();
+    assert!(square > 2 && square < q(200_000_000_001, 100_000_000_000));
+    script.push_str("(assert (<= (* x x) 2))");
+    let impossible = originals(&script);
+    assert!(independent_cells(
+        &impossible.nodes,
+        &impossible.roots,
+        impossible.symbols.len(),
+        4096,
+        &|values| accepts_jump(&impossible, values, &control),
+        &control,
+    )
+    .is_none());
 }
 
 #[test]

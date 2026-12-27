@@ -124,6 +124,35 @@ fn exact_equality_orientation_and_nary_equality_preserve_all_operands() {
 }
 
 #[test]
+fn distinct_selectors_can_share_a_simplified_boolean_guard() {
+    let body = "(assert (let ((p (ite b 1 2))) (= (ite (= p 1) 3 p) 2)))
+                (assert (let ((q (ite b 4 5))) (= (ite (= q 4) 6 q) 5)))";
+    equivalent(body);
+    let (_, proof) = transformed(body);
+    assert_eq!(
+        proof
+            .steps
+            .iter()
+            .filter(|step| matches!(step.rule, Rule::Bypass))
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn repeated_selector_comparisons_preserve_all_arm_results() {
+    for k in 0..=5 {
+        equivalent(&format!(
+            "(assert (let ((p (ite b 1 (ite c 2 3))))
+            (= (ite (= 1 p) (ite c 4 p)
+                    (ite (= p 2) (ite b p 3) (ite (= p 1) 5 p))) {k})))"
+        ));
+    }
+    let (_, proof) = transformed("(assert (let ((p (ite b 1 2))) (= (ite (= p 1) 3 p) 2)))");
+    assert!(proof.steps.iter().any(|s| matches!(s.rule, Rule::Bypass)));
+}
+
+#[test]
 fn tree_value_booleanization_preserves_correlated_conditions() {
     equivalent("(assert (= (ite b (ite c 1 2) (ite b 2 3)) 2))");
 }
@@ -532,6 +561,7 @@ fn retained_leaf_values_are_bounded_by_source_nodes_and_edges() {
 
 fn leaf_builder(limit: usize) -> Builder {
     Builder {
+        cases: Cases::default(),
         arena: Vec::new(),
         leaves: Vec::new(),
         leaf_values: 0,

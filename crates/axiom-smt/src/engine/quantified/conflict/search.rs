@@ -57,37 +57,24 @@ impl<'a> Search<'a> {
         state: State,
         target: Option<Value>,
     ) -> Result<Vec<(State, Value)>, Incomplete> {
-        self.values_with_known(f, state, target, None)
-    }
-    fn values_with_known(
-        &mut self,
-        f: &'a Formula,
-        state: State,
-        target: Option<Value>,
-        known: Option<Value>,
-    ) -> Result<Vec<(State, Value)>, Incomplete> {
         if self.depth >= MAX_DEPTH {
             return Ok(Vec::new());
         }
         self.depth += 1;
-        let result = self.values_inner(f, state, target, known);
+        let result = self.values_inner(f, state, target);
         self.depth -= 1;
         result
     }
     fn values_inner(
         &mut self,
         f: &'a Formula,
-        state: State,
+        mut state: State,
         target: Option<Value>,
-        known: Option<Value>,
     ) -> Result<Vec<(State, Value)>, Incomplete> {
         if !self.tick()? {
             return Ok(Vec::new());
         }
-        let value = match known {
-            Some(value) => Some(value),
-            None => self.evaluation.eval(f, &state)?,
-        };
+        let value = self.evaluation.eval(f, &state)?;
         if let Some(v) = value {
             return if target.is_none_or(|t| t == v) {
                 single((state, v), self.control)
@@ -108,13 +95,14 @@ impl<'a> Search<'a> {
                         Ok(Vec::new())
                     };
                 }
-                let targets;
-                let domain = if let Some(value) = target {
-                    targets = [value];
-                    &targets[..]
-                } else {
-                    self.domains.get(sort).map_or(&[][..], Vec::as_slice)
-                };
+                if let Some(value) = target {
+                    if !self.tick()? {
+                        return Ok(Vec::new());
+                    }
+                    state[i] = Some(value);
+                    return single((state, value), self.control);
+                }
+                let domain = self.domains.get(sort).map_or(&[][..], Vec::as_slice);
                 let mut out = Vec::new();
                 for &v in domain {
                     if !self.tick()? {
@@ -150,7 +138,10 @@ impl<'a> Search<'a> {
                     .model
                     .candidate_rows(*d, target, &known, self.control)?;
                 let mut out = Vec::new();
-                for position in 0..candidates.map_or(rows.len(), <[usize]>::len) {
+                let count = candidates.map_or(rows.len(), <[usize]>::len);
+                let mut states = Vec::new();
+                let mut next = Vec::new();
+                for position in 0..count {
                     if !self.tick()? {
                         break;
                     }
@@ -165,22 +156,46 @@ impl<'a> Search<'a> {
                     {
                         continue;
                     }
-                    let mut states = single(copied(&state, self.control)?, self.control)?;
+                    let initial = if position + 1 == count {
+                        std::mem::take(&mut state)
+                    } else {
+                        copied(&state, self.control)?
+                    };
+                    push(&mut states, initial, self.control)?;
                     for ((arg, v), &known) in arguments.iter().zip(&row.args).zip(&known) {
                         self.control.poll().map_err(Incomplete::Stopped)?;
-                        let mut next = Vec::new();
-                        for s in states {
+                        if self.depth >= MAX_DEPTH {
+                            states.clear();
+                            break;
+                        }
+                        // The row filter checked known operands. A bare variable
+                        // can match at most once per state. Neither case needs
+                        // to copy a binding vector or branch the search.
+                        if known.is_some() {
+                            let kept = states.len().min(self.remaining);
+                            self.remaining -= kept;
+                            states.truncate(kept);
+                            continue;
+                        }
+                        if let Formula::Bound { index, .. } = arg {
+                            self.bind_column(&mut states, *index as usize, *v)?;
+                            if states.is_empty() {
+                                break;
+                            }
+                            continue;
+                        }
+                        for s in states.drain(..) {
                             self.control.poll().map_err(Incomplete::Stopped)?;
-                            for (s, _) in self.values_with_known(arg, s, Some(*v), known)? {
+                            for (s, _) in self.values(arg, s, Some(*v))? {
                                 push(&mut next, s, self.control)?;
                             }
                         }
-                        states = next;
+                        std::mem::swap(&mut states, &mut next);
                         if states.is_empty() {
                             break;
                         }
                     }
-                    for s in states {
+                    for s in states.drain(..) {
                         push(&mut out, (s, row.value), self.control)?;
                     }
                 }
@@ -225,6 +240,34 @@ impl<'a> Search<'a> {
             _ => Ok(Vec::new()),
         }
     }
+    fn bind_column(
+        &mut self,
+        states: &mut Vec<State>,
+        slot: usize,
+        value: Value,
+    ) -> Result<(), Incomplete> {
+        let mut kept = 0;
+        for row in 0..states.len() {
+            if !self.tick()? {
+                break;
+            }
+            let Some(binding) = states[row].get_mut(slot) else {
+                continue;
+            };
+            match *binding {
+                Some(previous) if previous != value => continue,
+                Some(_) => {}
+                // An unbound variable also spends the singleton domain visit.
+                None if !self.tick()? => break,
+                None => *binding = Some(value),
+            }
+            states.swap(kept, row);
+            kept += 1;
+        }
+        states.truncate(kept);
+        Ok(())
+    }
+
     fn interpreted_values(
         &mut self,
         formula: &'a Formula,

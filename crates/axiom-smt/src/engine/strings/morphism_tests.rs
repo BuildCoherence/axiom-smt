@@ -34,10 +34,83 @@ fn incompatible_first_images_have_checked_refutations() {
 }
 
 #[test]
-fn erasure_prefixes_and_the_empty_source_block_refutations() {
+fn residuals_can_exclude_equality_even_with_comparable_first_images() {
     for (left, right) in [
         (["0", "1"], ["01", "0"]),
         (["", "1"], ["0", "0"]),
+        (["01", "1"], ["0", "11x"]),
+        (["1111", "0000"], ["111", "100"]),
+    ] {
+        for (a, b) in [(left, right), (right, left)] {
+            let text = script(a, b);
+            let lowered = lower_script(&text, &live()).unwrap();
+            assert!(refute(&lowered, &live()).is_some(), "{text}");
+            assert_eq!(decide_script(&text, &live()).unwrap(), ScriptAnswer::Unsat);
+        }
+    }
+}
+
+#[test]
+fn unequal_runs_can_survive_prefix_cancellation_but_not_factor_counts() {
+    for (left, right) in [(["000", "1"], ["00", "111"]), (["00", "111"], ["000", "1"])] {
+        let text = script(left, right);
+        let lowered = lower_script(&text, &live()).unwrap();
+        assert!(refute(&lowered, &live()).is_some());
+        assert_eq!(decide_script(&text, &live()).unwrap(), ScriptAnswer::Unsat);
+    }
+    // The middle pair of characters in "aba" crosses a boundary on
+    // only one side. All its occurrences must still be counted.
+    let text = script(["ab", "a"], ["a", "ba"]);
+    let lowered = lower_script(&text, &live()).unwrap();
+    assert!(refute(&lowered, &live()).is_none());
+}
+
+#[test]
+fn disconnected_counts_cannot_balance_a_word() {
+    let text = r#"(set-logic QF_S)
+        (declare-const x String)
+        (assert (str.in_re x (re.+ (re.union (str.to_re "A") (str.to_re "B") (str.to_re "C")))))
+        (assert (= (str.replace_all (str.replace_all (str.replace_all x "A" "1111") "B" "10") "C" "01")
+                   (str.replace_all (str.replace_all (str.replace_all x "A" "111") "B" "1111") "C" "0101")))
+        (check-sat)"#;
+    let lowered = lower_script(text, &live()).unwrap();
+    assert!(refute(&lowered, &live()).is_some());
+    assert_eq!(decide_script(text, &live()).unwrap(), ScriptAnswer::Unsat);
+}
+
+#[test]
+fn exact_residuals_obey_the_image_weight_congruence() {
+    let text = r#"(set-logic QF_S)
+        (declare-const x String)
+        (assert (str.in_re x (re.+ (re.union (str.to_re "A") (str.to_re "B") (str.to_re "C")))))
+        (assert (= (str.replace_all (str.replace_all (str.replace_all x "A" "0000") "B" "0000") "C" "10")
+                   (str.replace_all (str.replace_all (str.replace_all x "A" "00") "B" "1100") "C" "0101")))
+        (check-sat)"#;
+    assert_eq!(decide_script(text, &live()).unwrap(), ScriptAnswer::Unsat);
+}
+
+#[test]
+fn partial_tails_need_not_obey_the_image_weight_congruence() {
+    // ABCD maps to abc...v on both sides. After AB the unmatched word has
+    // length 18 and weight -18. Its stored tail has weight -12, outside 9Z.
+    let matching = r#"(set-logic QF_S)
+        (declare-const x String)
+        (assert (str.in_re x (re.+ (re.union (str.to_re "A") (str.to_re "B") (str.to_re "C") (str.to_re "D")))))
+        (assert (= (str.replace_all (str.replace_all (str.replace_all (str.replace_all
+                       x "A" "abcdefghij") "B" "klmnopqrst") "C" "u") "D" "v")
+                   (str.replace_all (str.replace_all (str.replace_all (str.replace_all
+                       x "A" "a") "B" "b") "C" "cdefghijkl") "D" "mnopqrstuv")))
+        (check-sat)"#;
+    let lowered = lower_script(matching, &live()).unwrap();
+    assert!(refute(&lowered, &live()).is_none());
+}
+
+#[test]
+fn matching_continuations_and_the_empty_source_block_refutations() {
+    for (left, right) in [
+        (["0", "1"], ["01", ""]),
+        (["01", "0"], ["0", "10"]),
+        (["0", "00000000000"], ["000000000000", "0"]),
         (["0", "1"], ["0", "0"]),
     ] {
         let lowered = lower_script(&script(left, right), &live()).unwrap();

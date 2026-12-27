@@ -30,6 +30,30 @@ fn found(source: &str) -> Option<Model> {
 const FUNCTION: &str = "(declare-fun f (Int) Int)";
 
 #[test]
+fn a_missing_function_row_leaves_a_finite_case_open() {
+    let base = "(declare-fun f (Int Int) Int)
+        (declare-fun x () Int)(declare-fun y () Int)(declare-fun z () Int)
+        (assert (or (= x 1) (= 0 x)))(assert (or (= 1 y) (= y 0)))
+        (assert (= (f 0 0) 1))(assert (= 2 (f 0 1)))(assert (= (f 1 1) 1))
+        (assert (= z (f x y)))(assert (distinct z 1))(assert (distinct z 2))";
+    for (extra, expected) in [
+        ("", crate::script_route::Decision::Sat),
+        (
+            "(assert (or (= (f 1 0) 2) (= (f 1 0) 3)))",
+            crate::script_route::Decision::Sat,
+        ),
+        (
+            "(assert (= (f 1 0) 2))",
+            crate::script_route::Decision::Unsat,
+        ),
+    ] {
+        let source = format!("{base}{extra}");
+        let (decision, _) = super::super::tests::decide("QF_UFLIA", &source);
+        assert_eq!(decision, expected);
+    }
+}
+
+#[test]
 fn finite_lists_and_disequalities_produce_an_original_model() {
     let model = found(&format!(
         "{FUNCTION}(assert (= (f 0) 0))\

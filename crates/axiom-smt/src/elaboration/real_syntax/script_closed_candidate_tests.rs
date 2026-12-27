@@ -174,6 +174,33 @@ fn bypassing_the_screen_does_not_admit_a_missing_free_value() {
 }
 
 #[test]
+fn large_closed_alternations_keep_checked_answers_after_the_prepass_declines() {
+    let name = "x".repeat(CLOSED_QUANTIFIED_SOURCE_BYTES);
+    for (outer, inner, expected) in [
+        ("forall", "exists", ScriptAnswer::Sat),
+        ("exists", "forall", ScriptAnswer::Unsat),
+    ] {
+        let body = format!("(assert ({outer} (({name} Real)) ({inner} ((y Real)) (> y {name}))))");
+        for declarations in ["", "(declare-const unused Real)"] {
+            let script = script("LRA", &format!("{declarations}{body}"));
+            assert!(script.live().len() > CLOSED_QUANTIFIED_SOURCE_BYTES);
+            let result = script.check_for_core(control());
+            assert_eq!(result.answer, expected);
+            assert_eq!(result.is_checked_unsat(), expected == ScriptAnswer::Unsat);
+            assert_eq!(result.model.is_some(), expected == ScriptAnswer::Sat);
+            let (answer, model) = script.check_model(control());
+            assert_eq!(answer, expected);
+            if expected == ScriptAnswer::Sat && !declarations.is_empty() {
+                assert!(model
+                    .unwrap()
+                    .constants()
+                    .any(|(name, _, value)| name == "unused" && value == "0.0"));
+            }
+        }
+    }
+}
+
+#[test]
 fn oversized_closed_sources_fall_back_before_starting_the_prepass() {
     with_state(State::default(), || {
         let script = script("LRA", TRUE_BODY);
@@ -283,6 +310,26 @@ fn completion_only_defaults_constants_absent_from_the_live_source() {
 }
 
 #[test]
+fn a_failed_real_parameter_guess_leaves_projection_and_model_completion_available() {
+    let mut query = script(
+        "LRA",
+        "(declare-const a Real)(declare-const unused Bool)\
+         (assert (forall ((x Real)) (exists ((y Real)) (and (= y x) (or (< x a) (>= y 2))))))",
+    );
+    query.push(1);
+    keep(&mut query, "(assert (<= a 2))");
+    let (answer, model) = query.check_model(control());
+    assert_eq!(answer, ScriptAnswer::Sat);
+    let model = model.unwrap();
+    assert_eq!(model.value("a"), Some("2.0"));
+    assert_eq!(model.value("unused"), Some("false"));
+    keep(&mut query, "(assert (< a 2))");
+    assert_eq!(query.check_for_core(control()).answer, ScriptAnswer::Unsat);
+    query.pop(1).unwrap();
+    assert_eq!(query.check_model(control()).0, ScriptAnswer::Sat);
+}
+
+#[test]
 fn excluded_lanes_and_sliced_controls_never_enter_the_prepass() {
     for (logic, body) in [
         ("LIA", "(assert (forall ((x Int)) (= x x)))"),
@@ -318,8 +365,9 @@ fn local_work_caps_preserve_the_original_fallback() {
         .chain(std::iter::once(TRUE_BODY))
     {
         let script = script("LRA", body);
-        let source = script.live();
-        let base = script.check_quantified(&source, control());
+        let (source, declared) =
+            script.live_reaching_with(&[], |source, _, declared| (source, declared));
+        let base = script.check_quantified(&source, declared, control());
         for cap in
             std::iter::once(0).chain((0..=CLOSED_QUANTIFIED_WORK.ilog2()).map(|shift| 1 << shift))
         {
@@ -328,7 +376,8 @@ fn local_work_caps_preserve_the_original_fallback() {
             if body != TRUE_BODY {
                 assert!(result.is_none(), "cap {cap}");
             }
-            let result = result.unwrap_or_else(|| script.check_quantified(&source, parent));
+            let result =
+                result.unwrap_or_else(|| script.check_quantified(&source, declared, parent));
             if cap == 0 {
                 assert_eq!(format!("{result:?}"), format!("{base:?}"));
             }

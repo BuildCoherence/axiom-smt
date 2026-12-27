@@ -5,6 +5,9 @@ use super::*;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Schema {
     ProductZero,
+    SameProduct {
+        other: u32,
+    },
     ProductSign {
         left_positive: bool,
         right_positive: bool,
@@ -19,6 +22,13 @@ pub(crate) enum Schema {
         shared_left: u8,
         shared_right: u8,
         positive: bool,
+    },
+    ProductCombination {
+        other: u32,
+        shared_left: u8,
+        shared_right: u8,
+        scale: i32,
+        offset: i32,
     },
     FixedRealDivisor {
         divisor: Rational,
@@ -188,11 +198,47 @@ fn formula(
             );
             op(K::Implies, vec![guard, op(upper, vec![term(t), plane])])
         }
+        Schema::SameProduct { other } => {
+            let q = node(original, *other)?;
+            let &[u, v] = q.args.as_ref() else {
+                return Err(mismatch);
+            };
+            if source.sort != RealSort::Int
+                || q.kind != K::Mul
+                || q.sort != RealSort::Int
+                || t == *other
+            {
+                return Err(mismatch);
+            }
+            let variable = |id| {
+                let n = node(original, id).ok()?;
+                let K::Variable(symbol) = n.kind else {
+                    return None;
+                };
+                (n.sort == RealSort::Int
+                    && n.args.is_empty()
+                    && symbol_sort(original, symbol).ok()? == RealSort::Int)
+                    .then_some(symbol)
+            };
+            let [Some(a), Some(b), Some(c), Some(d)] = [x, y, u, v].map(variable) else {
+                return Err(mismatch);
+            };
+            if !((a == c && b == d) || (a == d && b == c)) {
+                return Err(mismatch);
+            }
+            op(K::Equal, vec![term(t), term(*other)])
+        }
         Schema::ProductOrder {
             other,
             shared_left,
             shared_right,
-            positive,
+            ..
+        }
+        | Schema::ProductCombination {
+            other,
+            shared_left,
+            shared_right,
+            ..
         } => {
             let q = node(original, *other)?;
             if source.sort != RealSort::Int
@@ -218,6 +264,40 @@ fn formula(
                     if a == b && symbol_sort(original, a)? == RealSort::Int => {}
                 _ => return Err(mismatch),
             }
+            let b = source.args[1 - shared_left];
+            let c = q.args[1 - shared_right];
+            // If p = a*b and q = a*c, the weighted sum of the products
+            // plus h*a equals a*(b + k*c + h). For nonnegative a this
+            // preserves either weak sign, including the zero boundary.
+            if let Schema::ProductCombination { scale, offset, .. } = claim.schema {
+                let k = Rational::from(scale);
+                let h = Rational::from(offset);
+                if !within(&k, bits) || !within(&h, bits) {
+                    return Err(mismatch);
+                }
+                let times = |n: &Rational, x| op(K::Mul, vec![number(n), term(x)]);
+                let sign = |kind| {
+                    let lhs = op(K::Add, vec![term(b), times(&k, c), number(&h)]);
+                    let rhs = op(K::Add, vec![term(t), times(&k, *other), times(&h, a)]);
+                    op(
+                        K::Implies,
+                        vec![
+                            op(kind, vec![lhs, number(&zero)]),
+                            op(kind, vec![rhs, number(&zero)]),
+                        ],
+                    )
+                };
+                return Ok(op(
+                    K::Implies,
+                    vec![
+                        compare(K::GreaterEqual, a, &zero),
+                        op(K::And, vec![sign(K::GreaterEqual), sign(K::LessEqual)]),
+                    ],
+                ));
+            }
+            let Schema::ProductOrder { positive, .. } = &claim.schema else {
+                return Err(mismatch);
+            };
             op(
                 K::Implies,
                 vec![
@@ -233,13 +313,7 @@ fn formula(
                     op(
                         K::Equal,
                         vec![
-                            op(
-                                K::LessEqual,
-                                vec![
-                                    term(source.args[1 - shared_left]),
-                                    term(q.args[1 - shared_right]),
-                                ],
-                            ),
+                            op(K::LessEqual, vec![term(b), term(c)]),
                             op(
                                 if *positive {
                                     K::LessEqual
@@ -359,7 +433,10 @@ pub(crate) fn check<'a>(
         if !reachable.contains(&claim.node) {
             return Err(RelaxationRefusal::Index);
         }
-        if let Schema::ProductOrder { other, .. } = claim.schema {
+        if let Schema::ProductOrder { other, .. }
+        | Schema::ProductCombination { other, .. }
+        | Schema::SameProduct { other } = claim.schema
+        {
             if !reachable.contains(&other) {
                 return Err(RelaxationRefusal::Index);
             }

@@ -898,7 +898,20 @@ fn run_mode_with_full(
             limits,
         );
     }
-    if let Some(previous) = incremental.as_ref().and_then(|state| state.previous) {
+    let previous = incremental.as_ref().and_then(|state| state.previous);
+    let seed = if previous.is_none() && logic == RealSyntaxLogic::QfIdl {
+        super::model_seed::colouring::propose(originals, limits, &control)
+            .or_else(|| super::model_seed::cyclic::propose(originals, lowered, limits, &control))
+            .or_else(|| super::model_seed::parallel::propose(originals, lowered, limits, &control))
+    } else if previous.is_none() && logic == RealSyntaxLogic::QfLia && lemmas.is_none() {
+        super::model_seed::dense::propose(originals, lowered, limits, &control)
+            .or_else(|| super::model_seed::sums::propose(originals, lowered, limits, &control))
+            .or_else(|| super::model_seed::digits::propose(originals, lowered, limits, &control))
+            .or_else(|| super::model_seed::tropical::propose(originals, lowered, limits, &control))
+    } else {
+        None
+    };
+    if let Some(previous) = previous.or(seed.as_ref()) {
         match super::model_seed::try_model(
             originals,
             &parsed,
@@ -920,6 +933,19 @@ fn run_mode_with_full(
                 return row;
             }
         }
+    }
+    // Only ordinary, source-bound integer checks can use a capacity proof.
+    // Core extraction, refinements and Full receipts retain their own routes.
+    if logic == RealSyntaxLogic::QfIdl
+        && full.is_none()
+        && observation.is_none()
+        && lemmas.is_none()
+        && binding.is_none()
+        && super::overload::checked(&lowered.input, &problem, limits, &control)
+    {
+        row.raw_answer = "unsat";
+        row.outcome = bound_unsat(binding, originals, &control);
+        return row;
     }
     let mut raced_original = None;
     if rewrite.is_some()
@@ -1006,6 +1032,17 @@ fn run_mode_with_full(
         }
     }
     use crate::engine::theory::lra::integer_join::{self, JoinAnswer, JoinBudget};
+    // Congruence lemmas can introduce many argument disequalities. When
+    // lemma groups outnumber the original assertions, defer splits until
+    // the model equates those arguments. Keep ordinary branching on sparse
+    // refinements, where the original constraints drive the search.
+    let integer_search = if integer_search == IntegerSearch::Ordinary
+        && lemmas.is_some_and(|groups| groups.len() > originals.roots.len())
+    {
+        IntegerSearch::LazyDisequalities
+    } else {
+        integer_search
+    };
     let (answer, support) = if let Some(answer) = raced_original {
         (answer, None)
     } else if let Some(full) = full.as_ref() {

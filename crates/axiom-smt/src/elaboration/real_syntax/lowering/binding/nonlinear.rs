@@ -179,6 +179,9 @@ impl ReadStore for Nodes<'_> {
     }
 }
 
+#[path = "nonlinear_positive.rs"]
+mod positive;
+
 #[cfg(test)]
 #[path = "nonlinear_tests.rs"]
 mod tests;

@@ -14,8 +14,12 @@ mod boolean;
 mod conflict;
 #[path = "real_arithmetic_definition.rs"]
 mod definition;
+#[path = "real_arithmetic_hall.rs"]
+mod hall;
 #[path = "real_arithmetic_recipe.rs"]
 mod recipe;
+#[path = "real_arithmetic_sums.rs"]
+mod sums;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum RealRelation {
@@ -262,20 +266,27 @@ impl Affine {
         }
     }
 
-    fn add(&self, other: &Self) -> Self {
-        let mut terms = self.terms.clone();
+    // A variadic sum owns its accumulator. Reuse it for every argument so
+    // that building a wide row never copies each preceding prefix.
+    fn add(mut self, other: &Self) -> Self {
+        use std::collections::btree_map::Entry;
         for (&variable, coefficient) in &other.terms {
-            let next = terms.get(&variable).unwrap_or(&zero()).add(coefficient);
-            if next.is_zero() {
-                terms.remove(&variable);
-            } else {
-                terms.insert(variable, next);
+            match self.terms.entry(variable) {
+                Entry::Vacant(slot) => {
+                    slot.insert(coefficient.clone());
+                }
+                Entry::Occupied(mut slot) => {
+                    let next = slot.get().add(coefficient);
+                    if next.is_zero() {
+                        slot.remove();
+                    } else {
+                        slot.insert(next);
+                    }
+                }
             }
         }
-        Self {
-            terms,
-            constant: self.constant.add(&other.constant),
-        }
+        self.constant = self.constant.add(&other.constant);
+        self
     }
 }
 
@@ -545,7 +556,7 @@ impl RealArithmeticContext {
             }
             RealNodeKind::Sub if node.args.len() == 2 => argument(0)
                 .zip(argument(1))
-                .map(|(left, right)| left.add(&right.scaled(&one().negated()))),
+                .map(|(left, right)| left.clone().add(&right.scaled(&one().negated()))),
             RealNodeKind::Mul if node.args.len() == 2 => {
                 argument(0).zip(argument(1)).and_then(|(left, right)| {
                     if left.terms.is_empty() {
@@ -687,7 +698,7 @@ impl RealArithmeticContext {
     /// by its first coefficient.
     fn canonical(left: &Affine, relation: RealRelation, right: &Affine) -> Canonical {
         let mut relation = relation;
-        let mut difference = left.add(&right.scaled(&one().negated()));
+        let mut difference = left.clone().add(&right.scaled(&one().negated()));
         let mut value = difference.constant.negated();
         if let Some(divisor) = difference.terms.values().next().cloned() {
             if divisor < zero() {

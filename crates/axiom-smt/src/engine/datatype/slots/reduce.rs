@@ -23,7 +23,8 @@
 //!   per fresh enumeration element its domain. A domain bounds the index by `K - 1`, folded from
 //!   the least significant bit: `(or (not b_j) r)` under a one bit of `K - 1`, else
 //!   `(and (not b_j) r)`, from `r = true`; it is `true`, and not asserted, when `K` is a power of
-//!   two. Then one translated assertion per original assertion, in order.
+//!   two. Then one translated assertion per original assertion, in order,
+//!   followed by the optional exclusion of incompatible stack endpoints.
 
 use crate::check_control::CheckControl;
 use crate::engine::datatype::bridge;
@@ -40,6 +41,8 @@ use super::{code_width, post_order, symbol_index, Admitted, Refused, SortShape, 
 /// original constant and every empty-list selector, for decoding a model.
 pub(crate) struct Reduction {
     pub(crate) snapshot: QuerySnapshot,
+    pub(super) cut: Option<super::TransferCut>,
+    pub(super) guided: Option<QuerySnapshot>,
     pub(crate) constants: FxHashMap<Declaration, Value>,
     pub(crate) empty_heads: FxHashMap<usize, Vec<Term>>,
     pub(crate) empty_tails: FxHashMap<usize, Value>,
@@ -80,7 +83,11 @@ pub(crate) fn reduce(
             .map_err(Refused::Internal)?;
         values.insert(term, value);
     }
-    producer.finish(&values).map_err(Refused::Internal)
+    let search = match &admitted.transfers {
+        Some(pair) => pair.search(control)?,
+        None => super::TransferSearch::Open,
+    };
+    producer.finish(&values, search).map_err(Refused::Internal)
 }
 
 impl<'a> Producer<'a> {
@@ -636,7 +643,45 @@ impl<'a> Producer<'a> {
         })
     }
 
-    fn finish(mut self, values: &FxHashMap<Term, Value>) -> Result<Reduction, String> {
+    // Occupied slots form a prefix. The last occupied and first empty
+    // slots suffice to fix the height without fixing any element values.
+    fn guided_query(&mut self, heights: &[[usize; 3]]) -> Option<QuerySnapshot> {
+        let records = &self.admitted.transfers.as_ref()?.records;
+        if heights.is_empty() || heights.len() + 1 != records.len() {
+            return None;
+        }
+        let mut assumptions = Vec::new();
+        for (record, lengths) in records.iter().zip(heights) {
+            let Value::Record(fields) = self.constants.get(record)? else {
+                return None;
+            };
+            for (field, &length) in fields.iter().zip(lengths) {
+                let Value::List { occupied, .. } = field else {
+                    return None;
+                };
+                if length > 0 {
+                    assumptions.push(*occupied.get(length - 1)?);
+                }
+                if let Some(&empty) = occupied.get(length) {
+                    assumptions.push(self.session.construct(Operator::Not, &[empty]).ok()?);
+                }
+            }
+        }
+        self.session
+            .prepare_query(&assumptions, CheckLimits::default())
+            .ok()
+    }
+
+    fn finish(
+        mut self,
+        values: &FxHashMap<Term, Value>,
+        search: super::TransferSearch,
+    ) -> Result<Reduction, String> {
+        let (cut, plan) = match search {
+            super::TransferSearch::Open => (None, None),
+            super::TransferSearch::Cut(cut) => (Some(cut), None),
+            super::TransferSearch::Plan(heights) => (None, Some(heights)),
+        };
         let mut translated = Vec::with_capacity(self.source.assertions.len());
         for assertion in &self.source.assertions {
             let Value::Bool(term) = values[assertion] else {
@@ -652,12 +697,39 @@ impl<'a> Producer<'a> {
         for term in translated {
             self.session.assert(term, None).map_err(session_error)?;
         }
+        // A foreign admission may refer to terms outside this translation.
+        // Omit the optional exclusion then. Binding still re-derives the
+        // admission and the complete expected assertion sequence.
+        if let Some(terms) = self
+            .admitted
+            .transfers
+            .as_ref()
+            .filter(|pair| cut.is_some() || pair.too_far())
+            .and_then(|pair| {
+                pair.equalities
+                    .iter()
+                    .map(|eq| match values.get(eq) {
+                        Some(Value::Bool(term)) => Some(*term),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+        {
+            let both = self.junction(Operator::And, &terms)?;
+            let exclusion = self.not(both)?;
+            self.session
+                .assert(exclusion, None)
+                .map_err(session_error)?;
+        }
+        let guided = plan.and_then(|heights| self.guided_query(&heights));
         let snapshot = self
             .session
             .prepare_query(&[], CheckLimits::default())
             .map_err(session_error)?;
         Ok(Reduction {
             snapshot,
+            cut,
+            guided,
             constants: self.constants,
             empty_heads: self.empty_heads,
             empty_tails: self.empty_tails,

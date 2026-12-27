@@ -32,6 +32,77 @@ fn eval(text: &str) -> Option<ConstantValue> {
 }
 
 #[test]
+fn guarded_decompositions_share_one_checked_word() {
+    let text = r#"
+        (declare-const root String)(declare-const enabled Bool)
+        (declare-const prefix String)(declare-const suffix String)
+        (declare-const left String)(declare-const right String)
+        (declare-const a String)(declare-const b String)
+        (assert (ite enabled (and (= a "ab") (= "yz" b)
+            (= left (str.++ prefix a)) (= root (str.++ left suffix))
+            (= root (str.++ a right)) (= (str.len right) 2) (= right b))
+            false))
+    "#;
+    let lowered = lowered_text(text).unwrap();
+    assert_eq!(arrangement::recover(&lowered, &live()), Some(Recovery::Sat));
+    assert_eq!(decide_script(text, &live()).unwrap(), ScriptAnswer::Sat);
+    let missing = format!(
+        r#"{text}(declare-const found Bool)(declare-const offset Int)
+            (assert (ite found (= offset 2) (= offset (- 1))))
+            (assert (< offset 0))"#
+    );
+    let lowered = lowered_text(&missing).unwrap();
+    assert_eq!(arrangement::recover(&lowered, &live()), Some(Recovery::Sat));
+    for extra in ["(assert (not enabled))", "(assert (= (str.len root) 5))"] {
+        let lowered = lowered_text(&format!("{text}{extra}")).unwrap();
+        assert_ne!(arrangement::recover(&lowered, &live()), Some(Recovery::Sat));
+    }
+}
+
+#[test]
+fn shared_input_preserves_derived_words_through_aliases() {
+    let text = r#"
+        (declare-const input String)(declare-const first String)(declare-const second String)
+        (declare-const enabled Bool)(declare-const copy String)(declare-const leaf String)
+        (declare-const derived String)(declare-const alias String)(declare-const result String)
+        (assert (= (str.++ "abc" input) first))(assert (= second (str.++ input "ef")))
+        (assert (ite enabled (and (= copy "abc") (= first copy)) false))
+        (assert (= derived (str.++ leaf second)))(assert (= alias derived))
+        (assert (= result (str.++ alias "!")))
+        (assert (= (str.len result) 3))
+    "#;
+    let lowered = lowered_text(text).unwrap();
+    assert_eq!(arrangement::recover(&lowered, &live()), Some(Recovery::Sat));
+    let conflict = lowered_text(&format!("{text}(assert (= (str.len alias) 1))")).unwrap();
+    assert_ne!(
+        arrangement::recover(&conflict, &live()),
+        Some(Recovery::Sat)
+    );
+}
+
+#[test]
+fn prefix_hints_can_skip_several_absent_markers() {
+    let text = r#"
+        (declare-const root String)(declare-const a String)(declare-const b String)
+        (declare-const c String)(declare-const d String)(declare-const m String)
+        (declare-const n String)(declare-const p String)(declare-const r String)
+        (declare-const e Bool)(declare-const f Bool)(declare-const g Bool)(declare-const h Bool)
+        (assert (ite e (and (= a "aa1") (= root (str.++ a p))) false))
+        (assert (ite f (and (= b "bb2") (= root (str.++ r b))) false))
+        (assert (ite g (= c "cc3") true))(assert (not g))
+        (assert (ite h (= d "dd4") true))(assert (not h))
+        (assert (= m (str.++ "aa" b)))(assert (= n (str.++ "bb" a)))
+    "#;
+    let lowered = lowered_text(text).unwrap();
+    assert_eq!(arrangement::recover(&lowered, &live()), Some(Recovery::Sat));
+    let conflict = lowered_text(&format!("{text}(assert (= (str.len root) 5))")).unwrap();
+    assert_ne!(
+        arrangement::recover(&conflict, &live()),
+        Some(Recovery::Sat)
+    );
+}
+
+#[test]
 fn guarded_functional_models_reach_the_public_answer() {
     let text = source();
     let lowered = lowered_text(&text).unwrap();

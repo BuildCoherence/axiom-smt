@@ -202,19 +202,29 @@ fn check_theory_clause<C: ConsumptionSink, T: Theory>(
 }
 
 #[inline(always)]
-pub(super) fn bind_clause<C: ConsumptionSink>(
+pub(super) fn bind_clause<C: ConsumptionSink, L: AsRef<[Lit]>>(
     sink: &C,
     proofs: &mut C::ProofClauses,
     id: <C::ProofClauses as super::lrat::ClauseIds>::Id,
-    clause: impl FnOnce() -> Vec<Lit>,
+    clause: impl FnOnce() -> L,
 ) {
     use super::lrat::ClauseIds;
     proofs.bind(id, || {
         if !C::CHECK_TRANSIENT || !sink.wants_rup() {
             return None;
         }
-        let clause: Vec<_> = clause().into_iter().map(SatLiteral::from).collect();
-        sink.accepted_clause(&clause)
+        let input = clause();
+        let lits = input.as_ref();
+        let mut short = [SatLiteral::from(Lit(0)); 4];
+        if lits.len() <= short.len() {
+            for (slot, &lit) in short.iter_mut().zip(lits) {
+                *slot = SatLiteral::from(lit);
+            }
+            sink.accepted_clause(&short[..lits.len()])
+        } else {
+            let translated: Vec<_> = lits.iter().copied().map(SatLiteral::from).collect();
+            sink.accepted_clause(&translated)
+        }
     });
 }
 
@@ -491,9 +501,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                     self.reasons[lit.var().index()].artifact(),
                 )
             });
-            bind_clause(&self.certificate, &mut self.proof_clauses, id, || {
-                clause.clone()
-            });
+            bind_clause(&self.certificate, &mut self.proof_clauses, id, || &clause);
             self.proof_clauses.cache_theory_reason(lit, id);
         }
         Ok(clause)

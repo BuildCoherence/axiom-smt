@@ -456,6 +456,41 @@ fn int_value(model: &RealModel, name: &str) -> rug::Integer {
 }
 
 #[test]
+fn unit_factor_recovers_fractional_coefficients_and_checks_the_original_bounds() {
+    let control = CheckControl::new(&CheckLimits::default());
+    for (extra, expected) in [("", true), ("(assert (> x 1))", false)] {
+        let script = format!(
+            "(set-logic QF_NRA)
+            (declare-const x Real)(declare-const a Real)(declare-const b Real)
+            (declare-const c Real)(declare-const d Real)
+            (assert (= (* a x) 0.5))(assert (= (* x b) 3.25))
+            (assert (= (* c x) 1))(assert (= (* x d) 0))
+            {extra}(check-sat)"
+        );
+        let originals = super::super::tests::originals_of(
+            &script,
+            super::super::super::RealSyntaxLogic::QfNra,
+            &control,
+        );
+        let roots = RealRoots {
+            assertions: originals.roots.clone().into(),
+            assumptions: Box::new([]),
+        };
+        let model = unit_cover(&originals, &roots, &control);
+        assert_eq!(model.is_some(), expected);
+        if let Some(model) = model {
+            assert!(satisfies(
+                &originals,
+                &roots,
+                &model,
+                &Limits::corpus(),
+                &control
+            ));
+        }
+    }
+}
+
+#[test]
 fn factor_cover_finds_template_models_with_wide_linear_values() {
     // Template coefficients c and d are narrow; the multipliers and the linear slack are not, and
     // the slack needs more than sixteen bits.

@@ -13,17 +13,20 @@ use super::{
 };
 use crate::check_control::{CheckControl, StopReason};
 use crate::engine::ir::{IrArena, IrError, IrId, RealComparison, RealError};
-use crate::exact::{ExactInteger, ExactRational};
+use crate::exact::ExactRational;
 use crate::term::{Context, Operator as Ground, Sort as EngineSort, TermError};
 
 mod binding;
 mod breakage;
+mod candidate;
 mod driver;
 #[cfg(test)]
 mod join_driver;
 pub(crate) mod pipe;
 #[cfg(test)]
 mod printer;
+mod projection;
+mod schedule;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -578,9 +581,15 @@ impl Builder<'_> {
                             // only) and the engine's (a Constant node) are
                             // joined here: a constant subterm materializes
                             // as a constant with its exact value, so the
-                            // kinds' own rules fold it. The reader's fold is
-                            // exact except for a unary minus, whose value is
-                            // the negation of its child's.
+                            // kinds' own rules fold it. The stored value
+                            // already carries a unary minus's negation
+                            // (the preparation fold negates it), and the
+                            // child need not have lowered to a Constant
+                            // node: a defined-function call takes its
+                            // constant from the definition summary while
+                            // its inlined body may be an operator over
+                            // parameters. Never read the value back from
+                            // the arena.
                             let constant_value: Option<ExactRational> = if matches!(
                                 *operator,
                                 RealSyntaxOperator::Add
@@ -592,18 +601,7 @@ impl Builder<'_> {
                             } else {
                                 None
                             };
-                            if let Some(mut value) = constant_value {
-                                if matches!(*operator, RealSyntaxOperator::Sub)
-                                    && children.len() == 1
-                                {
-                                    let child = instances[instance].resolved[&children[0]];
-                                    value = ExactRational::from_integer(ExactInteger::from(0)).sub(
-                                        &self
-                                            .arena
-                                            .real_constant(child)
-                                            .expect("a constant subterm"),
-                                    );
-                                }
+                            if let Some(value) = constant_value {
                                 self.take()?;
                                 self.arena.intern_real_constant(self.real_sort, value)?
                             } else {

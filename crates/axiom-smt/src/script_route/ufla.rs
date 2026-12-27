@@ -19,6 +19,8 @@ use super::{named_core, Decision, ScriptDriver};
 
 mod admission;
 mod affine_model;
+mod array_model;
+mod array_slice;
 mod binding;
 mod boolean_arguments;
 mod core;
@@ -452,9 +454,13 @@ impl Driver {
                 Ok(Some(levels)) => Some(levels),
                 Ok(None) => {
                     if self.nonlinear {
-                        if let Some(model) = existential::candidate(self, control) {
-                            return Ok(Ok(model));
+                        if let Some(answer) = existential::candidate(self, control) {
+                            return Ok(answer);
                         }
+                    } else if let Some(answer) =
+                        existential::array_instances::candidate(self, control)
+                    {
+                        return Ok(answer);
                     }
                     return Err(DecisionFailure::LiveQuantifier);
                 }
@@ -612,6 +618,46 @@ impl Driver {
             judge::judge(&commands, &printed)
                 .map_err(|r| format!("model refused by the judge: {r}"))?;
             return Ok(Ok((printed, Vec::new())));
+        }
+        if !self.real && !self.cores && !self.quantified {
+            let conflict = finite_domain::cases::refute(&script, required, control).or_else(|| {
+                self.nonlinear
+                    .then(|| array_slice::refute(&script, required, control))
+                    .flatten()
+            });
+            if let Some(level) = conflict {
+                binding::bind(&source_commands, &script, false, control)
+                    .map_err(|reason| format!("source binding: {reason}"))?;
+                return Ok(Err(level));
+            }
+            let accept = |model| self.accept_model(&script, &commands, model).ok();
+            if let Some(checked) =
+                array_model::propagate::candidate(&script, control).and_then(accept)
+            {
+                return Ok(Ok(checked));
+            }
+            if self.nonlinear {
+                if let Some(checked) = array_model::zero_candidate(&script, required, control)
+                    .and_then(accept)
+                    .or_else(|| {
+                        array_model::candidate(&commands, &script, required, control)
+                            .and_then(accept)
+                    })
+                {
+                    return Ok(Ok(checked));
+                }
+            } else if let Some(checked) =
+                array_model::updates::candidate(&script, required, control).and_then(accept)
+            {
+                return Ok(Ok(checked));
+            }
+        }
+        if self.nonlinear && !self.real && !self.cores {
+            if let Some(level) = refine::division_refutation(&mut script, required, control) {
+                binding::bind(&source_commands, &script, false, control)
+                    .map_err(|reason| format!("source binding: {reason}"))?;
+                return Ok(Err(level));
+            }
         }
         let predicate = (self.nonlinear && !self.cores)
             .then(|| refine::combination::predicate_candidate(&source_commands, &script, control))

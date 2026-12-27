@@ -698,3 +698,17 @@ fn declarations_share_and_definitions_are_not_variables() {
         pending.extend(view.arguments());
     }
 }
+
+#[test]
+fn unary_minus_of_a_constant_defined_call_uses_the_folded_value() {
+    // The call's constant comes from the definition summary, but its
+    // inlined body is an `Add` over a parameter, so the child lowers to a
+    // non-constant node. The unary minus must use the already-folded
+    // constant instead of reading one back from the arena.
+    let (_context, arena, result) =
+        translated("(define-fun d ((p Real)) Real (+ p p))", "(- (d 2.0))");
+    assert_eq!(arena.real_constant(result.roots[0]).unwrap(), exact("-4.0"));
+    let (_context, arena, result) =
+        translated("(define-fun d ((p Real)) Real (+ p p))", "(- (d 3.0))");
+    assert_eq!(arena.real_constant(result.roots[0]).unwrap(), exact("-6.0"));
+}

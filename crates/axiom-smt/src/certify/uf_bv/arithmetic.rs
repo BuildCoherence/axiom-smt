@@ -1,9 +1,9 @@
 use super::*;
 use crate::certify::bv_eval::{evaluate_arithmetic, BvKind, BvPayload, Word};
 
-/// The lemma schemas over one abstracted operation `z = op(x, y)`; the checker derives each formula itself.
+/// Lemmas over abstracted operations. The checker derives each formula itself.
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
-pub(crate) enum ArithmeticSchema {
+pub(crate) enum ArithmeticSchema<I> {
     /// `x = left and y = right => z = op(left, right)`, the result computed by the independent evaluator.
     Value { left: Word, right: Word },
     /// For a multiply, the operand at `side` equal to 0 or 1 gives 0 or the other operand.
@@ -12,10 +12,22 @@ pub(crate) enum ArithmeticSchema {
     One,
     /// A divisor of 0 gives the total-division result the operator defines.
     Zero,
+    /// For divisor at least two the unsigned quotient has a clear sign bit.
+    QuotientSign,
+    /// The unsigned quotient is zero exactly when the dividend is smaller.
+    QuotientZero,
+    /// Unsigned quotients with a shared divisor preserve dividend order.
+    QuotientOrder { peer: I },
+    /// Unsigned remainder bounds and the two cases that preserve the dividend.
+    RemainderBounds,
+    /// Subtracting a divisor that fits preserves the remainder.
+    RemainderStep,
     /// The low `width` bits of a product are the product of the operands' low bits.
     MultiplyLow { width: u32 },
     /// Unsigned operands that fit `width` bits, with a nonzero divisor, divide at that width.
     UnsignedNarrow { width: u32 },
+    /// At divisor 2^shift the unsigned quotient and remainder split the dividend.
+    UnsignedSplit { shift: u32 },
     /// `z` equals the operation over the mapped operands at full width.
     Exact,
 }
@@ -24,7 +36,7 @@ pub(crate) enum ArithmeticSchema {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ArithmeticLemma<I> {
     pub(crate) source: I,
-    pub(crate) schema: ArithmeticSchema,
+    pub(crate) schema: ArithmeticSchema<I>,
     pub(crate) node: I,
 }
 
@@ -175,9 +187,9 @@ fn operation<I>(kind: BvKind, width: u32, left: Expected<I>, right: Expected<I>)
     Expected::BitVector(kind, BvPayload::None, Some(width), vec![left, right])
 }
 
-impl<I: Copy> ArithmeticDescriptor<I> {
+impl<I: Copy + Eq> ArithmeticDescriptor<I> {
     /// The complete formula `schema` denotes over this operation, or `None` when the schema does not apply.
-    fn formula(&self, schema: &ArithmeticSchema) -> Option<Expected<I>> {
+    fn formula(&self, schema: &ArithmeticSchema<I>, peer: Option<&Self>) -> Option<Expected<I>> {
         use Expected::Bound;
         let [x, y] = self.arguments;
         let z = self.result;
@@ -253,6 +265,109 @@ impl<I: Copy> ArithmeticDescriptor<I> {
                 };
                 implies(eq(Bound(y), constant(w, 0)?), eq(Bound(z), result))
             }
+            ArithmeticSchema::QuotientSign => {
+                if self.kind != BvKind::BvUdiv {
+                    return None;
+                }
+                let sign = Expected::BitVector(
+                    BvKind::BvSelect,
+                    BvPayload::SelectIndex(w - 1),
+                    None,
+                    vec![Bound(z)],
+                );
+                implies(
+                    Expected::BitVector(
+                        BvKind::BvUlt,
+                        BvPayload::None,
+                        None,
+                        vec![constant(w, 1)?, Bound(y)],
+                    ),
+                    Expected::Ground(Operator::Not, None, vec![sign]),
+                )
+            }
+            ArithmeticSchema::QuotientZero => {
+                if self.kind != BvKind::BvUdiv {
+                    return None;
+                }
+                // At y = 0, both predicates are false.
+                eq(
+                    Expected::BitVector(
+                        BvKind::BvUlt,
+                        BvPayload::None,
+                        None,
+                        vec![Bound(x), Bound(y)],
+                    ),
+                    eq(Bound(z), constant(w, 0)?),
+                )
+            }
+            ArithmeticSchema::QuotientOrder { .. } => {
+                let other = peer?;
+                if self.kind != BvKind::BvUdiv
+                    || other.kind != BvKind::BvUdiv
+                    || other.width != w
+                    || other.arguments[1] != y
+                {
+                    return None;
+                }
+                // With divisor zero both results are all ones. Otherwise
+                // floor division by a fixed positive integer is monotone.
+                let le = |a, b| {
+                    Expected::BitVector(
+                        BvKind::BvUle,
+                        BvPayload::None,
+                        None,
+                        vec![Bound(a), Bound(b)],
+                    )
+                };
+                let u = other.arguments[0];
+                let v = other.result;
+                and(implies(le(x, u), le(z, v)), implies(le(u, x), le(v, z)))
+            }
+            ArithmeticSchema::RemainderBounds => {
+                if self.kind != BvKind::BvUrem {
+                    return None;
+                }
+                let cmp = |kind, a, b| {
+                    Expected::BitVector(kind, BvPayload::None, None, vec![Bound(a), Bound(b)])
+                };
+                // At y = 0 SMT-LIB returns x. Otherwise x mod y is strictly
+                // below y, never exceeds x, and equals x for x < y.
+                let range = Expected::Ground(
+                    Operator::Ite,
+                    None,
+                    vec![
+                        eq(Bound(y), constant(w, 0)?),
+                        eq(Bound(z), Bound(x)),
+                        cmp(BvKind::BvUlt, z, y),
+                    ],
+                );
+                and(
+                    range,
+                    and(
+                        cmp(BvKind::BvUle, z, x),
+                        implies(cmp(BvKind::BvUlt, x, y), eq(Bound(z), Bound(x))),
+                    ),
+                )
+            }
+            ArithmeticSchema::RemainderStep => {
+                if self.kind != BvKind::BvUrem {
+                    return None;
+                }
+                let difference = || operation(BvKind::BvSub, w, Bound(x), Bound(y));
+                let cmp = |kind, a, b| Expected::BitVector(kind, BvPayload::None, None, vec![a, b]);
+                // For y <= x, x-y is exact. At y=0 the remainder equals x.
+                // Otherwise reduce x-y, which is already final if below y.
+                implies(
+                    cmp(BvKind::BvUle, Bound(y), Bound(x)),
+                    and(
+                        cmp(BvKind::BvUle, Bound(z), difference()),
+                        implies(
+                            cmp(BvKind::BvUlt, difference(), Bound(y)),
+                            eq(Bound(z), difference()),
+                        ),
+                    ),
+                )
+            }
             ArithmeticSchema::MultiplyLow { width } => {
                 if self.kind != BvKind::BvMul || *width == 0 || *width >= w {
                     return None;
@@ -286,6 +401,34 @@ impl<I: Copy> ArithmeticDescriptor<I> {
                             w,
                         ),
                     ),
+                )
+            }
+            ArithmeticSchema::UnsignedSplit { shift } => {
+                let k = *shift;
+                if k == 0 || k >= w {
+                    return None;
+                }
+                let slice = match self.kind {
+                    BvKind::BvUdiv => extend(
+                        Expected::BitVector(
+                            BvKind::Extract,
+                            BvPayload::Extract {
+                                high: w - 1,
+                                low: k,
+                            },
+                            Some(w - k),
+                            vec![Bound(x)],
+                        ),
+                        w - k,
+                        w,
+                    ),
+                    BvKind::BvUrem => extend(low(x, k), k, w),
+                    _ => return None,
+                };
+                let divisor = Word::try_from_int(w, rug::Integer::from(1) << k).ok()?;
+                implies(
+                    eq(Bound(y), Expected::Constant(divisor)),
+                    eq(Bound(z), slice),
                 )
             }
             ArithmeticSchema::Exact => eq(Bound(z), operation(self.kind, w, Bound(x), Bound(y))),
@@ -427,8 +570,12 @@ impl<V: ReductionView> Checker<'_, V> {
             let descriptor = descriptors
                 .get(&lemma.source)
                 .ok_or(CheckError::ArithmeticSchema(position))?;
+            let peer = match &lemma.schema {
+                ArithmeticSchema::QuotientOrder { peer } => descriptors.get(peer),
+                _ => None,
+            };
             let formula = descriptor
-                .formula(&lemma.schema)
+                .formula(&lemma.schema, peer)
                 .ok_or(CheckError::ArithmeticSchema(position))?;
             self.matches_arithmetic(formula, lemma.node, position)?;
             if !seen.insert(lemma.node) {

@@ -28,6 +28,9 @@ pub(super) struct Instances {
 #[path = "bit_vector_affine.rs"]
 mod affine;
 
+#[path = "bit_vector_endpoints.rs"]
+mod endpoints;
+
 #[path = "bit_vector_projections.rs"]
 mod projections;
 
@@ -681,6 +684,44 @@ impl Instances {
         }
     }
 
+    // For a nonzero dividend s, every proper remainder r satisfies
+    // s >= divisor + r > 2*r. The divisor s - floor((s-1)/2) attains
+    // that upper bound. Zero and guarded divisors still use ordinary
+    // checked instances, so no feasibility assumption enters the proof.
+    fn remainder_divisor(
+        &mut self,
+        snapshot: &mut QuerySnapshot,
+        expression: &Formula,
+        sort: Sort,
+        control: &CheckControl,
+    ) -> Result<Option<Formula>, Incomplete> {
+        let Formula::Ground {
+            operator: Operator::BitVector(op),
+            arguments,
+            ..
+        } = expression
+        else {
+            return Ok(None);
+        };
+        let [s, Formula::Bound { index: 0, .. }] = arguments.as_ref() else {
+            return Ok(None);
+        };
+        if snapshot.bit_vector_descriptor(*op).and_then(|d| d.operator) != Some(O::Urem)
+            || formula_sort(s) != Some(sort)
+            || !self.closed(s, control)?
+        {
+            return Ok(None);
+        }
+        let one = Self::number(snapshot, sort, Integer::from(1))?;
+        let Some(previous) = self.subtract(snapshot, sort, s, &one, control)? else {
+            return Ok(None);
+        };
+        let Some(half) = self.apply(O::Lshr, sort, &[&previous, &one], control)? else {
+            return Ok(None);
+        };
+        self.subtract(snapshot, sort, s, &half, control)
+    }
+
     fn path_candidates(
         &mut self,
         snapshot: &mut QuerySnapshot,
@@ -711,7 +752,25 @@ impl Instances {
                 continue;
             };
             reserve(&mut pending, arguments.len(), control)?;
-            pending.extend(arguments.iter().rev());
+            // For a guarded remainder, visit the value before the zero
+            // test can consume the last instance with a trivial divisor.
+            if let (Operator::Ite, [guard, left, right]) = (operator, arguments.as_ref()) {
+                let remainder = |term: &Formula| {
+                    matches!(term,
+                    Formula::Ground { operator: Operator::BitVector(op), .. }
+                    if snapshot.bit_vector_descriptor(*op).and_then(|d| d.operator) == Some(O::Urem))
+                };
+                if remainder(left) || remainder(right) {
+                    pending.extend([guard, right, left]);
+                } else {
+                    pending.extend([right, left, guard]);
+                }
+            } else {
+                pending.extend(arguments.iter().rev());
+            }
+            if let Some(divisor) = self.remainder_divisor(snapshot, formula, sort, control)? {
+                self.retain_candidate(snapshot, divisor, &bounds, sort, &mut proposed, control)?;
+            }
             let relation = if *operator == Operator::Equal {
                 None
             } else if let Operator::BitVector(operation) = operator {

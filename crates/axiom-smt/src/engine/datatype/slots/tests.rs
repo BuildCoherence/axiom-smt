@@ -249,7 +249,14 @@ fn leaf_bindings_refuse_missing_changed_and_third_orientations() {
     missing.leaves.clear();
     let reduction =
         reduce::reduce(&input, &admitted, &control).unwrap_or_else(|_| panic!("reduced"));
-    assert!(bind::check(&input, &missing, &reduction.snapshot, &control).is_err());
+    assert!(bind::check(
+        &input,
+        &missing,
+        &reduction.snapshot,
+        reduction.cut.as_ref(),
+        &control
+    )
+    .is_err());
     for leaf in &admitted.leaves {
         assert!(bind::check_leaf_binding(&input, leaf).is_ok());
         let mut third = leaf.clone();
@@ -527,7 +534,13 @@ fn the_reduction_is_bound_to_the_original() {
         let Ok(reduction) = reduce::reduce(&input, &admitted, &control) else {
             panic!("reduced");
         };
-        match bind::check(&input, &admitted, &reduction.snapshot, &control) {
+        match bind::check(
+            &input,
+            &admitted,
+            &reduction.snapshot,
+            reduction.cut.as_ref(),
+            &control,
+        ) {
             Ok(()) => {}
             Err(Refused::Internal(reason)) => panic!("{reason}"),
             Err(Refused::Shape(refusal)) => panic!("{}", refusal.label()),
@@ -554,7 +567,211 @@ fn the_binding_refuses_the_reduction_of_another_bound() {
     let Ok(reduction) = reduce::reduce(&input, &lowered, &control) else {
         panic!("reduced");
     };
-    assert!(bind::check(&input, &admitted, &reduction.snapshot, &control).is_err());
+    assert!(bind::check(
+        &input,
+        &admitted,
+        &reduction.snapshot,
+        reduction.cut.as_ref(),
+        &control
+    )
+    .is_err());
+}
+
+#[test]
+fn transfer_bound_allows_every_shortest_three_element_plan() {
+    use std::collections::{HashMap, VecDeque};
+    type Stacks = [Vec<Declaration>; 3];
+    fn distances(start: Stacks) -> HashMap<Stacks, usize> {
+        let mut seen = HashMap::from([(start.clone(), 0)]);
+        let mut queue = VecDeque::from([start]);
+        while let Some(state) = queue.pop_front() {
+            let distance = seen[&state];
+            for i in 0..3 {
+                for j in 0..3 {
+                    if i == j || state[i].is_empty() {
+                        continue;
+                    }
+                    let mut next = state.clone();
+                    let item = next[i].remove(0);
+                    next[j].insert(0, item);
+                    if !seen.contains_key(&next) {
+                        seen.insert(next.clone(), distance + 1);
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+        seen
+    }
+    let mut pair = admission(UNSAT_STEP).unwrap().transfers.unwrap();
+    assert!(pair.too_far());
+    let starts = distances(pair.start.clone());
+    assert_eq!(starts.len(), 60);
+    let control = control();
+    let mut removed_successor = false;
+    for start in starts.into_keys() {
+        pair.start = start.clone();
+        for (goal, steps) in distances(start) {
+            pair.goal = goal;
+            pair.steps = steps;
+            assert!(!pair.too_far());
+            for limit in 0..=steps {
+                pair.steps = limit;
+                assert_eq!(
+                    pair.too_far(),
+                    bind::incompatible(&pair.start, &pair.goal, limit)
+                );
+                let search = pair
+                    .search(&control)
+                    .unwrap_or_else(|_| panic!("transfer search"));
+                assert_eq!(
+                    pair.too_far() || matches!(search, super::TransferSearch::Cut(_)),
+                    limit < steps
+                );
+                if limit == steps && limit > 1 {
+                    let super::TransferSearch::Plan(heights) = search else {
+                        panic!("missing shortest plan")
+                    };
+                    assert_eq!(heights.len() + 1, steps);
+                    let mut actual = pair.start.clone();
+                    for lengths in heights
+                        .into_iter()
+                        .chain([pair.goal.each_ref().map(Vec::len)])
+                    {
+                        let i = (0..3).find(|&i| actual[i].len() > lengths[i]).unwrap();
+                        let j = (0..3).find(|&i| actual[i].len() < lengths[i]).unwrap();
+                        let top = actual[i].remove(0);
+                        actual[j].insert(0, top);
+                    }
+                    assert_eq!(actual, pair.goal);
+                } else if let super::TransferSearch::Cut(mut states) = search {
+                    let validate = |cut: &super::TransferCut| {
+                        bind::check_cut(cut, &pair.start, &pair.goal, limit, &control).is_ok()
+                    };
+                    assert!(validate(&states));
+                    assert!(
+                        bind::check_cut(&states, &pair.goal, &pair.start, limit, &control).is_ok()
+                    );
+                    if !removed_successor && states.len() > 1 {
+                        let missing = states.keys().find(|s| **s != pair.start).unwrap().clone();
+                        states.remove(&missing);
+                        assert!(!validate(&states));
+                        removed_successor = true;
+                    } else {
+                        states.insert(pair.start.clone(), limit + 1);
+                        assert!(!validate(&states));
+                        states.insert(pair.start.clone(), limit);
+                        states.insert(pair.goal.clone(), 0);
+                        assert!(!validate(&states));
+                    }
+                }
+            }
+        }
+    }
+    assert!(removed_successor);
+}
+
+#[test]
+fn an_abstract_path_blocked_by_guards_cannot_refute_a_satisfiable_script() {
+    let mut text = String::from(
+        "(set-logic QF_DT)
+        (declare-datatypes ((E 0)) (((A) (B) (C))))
+        (declare-datatypes ((L 0)) (((cons (hd E) (tl L)) (nil))))
+        (declare-datatypes ((R 0)) (((mk (p L) (q L) (r L)))))
+        (declare-fun a () R)(declare-fun b () R)(declare-fun c () R)
+        (declare-fun guard () E)(assert (= guard B))
+        (assert (= (p a) (cons A (cons B nil))))
+        (assert (= (q a) nil))(assert (= (r a) nil))",
+    );
+    for (before, after) in [("a", "b"), ("b", "c")] {
+        // Both possible transfers are disabled by the asserted guard.
+        let pop = format!("(and (or (= guard A) (= guard C)) ((_ is cons) (p {before})))");
+        text.push_str(&format!(
+            "(assert (ite {pop}
+            (= (p {after}) (tl (p {before}))) (= (p {after}) (p {before}))))"
+        ));
+        for (field, action) in [("q", "A"), ("r", "C")] {
+            text.push_str(&format!(
+                "(assert (ite (and (= guard {action}) ((_ is cons) (p {before})))
+                (= ({field} {after}) (cons (hd (p {before})) ({field} {before})))
+                (= ({field} {after}) ({field} {before}))))"
+            ));
+        }
+    }
+    text.push_str(
+        "(assert (not (and (= (p c) nil)
+        (= (q c) (cons B (cons A nil))) (= (r c) nil))))(check-sat)",
+    );
+    let input = source(&text);
+    let admitted = admit(
+        &input.context,
+        &input.signature,
+        &input.assertions,
+        &control(),
+    )
+    .unwrap_or_else(|_| panic!("admission"));
+    assert_eq!(admitted.transfers.as_ref().unwrap().steps, 2);
+    let reduced =
+        reduce::reduce(&input, &admitted, &control()).unwrap_or_else(|_| panic!("reduction"));
+    let guided = reduced
+        .guided
+        .as_ref()
+        .expect("two moves via an intermediate height");
+    let (answer, _) = super::solve_reduced(guided, &control(), &mut Default::default());
+    assert!(matches!(answer, super::EngineAnswer::Unsat(_)));
+    assert_eq!(outcome(&text).0, "sat");
+}
+
+#[test]
+fn a_whole_stack_permutation_is_not_a_single_element_transfer() {
+    let text = "(set-logic QF_DT)
+        (declare-datatypes ((E 0)) (((A) (B))))
+        (declare-datatypes ((L 0)) (((cons (hd E) (tl L)) (nil))))
+        (declare-datatypes ((R 0)) (((mk (p L) (q L) (r L)))))
+        (declare-fun s () R)(declare-fun t () R)(declare-fun c () E)
+        (assert (= (p s) (cons A (cons B nil))))
+        (assert (= (q s) nil))(assert (= (r s) nil))
+        (assert (ite (= c A) (= (p t) (q s)) (= (p t) (p s))))
+        (assert (ite (= c A) (= (q t) (p s)) (= (q t) (q s))))
+        (assert (ite (= c A) (= (r t) (r s)) (= (r t) (r s))))
+        (assert (and (= (p t) nil) (= (q t) (cons A (cons B nil))) (= (r t) nil)))
+        (check-sat)";
+    assert!(admission(text).unwrap().transfers.is_none());
+    assert_eq!(outcome(text).0, "sat");
+}
+
+#[test]
+fn endpoint_constraints_must_match_the_checked_snapshot() {
+    let input = source(UNSAT_STEP);
+    let control = control();
+    let admitted = admit(
+        &input.context,
+        &input.signature,
+        &input.assertions,
+        &control,
+    )
+    .unwrap_or_else(|_| panic!("admission"));
+    let mut omitted = admitted.clone();
+    omitted.transfers = None;
+    let Ok(reduction) = reduce::reduce(&input, &omitted, &control) else {
+        panic!("reduction")
+    };
+    assert!(bind::check(
+        &input,
+        &admitted,
+        &reduction.snapshot,
+        reduction.cut.as_ref(),
+        &control
+    )
+    .is_err());
+    assert!(bind::check(
+        &input,
+        &omitted,
+        &reduction.snapshot,
+        reduction.cut.as_ref(),
+        &control
+    )
+    .is_err());
 }
 
 #[test]
@@ -679,7 +896,14 @@ fn the_binding_refuses_a_query_with_another_assertion() {
     let Ok(reduction) = reduce::reduce(&longer, &admitted, &control) else {
         panic!("reduced");
     };
-    assert!(bind::check(&input, &admitted, &reduction.snapshot, &control).is_err());
+    assert!(bind::check(
+        &input,
+        &admitted,
+        &reduction.snapshot,
+        reduction.cut.as_ref(),
+        &control
+    )
+    .is_err());
 }
 
 #[test]
@@ -741,7 +965,14 @@ fn the_binding_refuses_a_query_of_another_operator() {
     let Ok(reduction) = reduce::reduce(&other, &admitted, &control) else {
         panic!("reduced");
     };
-    assert!(bind::check(&input, &admitted, &reduction.snapshot, &control).is_err());
+    assert!(bind::check(
+        &input,
+        &admitted,
+        &reduction.snapshot,
+        reduction.cut.as_ref(),
+        &control
+    )
+    .is_err());
 }
 
 #[test]
@@ -970,6 +1201,7 @@ fn the_binding_refuses_each_defect_of_a_rebuilt_query() {
         &input,
         &admitted,
         &rebuilt(&reduction.snapshot, defect),
+        reduction.cut.as_ref(),
         &control,
     ) {
         Ok(()) => "bound".to_owned(),

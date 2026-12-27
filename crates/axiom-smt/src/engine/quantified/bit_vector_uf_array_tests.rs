@@ -65,6 +65,25 @@ fn scalar_uf_instances_preserve_ground_constraints_and_literal_one() {
 }
 
 #[test]
+fn joint_word_instances_preserve_the_order_of_noncommutative_operations() {
+    for (op, expected) in [("bvor", CheckStatus::Unsat), ("concat", CheckStatus::Sat)] {
+        let (_, answers) = run(&format!(
+            "(set-logic UFBV)
+             (declare-fun a () (_ BitVec 2))
+             (declare-fun b () (_ BitVec 3))
+             (declare-fun f ((_ BitVec 2)) (_ BitVec 2))
+             (assert (= a #b01))
+             (assert (= (f a) #b00))
+             (assert (forall ((x (_ BitVec 2)) (y (_ BitVec 3)))
+               (not (and (= ({op} x #b00) ({op} #b00 a))
+                         (= (bvnot b) (bvnot y))))))
+             (check-sat)"
+        ));
+        assert_eq!(answers, [expected], "{op}");
+    }
+}
+
+#[test]
 fn scalar_array_instances_use_checked_reads_and_stores() {
     for assertion in [
         "(forall ((x (_ BitVec 3))) (not (= (select (store a x x) x) x)))",

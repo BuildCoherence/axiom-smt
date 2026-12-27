@@ -21,7 +21,7 @@ impl AtomSolver {
     }
 
     pub(crate) fn enable_difference(&mut self, control: &CheckControl) -> Result<(), StopReason> {
-        assert!(self.trail.is_empty() && self.levels.is_empty());
+        assert!(self.asserted.is_empty() && self.levels.is_empty());
         if self.table.is_difference(control)? {
             self.difference = Some(Box::new(DifferenceState {
                 graph: super::super::difference::Graph::new(self.table.problem_variables()),
@@ -38,7 +38,7 @@ impl AtomSolver {
         &mut self,
         limit: usize,
     ) -> Option<std::rc::Rc<super::super::difference::DifferenceBudget>> {
-        assert!(self.trail.is_empty() && self.levels.is_empty());
+        assert!(self.asserted.is_empty() && self.levels.is_empty());
         self.difference
             .as_mut()
             .map(|state| state.graph.limit_work(limit))

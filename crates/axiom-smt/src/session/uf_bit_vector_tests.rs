@@ -199,6 +199,54 @@ fn overwritten_index_range() -> String {
 }
 
 #[test]
+fn dense_literal_reads_constrain_only_the_matching_symbolic_index() {
+    let mut script = declare(&["a"], "(Array (_ BitVec 8) (_ BitVec 1))")
+        + "(declare-fun i () (_ BitVec 8))(assert (= (select a i) #b1))";
+    for index in 0..128 {
+        script.push_str(&format!("(assert (= (select a (_ bv{index} 8)) #b0))"));
+    }
+    for (last, expected) in [(127, CheckStatus::Unsat), (128, CheckStatus::Sat)] {
+        let query = format!("{script}(assert (bvule i (_ bv{last} 8)))");
+        assert_eq!(check(Logic::QfAbv, &query), expected);
+    }
+}
+
+#[test]
+fn strided_reads_respect_offsets_after_index_truncation() {
+    let mut script =
+        declare(&["a"], "(Array (_ BitVec 8) (_ BitVec 1))") + "(declare-fun i () (_ BitVec 6))";
+    for index in 0..256 {
+        let bit = u8::from(index % 4 == 3);
+        script.push_str(&format!("(assert (= (select a (_ bv{index} 8)) #b{bit}))"));
+    }
+    for (offset, expected) in [(3, CheckStatus::Unsat), (2, CheckStatus::Sat)] {
+        let query = format!(
+            "{script}(assert (= (select a (bvadd (_ bv{offset} 8) \
+             ((_ extract 7 0) (bvmul (_ bv4 64) ((_ zero_extend 58) i))))) #b0))"
+        );
+        assert_eq!(check(Logic::QfAbv, &query), expected);
+    }
+}
+
+#[test]
+fn reads_on_distinct_store_branches_agree_only_at_an_unmodified_base_cell() {
+    let branches = declare(&["a"], WORD4)
+        + "(declare-fun i () (_ BitVec 4))(declare-fun j () (_ BitVec 4))
+           (assert (= i j))
+           (assert (= (select (store a #x1 #x4) i) #x4))
+           (assert (= (select (store (store a #x2 #x5) #x3 #x6) j) #x5))";
+    for (index, expected) in [
+        ("#x0", CheckStatus::Unsat),
+        ("#x1", CheckStatus::Sat),
+        ("#x2", CheckStatus::Sat),
+        ("#x3", CheckStatus::Unsat),
+    ] {
+        let script = format!("{branches}(assert (= i {index}))");
+        assert_eq!(check(Logic::QfAbv, &script), expected, "{script}");
+    }
+}
+
+#[test]
 fn public_array_refinement_crosses_the_private_round_limit() {
     let script = overwritten_index_range();
     assert_eq!(check(Logic::QfAbv, &script), CheckStatus::Unsat);

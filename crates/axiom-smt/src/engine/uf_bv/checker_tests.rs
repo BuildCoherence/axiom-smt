@@ -455,7 +455,7 @@ fn reduction_node_budget_matches_the_independent_visit_count() {
 
 mod arithmetic_checks {
     use crate::certify::uf_bv::{ArithmeticLemma, ArithmeticSchema};
-    use crate::engine::ir::BvKind;
+    use crate::engine::ir::{BvComparison, BvKind};
     use crate::engine::uf_bv::*;
     use crate::query::CheckLimits;
 
@@ -518,7 +518,7 @@ mod arithmetic_checks {
             }
         }
 
-        fn lemma(&mut self, schema: ArithmeticSchema) -> ArithmeticLemma<IrId> {
+        fn lemma(&mut self, schema: ArithmeticSchema<IrId>) -> ArithmeticLemma<IrId> {
             let node = arithmetic::lemma_node(
                 &mut self.context,
                 &mut self.arena,
@@ -599,7 +599,7 @@ mod arithmetic_checks {
         }
     }
 
-    fn value_schema(width: u32) -> ArithmeticSchema {
+    fn value_schema(width: u32) -> ArithmeticSchema<IrId> {
         ArithmeticSchema::Value {
             left: Word::from_u64(width, 1),
             right: Word::from_u64(width, if width == 1 { 1 } else { 3 }),
@@ -618,6 +618,18 @@ mod arithmetic_checks {
             ] {
                 let mut fixture = Fixture::new(kind, width);
                 let mut schemas = vec![ArithmeticSchema::Exact, value_schema(width)];
+                if kind == BvKind::Udiv {
+                    schemas.extend([
+                        ArithmeticSchema::QuotientSign,
+                        ArithmeticSchema::QuotientZero,
+                    ]);
+                }
+                if kind == BvKind::Urem {
+                    schemas.extend([
+                        ArithmeticSchema::RemainderBounds,
+                        ArithmeticSchema::RemainderStep,
+                    ]);
+                }
                 if kind == BvKind::Multiply {
                     for side in 0..2 {
                         for value in 0..2 {
@@ -631,6 +643,7 @@ mod arithmetic_checks {
                     schemas.extend([ArithmeticSchema::One, ArithmeticSchema::Zero]);
                     if width > 1 && matches!(kind, BvKind::Udiv | BvKind::Urem) {
                         schemas.push(ArithmeticSchema::UnsignedNarrow { width: width - 1 });
+                        schemas.push(ArithmeticSchema::UnsignedSplit { shift: width - 1 });
                     }
                 }
                 for schema in schemas {
@@ -757,6 +770,95 @@ mod arithmetic_checks {
         bad.schema = ArithmeticSchema::MultiplyLow { width: 4 };
         assert!(division.check(&[bad], &[]).is_err());
         assert!(fixture.check(&[good], &[]).is_ok());
+    }
+
+    #[test]
+    fn quotient_order_requires_two_divisions_by_the_same_divisor() {
+        for (kind, same) in [
+            (BvKind::Udiv, true),
+            (BvKind::Urem, true),
+            (BvKind::Udiv, false),
+        ] {
+            let mut fixture = Fixture::new(BvKind::Udiv, 4);
+            let [x, y] = fixture.application.arguments;
+            let divisor = if same { y } else { x };
+            let peer = match kind {
+                BvKind::Udiv => fixture.arena.intern_bv_udiv(y, divisor),
+                _ => fixture.arena.intern_bv_urem(y, divisor),
+            }
+            .unwrap();
+            let sort = fixture.arena.view(peer).unwrap().sort;
+            let fresh = fixture.context.declare("peer", &[], sort).unwrap();
+            let result = fixture
+                .arena
+                .intern_bv_variable(&fixture.context, fresh)
+                .unwrap();
+            let root = fixture.equal(peer, x);
+            let reduced = fixture.equal(result, x);
+            fixture.original_roots.push(root);
+            fixture.reduced_roots.push(reduced);
+            fixture.mapping.insert(peer, result);
+            fixture.mapping.insert(root, reduced);
+            assert!(fixture.check(&[], &[]).is_ok());
+            let mut lemma = fixture.lemma(ArithmeticSchema::QuotientOrder { peer });
+            assert_eq!(
+                fixture.check(std::slice::from_ref(&lemma), &[]).is_ok(),
+                same && kind == BvKind::Udiv
+            );
+            lemma.schema = ArithmeticSchema::QuotientOrder { peer: x };
+            assert!(fixture.check(&[lemma], &[]).is_err());
+        }
+    }
+
+    #[test]
+    fn quotient_sign_requires_a_divisor_above_one() {
+        let mut fixture = Fixture::new(BvKind::Udiv, 4);
+        let mut bad = fixture.lemma(ArithmeticSchema::QuotientSign);
+        let args: Vec<_> = fixture.arena.view(bad.node).unwrap().arguments().collect();
+        bad.node = args[1];
+        assert!(!holds(&fixture, bad.node, [8, 1, 8]));
+        assert!(!holds(&fixture, bad.node, [8, 0, 15]));
+        assert!(fixture.check(&[bad], &[]).is_err());
+    }
+
+    #[test]
+    fn remainder_step_requires_a_divisor_that_fits() {
+        let mut fixture = Fixture::new(BvKind::Urem, 4);
+        let mut bad = fixture.lemma(ArithmeticSchema::RemainderStep);
+        let args: Vec<_> = fixture.arena.view(bad.node).unwrap().arguments().collect();
+        bad.node = args[1];
+        // At 2 mod 15 the wrapped difference is 3 and cannot replace 2.
+        assert!(!holds(&fixture, bad.node, [2, 15, 2]));
+        assert!(fixture.check(&[bad], &[]).is_err());
+    }
+
+    #[test]
+    fn unsigned_split_requires_the_matching_divisor_and_slice() {
+        for kind in [BvKind::Udiv, BvKind::Urem] {
+            let mut fixture = Fixture::new(kind, 8);
+            let good = fixture.lemma(ArithmeticSchema::UnsignedSplit { shift: 3 });
+            let args: Vec<_> = fixture.arena.view(good.node).unwrap().arguments().collect();
+            let mut bad = good.clone();
+            bad.node = args[1];
+            assert!(fixture.check(&[bad], &[]).is_err());
+            for shift in [0, 4, 8, 9] {
+                let mut bad = good.clone();
+                bad.schema = ArithmeticSchema::UnsignedSplit { shift };
+                assert!(fixture.check(&[bad], &[]).is_err());
+            }
+            let other = fixture.lemma(ArithmeticSchema::UnsignedSplit { shift: 2 });
+            let rhs = fixture
+                .arena
+                .view(other.node)
+                .unwrap()
+                .arguments()
+                .nth(1)
+                .unwrap();
+            let mut bad = good.clone();
+            bad.node = fixture.ground(Operator::Implies, &[args[0], rhs]);
+            assert!(fixture.check(&[bad], &[]).is_err());
+            assert!(fixture.check(&[good], &[]).is_ok());
+        }
     }
 
     #[test]
@@ -987,6 +1089,11 @@ mod arithmetic_checks {
         // Each lemma is the schema's exact formula, built as for the operator the schema excludes.
         for (kind, schema) in [
             (BvKind::Udiv, ArithmeticSchema::MultiplyLow { width: 4 }),
+            (BvKind::Srem, ArithmeticSchema::RemainderBounds),
+            (BvKind::Srem, ArithmeticSchema::RemainderStep),
+            (BvKind::Sdiv, ArithmeticSchema::QuotientSign),
+            (BvKind::Urem, ArithmeticSchema::QuotientZero),
+            (BvKind::Udiv, ArithmeticSchema::RemainderBounds),
             (BvKind::Sdiv, ArithmeticSchema::UnsignedNarrow { width: 4 }),
             (
                 BvKind::Udiv,
@@ -1061,7 +1168,16 @@ mod arithmetic_checks {
                     argument(0) >> low & low_mask(high - low + 1)
                 }
                 IrKind::BitVector(BvKind::ZeroExtend(_)) => argument(0),
+                IrKind::BitVector(BvKind::Subtract) => {
+                    argument(0).wrapping_sub(argument(1)) & low_mask(width)
+                }
                 IrKind::BitVector(BvKind::BitSelect(index)) => argument(0) >> index & 1,
+                IrKind::BitVector(BvKind::Compare(BvComparison::Ult)) => {
+                    u64::from(argument(0) < argument(1))
+                }
+                IrKind::BitVector(BvKind::Compare(BvComparison::Ule)) => {
+                    u64::from(argument(0) <= argument(1))
+                }
                 IrKind::BitVector(kind) => reference(kind, width, argument(0), argument(1)),
                 IrKind::Ground(Operator::Equal) => u64::from(argument(0) == argument(1)),
                 IrKind::Ground(Operator::Not) => 1 - argument(0),
@@ -1115,6 +1231,18 @@ mod arithmetic_checks {
             ] {
                 let mut fixture = Fixture::new(kind, width);
                 let mut schemas = vec![ArithmeticSchema::Exact];
+                if kind == BvKind::Udiv {
+                    schemas.extend([
+                        ArithmeticSchema::QuotientSign,
+                        ArithmeticSchema::QuotientZero,
+                    ]);
+                }
+                if kind == BvKind::Urem {
+                    schemas.extend([
+                        ArithmeticSchema::RemainderBounds,
+                        ArithmeticSchema::RemainderStep,
+                    ]);
+                }
                 for &a in &words {
                     for &b in &words {
                         schemas.push(ArithmeticSchema::Value {
@@ -1135,6 +1263,9 @@ mod arithmetic_checks {
                     if matches!(kind, BvKind::Udiv | BvKind::Urem) {
                         schemas.extend(
                             (1..width).map(|k| ArithmeticSchema::UnsignedNarrow { width: k }),
+                        );
+                        schemas.extend(
+                            (1..width).map(|shift| ArithmeticSchema::UnsignedSplit { shift }),
                         );
                     }
                 }

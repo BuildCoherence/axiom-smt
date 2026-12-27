@@ -18,7 +18,7 @@
 //! certified UNSAT at the Full evidence level. A refused or unfinished check is
 //! an unknown naming its verdict, never an UNSAT.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::conflict::Guidance;
 use super::{Formula, Incomplete, Lowering, GROUND_QUERY_NODES, MAX_DEPTH};
@@ -48,6 +48,15 @@ const OPENING_PASSES: usize = 3;
 
 /// A pass that finds false instances E-matches up to this fraction of its allowance.
 const CONFLICT_EMATCH_SHARE: usize = 4;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Selection {
+    Negated,
+    Rare,
+    Local,
+    RareConstants,
+    Conjecture,
+}
 
 /// The bounds of one quantified solve.
 #[derive(Clone, Copy, Debug)]
@@ -132,10 +141,18 @@ impl<'s> QuantifiedSolve<'s> {
         budget: LoopBudget,
         control: &CheckControl,
     ) -> Result<Self, LoopUnknown> {
-        let mut lowering =
+        let lowering =
             Lowering::of_query_controlled(snapshot, control).map_err(LoopUnknown::Lowering)?;
+        Ok(Self::from_lowering(snapshot, budget, lowering))
+    }
+
+    fn from_lowering(
+        snapshot: &'s QuerySnapshot,
+        budget: LoopBudget,
+        mut lowering: Lowering,
+    ) -> Self {
         lowering.limit_lemmas(budget.lemmas);
-        Ok(Self {
+        Self {
             snapshot,
             lowering,
             view: GroundView::new(snapshot),
@@ -146,7 +163,7 @@ impl<'s> QuantifiedSolve<'s> {
             constructor_heads: Vec::new(),
             #[cfg(test)]
             searched_rounds: 0,
-        })
+        }
     }
 
     pub(crate) fn prefer_constructor_triggers(&mut self, heads: Vec<Declaration>) {
@@ -173,8 +190,518 @@ impl<'s> QuantifiedSolve<'s> {
     /// Round after round until the ground problem is refuted, or the answer
     /// that ends the solve without a refutation.
     pub(crate) fn search(&mut self, control: &CheckControl) -> Result<(), LoopOutcome> {
-        while !self.round(control)? {}
+        if !self.lowering.observed_candidates
+            && self.lowering.roots().len() >= 64
+            && self.snapshot.config().logic == crate::query::Logic::Uf
+        {
+            let probe = control.within_work(1 << 25);
+            let narrowed = self.witness_search(&probe);
+            control
+                .propagate_stop(&probe)
+                .map_err(LoopOutcome::Stopped)?;
+            if let Some(solve) = narrowed {
+                *self = solve;
+                return Ok(());
+            }
+        }
+        while !self.round(control)? {
+            let count = self.lowering.roots().len();
+            let opening = self.search_passes == OPENING_PASSES;
+            let conjecture = self.search_passes == OPENING_PASSES + 1 && count >= 256;
+            let goal = self.search_passes == OPENING_PASSES + 2 && count >= 64;
+            let local = self.search_passes == 2 * OPENING_PASSES
+                && count >= 128
+                && self.constructor_heads.is_empty();
+            if (opening || local || conjecture || goal)
+                && !self.lowering.observed_candidates
+                && self.snapshot.config().logic == crate::query::Logic::Uf
+            {
+                let probe = control.within_work(if conjecture { 1 << 27 } else { 1 << 25 });
+                let narrowed = if goal {
+                    self.goal_search(&probe)
+                } else if conjecture {
+                    self.relevant_search(&probe, Selection::Conjecture)
+                } else if opening && count < 64 {
+                    self.constant_search(&probe)
+                } else if opening && count < 256 {
+                    self.relevant_search(&probe, Selection::RareConstants)
+                } else if opening {
+                    // A positive fact unrelated to the conjecture can make
+                    // common library axioms look relevant. Spend at most
+                    // half the same allowance on a negated-only seed.
+                    let focused = probe.within_work(1 << 24);
+                    let found = self.relevant_search(&focused, Selection::Negated);
+                    probe
+                        .propagate_stop(&focused)
+                        .map_err(LoopOutcome::Stopped)?;
+                    found.or_else(|| self.relevant_search(&probe, Selection::Rare))
+                } else {
+                    self.relevant_search(&probe, Selection::Local)
+                };
+                control
+                    .propagate_stop(&probe)
+                    .map_err(LoopOutcome::Stopped)?;
+                if let Some(solve) = narrowed {
+                    *self = solve;
+                    break;
+                }
+            }
+        }
         Ok(())
+    }
+
+    // Match over the ground facts before introducing Cartesian products.
+    // Open constant definitions on demand to reach patterns spanning
+    // several applications. Replay keeps all original facts and checks
+    // the resulting instances independently of the matches.
+    pub(crate) fn definition_search(
+        snapshot: &'s QuerySnapshot,
+        control: &CheckControl,
+    ) -> Option<Self> {
+        let view = snapshot.original_view().ok()?;
+        if view.assertions().len() >= 64
+            || super::preflight_query(snapshot, control).ok()?.may_help()
+        {
+            return None;
+        }
+        let budget = LoopBudget::default();
+        let mut solve = Self::new_controlled(snapshot, budget, control).ok()?;
+        if !solve.lowering.atoms.iter().any(|a| a.binders.len() >= 3) {
+            return None;
+        }
+        let mut definitions = Vec::new();
+        for root in solve.lowering.roots() {
+            control.poll().ok()?;
+            let Formula::Ground {
+                operator: Operator::Equal,
+                arguments,
+                ..
+            } = root
+            else {
+                continue;
+            };
+            let [a, b] = arguments.as_ref() else { continue };
+            for (lhs, rhs) in [(a, b), (b, a)] {
+                let Formula::Ground {
+                    operator: Operator::Apply(name),
+                    arguments,
+                    ..
+                } = lhs
+                else {
+                    continue;
+                };
+                if arguments.is_empty()
+                    && matches!(rhs, Formula::Ground {operator: Operator::Apply(_),arguments,..} if !arguments.is_empty())
+                {
+                    super::reserve(&mut definitions, 1, control).ok()?;
+                    definitions.push((*name, rhs.copy_with(control).ok()?));
+                }
+            }
+        }
+        if definitions.is_empty() {
+            return None;
+        }
+        let mut first = solve.lowering.atoms.len();
+        for _ in 0..budget.rounds.min(4) {
+            let result = solve.lowering.match_closed_triggers_filtered(
+                FIRST_ROUND_INSTANCES.min(budget.lemmas),
+                None,
+                &definitions,
+                control,
+            );
+            let end = solve.lowering.atoms.len();
+            for atom in first..end {
+                solve
+                    .lowering
+                    .skolemize_with(super::AtomId(atom as u32), control)
+                    .ok()?;
+            }
+            first = end;
+            match result {
+                Ok(0) | Err(Incomplete::Budget) => break,
+                Ok(_) => {}
+                Err(_) => return None,
+            }
+        }
+        if solve.lowering.instances == 0 || !solve.round(control).ok()? {
+            return None;
+        }
+        Some(solve)
+    }
+
+    // Try one round using only source constants. No coverage assumption:
+    // a satisfiable or unfinished search leaves the ordinary rounds intact.
+    pub(super) fn constant_search(&self, control: &CheckControl) -> Option<Self> {
+        const MAX_INSTANCES: usize = 8192;
+        let lowering = Lowering::of_query_controlled(self.snapshot, control).ok()?;
+        let mut solve = Self::from_lowering(self.snapshot, self.budget, lowering);
+        let mut terms = solve.lowering.ground_terms_with(control).ok()?;
+        let constant = |value: &Formula| {
+            matches!(value,
+            Formula::Ground { arguments, .. } if arguments.is_empty())
+        };
+        for values in terms.values_mut() {
+            control.poll().ok()?;
+            values.retain(constant);
+        }
+        // Remove a redundant choice only while the other side of its
+        // asserted equality is still available in this sort's inventory.
+        for root in solve.lowering.roots() {
+            control.poll().ok()?;
+            let Formula::Ground {
+                operator: Operator::Equal,
+                arguments,
+                ..
+            } = root
+            else {
+                continue;
+            };
+            let [a @ Formula::Ground { sort, .. }, b] = arguments.as_ref() else {
+                continue;
+            };
+            if !constant(a) || !constant(b) || a == b {
+                continue;
+            }
+            if let Some(values) = terms.get_mut(sort) {
+                if values.contains(b) {
+                    values.retain(|term| term != a);
+                }
+            }
+        }
+        // Avoid building a large partial Cartesian product just to reject it.
+        let mut left = MAX_INSTANCES.min(self.budget.lemmas);
+        for atom in &solve.lowering.atoms {
+            let mut count = 1usize;
+            for sort in &atom.binders {
+                control.poll().ok()?;
+                count = count.saturating_mul(terms.get(sort).map_or(0, Vec::len));
+            }
+            left = left.checked_sub(count)?;
+        }
+        solve
+            .lowering
+            .instantiate_terms(&terms, MAX_INSTANCES, control)
+            .ok()?;
+        if solve.lowering.instances == 0 || !solve.round(control).ok()? {
+            return None;
+        }
+        Some(solve)
+    }
+
+    // A denied existential may follow directly from rules producing
+    // witnesses. Search those rules with the non-universal facts first.
+    pub(super) fn witness_search(&self, control: &CheckControl) -> Option<Self> {
+        use crate::term::quantified::{OriginalFormulaRef, OriginalKind};
+        let view = self.snapshot.original_view().ok()?;
+        if view.assumptions().len() != 0 {
+            return None;
+        }
+        let mut selected = Vec::new();
+        super::reserve(&mut selected, self.lowering.roots().len(), control).ok()?;
+        let mut goal = false;
+        let mut rule = false;
+        for assertion in view.assertions() {
+            control.poll().ok()?;
+            let mut keep = true;
+            if let OriginalFormulaRef::Syntax(id) = assertion.root {
+                let node = view.node(id).ok()?;
+                match (node.kind, node.arguments) {
+                    (OriginalKind::Forall, &[body]) => {
+                        let body = view.node(body).ok()?;
+                        keep = matches!((body.kind, body.arguments),
+                            (OriginalKind::Ground(Operator::Implies), &[_, rhs])
+                            if view.node(rhs).ok()?.kind == OriginalKind::Exists);
+                        rule |= keep;
+                    }
+                    (OriginalKind::Ground(Operator::Not), &[child]) => {
+                        goal |= view.node(child).ok()?.kind == OriginalKind::Exists;
+                    }
+                    _ => {}
+                }
+            }
+            selected.push(keep);
+        }
+        if !goal || !rule || selected.iter().all(|&keep| keep) {
+            return None;
+        }
+        self.selected_search(control, &selected)
+    }
+
+    // Keep all ground facts, but limit the axiom vocabulary to the
+    // negated ground goals and facts sharing at least two goal symbols.
+    // A single common predicate can otherwise pull in the whole theory.
+    pub(super) fn goal_search(&self, control: &CheckControl) -> Option<Self> {
+        const MAX_ROOTS: usize = 64;
+        const MAX_SYMBOLS: usize = 16;
+        if self.snapshot.original_view().ok()?.assumptions().len() != 0 {
+            return None;
+        }
+        let roots = self.lowering.roots();
+        let mut selected = Vec::new();
+        super::reserve(&mut selected, roots.len(), control).ok()?;
+        let mut stack = Vec::new();
+        let mut used = HashSet::new();
+        let mut goal = HashSet::new();
+        let mut facts = 0;
+        for root in roots {
+            used.clear();
+            let ground = self
+                .collect_symbols(root, &mut stack, &mut used, control)
+                .ok()?;
+            selected.push(ground);
+            if ground {
+                facts += 1;
+                if facts >= MAX_ROOTS {
+                    return None;
+                }
+                if matches!(
+                    root,
+                    Formula::Ground {
+                        operator: Operator::Not,
+                        ..
+                    }
+                ) {
+                    goal.try_reserve(used.len()).ok()?;
+                    goal.extend(used.iter().copied());
+                    if goal.len() > MAX_SYMBOLS {
+                        return None;
+                    }
+                }
+            }
+        }
+        if goal.is_empty() {
+            return None;
+        }
+        // Expand once, independently of assertion order.
+        let mut active = HashSet::new();
+        active.try_reserve(goal.len()).ok()?;
+        active.extend(goal.iter().copied());
+        for (&ground, root) in selected.iter().zip(roots) {
+            if ground {
+                used.clear();
+                self.collect_symbols(root, &mut stack, &mut used, control)
+                    .ok()?;
+                if used.intersection(&goal).nth(1).is_some() {
+                    active.try_reserve(used.len()).ok()?;
+                    active.extend(used.iter().copied());
+                    if active.len() > MAX_SYMBOLS {
+                        return None;
+                    }
+                }
+            }
+        }
+        let mut kept = facts;
+        for (keep, root) in selected.iter_mut().zip(roots) {
+            if !*keep {
+                used.clear();
+                self.collect_symbols(root, &mut stack, &mut used, control)
+                    .ok()?;
+                if used.is_subset(&active) {
+                    *keep = true;
+                    kept += 1;
+                    if kept > MAX_ROOTS {
+                        return None;
+                    }
+                }
+            }
+        }
+        if kept == facts || kept == roots.len() {
+            return None;
+        }
+        self.selected_search(control, &selected)
+    }
+
+    // Large axiom sets can bury the applications needed for the goal.
+    // Try a fresh search over the vocabulary of the ground facts and
+    // negated roots. Only the instance proposals change: certificate_with
+    // still supplies every original assertion in its original position.
+    pub(super) fn relevant_search(
+        &self,
+        control: &CheckControl,
+        selection: Selection,
+    ) -> Option<Self> {
+        use crate::term::quantified::{OriginalFormulaRef, OriginalKind};
+        let rare = selection != Selection::Local;
+        let max_roots = match selection {
+            Selection::Negated | Selection::RareConstants => 48,
+            Selection::Conjecture => 24,
+            Selection::Rare => 96,
+            Selection::Local => 64,
+        };
+        let view = self.snapshot.original_view().ok()?;
+        if view.assumptions().len() != 0 {
+            return None;
+        }
+        let roots = self.lowering.roots();
+        let mut selected = Vec::new();
+        super::reserve(&mut selected, roots.len(), control).ok()?;
+        let mut symbols = HashSet::new();
+        let mut stack = Vec::new();
+        let mut used = HashSet::new();
+        let mut frequency = HashMap::<Declaration, usize>::new();
+        let mut existential = false;
+        let mut negated_universal = false;
+        for (assertion, root) in view.assertions().zip(roots) {
+            control.poll().ok()?;
+            let mut seed = match assertion.root {
+                OriginalFormulaRef::Ground(_) => true,
+                OriginalFormulaRef::Syntax(id) => {
+                    let node = view.node(id).ok()?;
+                    existential |= node.kind == OriginalKind::Exists;
+                    if selection == Selection::Conjecture
+                        && node.kind == OriginalKind::Ground(Operator::Not)
+                    {
+                        let child = *node.arguments.first()?;
+                        negated_universal |= view.node(child).ok()?.kind == OriginalKind::Forall;
+                    }
+                    node.ground_term.is_some()
+                        || node.kind == OriginalKind::Ground(Operator::Not)
+                        || (selection == Selection::RareConstants
+                            && node.kind == OriginalKind::Exists)
+                }
+            };
+            if rare {
+                used.clear();
+                // A syntax root can be quantifier-free without a mapped
+                // ground term. Detect those facts during the frequency walk.
+                let ground = self
+                    .collect_symbols(root, &mut stack, &mut used, control)
+                    .ok()?;
+                if matches!(selection, Selection::Negated | Selection::Conjecture) {
+                    // Lowering encodes an existential as a negated universal.
+                    // Separate those hypotheses from source conjectures.
+                    let negated = matches!(
+                        root,
+                        Formula::Ground {
+                            operator: Operator::Not,
+                            ..
+                        }
+                    );
+                    seed = negated && (selection == Selection::Negated || seed);
+                } else {
+                    seed |= ground;
+                }
+                frequency.try_reserve(used.len()).ok()?;
+                for &symbol in &used {
+                    control.poll().ok()?;
+                    *frequency.entry(symbol).or_default() += 1;
+                }
+                if seed {
+                    symbols.try_reserve(used.len()).ok()?;
+                    symbols.extend(used.iter().copied());
+                }
+            } else if seed {
+                self.collect_symbols(root, &mut stack, &mut symbols, control)
+                    .ok()?;
+            }
+            selected.push(seed);
+        }
+        let seeds = selected.iter().filter(|&&s| s).count();
+        if (selection == Selection::Conjecture && !(existential && negated_universal))
+            || (selection == Selection::RareConstants && !existential)
+        {
+            return None;
+        }
+        if seeds == 0 || seeds >= max_roots {
+            return None;
+        }
+        let mut added = 0;
+        for (keep, root) in selected.iter_mut().zip(roots) {
+            if !*keep {
+                used.clear();
+                self.collect_symbols(root, &mut stack, &mut used, control)
+                    .ok()?;
+                // One SInE step allows new symbols if a goal symbol is
+                // among the least frequent in this axiom. The later
+                // local search stays entirely inside the goal vocabulary.
+                let constant = |symbol| {
+                    self.snapshot
+                        .declaration(symbol)
+                        .is_some_and(|sig| sig.arguments.is_empty())
+                };
+                let relevant = if selection == Selection::RareConstants {
+                    used.iter()
+                        .any(|&s| symbols.contains(&s) && frequency[&s] <= 4 && constant(s))
+                } else if rare {
+                    // New functions can connect goal predicates without
+                    // introducing unrelated constants into tuple search.
+                    if selection == Selection::Conjecture
+                        && used.iter().any(|&s| !symbols.contains(&s) && constant(s))
+                    {
+                        continue;
+                    }
+                    let minimum = used.iter().map(|s| frequency[s]).min();
+                    used.iter()
+                        .any(|s| symbols.contains(s) && Some(frequency[s]) == minimum)
+                } else {
+                    used.is_subset(&symbols) && used.iter().copied().any(constant)
+                };
+                if relevant {
+                    *keep = true;
+                    added += 1;
+                    if seeds + added > max_roots {
+                        return None;
+                    }
+                }
+            }
+        }
+        if added == 0 {
+            return None;
+        }
+        self.selected_search(control, &selected)
+    }
+
+    fn selected_search(&self, control: &CheckControl, selected: &[bool]) -> Option<Self> {
+        let lowering =
+            Lowering::of_selected_query(self.snapshot, super::MAX_OWNED_NODES, control, |i| {
+                selected[i]
+            })
+            .ok()?;
+        let mut solve = Self::from_lowering(self.snapshot, self.budget, lowering);
+        while !solve.round(control).ok()? {}
+        Some(solve)
+    }
+
+    /// Return whether this root is quantifier-free.
+    fn collect_symbols<'a>(
+        &'a self,
+        root: &'a Formula,
+        stack: &mut Vec<&'a Formula>,
+        symbols: &mut HashSet<Declaration>,
+        control: &CheckControl,
+    ) -> Result<bool, Incomplete> {
+        let mut ground = true;
+        super::reserve(stack, 1, control)?;
+        stack.push(root);
+        while let Some(term) = stack.pop() {
+            control.poll().map_err(Incomplete::Stopped)?;
+            match term {
+                Formula::Ground {
+                    operator,
+                    arguments,
+                    ..
+                } => {
+                    if let Operator::Apply(decl) = operator {
+                        symbols
+                            .try_reserve(1)
+                            .map_err(|_| super::memory_stop(control))?;
+                        symbols.insert(*decl);
+                    }
+                    super::reserve(stack, arguments.len(), control)?;
+                    stack.extend(arguments);
+                }
+                Formula::Atom(id) => {
+                    ground = false;
+                    stack.push(&self.lowering.atoms()[super::index(*id)].body);
+                }
+                Formula::Forall { body, .. } => {
+                    ground = false;
+                    stack.push(body);
+                }
+                Formula::Bound { .. } | Formula::Witness { .. } => ground = false,
+            }
+        }
+        Ok(ground)
     }
 
     /// One round; whether it refuted the ground problem. Its work polls the
@@ -226,10 +753,113 @@ impl<'s> QuantifiedSolve<'s> {
         }
     }
 
+    // A nested conclusion may need an outer term absent from the ground
+    // inventory. Try shallow binary applications to constants and their
+    // unary images. Keep the sort transitions acyclic and the batch small.
+    fn seed_nested(&mut self, limit: usize, control: &CheckControl) -> Result<bool, Incomplete> {
+        let snapshot = self.snapshot;
+        if self.lowering.observed_candidates
+            || !self.constructor_heads.is_empty()
+            || snapshot.config().logic != crate::query::Logic::Uf
+            || self.lowering.roots().len() >= 64
+            || snapshot.live_declarations().len() > 64
+        {
+            return Ok(false);
+        }
+        let before = self.lowering.instances;
+        for i in 0..self.lowering.roots().len() {
+            let Formula::Atom(id) = self.lowering.roots()[i] else {
+                continue;
+            };
+            let entry = &self.lowering.atoms[super::index(id)];
+            let [target] = *entry.binders else { continue };
+            let Formula::Ground {
+                operator: Operator::Implies,
+                arguments,
+                ..
+            } = &entry.body
+            else {
+                continue;
+            };
+            if !matches!(arguments.last(), Some(Formula::Forall { .. })) {
+                continue;
+            }
+            for (head, sig) in snapshot.live_declarations() {
+                control.poll().map_err(Incomplete::Stopped)?;
+                let [left, right] = sig.arguments[..] else {
+                    continue;
+                };
+                if sig.result != target
+                    || left != right
+                    || left == target
+                    || left == snapshot.bool_sort()
+                {
+                    continue;
+                }
+                let mut terms = Vec::new();
+                super::reserve(&mut terms, 8, control)?;
+                for (constant, source) in snapshot.live_declarations() {
+                    if !source.arguments.is_empty() {
+                        continue;
+                    }
+                    let value = Formula::Ground {
+                        operator: Operator::Apply(constant),
+                        sort: source.result,
+                        arguments: Box::default(),
+                    };
+                    if source.result == left {
+                        terms.push(value);
+                    } else if source.result != target {
+                        for (map, unary) in snapshot.live_declarations() {
+                            if unary.arguments == [source.result] && unary.result == left {
+                                terms.push(Formula::Ground {
+                                    operator: Operator::Apply(map),
+                                    sort: left,
+                                    arguments: super::formula_arguments(
+                                        std::slice::from_ref(&value),
+                                        control,
+                                        |v| v.copy_with(control),
+                                    )?,
+                                });
+                                if terms.len() == 8 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if terms.len() == 8 {
+                        break;
+                    }
+                }
+                for a in &terms {
+                    for b in &terms {
+                        let term = Formula::Ground {
+                            operator: Operator::Apply(head),
+                            sort: target,
+                            arguments: super::formula_arguments(&[a, b], control, |v| {
+                                v.copy_with(control)
+                            })?,
+                        };
+                        self.lowering
+                            .instantiate_with(id, &[term], limit, control)?;
+                        if self.lowering.instances - before == 8 {
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(self.lowering.instances > before)
+    }
+
     /// Prefer constructor-trigger and model-guided instances; otherwise preserve trigger matching
     /// and enumeration. Every phase uses the same cumulative instance counter.
     fn add_lemmas(&mut self, round: usize, control: &CheckControl) -> Result<bool, Incomplete> {
         let mut instances = round_instances(round);
+        if self.search_passes == 1 && self.seed_nested(instances, control)? {
+            self.lowering.skolemize_all(control)?;
+            return Ok(true);
+        }
         if !self.constructor_heads.is_empty() && self.conflict_passes < PASSES_PER_ROUND - 1 {
             let before = self.lowering.instances;
             match self.lowering.match_constructor_triggers(

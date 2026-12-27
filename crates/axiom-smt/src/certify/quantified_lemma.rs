@@ -321,7 +321,7 @@ fn substituted_matches(
     Ok(true)
 }
 
-impl QuantifiedChecker<'_> {
+impl<'s> QuantifiedChecker<'s> {
     /// Check a lemma; accept its clause as a fact and register a Skolem
     /// lemma's new symbols.
     pub(super) fn lemma(
@@ -369,13 +369,49 @@ impl QuantifiedChecker<'_> {
         }
     }
 
+    /// Only this fresh stream can introduce zero-instance facts. Take roots
+    /// directly from the capture and keep all declaration mappings shared.
+    pub(crate) fn refute_at_zero(
+        snapshot: &'s QuerySnapshot,
+        budget: &InstanceBudget,
+        control: &CheckControl,
+    ) -> Option<super::QuantifiedRefutation> {
+        use crate::query::Logic;
+        if !snapshot.is_quantified()
+            || !matches!(snapshot.config().logic, Logic::Aufbv | Logic::QfAufbv)
+        {
+            return None;
+        }
+        let mut checker = Self::new(snapshot);
+        let view = snapshot.original_view().ok()?;
+        let mut facts = Vec::new();
+        for assertion in view.assertions() {
+            control.poll().ok()?;
+            facts.try_reserve(1).ok()?;
+            checker.facts.try_reserve(1).ok()?;
+            facts.push(checker.accept_formula(FactFormula::ZeroAssertion(assertion.root)));
+        }
+        if facts.is_empty() {
+            return None;
+        }
+        let ground = checker.ground_query(&facts, budget, control).ok()?;
+        checker.ground_bv_refuted(ground, control).ok()?;
+        let proof = checker.finalize().ok()?;
+        control.poll().ok()?;
+        (proof.has_bv_receipt() && proof.refutes(snapshot)).then_some(proof)
+    }
+
     fn translate(&self, facts: &[FactId], meter: &mut Meter<'_>) -> Result<GroundQuery, Verdict> {
         let mut ground = Ground::new(self.snapshot, &self.fresh);
+        let mut proxies = 0;
         for &fact in facts {
             let formula = self.live_formula(fact)?;
             let term = match formula {
                 FactFormula::Owned(node) => ground.term(node, meter)?,
                 FactFormula::Sampled(claim) => ground.sampled(claim, meter)?,
+                FactFormula::ZeroAssertion(root) => {
+                    ground.zero_assertion(*root, &mut proxies, meter)?
+                }
             };
             ground
                 .session

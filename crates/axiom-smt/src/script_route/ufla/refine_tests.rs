@@ -264,6 +264,26 @@ fn numeric_only_functions_keep_their_initial_work_slice() {
 }
 
 #[test]
+fn opposite_predicates_require_distinct_integer_arguments() {
+    let source = "(declare-const x Int)(declare-const y Int)(declare-const z Int)\
+        (declare-fun p (Int) Bool)\
+        (assert (and (p x) (p z) (not (p y)) (<= x y)))";
+    let control = Rc::new(CheckControl::new(&CheckLimits::default()));
+    let equal = format!("{source}(assert (<= y x))");
+    assert!(matches!(
+        solve(&mut script(&equal, false), false, false, UnsatEvidenceLevel::Lemma, &control),
+        Outcome::Unsat(level) if level.satisfies(UnsatEvidenceLevel::Lemma)
+    ));
+    let (decision, driver) = super::super::tests::decide("QF_UFLIA", source);
+    assert_eq!(
+        decision,
+        crate::script_route::Decision::Sat,
+        "{:?}",
+        driver.reason()
+    );
+}
+
+#[test]
 fn predicate_seed_refutations_reject_altered_clauses() {
     fn corrupt(_: &mut Script, _: &mut String, clauses: &mut [Id]) {
         if clauses.len() > 1 {
@@ -463,6 +483,27 @@ fn a_strict_integer_inequality_has_a_candidate() {
         .model(&CheckControl::new(&CheckLimits::default()))
         .unwrap();
     assert!(model.contains("() Int 1)"), "{model}");
+}
+
+#[test]
+fn distinct_integer_results_keep_their_offsets_in_a_repaired_candidate() {
+    let candidate = relaxed(
+        "(declare-fun x () Int)(declare-fun y () Int)(declare-fun z () Int)\
+         (assert (not (= x y)))(assert (not (= x 0)))(assert (not (= y 0)))\
+         (assert (= z (- x 3)))(assert (not (= z (- y 3))))",
+    )
+    .expect("a candidate with separate integer values");
+    let integer = |name: &str| {
+        let Value::Number(n) = &candidate.constants[name] else {
+            panic!("integer constant")
+        };
+        assert_eq!(n.denom(), &1);
+        n.clone()
+    };
+    assert_ne!(integer("x"), integer("y"));
+    assert_ne!(integer("x"), 0);
+    assert_ne!(integer("y"), 0);
+    assert_eq!(integer("z"), integer("x") - 3);
 }
 
 #[test]

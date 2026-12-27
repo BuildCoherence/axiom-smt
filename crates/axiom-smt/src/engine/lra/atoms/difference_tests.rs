@@ -121,6 +121,51 @@ fn difference_models_preserve_small_strict_gaps_and_large_anchors() {
 }
 
 #[test]
+fn difference_wide_strict_path_and_fractional_cycle_survive_pop() {
+    let mut table = AtomTable::new(3).unwrap();
+    let xy = intern(
+        &mut table,
+        &[(0, "1"), (1, "-1")],
+        Relation::LessEqual,
+        "-9223372036854775807",
+    );
+    let yz = intern(&mut table, &[(1, "1"), (2, "-1")], Relation::Less, "-2");
+    let zx = intern(
+        &mut table,
+        &[(2, "1"), (0, "-1")],
+        Relation::LessEqual,
+        "18446744073709551617/2",
+    );
+    let yx = intern(
+        &mut table,
+        &[(1, "1"), (0, "-1")],
+        Relation::LessEqual,
+        "9223372036854775807",
+    );
+    let mut solver = graph(table);
+    solver.assert(xy).unwrap();
+    assert_eq!(solver.check(&control(), 1).unwrap(), Check::Feasible);
+    solver.push();
+    solver.assert(yz).unwrap();
+    assert_eq!(solver.check(&control(), 1).unwrap(), Check::Feasible);
+    let model = solver.model().unwrap();
+    assert!(model.values[0].sub(&model.values[2]) < q("-9223372036854775809"));
+    solver.assert(zx).unwrap();
+    let Check::Conflict { explanation, .. } = solver.check(&control(), 1).unwrap() else {
+        panic!("the fractional return edge closes a negative cycle");
+    };
+    assert!(accepts(&solver, &explanation));
+    solver.pop(1).unwrap();
+    solver.assert(yx).unwrap();
+    assert_eq!(solver.check(&control(), 1).unwrap(), Check::Feasible);
+    let model = solver.model().unwrap();
+    assert_eq!(
+        model.values[0].sub(&model.values[1]),
+        q("-9223372036854775807")
+    );
+}
+
+#[test]
 fn difference_pop_restores_stronger_parallel_edges_and_pending_root_facts() {
     let mut table = AtomTable::new(2).unwrap();
     let weak = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "1");

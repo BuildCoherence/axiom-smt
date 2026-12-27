@@ -11,7 +11,7 @@ struct Collector<'a> {
     seen: HashSet<String>,
 }
 
-pub(super) fn collect(
+pub(in crate::certify::fp::quantified) fn collect(
     commands: &[&SExpr],
     control: &CheckControl,
 ) -> Result<HashMap<Sort, Vec<SExpr>>, String> {

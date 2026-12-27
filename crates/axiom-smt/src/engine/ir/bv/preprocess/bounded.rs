@@ -54,6 +54,59 @@ fn boxed_values<T>(mut values: Vec<T>, work: &mut Work<'_>) -> Result<Box<[T]>, 
 }
 
 impl BvProblem {
+    /// Append private concat expressions without changing any source occurrence.
+    pub(crate) fn with_concats(
+        &self,
+        parts: &[(usize, [IrId; 2])],
+        work: &mut Work<'_>,
+    ) -> Result<Self, Error> {
+        let mut nodes = Vec::new();
+        let count = self
+            .nodes
+            .len()
+            .checked_add(parts.len())
+            .ok_or(Error::Limit)?;
+        work.charge(count)?;
+        reserve(&mut nodes, count)?;
+        let mut next = 0;
+        for node in &self.nodes {
+            work.charge(1)?;
+            next = next.max(node.id.index);
+            nodes.push(BvSourceNode {
+                arguments: box_exact(copy(&node.arguments, work)?)?,
+                id: node.id,
+                kind: node.kind,
+                sort: node.sort,
+                width: node.width,
+                constant: node.constant.clone(),
+            });
+        }
+        for &(position, arguments) in parts {
+            work.charge(1)?;
+            let word = get(&self.nodes, position)?;
+            next = next.checked_add(1).ok_or(Error::Limit)?;
+            nodes.push(BvSourceNode {
+                id: IrId {
+                    epoch: self.epoch,
+                    index: next,
+                },
+                kind: IrKind::BitVector(BvKind::Concat),
+                sort: word.sort,
+                width: word.width,
+                arguments: box_exact(copy(&arguments, work)?)?,
+                constant: None,
+            });
+        }
+        Ok(Self {
+            epoch: self.epoch,
+            boolean: self.boolean,
+            nodes: box_exact(nodes)?,
+            widths: box_exact(copy(&self.widths, work)?)?,
+            roots: box_exact(copy(&self.roots, work)?)?,
+            atoms: box_exact(copy(&self.atoms, work)?)?,
+        })
+    }
+
     pub(crate) fn bounded_substitute(
         &self,
         redirect: &FxHashMap<IrId, IrId>,

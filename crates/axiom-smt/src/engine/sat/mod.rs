@@ -736,9 +736,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             let id = self
                 .proof_clauses
                 .insert(|| (lits.to_vec(), clause::Kind::Original, artifact));
-            bind_clause(&self.certificate, &mut self.proof_clauses, id, || {
-                lits.to_vec()
-            });
+            bind_clause(&self.certificate, &mut self.proof_clauses, id, || lits);
             id
         } else {
             Default::default()
@@ -766,14 +764,14 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             proof = match &normalized {
                 Ok(Some(artifact)) => self
                     .proof_clauses
-                    .normalize(original, || (clause.clone(), *artifact)),
+                    .normalize(original, || (clause.as_slice(), *artifact)),
                 Ok(None) | Err(_) => {
                     self.proof_clauses.delete(original);
                     Default::default()
                 }
             };
             bind_clause(&self.certificate, &mut self.proof_clauses, proof, || {
-                clause.clone()
+                &clause
             });
             normalized?
         } {
@@ -1204,7 +1202,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 .proof_clauses
                 .ensure(proof, || (vec![lit], kind, artifact));
             self.proof_clauses.unit(lit, id);
-            bind_clause(&self.certificate, &mut self.proof_clauses, id, || vec![lit]);
+            bind_clause(&self.certificate, &mut self.proof_clauses, id, || [lit]);
         }
         if !artifact.is_local() {
             self.units.push(UnitClause {
@@ -1251,9 +1249,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
                 .proof_clauses
                 .ensure(proof, || (clause.to_vec(), kind, artifact));
             self.proof_clauses.store(c, id);
-            bind_clause(&self.certificate, &mut self.proof_clauses, id, || {
-                clause.to_vec()
-            });
+            bind_clause(&self.certificate, &mut self.proof_clauses, id, || clause);
         }
         if kind == clause::Kind::Learnt {
             self.arena.set_used(c, clause::MAX_USED);
@@ -1362,7 +1358,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
 
     fn bind_root_unit(&mut self, lit: Lit, reason: Reason) {
         let id = self.proof_clauses.root(|| (lit, reason.artifact()));
-        bind_clause(&self.certificate, &mut self.proof_clauses, id, || vec![lit]);
+        bind_clause(&self.certificate, &mut self.proof_clauses, id, || [lit]);
     }
 
     fn save_root_source(
@@ -1390,7 +1386,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
         bind_clause(&self.certificate, &mut self.proof_clauses, proof, || {
             std::iter::once(lit)
                 .chain(antecedents.iter().map(|&other| !other))
-                .collect()
+                .collect::<Vec<_>>()
         });
     }
 
@@ -1538,9 +1534,7 @@ impl<T: Theory, C: ConsumptionSink> Solver<T, C> {
             let id = self
                 .proof_clauses
                 .ensure(proof, || (vec![a, b], clause::Kind::Learnt, artifact));
-            bind_clause(&self.certificate, &mut self.proof_clauses, id, || {
-                vec![a, b]
-            });
+            bind_clause(&self.certificate, &mut self.proof_clauses, id, || [a, b]);
             self.proof_clauses.binary(|| {
                 (
                     a,

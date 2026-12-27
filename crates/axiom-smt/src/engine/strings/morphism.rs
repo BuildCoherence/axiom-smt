@@ -157,10 +157,8 @@ fn discover(lowered: &Lowered, control: &CheckControl) -> Option<cert::Checked> 
             else {
                 continue;
             };
-            if a.iter()
-                .zip(&b)
-                .all(|(a, b)| a.iter().zip(b).any(|(a, b)| a != b))
-            {
+            // A single shared image is already a nonempty solution.
+            if a.iter().zip(&b).all(|(a, b)| a != b) {
                 let proof = cert::Proof {
                     source,
                     steps: steps.clone(),

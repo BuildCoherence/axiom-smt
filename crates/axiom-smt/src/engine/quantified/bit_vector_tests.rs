@@ -24,6 +24,142 @@ fn run_in_logic(source: &str, logic: Logic) -> (Session, Vec<CheckStatus>) {
 }
 
 #[test]
+fn guarded_function_instances_keep_the_complete_premise() {
+    for (extra, expected) in [
+        ("true", CheckStatus::Unsat),
+        ("(= z #x00)", CheckStatus::Sat),
+    ] {
+        let source = format!(
+            "(declare-fun f ((_ BitVec 8)) (_ BitVec 8))
+             (assert (forall ((x (_ BitVec 8)) (y (_ BitVec 8)) (z (_ BitVec 8)))
+                (=> (and (= (bvadd x y) z) (= y x) (= x #x03) {extra})
+                    (and (= (f z) #x07) (= (f #x06) #x08)))))
+             (check-sat)"
+        );
+        let (mut session, answers) = run_in_logic(&source, Logic::UfBv);
+        assert_eq!(answers, [expected]);
+        let snapshot = session.prepare_query(&[], CheckLimits::default()).unwrap();
+        let control = CheckControl::new(&CheckLimits::default());
+        let proof = samples::defined_refutation(
+            &snapshot,
+            &control.within_work(1 << 19),
+            &control,
+            LEMMAS,
+            GROUND_QUERY_NODES,
+        );
+        if expected == CheckStatus::Unsat {
+            assert!(proof.unwrap().refutes(&snapshot));
+        } else {
+            assert!(proof.is_none());
+        }
+    }
+}
+
+#[test]
+fn shifted_average_accepts_only_targets_in_its_image() {
+    for (range, expected) in [
+        ("(bvult t #x40)", CheckStatus::Unsat),
+        ("(= t #x80)", CheckStatus::Sat),
+    ] {
+        for binders in [
+            "(d (_ BitVec 8)) (x (_ BitVec 8)) (y (_ BitVec 8))",
+            "(x (_ BitVec 8)) (d (_ BitVec 8)) (y (_ BitVec 8))",
+        ] {
+            let source = format!(
+                "(declare-const t (_ BitVec 8))
+                 (assert (bvuge t #x20))
+                 (assert {range})
+                 (assert (not (exists ({binders})
+                     (= (bvlshr (bvadd (bvlshr (bvor #x20 (bvand x #x1f)) d)
+                                         (bvor #x20 (bvand y #x1f))) #x01) t))))
+                 (check-sat)"
+            );
+            assert_eq!(run(&source).1, [expected], "{source}");
+        }
+    }
+}
+
+#[test]
+fn adjacent_instances_preserve_guards_across_nested_binders() {
+    for (guard, answer) in [
+        ("(not (= x #x00))", CheckStatus::Unsat),
+        ("(bvslt x #x7f)", CheckStatus::Sat),
+        ("(and (= x #x01) (= y #x01))", CheckStatus::Sat),
+    ] {
+        let source = format!(
+            "(assert (exists ((k (_ BitVec 8)))
+            (forall ((x (_ BitVec 8))) (forall ((y (_ BitVec 8)))
+                (=> (and {guard} (= (bvadd x #x01) y))
+                    (bvslt (bvmul ((_ sign_extend 8) y) ((_ sign_extend 8) k))
+                           (bvmul ((_ sign_extend 8) k) ((_ sign_extend 8) x))))))))
+            (check-sat)"
+        );
+        assert_eq!(run(&source).1, [answer], "{source}");
+    }
+}
+
+#[test]
+fn signed_product_lower_bounds_respect_zero_and_the_sign_bit() {
+    let prefix = "(declare-const s (_ BitVec 32))";
+    for atom in [
+        "(bvsle (bvmul x s) #x80000000)",
+        "(bvsgt #x80000001 (bvmul s x))",
+    ] {
+        for (op, answer) in [("distinct", CheckStatus::Unsat), ("=", CheckStatus::Sat)] {
+            let source = format!(
+                "{prefix}(assert ({op} s #x00000000))
+                (assert (not (exists ((x (_ BitVec 32))) {atom})))(check-sat)"
+            );
+            assert_eq!(run(&source).1, [answer], "{source}");
+        }
+    }
+    let strict = format!(
+        "{prefix}(assert (forall ((x (_ BitVec 32))) (bvsge (bvmul x s) #x80000000)))
+        (check-sat)"
+    );
+    assert_eq!(run(&strict).1, [CheckStatus::Sat]);
+}
+
+#[test]
+fn unsigned_quotients_use_the_same_divisor_and_total_zero_semantics() {
+    let prefix = "(declare-const d (_ BitVec 32))";
+    for (assertion, answer) in [
+        (
+            "(exists ((x (_ BitVec 32))) (bvugt (bvudiv x d) (bvudiv #xffffffff d)))",
+            CheckStatus::Unsat,
+        ),
+        (
+            "(and (= d #xffffffff) (exists ((x (_ BitVec 32)))
+            (and (= x #xfffffffe) (= (bvudiv x d) #x00000000)
+                (= (bvudiv #xffffffff d) #x00000001))))",
+            CheckStatus::Sat,
+        ),
+        (
+            "(and (= d #x00000000) (exists ((x (_ BitVec 32)))
+            (bvugt (bvudiv x d) (bvudiv #xffffffff #x00000002))))",
+            CheckStatus::Sat,
+        ),
+    ] {
+        let source = format!("{prefix}(assert {assertion})(check-sat)");
+        assert_eq!(run(&source).1, [answer], "{source}");
+    }
+}
+
+#[test]
+fn quantified_unsigned_remainder_preserves_the_zero_divisor_case() {
+    for width in [32, 64] {
+        let prefix = format!(
+            "(declare-const d (_ BitVec {width}))
+            (assert (exists ((x (_ BitVec {width}))) (bvuge (bvurem x d) d)))"
+        );
+        for (op, answer) in [("distinct", CheckStatus::Unsat), ("=", CheckStatus::Sat)] {
+            let source = format!("{prefix}(assert ({op} d (_ bv0 {width})))(check-sat)");
+            assert_eq!(run(&source).1, [answer], "{source}");
+        }
+    }
+}
+
+#[test]
 fn whole_query_allowance_is_separate_from_each_checked_step() {
     let (mut session, _) = run("(declare-const c (_ BitVec 4))
         (assert (= c #x3))

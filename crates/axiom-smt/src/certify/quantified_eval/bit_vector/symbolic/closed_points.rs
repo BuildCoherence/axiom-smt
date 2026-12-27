@@ -1,6 +1,8 @@
 use super::*;
 use crate::check_control::ResourceKind;
 
+mod links;
+
 struct Prefix {
     body: OriginalFormulaRef,
     depth: usize,
@@ -16,6 +18,7 @@ fn prefix(
     root: OriginalFormulaRef,
     control: &CheckControl,
     remaining: &mut usize,
+    project: bool,
 ) -> Result<Option<Prefix>, Failure> {
     let view = snapshot.original_view().map_err(Failure::Originals)?;
     let mut result = Prefix {
@@ -42,7 +45,7 @@ fn prefix(
             return Err(Failure::Invalid);
         };
         let is_exists = node.kind == OriginalKind::Exists;
-        if is_exists && universal {
+        if (project && !is_exists && existential) || (!project && is_exists && universal) {
             return Ok(None);
         }
         existential |= is_exists;
@@ -58,7 +61,7 @@ fn prefix(
         result.body = OriginalFormulaRef::Syntax(body);
         result.depth += 1;
     }
-    if existential && !universal {
+    if (existential && !universal) || (project && !existential) {
         return Ok(None);
     }
     Ok(Some(result))
@@ -93,7 +96,8 @@ pub(super) fn validate(
                 originals.node(*id).map_err(Failure::Originals)?.kind == OriginalKind::Exists;
         }
     }
-    if !has_exists {
+    let project = !has_exists;
+    if project && roots.len() != 1 {
         return Ok(None);
     }
     let mut prefixes = Vec::new();
@@ -101,12 +105,33 @@ pub(super) fn validate(
         .try_reserve_exact(roots.len())
         .map_err(|_| memory(control))?;
     for &root in &roots {
-        let Some(prefix) = prefix(snapshot, root, control, remaining_nodes)? else {
+        let Some(prefix) = prefix(snapshot, root, control, remaining_nodes, project)? else {
             return Ok(None);
         };
         prefixes.push(prefix);
     }
-    for point in [true, false] {
+    let projection = if project {
+        let guess = links::propose(snapshot, &prefixes[0], control, remaining_nodes);
+        control.poll().map_err(Failure::Stopped)?;
+        let Some(guess) = guess else { return Ok(None) };
+        Some(guess)
+    } else {
+        None
+    };
+    let mut signed = false;
+    for prefix in &prefixes {
+        for &(binder, existential) in &prefix.binders {
+            control.poll().map_err(Failure::Stopped)?;
+            signed |=
+                existential && matches!(sort(snapshot,binder)?, BvSort::BitVec {width} if width>1);
+        }
+    }
+    // Include a negative unit coefficient for signed descent. Width-one
+    // words and Booleans already cover both values in the first two tries.
+    for &point in if project { &[0][..] } else { &[1, 0, -1][..] } {
+        if point == -1 && !signed {
+            break;
+        }
         control.poll().map_err(Failure::Stopped)?;
         let mut rebuild = Rebuild {
             snapshot,
@@ -142,15 +167,35 @@ pub(super) fn validate(
                 bound_terms
                     .try_reserve_exact(prefix.binders.len())
                     .map_err(|_| memory(control))?;
-                for &(binder, is_exists) in &prefix.binders {
+                for (position, &(binder, is_exists)) in prefix.binders.iter().enumerate() {
                     control.poll().map_err(Failure::Stopped)?;
                     let mapped = rebuild.mapped_sort(binder)?;
-                    let value = if is_exists {
+                    let value = if let Some(outer) = projection.as_ref().and_then(|p| p[position]) {
+                        // Every witness can depend only on an earlier universal
+                        // of the same sort. Rebuild the entire original matrix.
+                        if !is_exists
+                            || outer >= position
+                            || prefix.binders[outer] != (binder, false)
+                        {
+                            return Err(Failure::Unsupported);
+                        }
+                        bound_terms[outer]
+                    } else if is_exists {
                         match sort(snapshot, binder)? {
-                            BvSort::Boolean => rebuild.session.bool_const(point),
+                            BvSort::Boolean => rebuild.session.bool_const(project || point != 0),
+                            BvSort::BitVec { width } if point == -1 => {
+                                let zero = rebuild
+                                    .session
+                                    .bit_vector_literal("0", width)
+                                    .map_err(|_| Failure::Invalid)?;
+                                rebuild.session.bit_vector_apply(
+                                    crate::term::BitVectorOperator::NotBits,
+                                    &[zero],
+                                )
+                            }
                             BvSort::BitVec { width } => rebuild
                                 .session
-                                .bit_vector_literal(if point { "1" } else { "0" }, width),
+                                .bit_vector_literal(if point == 1 { "1" } else { "0" }, width),
                         }
                         .map_err(|_| Failure::Invalid)?
                     } else {

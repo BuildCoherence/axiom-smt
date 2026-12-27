@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::engine::hash::FxHashSet;
+use crate::engine::lra::atoms::solver::Assertions;
 use crate::engine::lra::atoms::table::{Literal, Recipe};
 
 const CALLBACK_WORK: usize = 1 << 18;
@@ -29,7 +29,7 @@ mod tests {
     use crate::engine::lra::atoms::{AtomTable, Relation};
     use crate::engine::lra::tests::control;
 
-    fn feasible_graph(table: &AtomTable, asserted: &FxHashSet<Literal>) -> Graph {
+    fn feasible_graph(table: &AtomTable, asserted: &Assertions) -> Graph {
         let mut graph = Graph::new(table.problem_variables());
         for literal in asserted.iter().copied().collect::<BTreeSet<_>>() {
             if let Recipe::Bounds(tags) = table.recipe_for(literal).unwrap() {
@@ -169,7 +169,7 @@ mod tests {
         let mut graph = Graph::new(0);
         let table = AtomTable::new(0).unwrap();
         assert_eq!(
-            graph.propagations(&table, &FxHashSet::default(), &control),
+            graph.propagations(&table, &Assertions::default(), &control),
             Err(StopReason::TimedOut)
         );
     }
@@ -422,12 +422,12 @@ mod tests {
 
     fn accepts_path_conflict(
         table: &AtomTable,
-        asserted: &FxHashSet<Literal>,
+        asserted: &Assertions,
         target: Literal,
         conflict: &Conflict,
     ) -> bool {
         let mut solver = AtomSolver::new(table.clone());
-        for &literal in asserted {
+        for &literal in asserted.iter() {
             solver.assert(literal).unwrap();
         }
         solver.assert(target.complement()).unwrap();
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn checked_path_propagation_preserves_work_for_publishable_bounds() {
         let mut table = AtomTable::new(35).unwrap();
-        let mut asserted = FxHashSet::default();
+        let mut asserted = Assertions::default();
         for variable in 0..31 {
             asserted.insert(intern(
                 &mut table,
@@ -569,7 +569,7 @@ mod tests {
         let a = intern(&mut table, &[(0, "1"), (1, "-1")], Relation::LessEqual, "2");
         let b = intern(&mut table, &[(1, "1"), (2, "-1")], Relation::LessEqual, "3");
         let target = intern(&mut table, &[(0, "1"), (2, "-1")], Relation::LessEqual, "5");
-        let mut asserted: FxHashSet<_> = [a].into_iter().collect();
+        let mut asserted: Assertions = [a].into_iter().collect();
         let mut graph = feasible_graph(&table, &asserted);
         let mark = graph.mark();
         let Recipe::Bounds(tags) = table.recipe_for(b).unwrap() else {
@@ -587,7 +587,7 @@ mod tests {
             .iter()
             .any(|(literal, _)| *literal == target));
         graph.backtrack(mark);
-        asserted.remove(&b);
+        assert_eq!(asserted.drain_from(1).next(), Some(b));
         assert!(graph.check(&control(), &table).unwrap().is_none());
         assert!(!graph
             .propagation_conflicts(&table, &asserted, &control(), &mut remaining)
@@ -616,7 +616,7 @@ mod tests {
     #[test]
     fn checked_path_propagation_searches_each_endpoint_direction_once() {
         let mut table = AtomTable::new(8).unwrap();
-        let mut asserted = FxHashSet::default();
+        let mut asserted = Assertions::default();
         for variable in 1..8 {
             asserted.insert(intern(
                 &mut table,
@@ -671,7 +671,7 @@ impl Work<'_> {
 fn pending_target(
     table: &AtomTable,
     literal: Literal,
-    asserted: &FxHashSet<Literal>,
+    asserted: &Assertions,
     inequalities_only: bool,
 ) -> bool {
     if asserted.contains(&literal) {
@@ -941,13 +941,7 @@ impl Graph {
                     continue;
                 }
                 let next_node = if reverse { edge.from } else { edge.to };
-                let weight = edge.fixed.expect("exact edge weight");
-                let from = self.fixed_potential[edge.from].expect("exact potential");
-                let to = self.fixed_potential[edge.to].expect("exact potential");
-                let reduced = (
-                    i128::from(weight.0) + i128::from(from.0) - i128::from(to.0),
-                    i128::from(weight.1) + i128::from(from.1) - i128::from(to.1),
-                );
+                let reduced = self.reduced_fixed(edge);
                 debug_assert!(reduced >= (0, 0));
                 let next = (value.0 + reduced.0, value.1 + reduced.1);
                 if paths.fixed[next_node].is_none_or(|old| next < old) {
@@ -1019,7 +1013,7 @@ impl Graph {
         tag: u32,
         mut tags: Vec<u32>,
         table: &AtomTable,
-        asserted: &FxHashSet<Literal>,
+        asserted: &Assertions,
         proposals: &mut Proposals,
         work: &mut Work<'_>,
     ) -> Result<(), StopReason> {
@@ -1066,7 +1060,7 @@ impl Graph {
     pub(crate) fn propagations(
         &mut self,
         table: &AtomTable,
-        asserted: &FxHashSet<Literal>,
+        asserted: &Assertions,
         control: &CheckControl,
     ) -> Result<Vec<(Literal, Vec<Literal>)>, StopReason> {
         control.poll()?;
@@ -1089,7 +1083,7 @@ impl Graph {
     pub(crate) fn propagation_conflicts(
         &mut self,
         table: &AtomTable,
-        asserted: &FxHashSet<Literal>,
+        asserted: &Assertions,
         control: &CheckControl,
         remaining: &mut usize,
     ) -> Result<Vec<(Literal, Conflict)>, StopReason> {
@@ -1120,7 +1114,7 @@ impl Graph {
     fn propagations_body(
         &mut self,
         table: &AtomTable,
-        asserted: &FxHashSet<Literal>,
+        asserted: &Assertions,
         control: &CheckControl,
         allowance: usize,
         spent: Option<&Cell<usize>>,

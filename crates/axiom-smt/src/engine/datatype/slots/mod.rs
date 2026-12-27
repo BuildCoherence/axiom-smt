@@ -34,6 +34,18 @@ mod tests;
 
 pub(crate) use shape::{admit, Admitted, Refusal};
 
+type Stacks = [Vec<Declaration>; 3];
+/// Each entry excludes reaching the goal in at most the recorded number of moves.
+type TransferCut = crate::engine::hash::FxHashMap<Stacks, usize>;
+const MAX_CUT_STATES: usize = 12_288;
+
+pub(crate) enum TransferSearch {
+    Open,
+    Cut(TransferCut),
+    /// Suggested heights for the intermediate records, in execution order.
+    Plan(Vec<[usize; 3]>),
+}
+
 /// The bound and step count of a slot reduction, as the receipt of its UNSAT names them.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SlotBound {
@@ -112,12 +124,28 @@ pub(crate) fn solve(source: bridge::Input, control: Rc<CheckControl>) -> Result<
         Ok(admitted) => admitted,
         Err(refused) => return refused.fallback(source),
     };
-    let reduction = match reduce::reduce(&source, &admitted, &control) {
+    let mut reduction = match reduce::reduce(&source, &admitted, &control) {
         Ok(reduction) => reduction,
         Err(refused) => return refused.fallback(source),
     };
     let mut stats = EngineStats::default();
-    let (answer, evidence) = solve_reduced(&reduction.snapshot, &control, &mut stats);
+    // The abstract plan ignores guards and side constraints. A failed
+    // attempt cannot refute the original query. A model must still pass
+    // both the reduced check and evaluation of every original assertion.
+    let mut guided = None;
+    if let Some(snapshot) = reduction.guided.take() {
+        let probe = control.within_work(1 << 26);
+        let (answer, _) = solve_reduced(&snapshot, &probe, &mut stats);
+        if let Err(reason) = control.propagate_stop(&probe) {
+            return Ok(Slotted::Decided(stopped(reason), None));
+        }
+        if let EngineAnswer::Sat(candidate) = answer {
+            reduction.snapshot = snapshot;
+            guided = Some((EngineAnswer::Sat(candidate), None));
+        }
+    }
+    let (answer, evidence) =
+        guided.unwrap_or_else(|| solve_reduced(&reduction.snapshot, &control, &mut stats));
     match answer {
         EngineAnswer::Unsat(artifacts) => {
             artifacts
@@ -129,7 +157,13 @@ pub(crate) fn solve(source: bridge::Input, control: Rc<CheckControl>) -> Result<
                     "slot UNSAT without its checked terminal".into(),
                 ));
             };
-            if let Err(refused) = bind::check(&source, &admitted, &reduction.snapshot, &control) {
+            if let Err(refused) = bind::check(
+                &source,
+                &admitted,
+                &reduction.snapshot,
+                reduction.cut.as_ref(),
+                &control,
+            ) {
                 return refused.fallback(source);
             }
             Ok(Slotted::Decided(

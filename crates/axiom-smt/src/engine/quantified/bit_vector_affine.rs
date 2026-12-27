@@ -8,6 +8,7 @@ mod invertibility;
 struct Polynomial {
     terms: FxHashMap<Formula, Integer>,
     bound: Vec<Integer>,
+    uses_innermost: bool,
     constant: Integer,
 }
 
@@ -40,6 +41,7 @@ impl Instances {
                     return Ok(false);
                 };
                 *coefficient += factor;
+                result.uses_innermost |= *index == 0;
                 return Ok(true);
             }
             Formula::Ground {
@@ -398,6 +400,221 @@ impl Instances {
         let position = tuple.len() - 1 - index;
         tuple[position] = term;
         Ok(Some(tuple))
+    }
+
+    // An equality below a quantifier can still determine the outer
+    // variable when all the inner coefficients cancel. Use that value
+    // only to instantiate the original, unmodified quantified body.
+    pub(in super::super) fn nested_affine(
+        &mut self,
+        snapshot: &mut QuerySnapshot,
+        lowering: &mut Lowering,
+        budget: usize,
+        control: &CheckControl,
+    ) -> Result<(), Incomplete> {
+        let start = lowering.atoms.len();
+        for target in 0..start {
+            let atom = &lowering.atoms[target];
+            let &[sort] = atom.binders.as_ref() else {
+                continue;
+            };
+            if snapshot.bit_vector_width(sort).is_none() || !has_nested(&atom.body) {
+                continue;
+            }
+            if !self.captured {
+                self.capture(snapshot, lowering, control)?;
+            }
+            let mut pending = Vec::new();
+            reserve(&mut pending, 1, control)?;
+            pending.push(&atom.body);
+            let mut proposals = Vec::new();
+            while let Some(node) = pending.pop() {
+                if !self.visit(control)? || proposals.len() >= 8 {
+                    break;
+                }
+                match node {
+                    Formula::Ground { arguments, .. } => {
+                        reserve(&mut pending, arguments.len(), control)?;
+                        pending.extend(arguments.iter());
+                    }
+                    Formula::Forall { binders, body }
+                        if binders.len() <= 8 && binders.iter().all(|&s| s == sort) =>
+                    {
+                        let n = binders.len();
+                        for mut equation in
+                            self.affine_equalities(snapshot, body, sort, n + 1, control)?
+                        {
+                            // Ignore unrelated ground-side constraints. Only
+                            // follow a variable that actually cancelled out.
+                            if !equation.uses_innermost
+                                || equation.bound[..n].iter().any(|c| *c != 0)
+                            {
+                                continue;
+                            }
+                            equation.bound.drain(..n);
+                            if let Some(tuple) = self.affine_tuple(
+                                snapshot,
+                                sort,
+                                &equation,
+                                &Polynomial::default(),
+                                false,
+                                control,
+                            )? {
+                                reserve(&mut proposals, 1, control)?;
+                                proposals.push(tuple);
+                                if proposals.len() == 8 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            for tuple in proposals {
+                lowering.instantiate_with(AtomId(target as u32), &tuple, budget, control)?;
+            }
+        }
+        // Exposed inner atoms can occur in either polarity. Both the
+        // zero instance and the fresh Skolem lemma go through admission.
+        for i in start..lowering.atoms.len() {
+            let atom = &lowering.atoms[i];
+            if atom.binders.len() > 8 || has_nested(&atom.body) {
+                continue;
+            }
+            let mut tuple = Vec::new();
+            reserve(&mut tuple, atom.binders.len(), control)?;
+            for &sort in &atom.binders {
+                let value = seeds(snapshot, &[sort], false)?.remove(0);
+                tuple.push(literal(snapshot, sort, &value)?);
+            }
+            let id = AtomId(i as u32);
+            lowering.instantiate_with(id, &tuple, budget, control)?;
+            lowering.skolemize_with(id, control)?;
+        }
+        Ok(())
+    }
+
+    // Match the witness coefficients one-to-one to the variables shared
+    // by two equalities. Moving one unit to a spare variable of equal
+    // weight preserves the full sum but changes the restricted one.
+    pub(in super::super) fn seed_balanced(
+        &mut self,
+        snapshot: &mut QuerySnapshot,
+        lowering: &mut Lowering,
+        budget: usize,
+        control: &CheckControl,
+    ) -> Result<(), Incomplete> {
+        let end = lowering.atoms.len();
+        if !(2..=16).contains(&end) {
+            return Ok(());
+        }
+        // Only a negative occurrence can supply a required witness.
+        // Leave mixed-polarity sources to the ordinary model-guided pass.
+        let positive = must_hold(lowering);
+        for target in 0..end {
+            let atom = &lowering.atoms[target];
+            let n = atom.binders.len();
+            if !positive[target]
+                || !(2..=16).contains(&n)
+                || !matches!(
+                    atom.body,
+                    Formula::Ground {
+                        operator: Operator::Or | Operator::Implies,
+                        ..
+                    }
+                )
+            {
+                continue;
+            }
+            let sort = atom.binders[0];
+            let Some(width) = snapshot.bit_vector_width(sort) else {
+                continue;
+            };
+            if width > 128 || atom.binders.iter().any(|&s| s != sort) {
+                continue;
+            }
+            let templates = self.affine_equalities(snapshot, &atom.body, sort, n, control)?;
+            let [a, b] = templates.as_slice() else {
+                continue;
+            };
+            let modulus = Integer::from(1) << width;
+            let common = |i: usize| a.bound[n - 1 - i] != 0 && b.bound[n - 1 - i] != 0;
+            let arity = (0..n).filter(|&i| common(i)).count();
+            if arity == 0 || arity == n {
+                continue;
+            }
+            for (source, &is_positive) in positive.iter().enumerate().take(end) {
+                let entry = &lowering.atoms[source];
+                if is_positive
+                    || entry.skolemized
+                    || entry.binders.len() != arity
+                    || entry.binders.iter().any(|&s| s != sort)
+                {
+                    continue;
+                }
+                let sources =
+                    self.affine_equalities(snapshot, &entry.body, sort, arity, control)?;
+                let [equation] = sources.as_slice() else {
+                    continue;
+                };
+                for whole in [a, b] {
+                    let weight = |i: usize| reduced(whole.bound[n - 1 - i].clone(), &modulus);
+                    let Some((pivot, spare)) = (0..n)
+                        .filter(|&i| common(i) && weight(i) != 0)
+                        .find_map(|i| {
+                            (0..n)
+                                .find(|&j| !common(j) && weight(j) == weight(i))
+                                .map(|j| (i, j))
+                        })
+                    else {
+                        continue;
+                    };
+                    let mut slots = [None; 16];
+                    for (k, c) in equation.bound.iter().rev().enumerate() {
+                        let pos = reduced(c.clone(), &modulus);
+                        let neg = reduced(-c.clone(), &modulus);
+                        if let Some(i) = (0..n).find(|&i| {
+                            common(i)
+                                && slots[i].is_none()
+                                && (weight(i) == pos || weight(i) == neg)
+                        }) {
+                            slots[i] = Some(k);
+                        }
+                    }
+                    if slots.iter().flatten().count() != arity {
+                        continue;
+                    }
+                    if !self.captured {
+                        self.capture(snapshot, lowering, control)?;
+                    }
+                    if !self.operations.contains_key(&(O::Add, sort)) {
+                        continue;
+                    }
+                    lowering.skolemize_with(AtomId(source as u32), control)?;
+                    let witnesses = &lowering.sources.last().ok_or(Incomplete::Originals)?.tuple;
+                    let mut tuple = Vec::new();
+                    reserve(&mut tuple, n, control)?;
+                    for slot in &slots[..n] {
+                        tuple.push(match slot {
+                            Some(k) => witnesses[*k].copy_with(control)?,
+                            None => Self::number(snapshot, sort, Integer::new())?,
+                        });
+                    }
+                    let one = Self::number(snapshot, sort, Integer::from(1))?;
+                    let Some(shifted) =
+                        self.affine_apply(snapshot, O::Add, sort, &tuple[pivot], &one, control)?
+                    else {
+                        return Ok(());
+                    };
+                    tuple[pivot] = shifted;
+                    tuple[spare] = Self::number(snapshot, sort, modulus - 1)?;
+                    lowering.instantiate_with(AtomId(target as u32), &tuple, budget, control)?;
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(in super::super) fn extend_affine(

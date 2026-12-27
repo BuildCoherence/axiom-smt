@@ -219,20 +219,22 @@ fn false_equality_requires_a_split() {
 /// table's model once, not once per disequality.
 #[test]
 fn split_disequalities_share_one_model_per_check() {
-    let variables = 60;
+    let variables = 65;
     let mut table = AtomTable::new(variables).unwrap();
     let equalities: Vec<_> = (0..variables)
         .map(|variable| intern(&mut table, &[(variable, "1")], Relation::Equal, "1"))
         .collect();
     let mut solver = AtomSolver::new(table);
-    for equality in &equalities {
+    // Assert out of order across several literal words. A final check
+    // should still request splits in ascending atom order.
+    for equality in equalities.iter().rev() {
         solver.assert(equality.complement()).unwrap();
     }
     let mut checks = 0;
     loop {
         checks += 1;
         match solver.check(&control(), 100).unwrap() {
-            Check::SplitNeeded { .. } => continue,
+            Check::SplitNeeded { clause } => assert!(clause.contains(&equalities[checks - 1])),
             Check::Feasible => break,
             other => panic!("unexpected {other:?}"),
         }

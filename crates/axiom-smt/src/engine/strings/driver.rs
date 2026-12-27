@@ -28,6 +28,10 @@ use crate::exact::ExactInteger;
 use crate::reader::SExpr;
 use crate::regular_language::CodePoint;
 
+#[path = "balanced_prefix.rs"]
+mod balanced_prefix;
+#[path = "decimal_cover.rs"]
+mod decimal_cover;
 #[path = "morphism.rs"]
 mod morphism;
 #[path = "periodic.rs"]
@@ -383,6 +387,7 @@ fn decide_once(
 ) -> Result<ScriptAnswer, NfaError> {
     if periodic::refute(lowered, control).is_some()
         || morphism::refute(lowered, control).is_some()
+        || decimal_cover::refute(lowered, control).is_some()
         || subset::refute(lowered, control)
     {
         return Ok(ScriptAnswer::Unsat);
@@ -427,6 +432,9 @@ fn decide_once(
             ..
         }
     ) {
+        if balanced_prefix::refute(lowered, &problem, control).is_some() {
+            return Ok(ScriptAnswer::Unsat);
+        }
         if let Some(recovery) = super::boolean::conjunctive_candidate(lowered, control, search) {
             return Ok(match recovery {
                 Recovery::Sat => ScriptAnswer::Sat,
