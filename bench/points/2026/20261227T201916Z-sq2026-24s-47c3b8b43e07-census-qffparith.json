@@ -1,0 +1,61 @@
+{
+  "compared_with": [],
+  "ended": "2026-12-27T22:40:49Z",
+  "flags": [
+    "models-unchecked"
+  ],
+  "harness": {
+    "benchexec": "3.27",
+    "launch": "direct",
+    "runner_sha256": "a928cc5ea7a9c7647dfb1a12f3619b70073e1b47d2afce9792a85322c67c86b6",
+    "schedule_seed": 20261227
+  },
+  "id": "20261227T201916Z-sq2026-24s-47c3b8b43e07-census-qffparith",
+  "kind": "census",
+  "machine": {
+    "cpu_model": "AMD Ryzen Threadripper 9970X 32-Cores",
+    "id": "tr9970x-1",
+    "kernel": "6.12.120",
+    "load_end": 9.60693359375,
+    "sha256": "fe0865f4789c29561f4c8097d63da6908965327efeea6f2d4d254466db32f8b3",
+    "slots_held": 12
+  },
+  "resumes": 2,
+  "rows": {
+    "count": 2952,
+    "path": "20261227T201916Z-sq2026-24s-47c3b8b43e07-census-qffparith.rows.tsv",
+    "sha256": "5261a7e0e1411b46b945d7a543d18efe4f9f7d5263303107bfc1c8a9d181e3f4"
+  },
+  "schema": "axiom-smt-point/1",
+  "scope": "QF_FPArith",
+  "solver": {
+    "arguments": [
+      "--competition=single-query",
+      "{input}"
+    ],
+    "binary_sha256": "5e4ed2dfe2d12a803c117f5f15fae2c5375e7f2abf5dee46f54ab77869ec2f2b",
+    "commit": "47c3b8b43e07b78c113e9710a978184d09ee98e0",
+    "features": [
+      "certify"
+    ],
+    "name": "axiom-smt",
+    "rustc": "rustc 1.94.0 (4a4ef493e 2026-03-02) (built from a source tarball)",
+    "source_tree": "st1:420da20681fac00c7cfe4bb10c5120655f4122117acec3e7e554db40cb661c2c"
+  },
+  "spec": {
+    "files": "every official scored file of the division",
+    "id": "sq2026-24s",
+    "sha256": "9c0f948f0ad2bbc6f4d7ad8b6c72a814f9a32cfadb36879aa112039363d300c9"
+  },
+  "started": "2026-12-27T20:19:16Z",
+  "winner": {
+    "archive_sha256": "4d35c119dd837971e62afca61c4093dbd6d520b91c4f32c0bb30a463be2f1841",
+    "arguments": [
+      "{input}"
+    ],
+    "binary_sha256": "71d4f8b7b2450cee5d3b08df5420f5683c5ccd7fec19778674efeceb8ea44aea",
+    "cores_per_run": 1,
+    "entry": "Bitwuzla",
+    "source": "SMT-COMP 2026 submission"
+  }
+}

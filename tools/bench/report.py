@@ -94,6 +94,12 @@ THEMES = {
 }
 
 
+CENSUS_KIND = "census"
+CENSUS_VERBS = {"beats": "beats the 2026 winner in", "ties": "ties the 2026 winner in",
+                "leads without an established claim": "scores above the 2026 winner, without an established claim, in",
+                "trails": "trails the 2026 winner in"}
+
+
 class RenderRefused(RuntimeError):
     """Committed inputs cannot be rendered under the publication rules."""
 
@@ -276,6 +282,44 @@ def division_table(inputs: Inputs, point: dict, rows: list[dict]) -> dict:
             "measured_solvers": sorted(measured)}
 
 
+def full_censuses(inputs: Inputs, commit: str, entered: set[tuple[str, str, str]]) -> dict[str, dict]:
+    """Compare `commit` with each 2026 winner over whole divisions, from live same-session census points.
+
+    axiom-smt scores here count corroborated answers only, so an exact lead is a lead under the claim rule.
+    """
+    censuses: dict[str, dict] = {}
+    for point, rows in sorted(inputs.points, key=lambda item: (item[0]["started"], item[0]["id"])):
+        if (point["kind"] != CENSUS_KIND or point["id"] in inputs.corrections
+                or point["solver"]["commit"] != commit):
+            continue
+        division, winner = point["scope"], point["winner"]["entry"]
+        if winner != inputs.winners.get(division) or {r["division"] for r in rows} != {division}:
+            raise RenderRefused(f"{point['id']}: not a census of {division} against its 2026 winner")
+        ours = [r for r in rows if r["solver"] == metrics.AXIOM]
+        theirs = [r for r in rows if r["solver"] == winner and (winner, division, r["logic"]) in entered]
+        logics = {logic for entry, div, logic in entered if (entry, div) == (winner, division)}
+        score = metrics.division_scores(ours, metrics.AXIOM, inputs.sizes)[division]
+        winner_score = metrics.division_scores(theirs, winner, inputs.sizes)[division]
+        expected = sum(inputs.sizes[division][logic] for logic in logics)
+        if not score["exact"] or winner_score["files_run"] != expected:
+            raise RenderRefused(f"{point['id']}: census does not cover all of {division}")
+        claim = metrics.paired_score_gain(ours, theirs, inputs.sizes[division], logics)
+        uncorroborated = sum(r["end"] == "done" and r["verdict"] == "unconfirmed" and not r["_corroborated"]
+                             and r["wall_s"] <= metrics.SCORED_WALL_SECONDS for r in ours)
+        corroborated = score["decided_in_sample"] - uncorroborated
+        files = score["official_files"]
+        points = score["points"] if score["errors"] else math.log10(files) * (corroborated / files) ** 2
+        gain = points - winner_score["points"]
+        censuses[division] = {
+            "point": point, "winner": winner, "cores": point["winner"]["cores_per_run"], "files": files,
+            "solves": corroborated, "winner_solves": winner_score["decided_in_sample"],
+            "uncorroborated": uncorroborated, "points": points, "winner_points": winner_score["points"],
+            "winner_errors": winner_score["errors"], "errors": score["errors"],
+            "outcome": "beats" if claim["eligible"] else "ties" if abs(gain) < 1e-9 else
+                       "trails" if gain < 0 else "leads without an established claim"}
+    return censuses
+
+
 def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> dict | None:
     """Compare axiom-smt with each division's SMT-COMP 2026 24-second winner as measured on this machine.
 
@@ -307,6 +351,7 @@ def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> 
         raw[solver] = measured_rows(inputs, point, rows, solver)
         cores[solver] = inputs.specs[point["spec"]["id"]]["cores_per_run"]
     measured = {solver: scored(solver, solver_rows) for solver, solver_rows in raw.items()}
+    censuses = full_censuses(inputs, point["solver"]["commit"], entered)
     result = []
     for row in table["rows"]:
         division, axiom = row["division"], row["axiom"]
@@ -330,7 +375,7 @@ def same_machine(inputs: Inputs, point: dict, rows: list[dict], table: dict) -> 
         result.append({"division": division, "axiom": axiom, "winner": winner, "best": best, "entries": entries,
                        "claim": claim, "winner_score": measured[winner.entry][division],
                        "share": axiom.points / winner.points if winner.points > 0 else None,
-                       "outcome": outcome, "cores": cores[winner.entry]})
+                       "outcome": outcome, "cores": cores[winner.entry], "census": censuses.get(division)})
     winning = {r["winner"].entry for r in result}
     result.sort(key=lambda r: (-(r["share"] or 0), r["division"]))
     paths = {p["solver"]["entry"]: p["rows"]["path"] for p, _ in winner_points}
@@ -458,6 +503,17 @@ def _sampling_clause(table: dict) -> str:
     return f"{_join(exact)} {exact_noun}; {other_noun} {sample_desc}"
 
 
+def _census_sentence(sm: dict) -> str:
+    """Summarize the full-division comparisons with the 2026 winners, grouped by outcome."""
+    groups: dict[str, list[str]] = {outcome: [] for outcome in CENSUS_VERBS}
+    for r in sm["rows"]:
+        if c := r["census"]:
+            groups[c["outcome"]].append(f"{r['division']} ({c['solves']:,} vs. {c['winner_solves']:,} of "
+                                        f"{c['files']:,} files, {c['winner']})")
+    clauses = [f"{CENSUS_VERBS[outcome]} {_join(items)}" for outcome, items in groups.items() if items]
+    return f"With every file of the division run, axiom-smt {'; it '.join(clauses)}." if clauses else ""
+
+
 def render_headline_same_machine(
     inputs: Inputs,
     point: dict,
@@ -519,11 +575,12 @@ def render_headline_same_machine(
 
     # Bullet 2: Division highlights.
     on_par = inputs.headline["support"]["on_par"]
-    beats = [r for r in sm["rows"] if r["outcome"] == "beats" and r["claim"]["eligible"]]
-    estimates = [r for r in sm["rows"] if r["outcome"] == "beats" and not r["claim"]["eligible"]]
-    ties = [r for r in sm["rows"] if r["outcome"].startswith("ties")]
-    near_par = [r for r in sm["rows"] if r["outcome"] == "trails" and r["share"] is not None and r["share"] >= on_par]
-    trails_rest = [r for r in sm["rows"] if r["outcome"] == "trails" and r not in near_par]
+    sampled = [r for r in sm["rows"] if not r["census"]]
+    beats = [r for r in sampled if r["outcome"] == "beats" and r["claim"]["eligible"]]
+    estimates = [r for r in sampled if r["outcome"] == "beats" and not r["claim"]["eligible"]]
+    ties = [r for r in sampled if r["outcome"].startswith("ties")]
+    near_par = [r for r in sampled if r["outcome"] == "trails" and r["share"] is not None and r["share"] >= on_par]
+    trails_rest = [r for r in sampled if r["outcome"] == "trails" and r not in near_par]
     highlights = []
     for r in beats:
         highlights.append(f"beats the 2026 winner in {r['division']} "
@@ -548,6 +605,9 @@ def render_headline_same_machine(
         summary_body = f"{_join(highlights)}; {trail_clause}" if highlights else trail_clause
     else:
         summary_body = _join(highlights)
+    full = _census_sentence(sm)
+    if full:
+        summary_body = f"{full} On the main file list, axiom-smt {summary_body}"
     bullet2 = f"- **Division highlights:** {summary_body}." + (f" {qf_uf}" if qf_uf else "")
 
     # Bullet 3: Fair measurement basis stated cleanly once.
@@ -644,6 +704,9 @@ def render_chart(
                    f"({prev_point['started'][:10]})." if prev_point is not None else "")
         div_caption = (f"Every division sorted by % of its SMT-COMP 2026 winner ({metrics.LOCAL}).{vs_note} "
                        "Bars above 100% are capped at the right edge with their exact percentage labeled.")
+        if any(r["census"] for r in sm["rows"]):
+            div_caption += (" Bars and percentages use the main file list; labels that mention all files give the result "
+                            "of the full-division comparison below.")
         base_note = (" Dashed horizontal lines mark full-suite single-solver baselines measured on the same machine ("
                      + ", ".join(f"{b['label']} {fmt(b['total'])}" for b in baselines) + ")."
                      if baselines else "")
@@ -672,6 +735,32 @@ def _tie_lines(table: dict) -> list[str]:
                          f"{seconds(entry.wall_s)} wall and {seconds(entry.cpu_s)} CPU, axiom-smt "
                          f"{seconds(row['axiom'].wall_s)} wall and {seconds(row['axiom'].cpu_s)} CPU, over the "
                          "files decided within 24 seconds.")
+    return lines
+
+
+def _census_lines(sm: dict) -> list[str]:
+    """Tabulate the full-division same-session comparisons behind the sampled rows, if any are committed."""
+    censuses = [(r["division"], r["census"]) for r in sm["rows"] if r["census"]]
+    if not censuses:
+        return []
+    lines = ["", "Full-division comparisons: axiom-smt and the 2026 winner on every file of the division, run as "
+             "randomized interleaved pairs on the same cores.", "",
+             "| Division | Files | axiom-smt solves | 2026 winner solves | axiom-smt points | Winner points | Result |",
+             "| --- | ---: | ---: | --- | ---: | ---: | --- |"]
+    for division, c in censuses:
+        cores = f", {c['cores']} cores" if c["cores"] != 1 else ""
+        link = f"bench/points/2026/{c['point']['rows']['path']}"
+        ours, theirs = fmt(c["points"], 3), fmt(c["winner_points"], 3)
+        ours += f", [{metrics.WRONG_LABEL}]({link})" if c["errors"] else ""
+        theirs += f", [{metrics.WRONG_LABEL}]({link})" if c["winner_errors"] else ""
+        lines.append(f"| [{division}]({link}) | {c['files']:,} | {c['solves']:,} | "
+                     f"{c['winner_solves']:,} ({c['winner']}{cores}) | {ours} | {theirs} | {c['outcome']} |")
+    excluded = [f"{c['uncorroborated']} in {division}" for division, c in censuses if c["uncorroborated"]]
+    lines += ["", "In this table, axiom-smt solves and points count only answers confirmed by a known status or by a "
+              "compared solver on the same input"
+              + (f" (not counted: {_join(excluded)})" if excluded else "")
+              + "; every solve of the winner counts. The main table and total keep the fixed samples, so results stay "
+                "comparable between commits."]
     return lines
 
 
@@ -824,6 +913,7 @@ def render_divisions(
                              f"above the winner's {fmt(r['winner'].points)}.")
         for line in _tie_lines(table):
             lines.append(f"\n{line}")
+        lines += _census_lines(sm)
 
         # Collapsed legacy "first score" indicative-rank comparison.
         legacy_head = ["Division", "axiom-smt", *[f"{s} (measured here)" for s in measured],
@@ -1122,7 +1212,12 @@ def _divisions_svg(
         # Right-side numeric + delta/status label.
         pct_str = pct(share)
         if share > 1.0:
-            extra = " (beats winner)" if sm and row["claim"]["eligible"] else " (higher estimate)"
+            census = row.get("census")
+            if census:
+                extra = {"beats": " (beats winner, all files)", "ties": " (ties on all files)",
+                         "trails": " (trails on all files)"}.get(census["outcome"], " (higher, unconfirmed)")
+            else:
+                extra = " (beats winner)" if sm and row["claim"]["eligible"] else " (higher estimate)"
             out.append(f'<text x="{label_x:.1f}" y="{cy + 4:.1f}" fill="{solid}" font-weight="bold" '
                        f'font-size="11.5">{html.escape(pct_str + extra)}</text>')
         else:

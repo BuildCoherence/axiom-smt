@@ -1,0 +1,3409 @@
+{
+  "date": "2026-12-27",
+  "source_commits": {
+    "dec08": "383d941fec2f0d03ea3c07cb10b4b4027780bf77",
+    "dec27": "47c3b8b43e07b78c113e9710a978184d09ee98e0"
+  },
+  "features": [
+    "certify"
+  ],
+  "measurement": {
+    "launch": "direct",
+    "cores_per_solver": 1,
+    "scored_wall_seconds": 24,
+    "kill_wall_seconds": 25,
+    "memory_bytes": 8589934592,
+    "schedule": "randomized interleaved file pairs on the same physical core"
+  },
+  "blind": {
+    "files": 4405,
+    "divisions": 17,
+    "unseen_population": 33673,
+    "official_population": 45821,
+    "original_sample_files": 12148,
+    "selection_seed": 20261227,
+    "scrambler_seed": 20261227,
+    "scrambler_revision": "2f2dbcd69d98894031c6359add0a898cd071bd98",
+    "path_overlap": 0,
+    "files_with_original_bytes_equal_to_training": 0,
+    "files_also_in_2026_12_03_blind_sample": 1264,
+    "per_division": {
+      "Arith": {
+        "official_files": 1255,
+        "unseen_files": 655,
+        "blind_files": 300,
+        "logic_allocation": {
+          "LIA": {
+            "official": 300,
+            "seen": 144,
+            "unseen": 156,
+            "blind_sample": 72
+          },
+          "LRA": {
+            "official": 602,
+            "seen": 279,
+            "unseen": 323,
+            "blind_sample": 142
+          },
+          "NIA": {
+            "official": 254,
+            "seen": 123,
+            "unseen": 131,
+            "blind_sample": 61
+          },
+          "NRA": {
+            "official": 99,
+            "seen": 54,
+            "unseen": 45,
+            "blind_sample": 25
+          }
+        },
+        "forecast_old": 0.8955847988859954,
+        "forecast_old_ci95": [
+          0.8277430392486701,
+          0.9660983014159515
+        ],
+        "forecast_new": 2.5962114308520245,
+        "forecast_new_ci95": [
+          2.5235068123205378,
+          2.6699485726261565
+        ],
+        "blind_old_official_scale": 0.9501369376046739,
+        "blind_old_ci95": [
+          0.8185175137012819,
+          1.0915647919013212
+        ],
+        "blind_new_official_scale": 2.4696702273376085,
+        "blind_new_ci95": [
+          2.3347337808032274,
+          2.6083972453311053
+        ],
+        "forecast_gain": 1.7006266319660293,
+        "forecast_gain_ci95": [
+          1.6189186912025881,
+          1.7823345727294704
+        ],
+        "blind_gain": 1.5195332897329346,
+        "blind_gain_ci95": [
+          1.3628113663473371,
+          1.676255213118532
+        ],
+        "reweighted_in_sample_gain": 1.8637979588166216,
+        "reweighted_in_sample_old": 0.8738835114006399,
+        "reweighted_in_sample_new": 2.7376814702172614,
+        "blind_minus_in_sample_gain": -0.344264669083687,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.5577810723783426,
+          -0.13074826578903143
+        ],
+        "blind_decided": {
+          "axiom-dec08": 164,
+          "axiom-dec27": 267
+        },
+        "original_in_sample_old": 0.85657293451594,
+        "original_in_sample_new": 2.737815393169438,
+        "original_in_sample_gain": 1.881242458653498
+      },
+      "Bitvec": {
+        "official_files": 608,
+        "unseen_files": 8,
+        "blind_files": 8,
+        "logic_allocation": {
+          "BV": {
+            "official": 608,
+            "seen": 600,
+            "unseen": 8,
+            "blind_sample": 8
+          }
+        },
+        "forecast_old": 2.1394465891512615,
+        "forecast_old_ci95": [
+          2.1394465891512615,
+          2.1394465891512615
+        ],
+        "forecast_new": 2.395549993919722,
+        "forecast_new_ci95": [
+          2.395549993919722,
+          2.395549993919722
+        ],
+        "blind_old_official_scale": 1.5659457633409135,
+        "blind_old_ci95": [
+          1.5659457633409135,
+          1.5659457633409135
+        ],
+        "blind_new_official_scale": 2.783903579272735,
+        "blind_new_ci95": [
+          2.783903579272735,
+          2.783903579272735
+        ],
+        "forecast_gain": 0.2561034047684605,
+        "forecast_gain_ci95": [
+          0.2561034047684605,
+          0.2561034047684605
+        ],
+        "blind_gain": 1.2179578159318216,
+        "blind_gain_ci95": [
+          1.2179578159318216,
+          1.2179578159318216
+        ],
+        "reweighted_in_sample_gain": 0.24287238809505218,
+        "reweighted_in_sample_old": 2.1476965476884375,
+        "reweighted_in_sample_new": 2.3905689357834894,
+        "blind_minus_in_sample_gain": 0.9750854278367694,
+        "blind_minus_in_sample_gain_ci95": [
+          0.8905499538237204,
+          1.0596209018498186
+        ],
+        "blind_decided": {
+          "axiom-dec08": 6,
+          "axiom-dec27": 8
+        },
+        "original_in_sample_old": 2.1476965476884375,
+        "original_in_sample_new": 2.3905689357834894,
+        "original_in_sample_gain": 0.24287238809505218
+      },
+      "Equality": {
+        "official_files": 1684,
+        "unseen_files": 1084,
+        "blind_files": 300,
+        "logic_allocation": {
+          "UF": {
+            "official": 971,
+            "seen": 344,
+            "unseen": 627,
+            "blind_sample": 172
+          },
+          "UFDT": {
+            "official": 713,
+            "seen": 256,
+            "unseen": 457,
+            "blind_sample": 128
+          }
+        },
+        "forecast_old": 0.1640012845637603,
+        "forecast_old_ci95": [
+          0.12832226763901883,
+          0.20405137873548465
+        ],
+        "forecast_new": 0.24452130334533886,
+        "forecast_new_ci95": [
+          0.19832954688643945,
+          0.29554428809552213
+        ],
+        "blind_old_official_scale": 0.1766862315763904,
+        "blind_old_ci95": [
+          0.1209054616256522,
+          0.24301606951820284
+        ],
+        "blind_new_official_scale": 0.2302792150033625,
+        "blind_new_ci95": [
+          0.1628292629519754,
+          0.3093887541188616
+        ],
+        "forecast_gain": 0.08052001878157854,
+        "forecast_gain_ci95": [
+          0.05990093003681797,
+          0.1011391075263391
+        ],
+        "blind_gain": 0.05359298342697209,
+        "blind_gain_ci95": [
+          0.023553176224087497,
+          0.0836327906298567
+        ],
+        "reweighted_in_sample_gain": 0.12852346507395127,
+        "reweighted_in_sample_old": 0.14302178864654452,
+        "reweighted_in_sample_new": 0.2715452537204958,
+        "blind_minus_in_sample_gain": -0.07493048164697917,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.12594049469346452,
+          -0.023920468600493808
+        ],
+        "blind_decided": {
+          "axiom-dec08": 70,
+          "axiom-dec27": 80
+        },
+        "original_in_sample_old": 0.14275787396976652,
+        "original_in_sample_new": 0.2714704638251127,
+        "original_in_sample_gain": 0.12871258985534617
+      },
+      "Equality+LinearArith": {
+        "official_files": 6438,
+        "unseen_files": 5838,
+        "blind_files": 300,
+        "logic_allocation": {
+          "ALIA": {
+            "official": 707,
+            "seen": 65,
+            "unseen": 642,
+            "blind_sample": 33
+          },
+          "AUFDTLIA": {
+            "official": 300,
+            "seen": 33,
+            "unseen": 267,
+            "blind_sample": 20
+          },
+          "AUFDTLIRA": {
+            "official": 1344,
+            "seen": 115,
+            "unseen": 1229,
+            "blind_sample": 55
+          },
+          "AUFLIA": {
+            "official": 731,
+            "seen": 67,
+            "unseen": 664,
+            "blind_sample": 34
+          },
+          "AUFLIRA": {
+            "official": 736,
+            "seen": 68,
+            "unseen": 668,
+            "blind_sample": 34
+          },
+          "UFDTLIA": {
+            "official": 554,
+            "seen": 53,
+            "unseen": 501,
+            "blind_sample": 28
+          },
+          "UFDTLIRA": {
+            "official": 1070,
+            "seen": 94,
+            "unseen": 976,
+            "blind_sample": 46
+          },
+          "UFIDL": {
+            "official": 20,
+            "seen": 12,
+            "unseen": 8,
+            "blind_sample": 8
+          },
+          "UFLIA": {
+            "official": 969,
+            "seen": 86,
+            "unseen": 883,
+            "blind_sample": 42
+          },
+          "UFLRA": {
+            "official": 7,
+            "seen": 7,
+            "unseen": 0,
+            "blind_sample": 0
+          }
+        },
+        "forecast_old": 0.5037993618304943,
+        "forecast_old_ci95": [
+          0.38977484413801056,
+          0.6324336927973349
+        ],
+        "forecast_new": 0.7058892041348328,
+        "forecast_new_ci95": [
+          0.5604230651969057,
+          0.8681210892897381
+        ],
+        "blind_old_official_scale": 0.4911695782586676,
+        "blind_old_ci95": [
+          0.3679418740472794,
+          0.6321644594629986
+        ],
+        "blind_new_official_scale": 0.6948678156965085,
+        "blind_new_ci95": [
+          0.5367312092750632,
+          0.8733934561775917
+        ],
+        "forecast_gain": 0.20208984230433852,
+        "forecast_gain_ci95": [
+          0.12847460493987956,
+          0.2757050796687975
+        ],
+        "blind_gain": 0.20369823743784093,
+        "blind_gain_ci95": [
+          0.12302474288170369,
+          0.2843717319939782
+        ],
+        "reweighted_in_sample_gain": 0.18550013698948173,
+        "reweighted_in_sample_old": 0.6565238763319233,
+        "reweighted_in_sample_new": 0.8420240133214051,
+        "blind_minus_in_sample_gain": 0.018198100448359206,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.08196390617171209,
+          0.1183601070684305
+        ],
+        "blind_decided": {
+          "axiom-dec08": 103,
+          "axiom-dec27": 124
+        },
+        "original_in_sample_old": 0.6545080941416388,
+        "original_in_sample_new": 0.8397377067592805,
+        "original_in_sample_gain": 0.1852296126176417
+      },
+      "Equality+MachineArith": {
+        "official_files": 5179,
+        "unseen_files": 4579,
+        "blind_files": 300,
+        "logic_allocation": {
+          "ABV": {
+            "official": 892,
+            "seen": 84,
+            "unseen": 808,
+            "blind_sample": 34
+          },
+          "ABVFP": {
+            "official": 60,
+            "seen": 15,
+            "unseen": 45,
+            "blind_sample": 11
+          },
+          "ABVFPLRA": {
+            "official": 77,
+            "seen": 16,
+            "unseen": 61,
+            "blind_sample": 11
+          },
+          "AUFBV": {
+            "official": 552,
+            "seen": 55,
+            "unseen": 497,
+            "blind_sample": 24
+          },
+          "AUFBVDTLIA": {
+            "official": 556,
+            "seen": 56,
+            "unseen": 500,
+            "blind_sample": 24
+          },
+          "AUFBVDTNIA": {
+            "official": 300,
+            "seen": 35,
+            "unseen": 265,
+            "blind_sample": 17
+          },
+          "AUFBVDTNIRA": {
+            "official": 904,
+            "seen": 85,
+            "unseen": 819,
+            "blind_sample": 34
+          },
+          "AUFBVFP": {
+            "official": 57,
+            "seen": 15,
+            "unseen": 42,
+            "blind_sample": 11
+          },
+          "AUFBVFPDTNIRA": {
+            "official": 117,
+            "seen": 20,
+            "unseen": 97,
+            "blind_sample": 13
+          },
+          "AUFFPDTNIRA": {
+            "official": 159,
+            "seen": 23,
+            "unseen": 136,
+            "blind_sample": 14
+          },
+          "UFBV": {
+            "official": 144,
+            "seen": 22,
+            "unseen": 122,
+            "blind_sample": 13
+          },
+          "UFBVDT": {
+            "official": 1,
+            "seen": 1,
+            "unseen": 0,
+            "blind_sample": 0
+          },
+          "UFBVDTLIA": {
+            "official": 24,
+            "seen": 12,
+            "unseen": 12,
+            "blind_sample": 10
+          },
+          "UFBVDTNIA": {
+            "official": 157,
+            "seen": 23,
+            "unseen": 134,
+            "blind_sample": 14
+          },
+          "UFBVDTNIRA": {
+            "official": 525,
+            "seen": 53,
+            "unseen": 472,
+            "blind_sample": 24
+          },
+          "UFBVFP": {
+            "official": 2,
+            "seen": 2,
+            "unseen": 0,
+            "blind_sample": 0
+          },
+          "UFBVFPDTNIRA": {
+            "official": 89,
+            "seen": 17,
+            "unseen": 72,
+            "blind_sample": 12
+          },
+          "UFBVLIA": {
+            "official": 208,
+            "seen": 27,
+            "unseen": 181,
+            "blind_sample": 15
+          },
+          "UFFPDTNIRA": {
+            "official": 355,
+            "seen": 39,
+            "unseen": 316,
+            "blind_sample": 19
+          }
+        },
+        "forecast_old": 0.13192129908678493,
+        "forecast_old_ci95": [
+          0.08210782119347095,
+          0.1934898503746015
+        ],
+        "forecast_new": 0.67192743472248,
+        "forecast_new_ci95": [
+          0.5385603840635022,
+          0.8200332358387968
+        ],
+        "blind_old_official_scale": 0.13133394523233416,
+        "blind_old_ci95": [
+          0.07600470352874297,
+          0.20170069523495984
+        ],
+        "blind_new_official_scale": 0.6488060303237063,
+        "blind_new_ci95": [
+          0.501818327757074,
+          0.8146480670898415
+        ],
+        "forecast_gain": 0.540006135635695,
+        "forecast_gain_ci95": [
+          0.42468304972760473,
+          0.6553292215437853
+        ],
+        "blind_gain": 0.5174720850913721,
+        "blind_gain_ci95": [
+          0.38955102206934433,
+          0.6453931481133999
+        ],
+        "reweighted_in_sample_gain": 0.7166507997229276,
+        "reweighted_in_sample_old": 0.15213250035709325,
+        "reweighted_in_sample_new": 0.8687833000800208,
+        "blind_minus_in_sample_gain": -0.19917871463155545,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.3589413707051159,
+          -0.039416058557995015
+        ],
+        "blind_decided": {
+          "axiom-dec08": 51,
+          "axiom-dec27": 126
+        },
+        "original_in_sample_old": 0.15027159311578484,
+        "original_in_sample_new": 0.867962984214202,
+        "original_in_sample_gain": 0.7176913910984173
+      },
+      "Equality+NonLinearArith": {
+        "official_files": 4152,
+        "unseen_files": 3552,
+        "blind_files": 300,
+        "logic_allocation": {
+          "ANIA": {
+            "official": 78,
+            "seen": 20,
+            "unseen": 58,
+            "blind_sample": 13
+          },
+          "AUFDTNIRA": {
+            "official": 545,
+            "seen": 79,
+            "unseen": 466,
+            "blind_sample": 40
+          },
+          "AUFNIA": {
+            "official": 3,
+            "seen": 3,
+            "unseen": 0,
+            "blind_sample": 0
+          },
+          "AUFNIRA": {
+            "official": 300,
+            "seen": 48,
+            "unseen": 252,
+            "blind_sample": 26
+          },
+          "UFDTNIA": {
+            "official": 500,
+            "seen": 74,
+            "unseen": 426,
+            "blind_sample": 37
+          },
+          "UFDTNIRA": {
+            "official": 806,
+            "seen": 112,
+            "unseen": 694,
+            "blind_sample": 55
+          },
+          "UFNIA": {
+            "official": 1662,
+            "seen": 221,
+            "unseen": 1441,
+            "blind_sample": 105
+          },
+          "UFNIRA": {
+            "official": 258,
+            "seen": 43,
+            "unseen": 215,
+            "blind_sample": 24
+          }
+        },
+        "forecast_old": 0.3338458815758727,
+        "forecast_old_ci95": [
+          0.25366572317565406,
+          0.4250199922581246
+        ],
+        "forecast_new": 0.46733280948535727,
+        "forecast_new_ci95": [
+          0.3645346951714498,
+          0.5828830828113407
+        ],
+        "blind_old_official_scale": 0.33959654101910436,
+        "blind_old_ci95": [
+          0.24609894835101392,
+          0.4481159560871662
+        ],
+        "blind_new_official_scale": 0.46926243089519515,
+        "blind_new_ci95": [
+          0.3500955512539357,
+          0.6058534963962254
+        ],
+        "forecast_gain": 0.13348692790948455,
+        "forecast_gain_ci95": [
+          0.07909017062767582,
+          0.18788368519129328
+        ],
+        "blind_gain": 0.1296658898760908,
+        "blind_gain_ci95": [
+          0.06605944461201232,
+          0.19327233514016925
+        ],
+        "reweighted_in_sample_gain": 0.16174711693052662,
+        "reweighted_in_sample_old": 0.32279422254341744,
+        "reweighted_in_sample_new": 0.4845413394739441,
+        "blind_minus_in_sample_gain": -0.032081227054435835,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.11401472790653129,
+          0.04985227379765962
+        ],
+        "blind_decided": {
+          "axiom-dec08": 86,
+          "axiom-dec27": 102
+        },
+        "original_in_sample_old": 0.31956906953735553,
+        "original_in_sample_new": 0.4803619671821853,
+        "original_in_sample_gain": 0.1607928976448298
+      },
+      "FPArith": {
+        "official_files": 1178,
+        "unseen_files": 578,
+        "blind_files": 300,
+        "logic_allocation": {
+          "BVFP": {
+            "official": 208,
+            "seen": 109,
+            "unseen": 99,
+            "blind_sample": 53
+          },
+          "BVFPLRA": {
+            "official": 266,
+            "seen": 136,
+            "unseen": 130,
+            "blind_sample": 68
+          },
+          "FP": {
+            "official": 664,
+            "seen": 326,
+            "unseen": 338,
+            "blind_sample": 169
+          },
+          "FPLRA": {
+            "official": 40,
+            "seen": 29,
+            "unseen": 11,
+            "blind_sample": 10
+          }
+        },
+        "forecast_old": 2.64201919205057,
+        "forecast_old_ci95": [
+          2.5872010606027316,
+          2.6974120000187147
+        ],
+        "forecast_new": 2.883192859045634,
+        "forecast_new_ci95": [
+          2.845757202380229,
+          2.9208731405262784
+        ],
+        "blind_old_official_scale": 2.676678743007829,
+        "blind_old_ci95": [
+          2.5648296167048863,
+          2.7909149019504804
+        ],
+        "blind_new_official_scale": 2.897113177164331,
+        "blind_new_ci95": [
+          2.820891183951803,
+          2.974351267951455
+        ],
+        "forecast_gain": 0.24117366699506376,
+        "forecast_gain_ci95": [
+          0.19816816788048025,
+          0.2841791661096473
+        ],
+        "blind_gain": 0.22043443415650193,
+        "blind_gain_ci95": [
+          0.13223480188520406,
+          0.3086340664277998
+        ],
+        "reweighted_in_sample_gain": 0.24793749624776476,
+        "reweighted_in_sample_old": 2.610753814814647,
+        "reweighted_in_sample_new": 2.858691311062412,
+        "blind_minus_in_sample_gain": -0.027503062091262825,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.1548411164252173,
+          0.09983499224269166
+        ],
+        "blind_decided": {
+          "axiom-dec08": 280,
+          "axiom-dec27": 291
+        },
+        "original_in_sample_old": 2.6097810291373666,
+        "original_in_sample_new": 2.8643541522286498,
+        "original_in_sample_gain": 0.254573123091283
+      },
+      "QF_Bitvec": {
+        "official_files": 2540,
+        "unseen_files": 1940,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_BV": {
+            "official": 2540,
+            "seen": 600,
+            "unseen": 1940,
+            "blind_sample": 300
+          }
+        },
+        "forecast_old": 2.7893718659955264,
+        "forecast_old_ci95": [
+          2.6441316282263045,
+          2.938495140958735
+        ],
+        "forecast_new": 2.862316956363644,
+        "forecast_new_ci95": [
+          2.7242013843363386,
+          3.003847683572427
+        ],
+        "blind_old_official_scale": 2.75791531046215,
+        "blind_old_ci95": [
+          2.5696312518095095,
+          2.952855709523104
+        ],
+        "blind_new_official_scale": 2.840236623432872,
+        "blind_new_ci95": [
+          2.660803818480319,
+          3.0255237208630574
+        ],
+        "forecast_gain": 0.07294509036811789,
+        "forecast_gain_ci95": [
+          0.016581035159213713,
+          0.12930914557702206
+        ],
+        "blind_gain": 0.08232131297072194,
+        "blind_gain_ci95": [
+          0.00891949676673276,
+          0.15572312917471112
+        ],
+        "reweighted_in_sample_gain": 0.04199294917164619,
+        "reweighted_in_sample_old": 2.8923022056828516,
+        "reweighted_in_sample_new": 2.9342951548544978,
+        "blind_minus_in_sample_gain": 0.04032836379907575,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.04861837484255587,
+          0.12927510244070736
+        ],
+        "blind_decided": {
+          "axiom-dec08": 270,
+          "axiom-dec27": 274
+        },
+        "original_in_sample_old": 2.8923022056828516,
+        "original_in_sample_new": 2.9342951548544978,
+        "original_in_sample_gain": 0.04199294917164619
+      },
+      "QF_Equality+Bitvec": {
+        "official_files": 2617,
+        "unseen_files": 2017,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_ABV": {
+            "official": 1914,
+            "seen": 420,
+            "unseen": 1494,
+            "blind_sample": 205
+          },
+          "QF_AUFBV": {
+            "official": 75,
+            "seen": 26,
+            "unseen": 49,
+            "blind_sample": 15
+          },
+          "QF_UFBV": {
+            "official": 552,
+            "seen": 128,
+            "unseen": 424,
+            "blind_sample": 65
+          },
+          "QF_UFBVDT": {
+            "official": 76,
+            "seen": 26,
+            "unseen": 50,
+            "blind_sample": 15
+          }
+        },
+        "forecast_old": 2.1729948149651097,
+        "forecast_old_ci95": [
+          2.0487816230147975,
+          2.3008634012163918
+        ],
+        "forecast_new": 2.286332845470078,
+        "forecast_new_ci95": [
+          2.177624129113606,
+          2.3976892884272343
+        ],
+        "blind_old_official_scale": 2.2449679815169725,
+        "blind_old_ci95": [
+          2.0818241217800106,
+          2.4142654499920826
+        ],
+        "blind_new_official_scale": 2.3666764312968733,
+        "blind_new_ci95": [
+          2.2236541646756938,
+          2.5141559663287047
+        ],
+        "forecast_gain": 0.11333803050496863,
+        "forecast_gain_ci95": [
+          0.04641205173831285,
+          0.1802640092716244
+        ],
+        "blind_gain": 0.12170844977990074,
+        "blind_gain_ci95": [
+          0.03344071364914797,
+          0.2099761859106535
+        ],
+        "reweighted_in_sample_gain": 0.094428310120036,
+        "reweighted_in_sample_old": 2.0792320935285216,
+        "reweighted_in_sample_new": 2.1736604036485576,
+        "blind_minus_in_sample_gain": 0.02728013965986474,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.0809371038567776,
+          0.13549738317650709
+        ],
+        "blind_decided": {
+          "axiom-dec08": 232,
+          "axiom-dec27": 238
+        },
+        "original_in_sample_old": 2.0467996492687397,
+        "original_in_sample_new": 2.1394453961787705,
+        "original_in_sample_gain": 0.09264574691003105
+      },
+      "QF_Equality+LinearArith": {
+        "official_files": 1874,
+        "unseen_files": 1274,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_ALIA": {
+            "official": 176,
+            "seen": 60,
+            "unseen": 116,
+            "blind_sample": 31
+          },
+          "QF_AUFLIA": {
+            "official": 505,
+            "seen": 154,
+            "unseen": 351,
+            "blind_sample": 77
+          },
+          "QF_UFDTLIA": {
+            "official": 76,
+            "seen": 32,
+            "unseen": 44,
+            "blind_sample": 17
+          },
+          "QF_UFDTLIRA": {
+            "official": 9,
+            "seen": 9,
+            "unseen": 0,
+            "blind_sample": 0
+          },
+          "QF_UFIDL": {
+            "official": 300,
+            "seen": 95,
+            "unseen": 205,
+            "blind_sample": 49
+          },
+          "QF_UFLIA": {
+            "official": 300,
+            "seen": 95,
+            "unseen": 205,
+            "blind_sample": 48
+          },
+          "QF_UFLRA": {
+            "official": 508,
+            "seen": 155,
+            "unseen": 353,
+            "blind_sample": 78
+          }
+        },
+        "forecast_old": 1.9911245971450777,
+        "forecast_old_ci95": [
+          1.8874712634924522,
+          2.097548503701396
+        ],
+        "forecast_new": 2.3485183961405505,
+        "forecast_new_ci95": [
+          2.243236015045075,
+          2.456215069460337
+        ],
+        "blind_old_official_scale": 2.0192620327638147,
+        "blind_old_ci95": [
+          1.8666641666095387,
+          2.1778546326746913
+        ],
+        "blind_new_official_scale": 2.3236260696793654,
+        "blind_new_ci95": [
+          2.1704287567110025,
+          2.48204722609039
+        ],
+        "forecast_gain": 0.35739379899547263,
+        "forecast_gain_ci95": [
+          0.27813039525604116,
+          0.4366572027349041
+        ],
+        "blind_gain": 0.30436403691555036,
+        "blind_gain_ci95": [
+          0.18769181608874957,
+          0.42103625774235115
+        ],
+        "reweighted_in_sample_gain": 0.4559266531991231,
+        "reweighted_in_sample_old": 2.044687519412622,
+        "reweighted_in_sample_new": 2.500614172611745,
+        "blind_minus_in_sample_gain": -0.15156261628357276,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.30980890618688406,
+          0.006683673619738512
+        ],
+        "blind_decided": {
+          "axiom-dec08": 227,
+          "axiom-dec27": 246
+        },
+        "original_in_sample_old": 2.0082718011216936,
+        "original_in_sample_new": 2.4687641597278756,
+        "original_in_sample_gain": 0.4604923586061816
+      },
+      "QF_Equality+NonLinearArith": {
+        "official_files": 631,
+        "unseen_files": 31,
+        "blind_files": 31,
+        "logic_allocation": {
+          "QF_ANIA": {
+            "official": 155,
+            "seen": 149,
+            "unseen": 6,
+            "blind_sample": 6
+          },
+          "QF_AUFNIA": {
+            "official": 9,
+            "seen": 9,
+            "unseen": 0,
+            "blind_sample": 0
+          },
+          "QF_UFDTNIA": {
+            "official": 80,
+            "seen": 80,
+            "unseen": 0,
+            "blind_sample": 0
+          },
+          "QF_UFNIA": {
+            "official": 339,
+            "seen": 314,
+            "unseen": 25,
+            "blind_sample": 25
+          },
+          "QF_UFNRA": {
+            "official": 48,
+            "seen": 48,
+            "unseen": 0,
+            "blind_sample": 0
+          }
+        },
+        "forecast_old": 0.4864244131131818,
+        "forecast_old_ci95": [
+          0.4864244131131818,
+          0.4864244131131818
+        ],
+        "forecast_new": 0.8565539467333437,
+        "forecast_new_ci95": [
+          0.8565539467333437,
+          0.8565539467333437
+        ],
+        "blind_old_official_scale": 0.7458975192159192,
+        "blind_old_ci95": [
+          0.7458975192159192,
+          0.7458975192159192
+        ],
+        "blind_new_official_scale": 1.8210388652732399,
+        "blind_new_ci95": [
+          1.8210388652732399,
+          1.8210388652732399
+        ],
+        "forecast_gain": 0.370129533620162,
+        "forecast_gain_ci95": [
+          0.370129533620162,
+          0.370129533620162
+        ],
+        "blind_gain": 1.075141346057321,
+        "blind_gain_ci95": [
+          1.075141346057321,
+          1.075141346057321
+        ],
+        "reweighted_in_sample_gain": 0.4538623427524857,
+        "reweighted_in_sample_old": 0.6116496834466022,
+        "reweighted_in_sample_new": 1.065512026199088,
+        "blind_minus_in_sample_gain": 0.6212790033048352,
+        "blind_minus_in_sample_gain_ci95": [
+          0.5147630104412092,
+          0.7277949961684612
+        ],
+        "blind_decided": {
+          "axiom-dec08": 16,
+          "axiom-dec27": 25
+        },
+        "original_in_sample_old": 0.48085039808429747,
+        "original_in_sample_new": 0.8279496435875965,
+        "original_in_sample_gain": 0.347099245503299
+      },
+      "QF_FPArith": {
+        "official_files": 1476,
+        "unseen_files": 876,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_ABVFP": {
+            "official": 525,
+            "seen": 198,
+            "unseen": 327,
+            "blind_sample": 104
+          },
+          "QF_ABVFPLRA": {
+            "official": 25,
+            "seen": 19,
+            "unseen": 6,
+            "blind_sample": 6
+          },
+          "QF_AUFBVFP": {
+            "official": 1,
+            "seen": 1,
+            "unseen": 0,
+            "blind_sample": 0
+          },
+          "QF_BVFP": {
+            "official": 505,
+            "seen": 191,
+            "unseen": 314,
+            "blind_sample": 101
+          },
+          "QF_BVFPLRA": {
+            "official": 75,
+            "seen": 37,
+            "unseen": 38,
+            "blind_sample": 18
+          },
+          "QF_FP": {
+            "official": 275,
+            "seen": 109,
+            "unseen": 166,
+            "blind_sample": 56
+          },
+          "QF_FPLRA": {
+            "official": 55,
+            "seen": 30,
+            "unseen": 25,
+            "blind_sample": 15
+          },
+          "QF_UFFPDTNIRA": {
+            "official": 15,
+            "seen": 15,
+            "unseen": 0,
+            "blind_sample": 0
+          }
+        },
+        "forecast_old": 2.3517699864250337,
+        "forecast_old_ci95": [
+          2.2678838321896984,
+          2.4371795160726566
+        ],
+        "forecast_new": 2.8825832858355924,
+        "forecast_new_ci95": [
+          2.806942372800385,
+          2.9592298715599648
+        ],
+        "blind_old_official_scale": 2.357198036179716,
+        "blind_old_ci95": [
+          2.2165701469539174,
+          2.502150779339178
+        ],
+        "blind_new_official_scale": 2.781603444844343,
+        "blind_new_ci95": [
+          2.657001212302004,
+          2.909060776300994
+        ],
+        "forecast_gain": 0.530813299410559,
+        "forecast_gain_ci95": [
+          0.4581303112503563,
+          0.6034962875707617
+        ],
+        "blind_gain": 0.42440540866462745,
+        "blind_gain_ci95": [
+          0.3026316952817036,
+          0.5461791220475514
+        ],
+        "reweighted_in_sample_gain": 0.6550061770029084,
+        "reweighted_in_sample_old": 2.389769215670135,
+        "reweighted_in_sample_new": 3.044775392673043,
+        "blind_minus_in_sample_gain": -0.23060076833828097,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.4063221541653906,
+          -0.05487938251117136
+        ],
+        "blind_decided": {
+          "axiom-dec08": 258,
+          "axiom-dec27": 281
+        },
+        "original_in_sample_old": 2.371051696210941,
+        "original_in_sample_new": 3.040086413207007,
+        "original_in_sample_gain": 0.6690347169960661
+      },
+      "QF_LinearIntArith": {
+        "official_files": 1965,
+        "unseen_files": 1365,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_IDL": {
+            "official": 641,
+            "seen": 198,
+            "unseen": 443,
+            "blind_sample": 100
+          },
+          "QF_LIA": {
+            "official": 1317,
+            "seen": 395,
+            "unseen": 922,
+            "blind_sample": 200
+          },
+          "QF_LIRA": {
+            "official": 7,
+            "seen": 7,
+            "unseen": 0,
+            "blind_sample": 0
+          }
+        },
+        "forecast_old": 1.4538560598928951,
+        "forecast_old_ci95": [
+          1.3127494550068959,
+          1.6021642841154489
+        ],
+        "forecast_new": 2.455702457783055,
+        "forecast_new_ci95": [
+          2.319822491511467,
+          2.5954494552004377
+        ],
+        "blind_old_official_scale": 1.408213629444486,
+        "blind_old_ci95": [
+          1.2106566432660535,
+          1.6206947780953993
+        ],
+        "blind_new_official_scale": 2.3694160775082125,
+        "blind_new_ci95": [
+          2.178548742795321,
+          2.5682971933457233
+        ],
+        "forecast_gain": 1.00184639789016,
+        "forecast_gain_ci95": [
+          0.8722752852339941,
+          1.1314175105463258
+        ],
+        "blind_gain": 0.9612024480637263,
+        "blind_gain_ci95": [
+          0.7777848495044328,
+          1.1446200466230199
+        ],
+        "reweighted_in_sample_gain": 1.1125478631477244,
+        "reweighted_in_sample_old": 1.577212391861153,
+        "reweighted_in_sample_new": 2.6897602550088773,
+        "blind_minus_in_sample_gain": -0.15134541508399801,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.3929552606905481,
+          0.09026443052255206
+        ],
+        "blind_decided": {
+          "axiom-dec08": 196,
+          "axiom-dec27": 254
+        },
+        "original_in_sample_old": 1.5720706089987992,
+        "original_in_sample_new": 2.6799666467030856,
+        "original_in_sample_gain": 1.1078960377042866
+      },
+      "QF_LinearRealArith": {
+        "official_files": 766,
+        "unseen_files": 166,
+        "blind_files": 166,
+        "logic_allocation": {
+          "QF_LRA": {
+            "official": 519,
+            "seen": 403,
+            "unseen": 116,
+            "blind_sample": 116
+          },
+          "QF_RDL": {
+            "official": 247,
+            "seen": 197,
+            "unseen": 50,
+            "blind_sample": 50
+          }
+        },
+        "forecast_old": 1.2535882751527976,
+        "forecast_old_ci95": [
+          1.2535882751527976,
+          1.2535882751527976
+        ],
+        "forecast_new": 1.6308616942538756,
+        "forecast_new_ci95": [
+          1.6308616942538756,
+          1.6308616942538756
+        ],
+        "blind_old_official_scale": 1.1539636444041033,
+        "blind_old_ci95": [
+          1.1539636444041033,
+          1.1539636444041033
+        ],
+        "blind_new_official_scale": 1.5072178212625018,
+        "blind_new_ci95": [
+          1.5072178212625018,
+          1.5072178212625018
+        ],
+        "forecast_gain": 0.37727341910107803,
+        "forecast_gain_ci95": [
+          0.37727341910107803,
+          0.37727341910107803
+        ],
+        "blind_gain": 0.35325417685839866,
+        "blind_gain_ci95": [
+          0.35325417685839866,
+          0.35325417685839866
+        ],
+        "reweighted_in_sample_gain": 0.3900614682118266,
+        "reweighted_in_sample_old": 1.2711266079036578,
+        "reweighted_in_sample_new": 1.6611880761154845,
+        "blind_minus_in_sample_gain": -0.03680729135342792,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.13461242321934408,
+          0.06099784051248823
+        ],
+        "blind_decided": {
+          "axiom-dec08": 105,
+          "axiom-dec27": 120
+        },
+        "original_in_sample_old": 1.2795453582372278,
+        "original_in_sample_new": 1.6649022239661395,
+        "original_in_sample_gain": 0.38535686572891187
+      },
+      "QF_NonLinearIntArith": {
+        "official_files": 2857,
+        "unseen_files": 2257,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_NIA": {
+            "official": 2855,
+            "seen": 598,
+            "unseen": 2257,
+            "blind_sample": 300
+          },
+          "QF_NIRA": {
+            "official": 2,
+            "seen": 2,
+            "unseen": 0,
+            "blind_sample": 0
+          }
+        },
+        "forecast_old": 1.7130462666316535,
+        "forecast_old_ci95": [
+          1.5338790648338503,
+          1.902107554728472
+        ],
+        "forecast_new": 1.7473614600761334,
+        "forecast_new_ci95": [
+          1.5675798829616425,
+          1.9369004397654717
+        ],
+        "blind_old_official_scale": 1.7421243521769407,
+        "blind_old_ci95": [
+          1.5150224362063447,
+          1.9850800565224243
+        ],
+        "blind_new_official_scale": 1.7749938984632476,
+        "blind_new_ci95": [
+          1.5472199988576352,
+          2.0184025712894678
+        ],
+        "forecast_gain": 0.034315193444479884,
+        "forecast_gain_ci95": [
+          0.0011525783124814865,
+          0.06747780857647828
+        ],
+        "blind_gain": 0.03286954628630707,
+        "blind_gain_ci95": [
+          -0.009449705498630126,
+          0.07518879807124426
+        ],
+        "reweighted_in_sample_gain": 0.03976764980026778,
+        "reweighted_in_sample_old": 1.6166153648210466,
+        "reweighted_in_sample_new": 1.6563830146213145,
+        "blind_minus_in_sample_gain": -0.00689810351396071,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.0772119470684967,
+          0.06341574004057528
+        ],
+        "blind_decided": {
+          "axiom-dec08": 213,
+          "axiom-dec27": 215
+        },
+        "original_in_sample_old": 1.614352782362312,
+        "original_in_sample_new": 1.6540647741570822,
+        "original_in_sample_gain": 0.0397119917947702
+      },
+      "QF_NonLinearRealArith": {
+        "official_files": 1020,
+        "unseen_files": 420,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_NRA": {
+            "official": 1020,
+            "seen": 600,
+            "unseen": 420,
+            "blind_sample": 300
+          }
+        },
+        "forecast_old": 1.4941020764406194,
+        "forecast_old_ci95": [
+          1.444900719462445,
+          1.5441271628703004
+        ],
+        "forecast_new": 1.677328024648066,
+        "forecast_new_ci95": [
+          1.6270254338943957,
+          1.7283964224751618
+        ],
+        "blind_old_official_scale": 1.3640324600952587,
+        "blind_old_ci95": [
+          1.2513363866554903,
+          1.4815868562184038
+        ],
+        "blind_new_official_scale": 1.5309094829556533,
+        "blind_new_ci95": [
+          1.41556972764896,
+          1.6507659371239782
+        ],
+        "forecast_gain": 0.18322594820744653,
+        "forecast_gain_ci95": [
+          0.1619393262246247,
+          0.20451257019026836
+        ],
+        "blind_gain": 0.16687702286039469,
+        "blind_gain_ci95": [
+          0.1174863508425378,
+          0.21626769487825157
+        ],
+        "reweighted_in_sample_gain": 0.19512443558415904,
+        "reweighted_in_sample_old": 1.5886746062534818,
+        "reweighted_in_sample_new": 1.7837990418376408,
+        "blind_minus_in_sample_gain": -0.028247412723764354,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.11625481035450441,
+          0.059759984906975705
+        ],
+        "blind_decided": {
+          "axiom-dec08": 202,
+          "axiom-dec27": 214
+        },
+        "original_in_sample_old": 1.5886746062534818,
+        "original_in_sample_new": 1.7837990418376408,
+        "original_in_sample_gain": 0.19512443558415904
+      },
+      "QF_Strings": {
+        "official_files": 7633,
+        "unseen_files": 7033,
+        "blind_files": 300,
+        "logic_allocation": {
+          "QF_S": {
+            "official": 2417,
+            "seen": 191,
+            "unseen": 2226,
+            "blind_sample": 95
+          },
+          "QF_SLIA": {
+            "official": 5146,
+            "seen": 394,
+            "unseen": 4752,
+            "blind_sample": 193
+          },
+          "QF_SNIA": {
+            "official": 70,
+            "seen": 15,
+            "unseen": 55,
+            "blind_sample": 12
+          }
+        },
+        "forecast_old": 3.024476170380765,
+        "forecast_old_ci95": [
+          2.80217445475052,
+          3.255262357196179
+        ],
+        "forecast_new": 3.4243525745222425,
+        "forecast_new_ci95": [
+          3.2389802861299284,
+          3.6148828727707323
+        ],
+        "blind_old_official_scale": 2.991001062611032,
+        "blind_old_ci95": [
+          2.751491554248982,
+          3.240504449559819
+        ],
+        "blind_new_official_scale": 3.39070869513005,
+        "blind_new_ci95": [
+          3.190765240555695,
+          3.596727781659159
+        ],
+        "forecast_gain": 0.39987640414147757,
+        "forecast_gain_ci95": [
+          0.24480515659424967,
+          0.5549476516887055
+        ],
+        "blind_gain": 0.3997076325190178,
+        "blind_gain_ci95": [
+          0.23232325305467458,
+          0.567092011983361
+        ],
+        "reweighted_in_sample_gain": 0.4010854724298279,
+        "reweighted_in_sample_old": 3.430307974887317,
+        "reweighted_in_sample_new": 3.831393447317145,
+        "blind_minus_in_sample_gain": -0.0013778399108100858,
+        "blind_minus_in_sample_gain_ci95": [
+          -0.2122854242592928,
+          0.20952974443767264
+        ],
+        "blind_decided": {
+          "axiom-dec08": 264,
+          "axiom-dec27": 281
+        },
+        "original_in_sample_old": 3.430342683064536,
+        "original_in_sample_new": 3.8313702666991576,
+        "original_in_sample_gain": 0.40102758363462143
+      }
+    },
+    "totals": {
+      "forecast_old": 25.5413729332874,
+      "forecast_new": 32.13653667733197,
+      "forecast_gain": 6.595163744044572,
+      "blind_old_official_scale": 25.116123768910306,
+      "blind_new_official_scale": 32.900329885539804,
+      "blind_gain": 7.7842061166295,
+      "reweighted_in_sample_gain": 7.386832683296331,
+      "reweighted_in_sample_old": 26.408383925250092,
+      "reweighted_in_sample_new": 33.795216608546426,
+      "blind_minus_in_sample_gain": 0.3973734333331692,
+      "original_in_sample_old": 26.16541893139117,
+      "original_in_sample_new": 33.47691532408121,
+      "original_in_sample_gain": 7.311496392690041,
+      "forecast_gain_ci95": [
+        6.291455704079717,
+        6.898871784009427
+      ],
+      "blind_gain_ci95": [
+        7.374729273403504,
+        8.193682959855495
+      ],
+      "forecast_old_ci95": [
+        25.09551663321685,
+        25.987229233357947
+      ],
+      "forecast_new_ci95": [
+        31.68452772454092,
+        32.588545630123015
+      ],
+      "blind_old_ci95": [
+        24.527903432707785,
+        25.704344105112828
+      ],
+      "blind_new_ci95": [
+        32.315387767532926,
+        33.48527200354668
+      ],
+      "blind_minus_in_sample_gain_ci95": [
+        -0.17343536862697428,
+        0.9681822352933127
+      ]
+    },
+    "full_population_forecast": {
+      "forecast_old": 30.7743920122655,
+      "forecast_old_ci95": [
+        30.328535712194952,
+        31.22024831233605
+      ],
+      "forecast_new": 38.019502684823934,
+      "forecast_new_ci95": [
+        37.56749373203289,
+        38.47151163761498
+      ],
+      "forecast_gain": 7.245110672558436,
+      "forecast_gain_ci95": [
+        6.941402632593581,
+        7.548818712523291
+      ]
+    },
+    "historical_census_divisions": {
+      "QF_Datatypes": {
+        "files": 544,
+        "old": 2.0856519711843164,
+        "new": 2.73559889969818,
+        "gain": 0.6499469285138635,
+        "sampling_variance": 0,
+        "source": "Historical full-census capture; no unseen files exist"
+      },
+      "QF_Equality": {
+        "files": 1404,
+        "old": 3.1473671077937864,
+        "new": 3.1473671077937864,
+        "gain": 0.0,
+        "sampling_variance": 0,
+        "source": "Historical full-census capture; no unseen files exist"
+      }
+    },
+    "never_drawn_before": {
+      "files": 3141,
+      "divisions": 14,
+      "divisions_without_never_drawn_files": [
+        "Bitvec",
+        "QF_Equality+NonLinearArith",
+        "QF_LinearRealArith"
+      ],
+      "totals": {
+        "forecast_old": 21.495618363339382,
+        "forecast_new": 27.014083447577175,
+        "forecast_gain": 5.518465084237792,
+        "blind_old_official_scale": 21.321330613041773,
+        "blind_new_official_scale": 26.261394307744624,
+        "blind_gain": 4.940063694702851,
+        "reweighted_in_sample_gain": 6.279218195320992,
+        "reweighted_in_sample_old": 22.24443119163386,
+        "reweighted_in_sample_new": 28.52364938695485,
+        "blind_minus_in_sample_gain": -1.339154500618141,
+        "original_in_sample_old": 22.257326627381207,
+        "original_in_sample_new": 28.593494520743985,
+        "original_in_sample_gain": 6.336167893362778,
+        "forecast_gain_ci95": [
+          5.166253881819325,
+          5.870676286656258
+        ],
+        "blind_gain_ci95": [
+          4.438591622342112,
+          5.44153576706359
+        ],
+        "forecast_old_ci95": [
+          20.976223918193586,
+          22.015012808485178
+        ],
+        "forecast_new_ci95": [
+          26.490350776061124,
+          27.537816119093225
+        ],
+        "blind_old_ci95": [
+          20.570160462846392,
+          22.072500763237155
+        ],
+        "blind_new_ci95": [
+          25.524053467015616,
+          26.99873514847363
+        ],
+        "blind_minus_in_sample_gain_ci95": [
+          -1.9563000169511904,
+          -0.7220089842850913
+        ]
+      },
+      "per_division": {
+        "Arith": {
+          "official_files": 1255,
+          "unseen_files": 655,
+          "blind_files": 173,
+          "logic_allocation": {
+            "LIA": {
+              "official": 300,
+              "seen": 144,
+              "unseen": 156,
+              "blind_sample": 41
+            },
+            "LRA": {
+              "official": 602,
+              "seen": 279,
+              "unseen": 323,
+              "blind_sample": 88
+            },
+            "NIA": {
+              "official": 254,
+              "seen": 123,
+              "unseen": 131,
+              "blind_sample": 33
+            },
+            "NRA": {
+              "official": 99,
+              "seen": 54,
+              "unseen": 45,
+              "blind_sample": 11
+            }
+          },
+          "forecast_old": 0.9085357068551081,
+          "forecast_old_ci95": [
+            0.8051410384561956,
+            1.0181743791940272
+          ],
+          "forecast_new": 2.581812788366317,
+          "forecast_new_ci95": [
+            2.4691339612729952,
+            2.6970056190233294
+          ],
+          "blind_old_official_scale": 0.9757747658947342,
+          "blind_old_ci95": [
+            0.7757296359761732,
+            1.1987427145432277
+          ],
+          "blind_new_official_scale": 2.4427988056791707,
+          "blind_new_ci95": [
+            2.2350674116031577,
+            2.659759541781644
+          ],
+          "forecast_gain": 1.6732770815112088,
+          "forecast_gain_ci95": [
+            1.5514141481860124,
+            1.7951400148364052
+          ],
+          "blind_gain": 1.4670240397844363,
+          "blind_gain_ci95": [
+            1.2330255110914563,
+            1.7010225684774163
+          ],
+          "reweighted_in_sample_gain": 1.8637979588166216,
+          "reweighted_in_sample_old": 0.8738835114006399,
+          "reweighted_in_sample_new": 2.7376814702172614,
+          "blind_minus_in_sample_gain": -0.3967739190321853,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.6720606870336356,
+            -0.12148715103073487
+          ],
+          "blind_decided": {
+            "axiom-dec08": 98,
+            "axiom-dec27": 154
+          },
+          "original_in_sample_old": 0.85657293451594,
+          "original_in_sample_new": 2.737815393169438,
+          "original_in_sample_gain": 1.881242458653498
+        },
+        "Equality": {
+          "official_files": 1684,
+          "unseen_files": 1084,
+          "blind_files": 229,
+          "logic_allocation": {
+            "UF": {
+              "official": 971,
+              "seen": 344,
+              "unseen": 627,
+              "blind_sample": 132
+            },
+            "UFDT": {
+              "official": 713,
+              "seen": 256,
+              "unseen": 457,
+              "blind_sample": 97
+            }
+          },
+          "forecast_old": 0.1701352352365968,
+          "forecast_old_ci95": [
+            0.12703488578578745,
+            0.2195199086234403
+          ],
+          "forecast_new": 0.25906308292826935,
+          "forecast_new_ci95": [
+            0.20200093217612125,
+            0.323214604649665
+          ],
+          "blind_old_official_scale": 0.18662211488181762,
+          "blind_old_ci95": [
+            0.11896710225898596,
+            0.26944358573297716
+          ],
+          "blind_new_official_scale": 0.252392403236288,
+          "blind_new_ci95": [
+            0.16801410931193908,
+            0.3538800393531506
+          ],
+          "forecast_gain": 0.08892784769167254,
+          "forecast_gain_ci95": [
+            0.06159578728308611,
+            0.11625990810025898
+          ],
+          "blind_gain": 0.06577028835447035,
+          "blind_gain_ci95": [
+            0.02500154010182464,
+            0.10653903660711606
+          ],
+          "reweighted_in_sample_gain": 0.12852346507395127,
+          "reweighted_in_sample_old": 0.14302178864654452,
+          "reweighted_in_sample_new": 0.2715452537204958,
+          "blind_minus_in_sample_gain": -0.06275317671948091,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.12073353760404021,
+            -0.004772815834921618
+          ],
+          "blind_decided": {
+            "axiom-dec08": 55,
+            "axiom-dec27": 64
+          },
+          "original_in_sample_old": 0.14275787396976652,
+          "original_in_sample_new": 0.2714704638251127,
+          "original_in_sample_gain": 0.12871258985534617
+        },
+        "Equality+LinearArith": {
+          "official_files": 6438,
+          "unseen_files": 5838,
+          "blind_files": 279,
+          "logic_allocation": {
+            "ALIA": {
+              "official": 707,
+              "seen": 65,
+              "unseen": 642,
+              "blind_sample": 31
+            },
+            "AUFDTLIA": {
+              "official": 300,
+              "seen": 33,
+              "unseen": 267,
+              "blind_sample": 19
+            },
+            "AUFDTLIRA": {
+              "official": 1344,
+              "seen": 115,
+              "unseen": 1229,
+              "blind_sample": 53
+            },
+            "AUFLIA": {
+              "official": 731,
+              "seen": 67,
+              "unseen": 664,
+              "blind_sample": 32
+            },
+            "AUFLIRA": {
+              "official": 736,
+              "seen": 68,
+              "unseen": 668,
+              "blind_sample": 32
+            },
+            "UFDTLIA": {
+              "official": 554,
+              "seen": 53,
+              "unseen": 501,
+              "blind_sample": 27
+            },
+            "UFDTLIRA": {
+              "official": 1070,
+              "seen": 94,
+              "unseen": 976,
+              "blind_sample": 44
+            },
+            "UFIDL": {
+              "official": 20,
+              "seen": 12,
+              "unseen": 8,
+              "blind_sample": 0
+            },
+            "UFLIA": {
+              "official": 969,
+              "seen": 86,
+              "unseen": 883,
+              "blind_sample": 41
+            },
+            "UFLRA": {
+              "official": 7,
+              "seen": 7,
+              "unseen": 0,
+              "blind_sample": 0
+            }
+          },
+          "forecast_old": 0.5189251090276916,
+          "forecast_old_ci95": [
+            0.4005665470632963,
+            0.6525826284342762
+          ],
+          "forecast_new": 0.7252871395770926,
+          "forecast_new_ci95": [
+            0.5737179066621946,
+            0.8946022321535289
+          ],
+          "blind_old_official_scale": 0.5076536999162659,
+          "blind_old_ci95": [
+            0.37951524160686073,
+            0.6543974120765177
+          ],
+          "blind_new_official_scale": 0.7161077532069483,
+          "blind_new_ci95": [
+            0.551089847609773,
+            0.9027066211051192
+          ],
+          "forecast_gain": 0.20636203054940094,
+          "forecast_gain_ci95": [
+            0.13016186895746137,
+            0.2825621921413405
+          ],
+          "blind_gain": 0.2084540532906825,
+          "blind_gain_ci95": [
+            0.1248193586429998,
+            0.2920887479383652
+          ],
+          "reweighted_in_sample_gain": 0.18521302735030576,
+          "reweighted_in_sample_old": 0.6543587465061053,
+          "reweighted_in_sample_new": 0.839571773856411,
+          "blind_minus_in_sample_gain": 0.023241025940376747,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.07927284501970516,
+            0.12575489690045866
+          ],
+          "blind_decided": {
+            "axiom-dec08": 99,
+            "axiom-dec27": 119
+          },
+          "original_in_sample_old": 0.6545080941416388,
+          "original_in_sample_new": 0.8397377067592805,
+          "original_in_sample_gain": 0.1852296126176417,
+          "logics_without_enough_files": [
+            "UFIDL"
+          ]
+        },
+        "Equality+MachineArith": {
+          "official_files": 5179,
+          "unseen_files": 4579,
+          "blind_files": 272,
+          "logic_allocation": {
+            "ABV": {
+              "official": 892,
+              "seen": 84,
+              "unseen": 808,
+              "blind_sample": 33
+            },
+            "ABVFP": {
+              "official": 60,
+              "seen": 15,
+              "unseen": 45,
+              "blind_sample": 7
+            },
+            "ABVFPLRA": {
+              "official": 77,
+              "seen": 16,
+              "unseen": 61,
+              "blind_sample": 11
+            },
+            "AUFBV": {
+              "official": 552,
+              "seen": 55,
+              "unseen": 497,
+              "blind_sample": 22
+            },
+            "AUFBVDTLIA": {
+              "official": 556,
+              "seen": 56,
+              "unseen": 500,
+              "blind_sample": 24
+            },
+            "AUFBVDTNIA": {
+              "official": 300,
+              "seen": 35,
+              "unseen": 265,
+              "blind_sample": 15
+            },
+            "AUFBVDTNIRA": {
+              "official": 904,
+              "seen": 85,
+              "unseen": 819,
+              "blind_sample": 33
+            },
+            "AUFBVFP": {
+              "official": 57,
+              "seen": 15,
+              "unseen": 42,
+              "blind_sample": 9
+            },
+            "AUFBVFPDTNIRA": {
+              "official": 117,
+              "seen": 20,
+              "unseen": 97,
+              "blind_sample": 12
+            },
+            "AUFFPDTNIRA": {
+              "official": 159,
+              "seen": 23,
+              "unseen": 136,
+              "blind_sample": 11
+            },
+            "UFBV": {
+              "official": 144,
+              "seen": 22,
+              "unseen": 122,
+              "blind_sample": 13
+            },
+            "UFBVDT": {
+              "official": 1,
+              "seen": 1,
+              "unseen": 0,
+              "blind_sample": 0
+            },
+            "UFBVDTLIA": {
+              "official": 24,
+              "seen": 12,
+              "unseen": 12,
+              "blind_sample": 2
+            },
+            "UFBVDTNIA": {
+              "official": 157,
+              "seen": 23,
+              "unseen": 134,
+              "blind_sample": 14
+            },
+            "UFBVDTNIRA": {
+              "official": 525,
+              "seen": 53,
+              "unseen": 472,
+              "blind_sample": 23
+            },
+            "UFBVFP": {
+              "official": 2,
+              "seen": 2,
+              "unseen": 0,
+              "blind_sample": 0
+            },
+            "UFBVFPDTNIRA": {
+              "official": 89,
+              "seen": 17,
+              "unseen": 72,
+              "blind_sample": 11
+            },
+            "UFBVLIA": {
+              "official": 208,
+              "seen": 27,
+              "unseen": 181,
+              "blind_sample": 14
+            },
+            "UFFPDTNIRA": {
+              "official": 355,
+              "seen": 39,
+              "unseen": 316,
+              "blind_sample": 18
+            }
+          },
+          "forecast_old": 0.13461586150769658,
+          "forecast_old_ci95": [
+            0.08292985617992005,
+            0.19876014621142962
+          ],
+          "forecast_new": 0.690549695508238,
+          "forecast_new_ci95": [
+            0.5534643530248775,
+            0.8427874310856523
+          ],
+          "blind_old_official_scale": 0.1343768450688915,
+          "blind_old_ci95": [
+            0.07689962183182673,
+            0.20779114272654217
+          ],
+          "blind_new_official_scale": 0.6695242247350589,
+          "blind_new_ci95": [
+            0.5181091072556958,
+            0.8403228227981017
+          ],
+          "forecast_gain": 0.5559338340005414,
+          "forecast_gain_ci95": [
+            0.43773888597254157,
+            0.6741287820285412
+          ],
+          "blind_gain": 0.5351473796661673,
+          "blind_gain_ci95": [
+            0.403761837011372,
+            0.6665329223209626
+          ],
+          "reweighted_in_sample_gain": 0.7166507997229276,
+          "reweighted_in_sample_old": 0.15213250035709325,
+          "reweighted_in_sample_new": 0.8687833000800208,
+          "blind_minus_in_sample_gain": -0.18150342005676023,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.3440533161800373,
+            -0.018953523933483152
+          ],
+          "blind_decided": {
+            "axiom-dec08": 48,
+            "axiom-dec27": 112
+          },
+          "original_in_sample_old": 0.15027159311578484,
+          "original_in_sample_new": 0.867962984214202,
+          "original_in_sample_gain": 0.7176913910984173
+        },
+        "Equality+NonLinearArith": {
+          "official_files": 4152,
+          "unseen_files": 3552,
+          "blind_files": 271,
+          "logic_allocation": {
+            "ANIA": {
+              "official": 78,
+              "seen": 20,
+              "unseen": 58,
+              "blind_sample": 7
+            },
+            "AUFDTNIRA": {
+              "official": 545,
+              "seen": 79,
+              "unseen": 466,
+              "blind_sample": 39
+            },
+            "AUFNIA": {
+              "official": 3,
+              "seen": 3,
+              "unseen": 0,
+              "blind_sample": 0
+            },
+            "AUFNIRA": {
+              "official": 300,
+              "seen": 48,
+              "unseen": 252,
+              "blind_sample": 20
+            },
+            "UFDTNIA": {
+              "official": 500,
+              "seen": 74,
+              "unseen": 426,
+              "blind_sample": 36
+            },
+            "UFDTNIRA": {
+              "official": 806,
+              "seen": 112,
+              "unseen": 694,
+              "blind_sample": 50
+            },
+            "UFNIA": {
+              "official": 1662,
+              "seen": 221,
+              "unseen": 1441,
+              "blind_sample": 98
+            },
+            "UFNIRA": {
+              "official": 258,
+              "seen": 43,
+              "unseen": 215,
+              "blind_sample": 21
+            }
+          },
+          "forecast_old": 0.32990568587807556,
+          "forecast_old_ci95": [
+            0.24747713347658046,
+            0.42416251416461076
+          ],
+          "forecast_new": 0.46719410593548905,
+          "forecast_new_ci95": [
+            0.3603764054717477,
+            0.5878570847258632
+          ],
+          "blind_old_official_scale": 0.3349534647620529,
+          "blind_old_ci95": [
+            0.2389819155237451,
+            0.4470868323423698
+          ],
+          "blind_new_official_scale": 0.4690999653193252,
+          "blind_new_ci95": [
+            0.3453347199520242,
+            0.611783003557234
+          ],
+          "forecast_gain": 0.13728842005741354,
+          "forecast_gain_ci95": [
+            0.07918176243285685,
+            0.19539507768197023
+          ],
+          "blind_gain": 0.13414650055727223,
+          "blind_gain_ci95": [
+            0.06618238100880898,
+            0.2021106201057355
+          ],
+          "reweighted_in_sample_gain": 0.16174711693052662,
+          "reweighted_in_sample_old": 0.32279422254341744,
+          "reweighted_in_sample_new": 0.4845413394739441,
+          "blind_minus_in_sample_gain": -0.027600616373254394,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.11296126438359885,
+            0.057760031637090065
+          ],
+          "blind_decided": {
+            "axiom-dec08": 80,
+            "axiom-dec27": 95
+          },
+          "original_in_sample_old": 0.31956906953735553,
+          "original_in_sample_new": 0.4803619671821853,
+          "original_in_sample_gain": 0.1607928976448298
+        },
+        "FPArith": {
+          "official_files": 1178,
+          "unseen_files": 578,
+          "blind_files": 144,
+          "logic_allocation": {
+            "BVFP": {
+              "official": 208,
+              "seen": 109,
+              "unseen": 99,
+              "blind_sample": 24
+            },
+            "BVFPLRA": {
+              "official": 266,
+              "seen": 136,
+              "unseen": 130,
+              "blind_sample": 35
+            },
+            "FP": {
+              "official": 664,
+              "seen": 326,
+              "unseen": 338,
+              "blind_sample": 84
+            },
+            "FPLRA": {
+              "official": 40,
+              "seen": 29,
+              "unseen": 11,
+              "blind_sample": 1
+            }
+          },
+          "forecast_old": 2.6397857564398772,
+          "forecast_old_ci95": [
+            2.5564082633069494,
+            2.724501200746885
+          ],
+          "forecast_new": 2.852224423427476,
+          "forecast_new_ci95": [
+            2.794984062310176,
+            2.910044990341818
+          ],
+          "blind_old_official_scale": 2.6720980950249125,
+          "blind_old_ci95": [
+            2.502539717306531,
+            2.847213917688433
+          ],
+          "blind_new_official_scale": 2.834021868808933,
+          "blind_new_ci95": [
+            2.7183509384280913,
+            2.9521027987744985
+          ],
+          "forecast_gain": 0.21243866698759883,
+          "forecast_gain_ci95": [
+            0.14744478059356225,
+            0.2774325533816354
+          ],
+          "blind_gain": 0.16192377378402084,
+          "blind_gain_ci95": [
+            0.028718045873537684,
+            0.295129501694504
+          ],
+          "reweighted_in_sample_gain": 0.23200469672534516,
+          "reweighted_in_sample_old": 2.5150198273329,
+          "reweighted_in_sample_new": 2.7470245240582454,
+          "blind_minus_in_sample_gain": -0.07008092294132431,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.23047523849701942,
+            0.0903133926143708
+          ],
+          "blind_decided": {
+            "axiom-dec08": 136,
+            "axiom-dec27": 140
+          },
+          "original_in_sample_old": 2.6097810291373666,
+          "original_in_sample_new": 2.8643541522286498,
+          "original_in_sample_gain": 0.254573123091283,
+          "logics_without_enough_files": [
+            "FPLRA"
+          ]
+        },
+        "QF_Bitvec": {
+          "official_files": 2540,
+          "unseen_files": 1940,
+          "blind_files": 252,
+          "logic_allocation": {
+            "QF_BV": {
+              "official": 2540,
+              "seen": 600,
+              "unseen": 1940,
+              "blind_sample": 252
+            }
+          },
+          "forecast_old": 2.811834028528774,
+          "forecast_old_ci95": [
+            2.654006321033659,
+            2.974220006686335
+          ],
+          "forecast_new": 2.8782348688798436,
+          "forecast_new_ci95": [
+            2.7277374721307157,
+            3.0327732325484753
+          ],
+          "blind_old_official_scale": 2.787176806575505,
+          "blind_old_ci95": [
+            2.582380431007057,
+            2.9997870143805967
+          ],
+          "blind_new_official_scale": 2.8610061091042533,
+          "blind_new_ci95": [
+            2.6653798350572133,
+            3.063559448242661
+          ],
+          "forecast_gain": 0.06640084035106962,
+          "forecast_gain_ci95": [
+            0.0071600954310929305,
+            0.1256415852710463
+          ],
+          "blind_gain": 0.07382930252874813,
+          "blind_gain_ci95": [
+            -0.0034105473470282255,
+            0.15106915240452448
+          ],
+          "reweighted_in_sample_gain": 0.04199294917164619,
+          "reweighted_in_sample_old": 2.8923022056828516,
+          "reweighted_in_sample_new": 2.9342951548544978,
+          "blind_minus_in_sample_gain": 0.031836353357101936,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.06030316097725399,
+            0.12397586769145785
+          ],
+          "blind_decided": {
+            "axiom-dec08": 228,
+            "axiom-dec27": 231
+          },
+          "original_in_sample_old": 2.8923022056828516,
+          "original_in_sample_new": 2.9342951548544978,
+          "original_in_sample_gain": 0.04199294917164619
+        },
+        "QF_Equality+Bitvec": {
+          "official_files": 2617,
+          "unseen_files": 2017,
+          "blind_files": 256,
+          "logic_allocation": {
+            "QF_ABV": {
+              "official": 1914,
+              "seen": 420,
+              "unseen": 1494,
+              "blind_sample": 182
+            },
+            "QF_AUFBV": {
+              "official": 75,
+              "seen": 26,
+              "unseen": 49,
+              "blind_sample": 9
+            },
+            "QF_UFBV": {
+              "official": 552,
+              "seen": 128,
+              "unseen": 424,
+              "blind_sample": 54
+            },
+            "QF_UFBVDT": {
+              "official": 76,
+              "seen": 26,
+              "unseen": 50,
+              "blind_sample": 11
+            }
+          },
+          "forecast_old": 2.1279284255284683,
+          "forecast_old_ci95": [
+            1.9939553966865273,
+            2.2662571121643107
+          ],
+          "forecast_new": 2.2344303577347393,
+          "forecast_new_ci95": [
+            2.115155779466084,
+            2.3569763048269623
+          ],
+          "blind_old_official_scale": 2.185621263288545,
+          "blind_old_ci95": [
+            2.0102569383416693,
+            2.368318043137434
+          ],
+          "blind_new_official_scale": 2.298269687726357,
+          "blind_new_ci95": [
+            2.14192036030918,
+            2.4601261429992274
+          ],
+          "forecast_gain": 0.10650193220627102,
+          "forecast_gain_ci95": [
+            0.03770935440810798,
+            0.17529451000443408
+          ],
+          "blind_gain": 0.11264842443781212,
+          "blind_gain_ci95": [
+            0.02218454225275808,
+            0.20311230662286617
+          ],
+          "reweighted_in_sample_gain": 0.094428310120036,
+          "reweighted_in_sample_old": 2.0792320935285216,
+          "reweighted_in_sample_new": 2.1736604036485576,
+          "blind_minus_in_sample_gain": 0.01822011431777612,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.09179575968540311,
+            0.12823598832095534
+          ],
+          "blind_decided": {
+            "axiom-dec08": 199,
+            "axiom-dec27": 204
+          },
+          "original_in_sample_old": 2.0467996492687397,
+          "original_in_sample_new": 2.1394453961787705,
+          "original_in_sample_gain": 0.09264574691003105
+        },
+        "QF_Equality+LinearArith": {
+          "official_files": 1874,
+          "unseen_files": 1274,
+          "blind_files": 226,
+          "logic_allocation": {
+            "QF_ALIA": {
+              "official": 176,
+              "seen": 60,
+              "unseen": 116,
+              "blind_sample": 27
+            },
+            "QF_AUFLIA": {
+              "official": 505,
+              "seen": 154,
+              "unseen": 351,
+              "blind_sample": 63
+            },
+            "QF_UFDTLIA": {
+              "official": 76,
+              "seen": 32,
+              "unseen": 44,
+              "blind_sample": 8
+            },
+            "QF_UFDTLIRA": {
+              "official": 9,
+              "seen": 9,
+              "unseen": 0,
+              "blind_sample": 0
+            },
+            "QF_UFIDL": {
+              "official": 300,
+              "seen": 95,
+              "unseen": 205,
+              "blind_sample": 34
+            },
+            "QF_UFLIA": {
+              "official": 300,
+              "seen": 95,
+              "unseen": 205,
+              "blind_sample": 33
+            },
+            "QF_UFLRA": {
+              "official": 508,
+              "seen": 155,
+              "unseen": 353,
+              "blind_sample": 61
+            }
+          },
+          "forecast_old": 2.0189614707905257,
+          "forecast_old_ci95": [
+            1.901182470187206,
+            2.1402798885837577
+          ],
+          "forecast_new": 2.388225940332169,
+          "forecast_new_ci95": [
+            2.2683679283097598,
+            2.5111695388717448
+          ],
+          "blind_old_official_scale": 2.060563130828389,
+          "blind_old_ci95": [
+            1.88673868463826,
+            2.2420458716906353
+          ],
+          "blind_new_official_scale": 2.381840420958328,
+          "blind_new_ci95": [
+            2.2068420418722434,
+            2.563515133891726
+          ],
+          "forecast_gain": 0.3692644695416434,
+          "forecast_gain_ci95": [
+            0.2656207640905829,
+            0.4729081749927039
+          ],
+          "blind_gain": 0.321277290129939,
+          "blind_gain_ci95": [
+            0.1681678940532843,
+            0.4743866862065937
+          ],
+          "reweighted_in_sample_gain": 0.4559266531991231,
+          "reweighted_in_sample_old": 2.044687519412622,
+          "reweighted_in_sample_new": 2.500614172611745,
+          "blind_minus_in_sample_gain": -0.13464936306918412,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.3213897398559492,
+            0.05209101371758093
+          ],
+          "blind_decided": {
+            "axiom-dec08": 177,
+            "axiom-dec27": 192
+          },
+          "original_in_sample_old": 2.0082718011216936,
+          "original_in_sample_new": 2.4687641597278756,
+          "original_in_sample_gain": 0.4604923586061816
+        },
+        "QF_FPArith": {
+          "official_files": 1476,
+          "unseen_files": 876,
+          "blind_files": 188,
+          "logic_allocation": {
+            "QF_ABVFP": {
+              "official": 525,
+              "seen": 198,
+              "unseen": 327,
+              "blind_sample": 69
+            },
+            "QF_ABVFPLRA": {
+              "official": 25,
+              "seen": 19,
+              "unseen": 6,
+              "blind_sample": 0
+            },
+            "QF_AUFBVFP": {
+              "official": 1,
+              "seen": 1,
+              "unseen": 0,
+              "blind_sample": 0
+            },
+            "QF_BVFP": {
+              "official": 505,
+              "seen": 191,
+              "unseen": 314,
+              "blind_sample": 66
+            },
+            "QF_BVFPLRA": {
+              "official": 75,
+              "seen": 37,
+              "unseen": 38,
+              "blind_sample": 9
+            },
+            "QF_FP": {
+              "official": 275,
+              "seen": 109,
+              "unseen": 166,
+              "blind_sample": 40
+            },
+            "QF_FPLRA": {
+              "official": 55,
+              "seen": 30,
+              "unseen": 25,
+              "blind_sample": 4
+            },
+            "QF_UFFPDTNIRA": {
+              "official": 15,
+              "seen": 15,
+              "unseen": 0,
+              "blind_sample": 0
+            }
+          },
+          "forecast_old": 2.3284472242901906,
+          "forecast_old_ci95": [
+            2.2136091824948356,
+            2.446189211542606
+          ],
+          "forecast_new": 2.875416844794732,
+          "forecast_new_ci95": [
+            2.7806631808897464,
+            2.9717579839125916
+          ],
+          "blind_old_official_scale": 2.3179224072470825,
+          "blind_old_ci95": [
+            2.1265471774393903,
+            2.5175419213144616
+          ],
+          "blind_new_official_scale": 2.7697471466743977,
+          "blind_new_ci95": [
+            2.613995578703592,
+            2.9300055475398508
+          ],
+          "forecast_gain": 0.5469696205045409,
+          "forecast_gain_ci95": [
+            0.4436902559123095,
+            0.6502489850967723
+          ],
+          "blind_gain": 0.4518247394273149,
+          "blind_gain_ci95": [
+            0.2790151375086981,
+            0.6246343413459317
+          ],
+          "reweighted_in_sample_gain": 0.6504077972485295,
+          "reweighted_in_sample_old": 2.3541884384001666,
+          "reweighted_in_sample_new": 3.004596235648696,
+          "blind_minus_in_sample_gain": -0.1985830578212146,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.4123028206144821,
+            0.015136704972052856
+          ],
+          "blind_decided": {
+            "axiom-dec08": 160,
+            "axiom-dec27": 176
+          },
+          "original_in_sample_old": 2.371051696210941,
+          "original_in_sample_new": 3.040086413207007,
+          "original_in_sample_gain": 0.6690347169960661,
+          "logics_without_enough_files": [
+            "QF_ABVFPLRA"
+          ]
+        },
+        "QF_LinearIntArith": {
+          "official_files": 1965,
+          "unseen_files": 1365,
+          "blind_files": 224,
+          "logic_allocation": {
+            "QF_IDL": {
+              "official": 641,
+              "seen": 198,
+              "unseen": 443,
+              "blind_sample": 72
+            },
+            "QF_LIA": {
+              "official": 1317,
+              "seen": 395,
+              "unseen": 922,
+              "blind_sample": 152
+            },
+            "QF_LIRA": {
+              "official": 7,
+              "seen": 7,
+              "unseen": 0,
+              "blind_sample": 0
+            }
+          },
+          "forecast_old": 1.4741293554807937,
+          "forecast_old_ci95": [
+            1.3051332270210478,
+            1.6534109962037529
+          ],
+          "forecast_new": 2.4715410807502973,
+          "forecast_new_ci95": [
+            2.308185709614658,
+            2.640481033460874
+          ],
+          "blind_old_official_scale": 1.4369825097121156,
+          "blind_old_ci95": [
+            1.2001352310981557,
+            1.6951448077620128
+          ],
+          "blind_new_official_scale": 2.3918293334884035,
+          "blind_new_ci95": [
+            2.162324893826688,
+            2.6329068928708637
+          ],
+          "forecast_gain": 0.9974117252695036,
+          "forecast_gain_ci95": [
+            0.8421613721371509,
+            1.1526620784018564
+          ],
+          "blind_gain": 0.954846823776288,
+          "blind_gain_ci95": [
+            0.73454178644564,
+            1.175151861106936
+          ],
+          "reweighted_in_sample_gain": 1.1125478631477244,
+          "reweighted_in_sample_old": 1.577212391861153,
+          "reweighted_in_sample_new": 2.6897602550088773,
+          "blind_minus_in_sample_gain": -0.1577010393714363,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.42838094536008003,
+            0.11297886661720741
+          ],
+          "blind_decided": {
+            "axiom-dec08": 148,
+            "axiom-dec27": 191
+          },
+          "original_in_sample_old": 1.5720706089987992,
+          "original_in_sample_new": 2.6799666467030856,
+          "original_in_sample_gain": 1.1078960377042866
+        },
+        "QF_NonLinearIntArith": {
+          "official_files": 2857,
+          "unseen_files": 2257,
+          "blind_files": 258,
+          "logic_allocation": {
+            "QF_NIA": {
+              "official": 2855,
+              "seen": 598,
+              "unseen": 2257,
+              "blind_sample": 258
+            },
+            "QF_NIRA": {
+              "official": 2,
+              "seen": 2,
+              "unseen": 0,
+              "blind_sample": 0
+            }
+          },
+          "forecast_old": 1.680717420509574,
+          "forecast_old_ci95": [
+            1.4862176211444516,
+            1.8871738630593824
+          ],
+          "forecast_new": 1.718885555493861,
+          "forecast_new_ci95": [
+            1.523579117422804,
+            1.925966760567128
+          ],
+          "blind_old_official_scale": 1.7009055252866272,
+          "blind_old_ci95": [
+            1.4551921806872388,
+            1.965777596118565
+          ],
+          "blind_new_official_scale": 1.7387022721017018,
+          "blind_new_ci95": [
+            1.4919929446060252,
+            2.004278896543762
+          ],
+          "forecast_gain": 0.038168134984286686,
+          "forecast_gain_ci95": [
+            -0.0004494538943342133,
+            0.07678572386290758
+          ],
+          "blind_gain": 0.03779674681507464,
+          "blind_gain_ci95": [
+            -0.011372677196967197,
+            0.08696617082711647
+          ],
+          "reweighted_in_sample_gain": 0.03976764980026778,
+          "reweighted_in_sample_old": 1.6166153648210466,
+          "reweighted_in_sample_new": 1.6563830146213145,
+          "blind_minus_in_sample_gain": -0.001970902985193139,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.07660835860534951,
+            0.07266655263496322
+          ],
+          "blind_decided": {
+            "axiom-dec08": 181,
+            "axiom-dec27": 183
+          },
+          "original_in_sample_old": 1.614352782362312,
+          "original_in_sample_new": 1.6540647741570822,
+          "original_in_sample_gain": 0.0397119917947702
+        },
+        "QF_NonLinearRealArith": {
+          "official_files": 1020,
+          "unseen_files": 420,
+          "blind_files": 84,
+          "logic_allocation": {
+            "QF_NRA": {
+              "official": 1020,
+              "seen": 600,
+              "unseen": 420,
+              "blind_sample": 84
+            }
+          },
+          "forecast_old": 1.3608565997986073,
+          "forecast_old_ci95": [
+            1.2080208856516135,
+            1.5227933562857512
+          ],
+          "forecast_new": 1.465966748821293,
+          "forecast_new_ci95": [
+            1.307165958700183,
+            1.6338685812825535
+          ],
+          "blind_old_official_scale": 1.0659722830789107,
+          "blind_old_ci95": [
+            0.7545247767539816,
+            1.4310973656549295
+          ],
+          "blind_new_official_scale": 1.0659722830789107,
+          "blind_new_ci95": [
+            0.7545247767539816,
+            1.4310973656549295
+          ],
+          "forecast_gain": 0.10511014902268581,
+          "forecast_gain_ci95": [
+            0.09914507304856975,
+            0.11107522499680188
+          ],
+          "blind_gain": 0.0,
+          "blind_gain_ci95": [
+            0.0,
+            0.0
+          ],
+          "reweighted_in_sample_gain": 0.19512443558415904,
+          "reweighted_in_sample_old": 1.5886746062534818,
+          "reweighted_in_sample_new": 1.7837990418376408,
+          "blind_minus_in_sample_gain": -0.19512443558415904,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.26796579440838525,
+            -0.12228307675993282
+          ],
+          "blind_decided": {
+            "axiom-dec08": 50,
+            "axiom-dec27": 50
+          },
+          "original_in_sample_old": 1.5886746062534818,
+          "original_in_sample_new": 1.7837990418376408,
+          "original_in_sample_gain": 0.19512443558415904
+        },
+        "QF_Strings": {
+          "official_files": 7633,
+          "unseen_files": 7033,
+          "blind_files": 285,
+          "logic_allocation": {
+            "QF_S": {
+              "official": 2417,
+              "seen": 191,
+              "unseen": 2226,
+              "blind_sample": 91
+            },
+            "QF_SLIA": {
+              "official": 5146,
+              "seen": 394,
+              "unseen": 4752,
+              "blind_sample": 185
+            },
+            "QF_SNIA": {
+              "official": 70,
+              "seen": 15,
+              "unseen": 55,
+              "blind_sample": 9
+            }
+          },
+          "forecast_old": 2.990840483467404,
+          "forecast_old_ci95": [
+            2.7610949107762233,
+            3.2297662874570303
+          ],
+          "forecast_new": 3.4052508150273586,
+          "forecast_new_ci95": [
+            3.2125823209315993,
+            3.6035297585164363
+          ],
+          "blind_old_official_scale": 2.9547077014759244,
+          "blind_old_ci95": [
+            2.707328002756734,
+            3.2129008162575325
+          ],
+          "blind_new_official_scale": 3.3700820336265487,
+          "blind_new_ci95": [
+            3.162334687776003,
+            3.584437941027975
+          ],
+          "forecast_gain": 0.41441033155995466,
+          "forecast_gain_ci95": [
+            0.2537930414866329,
+            0.5750276216332764
+          ],
+          "blind_gain": 0.41537433215062447,
+          "blind_gain_ci95": [
+            0.2420834471348353,
+            0.5886652171664136
+          ],
+          "reweighted_in_sample_gain": 0.4010854724298279,
+          "reweighted_in_sample_old": 3.430307974887317,
+          "reweighted_in_sample_new": 3.831393447317145,
+          "blind_minus_in_sample_gain": 0.014288859720796576,
+          "blind_minus_in_sample_gain_ci95": [
+            -0.201336299935039,
+            0.22991401937663214
+          ],
+          "blind_decided": {
+            "axiom-dec08": 249,
+            "axiom-dec27": 266
+          },
+          "original_in_sample_old": 3.430342683064536,
+          "original_in_sample_new": 3.8313702666991576,
+          "original_in_sample_gain": 0.40102758363462143
+        }
+      },
+      "totals_without_delayed_files": {
+        "forecast_old": 21.58227775712111,
+        "forecast_new": 27.06785897500264,
+        "forecast_gain": 5.485581217881532,
+        "blind_old_official_scale": 21.431563787063773,
+        "blind_new_official_scale": 26.324023442091356,
+        "blind_gain": 4.892459655027583,
+        "reweighted_in_sample_gain": 6.279218195320992,
+        "reweighted_in_sample_old": 22.24443119163386,
+        "reweighted_in_sample_new": 28.52364938695485,
+        "blind_minus_in_sample_gain": -1.3867585402934086,
+        "original_in_sample_old": 22.257326627381207,
+        "original_in_sample_new": 28.593494520743985,
+        "original_in_sample_gain": 6.336167893362778,
+        "forecast_gain_ci95": [
+          5.133152161808894,
+          5.83801027395417
+        ],
+        "blind_gain_ci95": [
+          4.390721548358992,
+          5.394197761696174
+        ],
+        "forecast_old_ci95": [
+          21.060591493879752,
+          22.103964020362465
+        ],
+        "forecast_new_ci95": [
+          26.540463008026634,
+          27.595254941978645
+        ],
+        "blind_old_ci95": [
+          20.6774427739287,
+          22.185684800198846
+        ],
+        "blind_new_ci95": [
+          25.582527746171415,
+          27.065519138011297
+        ],
+        "blind_minus_in_sample_gain_ci95": [
+          -2.0041202467958397,
+          -0.7693968337909777
+        ]
+      },
+      "delayed_files_in_whole_blind_sample": 49
+    },
+    "paired_counts": {
+      "Arith": {
+        "new_only": 104,
+        "both": 163,
+        "neither": 32,
+        "old_only": 1
+      },
+      "Bitvec": {
+        "both": 6,
+        "new_only": 2
+      },
+      "Equality": {
+        "both": 70,
+        "neither": 220,
+        "new_only": 10
+      },
+      "Equality+LinearArith": {
+        "neither": 176,
+        "new_only": 21,
+        "both": 103
+      },
+      "Equality+MachineArith": {
+        "neither": 173,
+        "new_only": 76,
+        "both": 50,
+        "old_only": 1
+      },
+      "Equality+NonLinearArith": {
+        "neither": 198,
+        "both": 86,
+        "new_only": 16
+      },
+      "FPArith": {
+        "both": 280,
+        "new_only": 11,
+        "neither": 9
+      },
+      "QF_Bitvec": {
+        "both": 270,
+        "neither": 26,
+        "new_only": 4
+      },
+      "QF_Equality+Bitvec": {
+        "both": 232,
+        "neither": 62,
+        "new_only": 6
+      },
+      "QF_Equality+LinearArith": {
+        "neither": 53,
+        "new_only": 20,
+        "both": 226,
+        "old_only": 1
+      },
+      "QF_Equality+NonLinearArith": {
+        "both": 16,
+        "neither": 6,
+        "new_only": 9
+      },
+      "QF_FPArith": {
+        "both": 258,
+        "neither": 19,
+        "new_only": 23
+      },
+      "QF_LinearIntArith": {
+        "new_only": 58,
+        "neither": 46,
+        "both": 196
+      },
+      "QF_LinearRealArith": {
+        "neither": 46,
+        "both": 105,
+        "new_only": 15
+      },
+      "QF_NonLinearIntArith": {
+        "both": 213,
+        "neither": 85,
+        "new_only": 2
+      },
+      "QF_NonLinearRealArith": {
+        "both": 202,
+        "new_only": 12,
+        "neither": 86
+      },
+      "QF_Strings": {
+        "both": 264,
+        "new_only": 17,
+        "neither": 19
+      }
+    },
+    "wrong": 0,
+    "disputed": 0,
+    "scored_answers_without_known_or_official_truth": {
+      "axiom-dec08": 2,
+      "axiom-dec27": 34
+    }
+  },
+  "division_censuses": {
+    "files": 8166,
+    "wrong": 0,
+    "disputed": 0,
+    "divisions": {
+      "Arith": {
+        "winner": "Z3-GEX",
+        "files": 1255,
+        "solvers": {
+          "axiom-smt": {
+            "decided": 1151,
+            "corroborated": 1150,
+            "corroborated_locally": 1139,
+            "corroborated_only_by_published_answer": 11,
+            "uncorroborated": 1,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.6063626333589394,
+            "points_corroborated": 2.6018357342855243,
+            "ends": {
+              "done": 1184,
+              "timeout": 71
+            }
+          },
+          "Z3-GEX": {
+            "decided": 1060,
+            "corroborated": 1060,
+            "corroborated_locally": 1021,
+            "corroborated_only_by_published_answer": 39,
+            "uncorroborated": 0,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.2105275092954373,
+            "points_corroborated": 2.2105275092954373,
+            "ends": {
+              "done": 1061,
+              "timeout": 190,
+              "memout": 4
+            }
+          }
+        },
+        "per_logic": {
+          "LIA": {
+            "files": 300,
+            "axiom_corroborated": 285,
+            "winner_corroborated": 196
+          },
+          "LRA": {
+            "files": 602,
+            "axiom_corroborated": 571,
+            "winner_corroborated": 535
+          },
+          "NIA": {
+            "files": 254,
+            "axiom_corroborated": 206,
+            "winner_corroborated": 234
+          },
+          "NRA": {
+            "files": 99,
+            "axiom_corroborated": 88,
+            "winner_corroborated": 95
+          }
+        },
+        "logics_winner_did_not_enter": {},
+        "paired_corroborated": {
+          "both": 981,
+          "axiom_only": 169,
+          "winner_only": 79,
+          "neither": 26
+        },
+        "without_most_favourable_family": {
+          "family": "LIA/20250213-Frobenius",
+          "family_files": 120,
+          "family_margin": 104,
+          "remaining_margin": -14
+        },
+        "margin_on_unseen_files": {
+          "files": 655,
+          "axiom": 586,
+          "winner": 541
+        },
+        "winner_errors": 0,
+        "confirmed_margin": 79,
+        "without_delayed_pairs": {
+          "axiom": 1139,
+          "winner": 1060,
+          "margin": 79
+        },
+        "delayed_pairs": 0
+      },
+      "Bitvec": {
+        "winner": "Bitwuzla",
+        "files": 608,
+        "solvers": {
+          "axiom-smt": {
+            "decided": 564,
+            "corroborated": 562,
+            "corroborated_locally": 555,
+            "corroborated_only_by_published_answer": 7,
+            "uncorroborated": 2,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.395549993919722,
+            "points_corroborated": 2.378590401261193,
+            "ends": {
+              "done": 574,
+              "timeout": 33,
+              "memout": 1
+            }
+          },
+          "Bitwuzla": {
+            "decided": 545,
+            "corroborated": 545,
+            "corroborated_locally": 537,
+            "corroborated_only_by_published_answer": 8,
+            "uncorroborated": 0,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.2368663452039805,
+            "points_corroborated": 2.2368663452039805,
+            "ends": {
+              "done": 545,
+              "timeout": 63
+            }
+          }
+        },
+        "per_logic": {
+          "BV": {
+            "files": 608,
+            "axiom_corroborated": 562,
+            "winner_corroborated": 545
+          }
+        },
+        "logics_winner_did_not_enter": {},
+        "paired_corroborated": {
+          "both": 532,
+          "axiom_only": 30,
+          "winner_only": 13,
+          "neither": 33
+        },
+        "without_most_favourable_family": {
+          "family": "BV/20230321-UltimateAutomizerSvcomp2023",
+          "family_files": 51,
+          "family_margin": 13,
+          "remaining_margin": 4
+        },
+        "margin_on_unseen_files": {
+          "files": 8,
+          "axiom": 8,
+          "winner": 7
+        },
+        "winner_errors": 0,
+        "confirmed_margin": 10,
+        "without_delayed_pairs": {
+          "axiom": 549,
+          "winner": 539,
+          "margin": 10
+        },
+        "delayed_pairs": 8
+      },
+      "Equality": {
+        "winner": "cvc5-cvc5-xyz",
+        "files": 1684,
+        "solvers": {
+          "axiom-smt": {
+            "decided": 475,
+            "corroborated": 465,
+            "corroborated_locally": 409,
+            "corroborated_only_by_published_answer": 56,
+            "uncorroborated": 10,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 0.2566926647249699,
+            "points_corroborated": 0.2459983221281179,
+            "ends": {
+              "done": 480,
+              "timeout": 1204
+            }
+          },
+          "cvc5-cvc5-xyz": {
+            "decided": 386,
+            "corroborated": 386,
+            "corroborated_locally": 353,
+            "corroborated_only_by_published_answer": 33,
+            "uncorroborated": 0,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 0.16951215633622874,
+            "points_corroborated": 0.16951215633622874,
+            "ends": {
+              "done": 386,
+              "timeout": 1298
+            }
+          }
+        },
+        "per_logic": {
+          "UF": {
+            "files": 971,
+            "axiom_corroborated": 287,
+            "winner_corroborated": 233
+          },
+          "UFDT": {
+            "files": 713,
+            "axiom_corroborated": 178,
+            "winner_corroborated": 153
+          }
+        },
+        "logics_winner_did_not_enter": {},
+        "paired_corroborated": {
+          "both": 272,
+          "axiom_only": 193,
+          "winner_only": 114,
+          "neither": 1105
+        },
+        "without_most_favourable_family": {
+          "family": "UF/sledgehammer",
+          "family_files": 603,
+          "family_margin": 51,
+          "remaining_margin": 28
+        },
+        "margin_on_unseen_files": {
+          "files": 1084,
+          "axiom": 295,
+          "winner": 256
+        },
+        "winner_errors": 0,
+        "confirmed_margin": 23,
+        "without_delayed_pairs": {
+          "axiom": 405,
+          "winner": 383,
+          "margin": 22
+        },
+        "delayed_pairs": 49
+      },
+      "FPArith": {
+        "winner": "Bitwuzla",
+        "files": 1178,
+        "solvers": {
+          "axiom-smt": {
+            "decided": 1140,
+            "corroborated": 1131,
+            "corroborated_locally": 1086,
+            "corroborated_only_by_published_answer": 45,
+            "uncorroborated": 9,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.8762026653548123,
+            "points_corroborated": 2.8309682037687955,
+            "ends": {
+              "done": 1172,
+              "timeout": 6
+            }
+          },
+          "Bitwuzla": {
+            "decided": 1086,
+            "corroborated": 1086,
+            "corroborated_locally": 1076,
+            "corroborated_only_by_published_answer": 10,
+            "uncorroborated": 0,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.610173837110499,
+            "points_corroborated": 2.610173837110499,
+            "ends": {
+              "done": 1088,
+              "timeout": 90
+            }
+          }
+        },
+        "per_logic": {
+          "BVFP": {
+            "files": 208,
+            "axiom_corroborated": 200,
+            "winner_corroborated": 203
+          },
+          "BVFPLRA": {
+            "files": 266,
+            "axiom_corroborated": 265,
+            "winner_corroborated": 266
+          },
+          "FP": {
+            "files": 664,
+            "axiom_corroborated": 631,
+            "winner_corroborated": 581
+          },
+          "FPLRA": {
+            "files": 40,
+            "axiom_corroborated": 35,
+            "winner_corroborated": 36
+          }
+        },
+        "logics_winner_did_not_enter": {},
+        "paired_corroborated": {
+          "both": 1076,
+          "axiom_only": 55,
+          "winner_only": 10,
+          "neither": 37
+        },
+        "without_most_favourable_family": {
+          "family": "FP/20200911-Pine",
+          "family_files": 73,
+          "family_margin": 32,
+          "remaining_margin": 13
+        },
+        "margin_on_unseen_files": {
+          "files": 578,
+          "axiom": 557,
+          "winner": 537
+        },
+        "winner_errors": 0,
+        "confirmed_margin": 0,
+        "without_delayed_pairs": {
+          "axiom": 1079,
+          "winner": 1078,
+          "margin": 1
+        },
+        "delayed_pairs": 10
+      },
+      "QF_FPArith": {
+        "winner": "Bitwuzla",
+        "files": 1476,
+        "solvers": {
+          "axiom-smt": {
+            "decided": 1409,
+            "corroborated": 1405,
+            "corroborated_locally": 1370,
+            "corroborated_only_by_published_answer": 35,
+            "uncorroborated": 4,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.8879079421044724,
+            "points_corroborated": 2.871534294345628,
+            "ends": {
+              "done": 1419,
+              "timeout": 55,
+              "memout": 2
+            }
+          },
+          "Bitwuzla": {
+            "decided": 1370,
+            "corroborated": 1370,
+            "corroborated_locally": 1350,
+            "corroborated_only_by_published_answer": 20,
+            "uncorroborated": 0,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.730250486724995,
+            "points_corroborated": 2.730250486724995,
+            "ends": {
+              "done": 1372,
+              "timeout": 89,
+              "crash": 15
+            }
+          }
+        },
+        "per_logic": {
+          "QF_ABVFP": {
+            "files": 525,
+            "axiom_corroborated": 509,
+            "winner_corroborated": 521
+          },
+          "QF_ABVFPLRA": {
+            "files": 25,
+            "axiom_corroborated": 24,
+            "winner_corroborated": 25
+          },
+          "QF_AUFBVFP": {
+            "files": 1,
+            "axiom_corroborated": 1,
+            "winner_corroborated": 1
+          },
+          "QF_BVFP": {
+            "files": 505,
+            "axiom_corroborated": 499,
+            "winner_corroborated": 500
+          },
+          "QF_BVFPLRA": {
+            "files": 75,
+            "axiom_corroborated": 64,
+            "winner_corroborated": 71
+          },
+          "QF_FP": {
+            "files": 275,
+            "axiom_corroborated": 238,
+            "winner_corroborated": 202
+          },
+          "QF_FPLRA": {
+            "files": 55,
+            "axiom_corroborated": 55,
+            "winner_corroborated": 50
+          },
+          "QF_UFFPDTNIRA": {
+            "files": 15,
+            "axiom_corroborated": 15,
+            "winner_corroborated": 0
+          }
+        },
+        "logics_winner_did_not_enter": {
+          "QF_UFFPDTNIRA": {
+            "files": 15,
+            "axiom-smt": 15,
+            "Bitwuzla": 0
+          }
+        },
+        "paired_corroborated": {
+          "both": 1316,
+          "axiom_only": 89,
+          "winner_only": 54,
+          "neither": 17
+        },
+        "without_most_favourable_family": {
+          "family": "QF_FP/griggio",
+          "family_files": 201,
+          "family_margin": 52,
+          "remaining_margin": -17
+        },
+        "margin_on_unseen_files": {
+          "files": 876,
+          "axiom": 821,
+          "winner": 824
+        },
+        "winner_errors": 0,
+        "confirmed_margin": 0,
+        "without_delayed_pairs": {
+          "axiom": 1365,
+          "winner": 1364,
+          "margin": 1
+        },
+        "delayed_pairs": 7
+      },
+      "QF_LinearIntArith": {
+        "winner": "Yices2",
+        "files": 1965,
+        "solvers": {
+          "axiom-smt": {
+            "decided": 1691,
+            "corroborated": 1670,
+            "corroborated_locally": 1665,
+            "corroborated_only_by_published_answer": 5,
+            "uncorroborated": 21,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.4389429912291662,
+            "points_corroborated": 2.3787421942090274,
+            "ends": {
+              "done": 1763,
+              "timeout": 202
+            }
+          },
+          "Yices2": {
+            "decided": 1616,
+            "corroborated": 1615,
+            "corroborated_locally": 1593,
+            "corroborated_only_by_published_answer": 22,
+            "uncorroborated": 1,
+            "wrong": 0,
+            "disputed": 0,
+            "points": 2.227394519531116,
+            "points_corroborated": 2.2246386960776072,
+            "ends": {
+              "done": 1622,
+              "timeout": 343
+            }
+          }
+        },
+        "per_logic": {
+          "QF_IDL": {
+            "files": 641,
+            "axiom_corroborated": 452,
+            "winner_corroborated": 472
+          },
+          "QF_LIA": {
+            "files": 1317,
+            "axiom_corroborated": 1214,
+            "winner_corroborated": 1137
+          },
+          "QF_LIRA": {
+            "files": 7,
+            "axiom_corroborated": 4,
+            "winner_corroborated": 6
+          }
+        },
+        "logics_winner_did_not_enter": {},
+        "paired_corroborated": {
+          "both": 1493,
+          "axiom_only": 177,
+          "winner_only": 122,
+          "neither": 173
+        },
+        "without_most_favourable_family": {
+          "family": "QF_LIA/20180326-Bromberger",
+          "family_files": 88,
+          "family_margin": 45,
+          "remaining_margin": 10
+        },
+        "margin_on_unseen_files": {
+          "files": 1365,
+          "axiom": 1139,
+          "winner": 1118
+        },
+        "winner_errors": 0,
+        "confirmed_margin": 49,
+        "without_delayed_pairs": {
+          "axiom": 1655,
+          "winner": 1602,
+          "margin": 53
+        },
+        "delayed_pairs": 21
+      }
+    }
+  },
+  "interval_method": "Approximate normal/delta 95% finite-population intervals for logic-stratified sampling without replacement; paired covariance for gains. Blind-scale scores use unseen-logic weights and official full-division logarithmic weights. Full-population forecasts treat historical seen outcomes as certainty units. Excludes timing, session, scramble and answer-correctness uncertainty.",
+  "evidence_note": "Aggregate receipt. Raw solver outputs and the benchmark corpus are not bundled. Source row hashes identify the audited captures.",
+  "source_rows_sha256": {
+    "blind-manifest.tsv": "198362e1dcf4f4517b44e8baae5ddd3e42acaaf49ca59f559a372e43dd81c05e",
+    "blind.tsv": "75703b80a945905555455024f684aa45bf47ae56b31e28cb86aea795c04911ee",
+    "census-manifest.tsv": "6cf686a8b8af0d039eb9eaa7e69182c44711e450286869f5b1acfd878ee7d10e",
+    "census.tsv": "c1ca737ea67719e6b45905f3d1e805169667128ea9fdff5cc6edd565ae163d46",
+    "arith.tsv": "e253e5bed60b9413b681102c21dc3ceabc56e67fafc7c728fbc8dcf963e69aae"
+  },
+  "source_binary_sha256": {
+    "dec08": "09fea7b5c26cf6e52edc33c03041400ca69eabe68c42af684971d0eb907254e1",
+    "dec27": "5e4ed2dfe2d12a803c117f5f15fae2c5375e7f2abf5dee46f54ab77869ec2f2b"
+  }
+}

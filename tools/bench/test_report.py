@@ -485,6 +485,38 @@ class RendererTest(unittest.TestCase):
             share_svg = outputs[self.root / "bench" / "chart" / f"share-{theme}.svg"]
             self.assertIn("All divisions 200% (0.90)", share_svg)
 
+    def test_census_of_the_shown_commit_decides_the_division_claim_without_moving_the_sampled_scores(self):
+        self.with_winners()
+        full = [("QF_Bitvec", "QF_BV", f"non-incremental/QF_BV/{n}.smt2", "unsat") for n in "cdef"]
+
+        def census(ours, commit="c" * 40, files=full, theirs=("unsat", "unsat", "unsat", "none")):
+            rows = [row(f, metrics.AXIOM, answer=a) for f, a in zip(files, ours)]
+            rows += [row(f, "Bitwuzla", answer=a) for f, a in zip(files, theirs)]
+            for r in rows:
+                if r["path"].endswith("f.smt2"):
+                    r["expected"] = "unknown"
+                    r["verdict"] = "undecided" if r["answer"] == "none" else "unconfirmed"
+            write_point(self.points, "census", report.CENSUS_KIND, rows, scope="QF_Bitvec",
+                        winner={"entry": "Bitwuzla", "cores_per_run": 4}, started="2026-12-01T00:00:00Z",
+                        solver={"name": "axiom-smt", "commit": commit, "features": ["certify"]})
+            return self.readme()
+        before = self.readme()
+        score_row = "| QF_Bitvec | 2 / 4 |"
+        sampled = next(line for line in before.splitlines() if line.startswith(score_row))
+        won = census(["unsat"] * 4, theirs=("unsat", "unsat", "none", "none"))
+        self.assertIn("beats the 2026 winner in QF_Bitvec (3 vs. 2 of 4 files, Bitwuzla)",
+                      self.region(won, "headline"))
+        self.assertIn("not counted: 1 in QF_Bitvec", won)
+        self.assertIn("labels that mention all files", self.region(won, "chart"))
+        self.assertNotIn("labels that mention all files", before)
+        self.assertIn(sampled, won)
+        tied = census(["unsat"] * 4)
+        self.assertIn("ties the 2026 winner in QF_Bitvec (3 vs. 3 of 4 files", tied)
+        self.assertIn("trails the 2026 winner in QF_Bitvec", census(["unsat"] * 2 + ["none"] * 2))
+        self.assertNotIn("With every file of the division run", census(["unsat"] * 4, commit="d" * 40))
+        with self.assertRaisesRegex(report.RenderRefused, "does not cover all"):
+            census(["unsat"] * 3, files=full[:3])
+
     def test_label_collision_avoidance_separates_crowded_anchors_within_bounds(self):
         placed = report._resolve_label_ys([100.0, 102.0, 104.0, 106.0], min_gap=18.0, y_min=60.0, y_max=280.0)
         self.assertEqual(len(placed), 4)

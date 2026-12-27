@@ -11,7 +11,7 @@ QF_Equality and QF_Datatypes file, a fixed sample elsewhere) with a 24-second li
 <!-- generated:headline -->
 - **Overall score:** 39.36 / 40.76 points (axiom-smt 95% CI [38.98, 39.74]) (**97%** of the 19 division winners summed) under the SMT-COMP 2026 Best Overall (Single Query, 24-second view) formula, up from 31.40 (**77%**) on 2026-12-08; axiom-smt did not enter SMT-COMP 2026.
 - **Same-machine single-solver baselines:** on the exact same machine, file list, and 24-second / 8 GiB / 1-core limits, axiom-smt (**39.36** [38.98, 39.74], 9,513 / 12,148 solved, 0 wrong) leads SMT-COMP 2026 Z3 (`z3-BooledASS-base` 4.17.0: **30.88** [30.41, 31.36], 8,500 / 12,148 solved, 0 wrong) and SMT-COMP 2026 cvc5 (1.3.5.dev+smtcomp2026: **29.52** [29.07, 29.97], 8,307 / 12,148 solved, 0 wrong).
-- **Division highlights:** beats the 2026 winner in QF_Datatypes (2.74 vs. 0.92, Z3-Z3++), has a higher sampled estimate in Equality (0.27 vs. 0.15, cvc5-cvc5-xyz; corroborated advantage not established), has a higher sampled estimate in QF_LinearIntArith (2.68 vs. 2.26, Yices2; corroborated advantage not established), has a higher sampled estimate in Arith (2.74 vs. 2.31, Z3-GEX; corroborated advantage not established), has a higher sampled estimate in QF_FPArith (3.04 vs. 2.72, Bitwuzla; corroborated advantage not established), has a higher sampled estimate in FPArith (2.86 vs. 2.58, Bitwuzla; corroborated advantage not established), has a higher sampled estimate in QF_Strings (3.83 vs. 3.48, Z3-Noodler; corroborated advantage not established), has a higher sampled estimate in Bitvec (2.39 vs. 2.24, Bitwuzla; corroborated advantage not established), and ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time); trails in the other 10 divisions.
+- **Division highlights:** With every file of the division run, axiom-smt beats the 2026 winner in Equality (409 vs. 386 of 1,684 files, cvc5-cvc5-xyz), QF_LinearIntArith (1,665 vs. 1,616 of 1,965 files, Yices2), Arith (1,139 vs. 1,060 of 1,255 files, Z3-GEX), and Bitvec (555 vs. 545 of 608 files, Bitwuzla); it ties the 2026 winner in QF_FPArith (1,370 vs. 1,370 of 1,476 files, Bitwuzla) and FPArith (1,086 vs. 1,086 of 1,178 files, Bitwuzla). On the main file list, axiom-smt beats the 2026 winner in QF_Datatypes (2.74 vs. 0.92, Z3-Z3++), has a higher sampled estimate in QF_Strings (3.83 vs. 3.48, Z3-Noodler; corroborated advantage not established), and ties Yices2 on points in QF_Equality (3.15 vs. 3.15, behind on wall time); trails in the other 10 divisions.
 - **Measurement basis:** every 2026 division winner below ran on the same AMD Ryzen Threadripper 9970X 32-Cores under identical 24-second / 8 GiB limits (measured here; SMTInterpol and Z3-GEX ran with 4 cores per run; every other solver, including axiom-smt, ran on 1 core; QF_Equality and QF_Datatypes are full divisions; the other 17 divisions use fixed 600-file samples).
 <!-- end:headline -->
 
@@ -24,7 +24,7 @@ QF_Equality is QF_UF plus QF_AX.
   <img alt="axiom-smt score per division as percentage of SMT-COMP 2026 winner" src="bench/chart/divisions-light.svg">
 </picture>
 
-Every division sorted by % of its SMT-COMP 2026 winner (measured here). Solid bars show 2026-12-27; hollow markers show the previous full run (2026-12-08). Bars above 100% are capped at the right edge with their exact percentage labeled.
+Every division sorted by % of its SMT-COMP 2026 winner (measured here). Solid bars show 2026-12-27; hollow markers show the previous full run (2026-12-08). Bars above 100% are capped at the right edge with their exact percentage labeled. Bars and percentages use the main file list; labels that mention all files give the result of the full-division comparison below.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="bench/chart/share-dark.svg">
@@ -61,13 +61,24 @@ One mark per measured full commit beginning on 2026-11-28. Bold line: total acro
 \*Estimated from the fixed sample; unmarked rows are exact full-division scores. Brackets show approximate 95% finite-population intervals for file sampling only. Change is the percentage-point shift in % of winner since 2026-12-08. Single-solver baselines (Z3 (`z3-BooledASS-base` 4.17.0, 8,500 sample solves) and cvc5 (`cvc5` 1.3.5.dev+smtcomp2026, 8,307 sample solves)) ran on the exact same machine, file list, and 1-core / 24-second / 8 GiB limits with zero wrong answers (axiom-smt decided 9,513 sample files; SMT-COMP Best Overall weights each division by (decided share)² × log10(division size)). Under the official SMT-COMP 2026 first-line parser (smtcomp/tool.py), 18 Equality+MachineArith files where Z3 emitted WARNING lines before unsat count as undecided (30.88 points); crediting all 18 gives Z3 31.02 points, still below axiom-smt (39.36). 2026 Winner: the division's first eligible entry in the official SMT-COMP 2026 24-second standings, run here on the same files as axiom-smt and scored only in the logics it entered in 2026.
 
 QF_Equality: tied on points with Yices2 (measured here, same session); Yices2 ranks ahead on wall time: Yices2 45.3 s wall and 41.5 s CPU, axiom-smt 56.8 s wall and 53.1 s CPU, over the files decided within 24 seconds.
+
+Full-division comparisons: axiom-smt and the 2026 winner on every file of the division, run as randomized interleaved pairs on the same cores.
+
+| Division | Files | axiom-smt solves | 2026 winner solves | axiom-smt points | Winner points | Result |
+| --- | ---: | ---: | --- | ---: | ---: | --- |
+| [Equality](bench/points/2026/20261227T201916Z-sq2026-24s-47c3b8b43e07-census-equality.rows.tsv) | 1,684 | 409 | 386 (cvc5-cvc5-xyz) | 0.190 | 0.170 | beats |
+| [QF_LinearIntArith](bench/points/2026/20261227T201916Z-sq2026-24s-47c3b8b43e07-census-qflinearintarith.rows.tsv) | 1,965 | 1,665 | 1,616 (Yices2) | 2.365 | 2.227 | beats |
+| [Arith](bench/points/2026/20261227T224055Z-sq2026-24s-47c3b8b43e07-census-arith.rows.tsv) | 1,255 | 1,139 | 1,060 (Z3-GEX, 4 cores) | 2.552 | 2.211 | beats |
+| [QF_FPArith](bench/points/2026/20261227T201916Z-sq2026-24s-47c3b8b43e07-census-qffparith.rows.tsv) | 1,476 | 1,370 | 1,370 (Bitwuzla) | 2.730 | 2.730 | ties |
+| [FPArith](bench/points/2026/20261227T201916Z-sq2026-24s-47c3b8b43e07-census-fparith.rows.tsv) | 1,178 | 1,086 | 1,086 (Bitwuzla) | 2.610 | 2.610 | ties |
+| [Bitvec](bench/points/2026/20261227T201916Z-sq2026-24s-47c3b8b43e07-census-bitvec.rows.tsv) | 608 | 555 | 545 (Bitwuzla) | 2.320 | 2.237 | beats |
+
+In this table, axiom-smt solves and points count only answers confirmed by a known status or by a compared solver on the same input (not counted: 66 in Equality, 26 in QF_LinearIntArith, 12 in Arith, 39 in QF_FPArith, 54 in FPArith, and 9 in Bitvec); every solve of the winner counts. The main table and total keep the fixed samples, so results stay comparable between commits.
 <!-- end:divisions -->
 
-FPArith, full division (1,178/1,178 files on the 2026-12-03 commit, separate from the 600-file sample above): a same-session direct comparison
-with pinned Bitwuzla 0.9.1-dev gives an exact corroborated tie, 1,087 solves and 2.614983 points each. Pure FP leads
-611 vs. 582 (+29), while BVFP trails 190 vs. 203, BVFPLRA 253 vs. 266, and FPLRA 33 vs. 36. Including nine
-uncorroborated unknown-status answers gives 1,096 vs. 1,087 solves (2.658 vs. 2.615 points), with zero wrong or
-disputed answers.
+How answers are confirmed, and how the margins split by benchmark family, is described in
+[full-division comparisons](docs/benchmarks.md#full-division-comparisons-2026-12-27). FPArith was also a tie on the
+2026-12-03 commit, at [1,087 solves each](docs/benchmarks.md#complete-fparith-comparison-2026-12-03).
 
 QF_Datatypes (544/544 files): axiom-smt decides 344/344 QF_DT files, versus 315/344 for Z3-Z3++, and
 200/200 QF_UFDT files, a logic Z3-Z3++ did not enter.
@@ -138,24 +149,27 @@ For security problems, see [SECURITY.md](SECURITY.md).
 
 ## Benchmark methodology
 
-Most divisions above are scored on a fixed sample, so two further checks measure whether progress on that sample
-carries over to new files and how much it depends on the 24-second limit. Both compare frozen `certify` builds of the
-Nov 28 (`8238d8f1ed4d`) and Dec 3 (`b2436a8c97b0`) commits, run in randomized interleaved pairs on the same core.
+Most divisions above are scored on a fixed sample, so further checks measure whether progress on that sample carries
+over to new files and how much it depends on the 24-second limit. Each compares two frozen `certify` builds, run in
+randomized interleaved pairs on the same core. Brackets are approximate 95% finite-population sampling intervals.
 
-- **Held-out generalization.** A fresh sample holds 4,405 paths across 17 divisions, none of them in the fixed sample
-  (scrambler seed 20261203; zero path overlap; two files duplicate sampled content exactly). Nov 28 scores
-  13.71 [13.20, 14.22] and Dec 3 scores 23.32 [22.77, 23.87], a gain of **+9.62 [+9.16, +10.07]** points, against
-  +9.48 for the fixed sample reweighted to the same logics. No answer was wrong or disputed. The forecast for the full
-  45,821-file population, which combines measured sample outcomes with held-out estimates, moves from 18.77 to 27.94
-  (+9.17 [+8.82, +9.51]). Brackets are approximate 95% finite-population sampling intervals.
-- **Timeout sensitivity.** On 600 held-out files, 100 in each of six divisions, both builds ran with a 60-second limit
-  and were counted at three cutoffs. Nov 28 → Dec 3 decided 235 → 440 at 10 seconds, 247 → 455 at 24 seconds, and
-  260 → 465 at 60 seconds. No 24-second cliff was observed in this subset.
+- **Held-out files, 2026-12-27.** Dec 8 (`383d941fec2f`) and Dec 27 (`47c3b8b43e07`) ran on 4,405 files across 17
+  divisions, none of them in the fixed sample. The gain is **+7.78 [7.37, 8.19]** points, against +7.39 for the fixed
+  sample reweighted to the same logics. Of these files, 1,264 had also been drawn for the Dec 3 check below. On the
+  3,141 never drawn before, which cover 14 divisions, the gain is **+4.94 [4.44, 5.44]** against +6.28. No answer was
+  wrong or disputed. Combining the fixed sample with the held-out files puts the full 45,821-file population at
+  **38.02 [37.57, 38.47]** points, compared with 39.36 from the fixed sample alone.
+- **Held-out files, 2026-12-03.** Nov 28 (`8238d8f1ed4d`) and Dec 3 (`b2436a8c97b0`) ran on a separate draw of 4,405
+  files from the same 17 divisions. The gain was +9.62 [9.16, 10.07] points, against +9.48 for the reweighted fixed
+  sample, with no wrong or disputed answers. The full-population forecast moved from 18.77 to 27.94.
+- **Timeout sensitivity.** On 600 of the Dec 3 held-out files, 100 in each of six divisions, both builds ran with a
+  60-second limit and were counted at three cutoffs. Nov 28 → Dec 3 decided 235 → 440 at 10 seconds, 247 → 455 at 24
+  seconds, and 260 → 465 at 60 seconds. No 24-second cliff was observed in this subset.
 
 Methods and qualifications are in
-[held-out validation and verification](docs/benchmarks.md#held-out-validation-and-verification); the
-[audit receipt](bench/audits/2026-12-03-scientific-hardening.json) records exact scores, intervals, per-logic counts,
-solver pins, and source-row hashes.
+[held-out validation and verification](docs/benchmarks.md#held-out-validation-and-verification). The
+[Dec 27](bench/audits/2026-12-27-heldout-audit.json) and [Dec 3](bench/audits/2026-12-03-scientific-hardening.json)
+audit receipts record exact scores, intervals, per-logic counts, solver pins, and source-row hashes.
 
 ## Support by logic
 
